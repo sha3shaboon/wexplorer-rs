@@ -624,7 +624,7 @@ impl Shell {
                 Some(LRESULT(0))
             }
             WM_MOUSEHOVER => {
-                if self.taskbar.pressed.is_none() && !self.menu_is_open() && !self.flyout_is_open() {
+                if self.taskbar.pressed.is_none() && !self.menu_is_open() && !self.flyout_is_open() && !self.start_visible() {
                     self.on_taskbar_hover();
                 }
                 self.track_mouse(hwnd, false);
@@ -946,16 +946,10 @@ impl Shell {
             MenuItem::action(X_SEARCH, "&Search").hint("Win+S"),
             MenuItem::action(RUN, "&Run").hint("Win+R"),
             MenuItem::Separator,
-            MenuItem::action(LOCK, "&Lock"),
             MenuItem::action(SIGN_OUT, "Sign o&ut"),
             MenuItem::action(REBOOT, "Restart"),
             MenuItem::action(SHUTDOWN, "Shut &down"),
-            MenuItem::Separator,
             MenuItem::action(SHOW_DESKTOP, "&Desktop").hint("Win+D"),
-            MenuItem::Separator,
-            MenuItem::action(EDIT_CONFIG, "Edit wexplorer &configuration"),
-            MenuItem::action(RESTART_SHELL, "Restart wexplorer"),
-            MenuItem::action(EXIT_SHELL, if self.mode == Mode::Shell { "Switch to Windows Explorer" } else { "Exit wexplorer" }),
         ]);
         let l = self.taskbar.last_layout.clone().unwrap_or_else(|| self.current_layout());
         let x = self.taskbar.to_screen(l.launcher).left;
@@ -1026,6 +1020,7 @@ impl Shell {
             MenuItem::action(EDIT_CONFIG, "Edit wexplorer &configuration"),
             MenuItem::action(RELOAD_CONFIG, "Re&load configuration"),
             MenuItem::action(RESTART_SHELL, "Restart wexplorer"),
+            MenuItem::action(EXIT_SHELL, if self.mode == Mode::Shell { "Switch to Windows Explorer" } else { "Exit wexplorer" }),
         ];
         let (ax, ay, kind) = self.taskbar_anchor(screen.0);
         self.show_menu(Purpose::Taskbar, items, (ax, ay), kind);

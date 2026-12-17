@@ -234,6 +234,17 @@ impl Shell {
             last_search_ms: 0.0,
             opens: 0,
         });
+        // Draw once while hidden: text formats, glyph fonts and icon bitmaps
+        // are then ready, and the first open costs no more than later ones.
+        self.start_prewarm();
+    }
+
+    /// Paint the hidden window with the current pins.
+    fn start_prewarm(&mut self) {
+        if self.start.as_ref().is_some_and(|s| !s.visible) {
+            self.start_home_items();
+            self.paint_start();
+        }
     }
 
     /// Rebuild the window when the config changes (size, colors, font).
@@ -291,6 +302,7 @@ impl Shell {
         }
         self.start_home_items();
         self.paint_start();
+        let painted_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let hwnd = self.start.as_ref().map(|s| s.hwnd).unwrap_or_default();
         unsafe {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), rect.left, rect.top, rect.width(), rect.height(), SWP_SHOWWINDOW);
@@ -303,6 +315,7 @@ impl Shell {
             st.visible = true;
             st.opens += 1;
             st.last_open_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            log::info(&format!("Start opened in {:.1} ms ({painted_ms:.1} ms to draw)", st.last_open_ms));
         }
         self.taskbar.invalidate();
         // Pick up apps installed since the last look (in the background).
@@ -343,6 +356,7 @@ impl Shell {
     /// The catalog changed: refresh whatever Start shows.
     pub fn start_catalog_changed(&mut self) {
         if !self.start_visible() {
+            self.start_prewarm();
             return;
         }
         self.start_home_items();

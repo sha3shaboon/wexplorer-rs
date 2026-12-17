@@ -617,10 +617,12 @@ impl Shell {
             }
             WM_WEX_CATALOG => {
                 let msg = unsafe { Box::from_raw(lp.0 as *mut CatalogMsg) };
-                let changed_apps = matches!(*msg, CatalogMsg::Apps { .. });
+                let (apps, icons) = (matches!(*msg, CatalogMsg::Apps { .. }), matches!(*msg, CatalogMsg::Icons(_)));
                 let rev = self.catalog.revision;
                 self.catalog.apply(*msg);
-                if !changed_apps || rev != self.catalog.revision {
+                // Redraw for new apps, and for icons only while Start is on screen
+                // (a hidden Start is redrawn once all icons are in).
+                if (apps && rev != self.catalog.revision) || (icons && self.start_visible()) || (!apps && !icons) {
                     self.start_catalog_changed();
                 }
                 Some(LRESULT(0))
