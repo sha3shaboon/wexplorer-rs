@@ -220,19 +220,90 @@ impl Gfx {
         }
     }
 
-    /// Decode an image file (any WIC codec: JPEG, PNG, BMP, HEIC with codec...).
-    pub fn load_image(&self, path: &str) -> Result<ID2D1Bitmap1> {
+    /// Upload decoded pixels as a Direct2D bitmap.
+    pub fn bitmap_from_pixels(&self, img: &DecodedImage) -> Result<ID2D1Bitmap1> {
         unsafe {
-            let p = wide(path);
-            let dec = self.wic.CreateDecoderFromFilename(
-                PCWSTR(p.as_ptr()),
-                None,
-                windows::Win32::Foundation::GENERIC_READ,
-                WICDecodeMetadataCacheOnDemand,
-            )?;
-            let frame = dec.GetFrame(0)?;
-            self.bitmap_from_wic(&frame.cast()?)
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+                colorContext: std::mem::ManuallyDrop::new(None),
+            };
+            self.res_ctx.CreateBitmap(
+                D2D_SIZE_U { width: img.width, height: img.height },
+                Some(img.pixels.as_ptr() as *const _),
+                img.stride,
+                &props,
+            )
         }
+    }
+}
+
+/// Premultiplied BGRA pixels decoded off the UI thread.
+pub struct DecodedImage {
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub pixels: Vec<u8>,
+    /// Size of the file's image before any scaling.
+    pub source_size: (u32, u32),
+}
+
+/// How [`decode_image`] may shrink a picture that is bigger than needed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DecodeFit {
+    /// Keep every pixel.
+    Original,
+    /// Shrink until it just covers `w` x `h` (keeps the aspect ratio).
+    Cover(u32, u32),
+    /// Shrink until it fits inside `w` x `h` (keeps the aspect ratio).
+    Contain(u32, u32),
+}
+
+/// Scale factor (never above 1) that `fit` applies to an `iw` x `ih` image.
+pub fn decode_scale(iw: u32, ih: u32, fit: DecodeFit) -> f64 {
+    match fit {
+        DecodeFit::Original => 1.0,
+        DecodeFit::Cover(w, h) => wex_core::geom::shrink_factor(iw, ih, w, h, true),
+        DecodeFit::Contain(w, h) => wex_core::geom::shrink_factor(iw, ih, w, h, false),
+    }
+}
+
+/// Decode an image file with any WIC codec (JPEG, PNG, BMP, GIF, TIFF,
+/// HEIC/WebP with their codecs), shrinking it per `fit` while decoding.
+/// Safe to call from any thread; initializes COM for the calling thread.
+pub fn decode_image(path: &str, fit: DecodeFit) -> Result<DecodedImage> {
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let p = wide(path);
+        let dec = wic.CreateDecoderFromFilename(
+            PCWSTR(p.as_ptr()),
+            None,
+            windows::Win32::Foundation::GENERIC_READ,
+            WICDecodeMetadataCacheOnDemand,
+        )?;
+        let frame = dec.GetFrame(0)?;
+        let (mut iw, mut ih) = (0u32, 0u32);
+        frame.GetSize(&mut iw, &mut ih)?;
+        let s = decode_scale(iw, ih, fit);
+        let (w, h) = (((iw as f64 * s).round() as u32).max(1), ((ih as f64 * s).round() as u32).max(1));
+        let source: IWICBitmapSource = if (w, h) != (iw, ih) {
+            // JPEG decoders scale while decoding here, which is much faster than decoding in full.
+            let scaler = wic.CreateBitmapScaler()?;
+            scaler.Initialize(&frame, w, h, WICBitmapInterpolationModeFant)?;
+            scaler.cast()?
+        } else {
+            frame.cast()?
+        };
+        let conv = wic.CreateFormatConverter()?;
+        conv.Initialize(&source, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
+        let stride = w * 4;
+        let mut pixels = vec![0u8; stride as usize * h as usize];
+        conv.CopyPixels(std::ptr::null(), stride, &mut pixels)?;
+        Ok(DecodedImage { width: w, height: h, stride, pixels, source_size: (iw, ih) })
     }
 }
 

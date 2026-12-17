@@ -260,6 +260,9 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("clock_fits", clock_w > 1.0 && clock_box >= clock_w, format!("text {clock_w:.1} DIP in a {clock_box:.1} DIP box"));
             if sh.mode == Mode::Shell {
                 st.check("desktop_present", sh.desktop.is_some(), "");
+                st.check("wallpaper_loaded", sh.desktop.as_ref().is_some_and(|d| d.wallpaper_ready()), "decoded off the UI thread");
+                let first = sh.stats.first_paint_ms.unwrap_or(f64::MAX);
+                st.check("first_frame_under_300ms", first < 300.0, format!("{first:.1} ms"));
                 st.check("shell_claimed", sh.claimed, "SetShellWindow / SetTaskmanWindow");
                 let work = super::shellreg::work_area();
                 st.check("work_area_reserved", work.bottom <= tb.rect.top || work.top >= tb.rect.bottom, format!("work area {work:?}"));

@@ -14,7 +14,7 @@ use wex_core::config::{Config, WallpaperMode};
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
 use wex_core::Rect;
-use wex_win::gfx::{Gfx, Surface};
+use wex_win::gfx::{decode_image, DecodeFit, DecodedImage, Gfx, Surface};
 use wex_win::util::{from_wide, x_of, y_of};
 use wex_win::window::{self, CreateSpec};
 
@@ -22,12 +22,24 @@ use super::log;
 use super::popup::{ids, AnchorKind, Purpose};
 use super::shell::{self, Shell, CLASS_DESKTOP};
 
+pub const WM_WEX_WALLPAPER: u32 = WM_APP + 4;
+
 pub struct Desktop {
     pub hwnd: HWND,
     surface: Surface,
     origin: PxRect,
     wallpaper: Option<ID2D1Bitmap1>,
     wallpaper_path: String,
+    /// Bumped on every reload so a slow, outdated decode is ignored.
+    generation: u64,
+}
+
+/// A wallpaper decoded on a worker thread.
+pub struct Decoded {
+    generation: u64,
+    path: String,
+    image: std::result::Result<DecodedImage, String>,
+    ms: f64,
 }
 
 /// The wallpaper Windows is set to use (Settings > Personalization).
@@ -56,7 +68,7 @@ impl Desktop {
             owner: None,
         })?;
         let surface = Surface::new(gfx, hwnd, vs.width() as u32, vs.height() as u32, window::dpi_of_window(hwnd))?;
-        let mut d = Desktop { hwnd, surface, origin: vs, wallpaper: None, wallpaper_path: String::new() };
+        let mut d = Desktop { hwnd, surface, origin: vs, wallpaper: None, wallpaper_path: String::new(), generation: 0 };
         d.reload_wallpaper(cfg);
         Ok(d)
     }
@@ -83,21 +95,69 @@ impl Desktop {
         shell::invalidate(self.hwnd);
     }
 
+    /// Start loading the wallpaper. Decoding runs on a worker thread, so the
+    /// shell is on screen immediately (with the background color) and the
+    /// picture appears when ready. The image is decoded at screen size, not
+    /// at its full resolution.
     pub fn reload_wallpaper(&mut self, cfg: &Config) {
         let path = if cfg.desktop.wallpaper.is_empty() { system_wallpaper() } else { wex_win::util::expand_env(&cfg.desktop.wallpaper) };
+        self.generation += 1;
         self.wallpaper_path = path.clone();
-        self.wallpaper = None;
-        if !path.is_empty() {
+        if path.is_empty() {
+            self.wallpaper = None;
+            shell::invalidate(self.hwnd);
+            return;
+        }
+        let target = match cfg.desktop.mode {
+            WallpaperMode::Span => (self.origin.width() as u32, self.origin.height() as u32),
+            _ => window::all_monitors().iter().fold((1, 1), |(w, h), m| (w.max(m.bounds.width() as u32), h.max(m.bounds.height() as u32))),
+        };
+        let fit = match cfg.desktop.mode {
+            WallpaperMode::Fill | WallpaperMode::Span | WallpaperMode::Stretch => DecodeFit::Cover(target.0, target.1),
+            WallpaperMode::Fit => DecodeFit::Contain(target.0, target.1),
+            WallpaperMode::Center | WallpaperMode::Tile => DecodeFit::Original,
+        };
+        let generation = self.generation;
+        let hwnd = self.hwnd.0 as isize;
+        std::thread::spawn(move || {
             let t0 = Instant::now();
-            match self.surface.gfx.load_image(&path) {
+            let image = decode_image(&path, fit).map_err(|e| e.to_string());
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let msg = Box::into_raw(Box::new(Decoded { generation, path, image, ms }));
+            unsafe {
+                if PostMessageW(Some(HWND(hwnd as *mut _)), WM_WEX_WALLPAPER, WPARAM(0), LPARAM(msg as isize)).is_err() {
+                    drop(Box::from_raw(msg));
+                }
+            }
+        });
+    }
+
+    fn wallpaper_decoded(&mut self, d: Decoded) {
+        if d.generation != self.generation {
+            return;
+        }
+        match d.image {
+            Ok(img) => match self.surface.gfx.bitmap_from_pixels(&img) {
                 Ok(b) => {
-                    log::info(&format!("wallpaper {path} loaded in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
+                    log::info(&format!(
+                        "wallpaper {} decoded in {:.1} ms ({}x{} -> {}x{})",
+                        d.path, d.ms, img.source_size.0, img.source_size.1, img.width, img.height
+                    ));
                     self.wallpaper = Some(b);
                 }
-                Err(e) => log::warn(&format!("wallpaper {path} failed to load: {e}")),
+                Err(e) => log::warn(&format!("wallpaper upload failed: {e}")),
+            },
+            Err(e) => {
+                log::warn(&format!("wallpaper {} failed to load: {e}", d.path));
+                self.wallpaper = None;
             }
         }
         shell::invalidate(self.hwnd);
+    }
+
+    /// True once the configured wallpaper (if any) is on screen.
+    pub fn wallpaper_ready(&self) -> bool {
+        self.wallpaper_path.is_empty() || self.wallpaper.is_some()
     }
 }
 
@@ -154,6 +214,13 @@ impl Shell {
                 Some(LRESULT(0))
             }
             WM_ERASEBKGND => Some(LRESULT(1)),
+            WM_WEX_WALLPAPER => {
+                let decoded = unsafe { Box::from_raw(lp.0 as *mut Decoded) };
+                if let Some(d) = &mut self.desktop {
+                    d.wallpaper_decoded(*decoded);
+                }
+                Some(LRESULT(0))
+            }
             // Stay at the bottom of the z-order whatever anyone asks.
             WM_WINDOWPOSCHANGING => {
                 let wp = unsafe { &mut *(lp.0 as *mut WINDOWPOS) };

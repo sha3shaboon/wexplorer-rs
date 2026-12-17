@@ -97,10 +97,32 @@ impl PxRect {
     }
 }
 
+/// Factor (never above 1) that shrinks an `iw` x `ih` image until it just
+/// covers (`cover`) or fits inside a `w` x `h` box. Images are never enlarged
+/// here: the renderer scales up for free, but decoding big is costly.
+pub fn shrink_factor(iw: u32, ih: u32, w: u32, h: u32, cover: bool) -> f64 {
+    let (iw, ih) = (iw.max(1) as f64, ih.max(1) as f64);
+    let (sx, sy) = (w as f64 / iw, h as f64 / ih);
+    let s = if cover { sx.max(sy) } else { sx.min(sy) };
+    s.min(1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::WallpaperMode;
+
+    #[test]
+    fn shrink_factor_cases() {
+        // 4K wallpaper on a 1080p screen: halve it.
+        assert_eq!(shrink_factor(3840, 2160, 1920, 1080, true), 0.5);
+        // Covering a portrait screen keeps more of a landscape image.
+        assert_eq!(shrink_factor(4000, 2000, 1000, 1000, true), 0.5);
+        assert_eq!(shrink_factor(4000, 2000, 1000, 1000, false), 0.25);
+        // Small images are never enlarged.
+        assert_eq!(shrink_factor(800, 600, 1920, 1080, true), 1.0);
+        assert_eq!(shrink_factor(0, 0, 10, 10, true), 1.0);
+    }
 
     #[test]
     fn contains_is_half_open() {
