@@ -78,6 +78,8 @@ fallback_shell = 'C:\Windows\explorer.exe'
 run_startup_apps = true      # Run/RunOnce keys and Startup folders, once per sign-in
 shell_extensions = true      # other apps' entries in right-click menus (run in a separate process)
 extension_timeout_ms = 800   # show the menu without them if they take longer than this
+app_host = true              # start Windows' Store-app host (ShellAppRuntime.exe, Windows 11 24H2+) so
+                             # Settings, the Store and Store apps open without explorer.exe
 
 [files]
 view = "details"             # "details", "tiles", "medium", "large", "extra-large"

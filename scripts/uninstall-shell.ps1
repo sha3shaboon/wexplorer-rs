@@ -12,4 +12,7 @@ if ($Scope -eq 'Machine') {
     Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name Shell -ErrorAction SilentlyContinue
     Write-Host 'Per-user shell override removed.'
 }
+# The Store-app host wexplorer starts would keep explorer.exe from becoming the shell.
 Write-Host 'Sign out and back in to return to explorer.exe.'
+Write-Host 'Or now: stop wexplorer and ShellAppRuntime.exe, then start explorer.exe:'
+Write-Host '  taskkill /f /im wexplorer.exe /im ShellAppRuntime.exe; start explorer.exe'

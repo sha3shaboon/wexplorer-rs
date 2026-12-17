@@ -57,6 +57,7 @@ pub fn run(opts: &Options) -> u32 {
 /// (`AutoRestartShell`), and that must not happen while explorer runs.
 pub fn start_fallback(program: &str, wait: bool) -> u32 {
     log::warn(&format!("starting fallback shell {program}"));
+    super::apphost::stop();
     match Command::new(program).spawn() {
         Ok(mut child) => {
             if wait {

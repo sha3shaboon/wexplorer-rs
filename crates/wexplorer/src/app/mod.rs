@@ -1,6 +1,7 @@
 //! The Windows shell application.
 
 mod appbarhost;
+mod apphost;
 mod apps;
 mod args;
 mod bubble;
@@ -25,6 +26,7 @@ mod popup;
 mod reg;
 mod runbox;
 mod selftest;
+mod selftest_apps;
 mod selftest_desk;
 mod selftest_files;
 mod shell;

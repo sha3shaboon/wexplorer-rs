@@ -25,7 +25,7 @@ use super::shell::Shell;
 const N: usize = 20_000;
 const EXTRA: usize = 3;
 /// Where the test goes when done.
-const AFTER: u32 = 35;
+const AFTER: u32 = super::selftest::APPS;
 
 thread_local! {
     static WIN: Cell<isize> = const { Cell::new(0) };

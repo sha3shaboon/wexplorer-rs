@@ -30,25 +30,25 @@ fn window_pid(hwnd: HWND) -> u32 {
     pid
 }
 
-/// True when some other process (normally explorer.exe) is the shell.
+/// True when some other process (normally explorer.exe) is the shell. The
+/// Store-app host (`ShellAppRuntime.exe`, see `apphost`) owns the shell
+/// window when we run, but it is ours, not another shell.
 pub fn another_shell_running() -> bool {
     let me = unsafe { GetCurrentProcessId() };
-    let shell = unsafe { GetShellWindow() };
-    if !shell.is_invalid() && window_pid(shell) != me {
-        return true;
-    }
-    let tray = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.unwrap_or_default();
-    !tray.is_invalid() && window_pid(tray) != me
+    let foreign = |hwnd: HWND| !hwnd.is_invalid() && window_pid(hwnd) != me && !super::apphost::is_host_window(hwnd);
+    foreign(unsafe { GetShellWindow() }) || foreign(unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.unwrap_or_default())
 }
 
 /// Register `desktop` as the shell's desktop window and `controller` as the
 /// task manager window, which makes Windows send us shell hook messages,
 /// Ctrl+Esc (`SC_TASKLIST`) and the like. `SetShellWindow`,
 /// `SetProgmanWindow` and `SetTaskmanWindow` are user32 exports that are
-/// not in the SDK headers; every alternative shell uses them.
-pub fn claim_shell(desktop: HWND, controller: HWND) -> bool {
+/// not in the SDK headers; every alternative shell uses them. With
+/// `shell_window` false the Store-app host keeps the shell window.
+pub fn claim_shell(desktop: HWND, controller: HWND, shell_window: bool) -> bool {
     let mut ok = true;
-    for (name, hwnd) in [(s!("SetShellWindow"), desktop), (s!("SetProgmanWindow"), desktop), (s!("SetTaskmanWindow"), controller)] {
+    let all = [(s!("SetShellWindow"), desktop), (s!("SetProgmanWindow"), desktop), (s!("SetTaskmanWindow"), controller)];
+    for (name, hwnd) in all.into_iter().skip(if shell_window { 0 } else { 2 }) {
         let done = user32_fn(name).map(|f| unsafe { f(hwnd) } != 0).unwrap_or(false);
         if !done {
             log::warn(&format!("{} failed", unsafe { name.to_string() }.unwrap_or_default()));

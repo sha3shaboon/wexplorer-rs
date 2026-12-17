@@ -248,6 +248,10 @@ pub struct ShellConfig {
     pub shell_extensions: bool,
     /// How long to wait for those entries before showing the menu without them.
     pub extension_timeout_ms: u64,
+    /// Start Windows' Store-app host (`ShellAppRuntime.exe`, Windows 11 24H2
+    /// and later) in shell mode, so Settings, the Store and Store apps open
+    /// without explorer.exe.
+    pub app_host: bool,
 }
 
 impl Default for ShellConfig {
@@ -260,6 +264,7 @@ impl Default for ShellConfig {
             run_startup_apps: true,
             shell_extensions: true,
             extension_timeout_ms: 800,
+            app_host: true,
         }
     }
 }

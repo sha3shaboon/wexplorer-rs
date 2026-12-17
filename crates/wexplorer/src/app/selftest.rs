@@ -433,6 +433,8 @@ pub(super) const DESK: u32 = 200;
 pub(super) const FILES: u32 = 300;
 /// The step after the desktop steps.
 pub(super) const AFTER_DESK: u32 = FILES;
+/// Store apps (selftest_apps), after the file manager.
+pub(super) const APPS: u32 = 400;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -994,6 +996,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= APPS => super::selftest_apps::step(sh, st),
         n if n >= FILES => super::selftest_files::step(sh, st),
         n if n >= DESK => super::selftest_desk::step(sh, st),
         _ => {}

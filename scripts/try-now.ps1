@@ -97,7 +97,8 @@ if (Test-Explorer) {
 
 $mark = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
 Write-Host "Starting $Exe"
-Write-Host 'If anything goes wrong: Ctrl+Shift+Esc > Run new task > explorer.exe'
+Write-Host 'If anything goes wrong: Ctrl+Shift+Esc > Run new task >'
+Write-Host '  cmd /c "taskkill /f /im ShellAppRuntime.exe & start explorer.exe"'
 Start-Process $Exe
 
 # 4) Watch the first seconds and say what happened if explorer is back.
@@ -122,4 +123,10 @@ if (Test-Explorer) {
     }
 } else {
     Write-Host 'wexplorer is your shell now. Right-click the taskbar > Switch to Windows Explorer to go back.'
+    $text = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+    if ($text -match 'hosts Store apps') {
+        Write-Host 'Settings, the Store and Store apps run through ShellAppRuntime.exe (no explorer.exe).'
+    } elseif ($text -match 'no ShellAppRuntime.exe') {
+        Write-Warning 'This Windows has no ShellAppRuntime.exe (Windows 11 24H2 or later), so Settings, the Store and Store apps cannot start without explorer.exe.'
+    }
 }

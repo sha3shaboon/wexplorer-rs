@@ -109,6 +109,8 @@ pub struct Shell {
     pub controller: HWND,
     pub shellhook_msg: u32,
     pub claimed: bool,
+    /// Hosts Store apps in shell mode (`ShellAppRuntime.exe`).
+    pub apphost: super::apphost::AppHost,
     pub model: TaskbarModel,
     pub icons: HashMap<WindowId, Option<ID2D1Bitmap1>>,
     /// Grouping keys of the pinned apps, in pinned order.
@@ -334,6 +336,12 @@ pub fn run(opts: Options) -> u32 {
 
     let mode = if opts.dev || shellreg::another_shell_running() { Mode::Dev } else { Mode::Shell };
     log::info(&format!("mode: {mode:?}; folder handler registered: {}", super::openfolder::registered()));
+    // Before any of our windows claim the shell: Store apps need the host to own the shell window.
+    let apphost = if mode == Mode::Shell {
+        super::apphost::AppHost::begin(cfg.shell.app_host)
+    } else {
+        super::apphost::AppHost::off("dev mode: explorer.exe hosts Store apps")
+    };
 
     let controller = match window::create_window(&CreateSpec {
         class: CLASS_CONTROLLER,
@@ -386,6 +394,7 @@ pub fn run(opts: Options) -> u32 {
         controller,
         shellhook_msg: 0,
         claimed: false,
+        apphost,
         model: TaskbarModel::default(),
         icons: HashMap::new(),
         pinned_keys,
@@ -504,8 +513,9 @@ impl Shell {
     fn start(&mut self) {
         if self.mode == Mode::Shell {
             if let Some(d) = &self.desktop {
-                self.claimed = shellreg::claim_shell(d.hwnd, self.controller);
+                self.claimed = shellreg::claim_shell(d.hwnd, self.controller, self.apphost.we_own_shell());
             }
+            self.apphost.attach(self.controller);
             shellreg::hide_minimized_windows();
         }
         if self.cfg.shell.hotkeys {
@@ -718,6 +728,8 @@ impl Shell {
                     }
                     TIMER_SELFTEST => super::selftest::tick(self),
                     TIMER_EXTMENU => self.ext_timer(),
+                    // The host never took the shell window: take it ourselves.
+                    super::apphost::TIMER_APPHOST if self.apphost.tick(hwnd) => self.claim_shell_window(),
                     _ => {}
                 }
                 Some(LRESULT(0))
@@ -753,6 +765,12 @@ impl Shell {
                 self.position_taskbar();
                 self.desk_layout();
                 None
+            }
+            super::apphost::WM_WEX_APPHOST_EXIT => {
+                if self.apphost.exited(wp.0 as u32, hwnd) {
+                    self.claim_shell_window();
+                }
+                Some(LRESULT(0))
             }
             WM_QUERYENDSESSION => Some(LRESULT(1)),
             WM_ENDSESSION => {
@@ -1015,6 +1033,13 @@ impl Shell {
     pub fn request_exit(&mut self, to_fallback: bool) {
         let code = if to_fallback && self.mode == Mode::Shell { EXIT_FALLBACK } else { EXIT_CLEAN };
         self.quit(code);
+    }
+
+    /// The Store-app host is gone for good: own the shell window ourselves.
+    fn claim_shell_window(&mut self) {
+        if let Some(d) = &self.desktop {
+            self.claimed = shellreg::claim_shell(d.hwnd, self.controller, true);
+        }
     }
 
     pub fn request_restart(&mut self) {
