@@ -190,6 +190,9 @@ impl Columns {
             let width = w.trim().parse::<f32>().ok()?.max(MIN_COLUMN);
             list.push(ColumnSpec { column, width });
         }
+        if list.is_empty() {
+            return None;
+        }
         match list.iter().position(|s| s.column == Column::Name) {
             Some(0) => {}
             Some(i) => {
@@ -516,5 +519,11 @@ mod tests {
         assert_eq!(d.step(Some(1), NavKey::Right), Some(1));
         assert_eq!(d.step(Some(1), NavKey::Down), Some(2));
         assert!(Layout::new(ViewMode::Details, 0, 1.0, 1.0, 1.0).step(None, NavKey::Down).is_none());
+    }
+
+    #[test]
+    fn empty_columns_text_means_default() {
+        assert_eq!(Columns::parse(""), None);
+        assert_eq!(Columns::parse(" , "), None);
     }
 }

@@ -477,7 +477,7 @@ impl FolderWindow {
         let keep = match &t.restore {
             Some(r) if t.loading => r.clone(),
             Some(_) => t.restore.take().unwrap_or_default(),
-            None => t.sel.remember(|i| t.shown.get(i).map(|&k| t.all[k].key.clone()).unwrap_or_default()),
+            None => t.sel.remember(|i| t.shown.get(i).and_then(|&k| t.all.get(k)).map(|e| e.key.clone()).unwrap_or_default()),
         };
         let filter = Filter::new(&t.filter);
         let mut shown: Vec<usize> = (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && filter.matches(&t.all[i].name)).collect();
@@ -990,6 +990,13 @@ impl Shell {
                 }
                 if done {
                     if let Some(buf) = t.incoming.take() {
+                        // Remember the selection by key before the indices change.
+                        if t.restore.is_none() {
+                            let (all, shown) = (&t.all, &t.shown);
+                            t.restore =
+                                Some(t.sel.remember(|i| shown.get(i).and_then(|&k| all.get(k)).map(|e| e.key.clone()).unwrap_or_default()));
+                        }
+                        t.shown.clear();
                         t.all = buf;
                     }
                     t.loading = false;

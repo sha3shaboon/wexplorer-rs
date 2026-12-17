@@ -23,7 +23,7 @@ use super::shell::Shell;
 
 /// Files generated in the test folder (plus readme.txt, sub and sub2).
 const N: usize = 20_000;
-const EXTRA: usize = 4;
+const EXTRA: usize = 3;
 /// Where the test goes when done.
 const AFTER: u32 = 35;
 
@@ -31,8 +31,15 @@ thread_local! {
     static WIN: Cell<isize> = const { Cell::new(0) };
 }
 
+/// In the temp folder, by its long name (the TEMP variable may hold an
+/// 8.3 name such as RUNNER~1, while windows show long names).
 fn test_dir() -> PathBuf {
-    std::env::temp_dir().join("wex-files-test")
+    let tmp = std::env::temp_dir();
+    let w = wex_win::util::wide(&tmp.display().to_string());
+    let mut buf = vec![0u16; 1024];
+    let n = unsafe { windows::Win32::Storage::FileSystem::GetLongPathNameW(windows::core::PCWSTR(w.as_ptr()), Some(&mut buf)) } as usize;
+    let long = if n > 0 && n < buf.len() { PathBuf::from(String::from_utf16_lossy(&buf[..n])) } else { tmp };
+    long.join("wex-files-test")
 }
 
 fn dir_str() -> String {
@@ -65,10 +72,14 @@ fn loc(sh: &Shell) -> String {
     win(sh).map(|fw| fw.tab().loc.clone()).unwrap_or_default()
 }
 
-fn item_point(sh: &Shell, name: &str) -> Option<(i32, i32)> {
-    let fw = win(sh)?;
+/// Where to click item `name`, scrolling it into view first.
+fn item_point(sh: &mut Shell, name: &str) -> Option<(i32, i32)> {
+    let fw = win_mut(sh)?;
     let i = index_of(fw, name)?;
-    sh.fm_item_screen_point(fw.hwnd, i)
+    fw.tab_mut().layout.ensure_visible(i);
+    let h = fw.hwnd;
+    sh.fm_paint(h);
+    sh.fm_item_screen_point(h, i)
 }
 
 fn chord(keys: &[VIRTUAL_KEY]) {
