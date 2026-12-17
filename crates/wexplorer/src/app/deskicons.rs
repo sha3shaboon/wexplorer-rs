@@ -945,6 +945,7 @@ impl Shell {
         if let Some(desk) = &mut self.desk {
             desk.select_after_scan.clear();
         }
+        let name = wex_core::desktop::keep_hidden_extension(&rn.key, &rn.original, name);
         self.desk_fileop(FileOp::Rename { key: rn.key, name });
     }
 

@@ -413,8 +413,36 @@ impl DesktopView {
     }
 }
 
+/// When extensions are hidden, a renamed item's edited name has none: keep
+/// the file's own, as Explorer does ("a.txt" renamed to "b" becomes "b.txt").
+/// `key` is the item's path, `edited` the name the edit started from.
+pub fn keep_hidden_extension(key: &str, edited: &str, name: String) -> String {
+    if key.starts_with("::") {
+        return name;
+    }
+    let file = key.rsplit(['\\', '/']).next().unwrap_or(key);
+    match file.strip_prefix(edited) {
+        Some(ext) if ext.len() > 1 && ext.starts_with('.') && !ext[1..].contains('.') => format!("{name}{ext}"),
+        _ => name,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rename_keeps_hidden_extension() {
+        use super::keep_hidden_extension as k;
+        let key = r"C:\Users\u\Desktop\report.txt";
+        assert_eq!(k(key, "report", "notes".into()), "notes.txt");
+        // Extensions shown: the edit had it, nothing is added.
+        assert_eq!(k(key, "report.txt", "notes.md".into()), "notes.md");
+        assert_eq!(k(r"C:\Desktop\folder", "folder", "box".into()), "box");
+        assert_eq!(k("::{645FF040-5081-101B-9F08-00AA002F954E}", "Recycle Bin", "Bin".into()), "Bin");
+        // A display name that is not the file name (a shortcut's .lnk is always hidden).
+        assert_eq!(k(r"C:\Desktop\Edge.lnk", "Edge", "Browser".into()), "Browser.lnk");
+        assert_eq!(k(r"C:\Desktop\a.tar.gz", "a", "b".into()), "b");
+    }
+
     use super::*;
 
     fn grid() -> Grid {

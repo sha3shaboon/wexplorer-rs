@@ -6,10 +6,17 @@
 //! Mouse drags run on a separate thread, because a drag runs the system's
 //! drag loop on the shell's thread until the button is released.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, ShowWindow, GWL_EXSTYLE,
+    GWL_STYLE, GW_OWNER, SW_MINIMIZE, SW_SHOWNOACTIVATE, WS_CAPTION, WS_EX_TOOLWINDOW,
+};
+use windows_core::BOOL;
 
 use wex_core::exthost::Request;
 use wex_core::menu::{strip_mnemonic, MenuItem};
@@ -102,8 +109,77 @@ fn center(sh: &Shell, name: &str) -> Option<(i32, i32)> {
     sh.desk_item_screen_center(&key_of(name))
 }
 
+/// The file name of an item (display names hide extensions).
+fn file_name(key: &str) -> String {
+    Path::new(key).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| key.to_owned())
+}
+
 fn selected_names(sh: &Shell) -> Vec<String> {
-    sh.desk.as_ref().map(|d| d.selection().into_iter().map(|i| d.items[i].name.clone()).collect()).unwrap_or_default()
+    sh.desk.as_ref().map(|d| d.selection().into_iter().map(|i| file_name(&d.items[i].key)).collect()).unwrap_or_default()
+}
+
+thread_local! {
+    /// Windows minimized so that the desktop can be clicked (on the CI
+    /// machine the runner's console covers most of it).
+    static MINIMIZED: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Minimize other programs' top-level windows; `restore_windows` puts them back.
+fn uncover_desktop() -> usize {
+    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
+        let out = unsafe { &mut *(lp.0 as *mut Vec<isize>) };
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            if pid != std::process::id()
+                && IsWindowVisible(hwnd).as_bool()
+                && !IsIconic(hwnd).as_bool()
+                && GetWindow(hwnd, GW_OWNER).map(|o| o.is_invalid()).unwrap_or(true)
+                && style & WS_CAPTION.0 == WS_CAPTION.0
+                && ex & WS_EX_TOOLWINDOW.0 == 0
+            {
+                out.push(hwnd.0 as isize);
+            }
+        }
+        BOOL(1)
+    }
+    let mut found: Vec<isize> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut Vec<isize> as isize));
+        for &h in &found {
+            let _ = ShowWindow(HWND(h as *mut _), SW_MINIMIZE);
+        }
+    }
+    let n = found.len();
+    MINIMIZED.with(|m| m.borrow_mut().extend(found));
+    n
+}
+
+fn restore_windows() {
+    for h in MINIMIZED.with(|m| std::mem::take(&mut *m.borrow_mut())).into_iter().rev() {
+        let hwnd = HWND(h as *mut _);
+        unsafe {
+            if IsWindow(Some(hwnd)).as_bool() && IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+}
+
+/// A point in an empty grid cell next to `name`'s icon (a rubber band starts there).
+fn empty_point_near(sh: &Shell, name: &str) -> Option<(i32, i32)> {
+    let d = sh.desk.as_ref()?;
+    let (c, r) = d.cells[d.index_of(&key_of(name))?];
+    let near = [(c + 1, r), (c.wrapping_sub(1), r), (c, r + 1), (c, r.wrapping_sub(1)), (c + 1, r + 1), (c + 1, r.wrapping_sub(1))];
+    let free = near.into_iter().find(|&(x, y)| x < d.grid.cols && y < d.grid.rows && !d.cells.contains(&(x, y)))?;
+    let rect = d.grid.rect(free);
+    let dd = sh.desktop.as_ref()?;
+    Some((
+        dd.origin().left + ((rect.x + rect.w / 2.0) * dd.scale()) as i32,
+        dd.origin().top + ((rect.y + rect.h / 2.0) * dd.scale()) as i32,
+    ))
 }
 
 fn is_selected(sh: &Shell, name: &str) -> bool {
@@ -161,6 +237,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.goto(AFTER_DESK);
                 return;
             }
+            let n = uncover_desktop();
+            log::info(&format!("self-test: minimized {n} windows to reach the desktop"));
             remove_test_items();
             let dir = desktop_dir();
             let _ = std::fs::write(dir.join(A), "wexplorer self-test file A\r\n");
@@ -225,19 +303,22 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         4 if st.waited(500) => {
             let sel = selected_names(sh);
             st.check("desktop_background_click_clears", sel.is_empty(), format!("{sel:?}"));
-            // Rubber band from the empty top of the second column down to B's icon.
-            let d = sh.desk.as_ref().unwrap();
-            let r = d.grid.rect((1, 0));
-            let dd = sh.desktop.as_ref().unwrap();
-            let start = (dd.origin().left + ((r.x + r.w * 0.6) * dd.scale()) as i32, dd.origin().top + ((r.y + 4.0) * dd.scale()) as i32);
-            if let Some(end) = center(sh, B) {
-                play(drag(start, end));
+            // Rubber band from an empty cell next to B's icon over to it.
+            st.counter = DRAG_STATS.with(|s| s.borrow().drags);
+            match (empty_point_near(sh, B), center(sh, B)) {
+                (Some(start), Some(end)) => play(drag(start, end)),
+                _ => log::warn("self-test: no empty cell next to the test icon"),
             }
             st.next();
         }
         5 if st.waited(1600) => {
             let sel = selected_names(sh);
-            st.check("desktop_band_selects", sel.len() >= 2 && is_selected(sh, B), format!("{sel:?}"));
+            let drags = DRAG_STATS.with(|s| s.borrow().drags);
+            st.check(
+                "desktop_band_selects",
+                is_selected(sh, B) && drags == st.counter,
+                format!("{sel:?}; {} drags started", drags - st.counter),
+            );
             if let Some(p) = center(sh, A) {
                 click_at(p.0, p.1);
             }
@@ -488,7 +569,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         26 if st.waited(400) => {
-            let focus = sh.desk.as_ref().and_then(|d| d.focus.map(|i| d.items[i].name.clone()));
+            let focus = sh.desk.as_ref().and_then(|d| d.focus.map(|i| file_name(&d.items[i].key)));
             st.check("desktop_type_to_find", focus.as_deref() == Some(FOLDER), format!("{focus:?}"));
             key(VK_UP);
             st.next();
@@ -512,6 +593,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         29 if st.waited(1000) => {
             remove_test_items();
+            restore_windows();
             log::info("desktop test items removed");
             st.next();
         }

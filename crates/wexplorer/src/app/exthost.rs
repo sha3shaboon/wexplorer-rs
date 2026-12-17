@@ -83,6 +83,12 @@ impl ExtHost {
         }
     }
 
+    /// The host ended: let `ensure` start a new one.
+    pub fn forget(&mut self) {
+        self.child = None;
+        self.stdin = None;
+    }
+
     /// Start the host (if it is not running). Replies go to `notify`.
     pub fn ensure(&mut self, notify: HWND) -> bool {
         if self.alive() {
@@ -322,6 +328,9 @@ impl Shell {
             let pid = wp.0 as u32;
             log::warn(&format!("context-menu host {pid} ended"));
             if pid == self.ext.pid {
+                // Its output closed: it is gone even if the process has not
+                // quite finished exiting yet.
+                self.ext.forget();
                 // Do not wait for the timeout of a menu it will never send.
                 if self.ext_pending.is_some() {
                     self.finish_pending_menu(None);
