@@ -217,15 +217,16 @@ impl Shell {
         if text.is_empty() {
             return;
         }
+        let hwnd = r.hwnd;
         match launch::parse(&text, Origin::RunBox, elevate) {
             Some(req) => {
                 r.busy = true;
                 r.error = None;
-                launch::spawn(req, self.controller);
+                self.launch(req);
             }
             None => r.error = Some("Nothing to run.".into()),
         }
-        shell::invalidate(r.hwnd);
+        shell::invalidate(hwnd);
     }
 
     fn run_update_completion(&mut self) {

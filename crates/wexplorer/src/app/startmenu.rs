@@ -864,13 +864,13 @@ impl Shell {
                 Some(Row::Item(Found::Setting(s))) => {
                     self.hide_start();
                     if let Some(req) = launch::parse(SETTINGS_PAGES[s].uri, Origin::Start, elevate) {
-                        launch::spawn(req, self.controller);
+                        self.launch(req);
                     }
                 }
                 Some(Row::Item(Found::Run(q))) => {
                     self.hide_start();
                     if let Some(req) = launch::parse(&q, Origin::RunBox, elevate) {
-                        launch::spawn(req, self.controller);
+                        self.launch(req);
                     }
                 }
                 _ => {}
@@ -915,7 +915,7 @@ impl Shell {
             _ => launch::request(&app.launch_uri(), "", Origin::Start),
         };
         log::info(&format!("start: launching {:?} ({})", app.name, app.id));
-        launch::spawn(req, self.controller);
+        self.launch(req);
         self.start_state.record_launch(&app.id, unix_now());
         self.save_start_state();
     }

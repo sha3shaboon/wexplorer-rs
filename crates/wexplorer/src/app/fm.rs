@@ -473,8 +473,12 @@ impl FolderWindow {
         let sort = self.sort;
         let (vw, vh, row_w, mode) = (self.frame.items.w, self.frame.items.h, self.row_w(), self.mode);
         let t = self.tabs.current_mut();
-        let keep =
-            t.restore.take().unwrap_or_else(|| t.sel.remember(|i| t.shown.get(i).map(|&k| t.all[k].key.clone()).unwrap_or_default()));
+        // A selection to restore waits until the item it names has been listed.
+        let keep = match &t.restore {
+            Some(r) if t.loading => r.clone(),
+            Some(_) => t.restore.take().unwrap_or_default(),
+            None => t.sel.remember(|i| t.shown.get(i).map(|&k| t.all[k].key.clone()).unwrap_or_default()),
+        };
         let filter = Filter::new(&t.filter);
         let mut shown: Vec<usize> = (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && filter.matches(&t.all[i].name)).collect();
         shown.sort_unstable_by(|&a, &b| wex_core::files::entry::compare(&t.all[a], &t.all[b], sort));
@@ -676,6 +680,37 @@ const TEXT_PREVIEW: &[&str] = &[
 ];
 const IMAGE_PREVIEW: &[&str] = &["jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "ico", "heic", "heif", "avif", "jxl", "jfif"];
 
+/// The folder a launch request names, if any, and an item to select in it:
+/// `explorer.exe` with its arguments, a folder's path, or a shell folder.
+pub(super) fn folder_for(req: &launch::Request) -> Option<(String, Option<String>)> {
+    if req.elevate {
+        return None;
+    }
+    let file = req.file.trim().trim_matches('"');
+    let base = file.rsplit(['\\', '/']).next().unwrap_or(file).to_ascii_lowercase();
+    if base == "explorer.exe" || base == "explorer" {
+        let a = nav::explorer_args(&req.params);
+        let loc = match a.loc {
+            Some(l) => resolve(&l).filter(|l| is_folder_loc(l))?,
+            None => super::paths::user_profile().display().to_string(),
+        };
+        return Some((loc, a.select));
+    }
+    if !req.params.trim().is_empty() {
+        return None;
+    }
+    if file.starts_with("::") || file.to_ascii_lowercase().starts_with("shell:") {
+        return resolve(file).filter(|l| is_folder_loc(l)).map(|l| (l, None));
+    }
+    let p = std::path::Path::new(file);
+    (p.is_absolute() && p.is_dir()).then(|| (nav::tidy(file), None))
+}
+
+/// Places a folder window can show: folders, This PC and the Recycle Bin.
+fn is_folder_loc(loc: &str) -> bool {
+    loc == THIS_PC || loc == nav::RECYCLE_BIN || (!loc.starts_with("::") && std::path::Path::new(loc).is_dir())
+}
+
 /// Read a preview of `key` on a worker thread.
 fn spawn_preview(target: HWND, key: String, ext: String, w: u32, h: u32) {
     let target = target.0 as isize;
@@ -729,8 +764,27 @@ impl Shell {
         self.folders.iter().any(|f| f.hwnd == hwnd)
     }
 
+    /// Start what `req` names, unless it is a folder: those open here.
+    pub fn launch(&mut self, req: launch::Request) {
+        if self.cfg.files.open_folders && req.origin != Origin::SelfTest {
+            if let Some((loc, select)) = folder_for(&req) {
+                log::info(&format!("opening {:?} here (asked for {:?} {:?})", loc, req.file, req.params));
+                if self.open_folder_window_selecting(&loc, select).is_some() {
+                    self.on_launched(launch::Outcome { request: req, error: None, pid: None });
+                    return;
+                }
+            }
+        }
+        launch::spawn(req, self.controller);
+    }
+
     /// Open a folder window at `loc` (a path, `::{CLSID}` or `shell:` name).
     pub fn open_folder_window(&mut self, loc: &str) -> Option<HWND> {
+        self.open_folder_window_selecting(loc, None)
+    }
+
+    /// Open a folder window at `loc`, selecting `select` (a parsing name) once it is listed.
+    pub fn open_folder_window_selecting(&mut self, loc: &str, select: Option<String>) -> Option<HWND> {
         let loc = resolve(loc).unwrap_or_else(|| loc.to_owned());
         let mon = window::monitor_of_window(unsafe { GetForegroundWindow() }).or_else(window::primary_monitor)?;
         let scale = mon.dpi as f32 / 96.0;
@@ -817,6 +871,9 @@ impl Shell {
             fw.relayout();
         }
         self.fm_go(hwnd, &loc, None);
+        if let (Some(k), Some(fw)) = (select, self.fm(hwnd)) {
+            fw.tab_mut().restore = Some(Remembered::keys([k]));
+        }
         dragdrop::register(hwnd);
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -2451,7 +2508,6 @@ impl Shell {
 
     // ------------------------------------------------------------ self-test hooks
 
-    #[allow(dead_code)] // for the self-test
     /// Screen centre of item `i` of the active tab (its icon, or its name in details).
     pub fn fm_item_screen_point(&self, hwnd: HWND, i: usize) -> Option<(i32, i32)> {
         let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
@@ -2459,13 +2515,6 @@ impl Shell {
         let x = if fw.mode == ViewMode::Details { fw.frame.items.x + r.x + 40.0 } else { fw.frame.items.x + r.x + r.w / 2.0 };
         let y = fw.frame.items.y + r.y + if fw.mode == ViewMode::Details { r.h / 2.0 } else { r.h * 0.35 };
         Some(client_to_screen(hwnd, fw.scale(), Point::new(x, y)))
-    }
-
-    #[allow(dead_code)] // for the self-test
-    /// A screen point in the window (window DIPs).
-    pub fn fm_screen_point(&self, hwnd: HWND, p: Point) -> Option<(i32, i32)> {
-        let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
-        Some(client_to_screen(hwnd, fw.scale(), p))
     }
 }
 

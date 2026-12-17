@@ -93,7 +93,7 @@ pub fn spawn(req: Request, notify: HWND) {
     });
 }
 
-fn execute(req: Request) -> Outcome {
+pub fn execute(req: Request) -> Outcome {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     }

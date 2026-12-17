@@ -125,7 +125,7 @@ thread_local! {
 }
 
 /// Minimize other programs' top-level windows; `restore_windows` puts them back.
-fn uncover_desktop() {
+pub(super) fn uncover_desktop() {
     unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
         let out = unsafe { &mut *(lp.0 as *mut Vec<isize>) };
         unsafe {
@@ -136,7 +136,9 @@ fn uncover_desktop() {
             if pid != std::process::id()
                 && IsWindowVisible(hwnd).as_bool()
                 && !IsIconic(hwnd).as_bool()
-                && GetWindow(hwnd, GW_OWNER).map(|o| o.is_invalid()).unwrap_or(true)
+                // Owned windows too (a dialog of a hidden window), unless
+                // minimizing their visible owner takes them along.
+                && GetWindow(hwnd, GW_OWNER).map(|o| o.is_invalid() || !IsWindowVisible(o).as_bool()).unwrap_or(true)
                 && style & WS_CAPTION.0 == WS_CAPTION.0
                 && ex & WS_EX_TOOLWINDOW.0 == 0
             {
@@ -157,7 +159,7 @@ fn uncover_desktop() {
     MINIMIZED.with(|m| m.borrow_mut().extend(found));
 }
 
-fn restore_windows() {
+pub(super) fn restore_windows() {
     for h in MINIMIZED.with(|m| std::mem::take(&mut *m.borrow_mut())).into_iter().rev() {
         let hwnd = HWND(h as *mut _);
         unsafe {
@@ -194,7 +196,7 @@ fn has_host_items(items: &[MenuItem]) -> bool {
     items.iter().any(|m| m.id().is_some_and(|id| id >= EXT_BASE) || m.children().is_some_and(has_host_items))
 }
 
-fn menu_labels(items: &[MenuItem]) -> String {
+pub(super) fn menu_labels(items: &[MenuItem]) -> String {
     items.iter().map(|m| strip_mnemonic(&m.display_label()).0).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(", ")
 }
 

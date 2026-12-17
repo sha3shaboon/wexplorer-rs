@@ -19,12 +19,14 @@ mod folder;
 mod indicators;
 mod launch;
 mod log;
+mod openfolder;
 mod paths;
 mod popup;
 mod reg;
 mod runbox;
 mod selftest;
 mod selftest_desk;
+mod selftest_files;
 mod shell;
 mod shellitem;
 mod shellreg;
@@ -55,6 +57,14 @@ pub fn main() -> u32 {
     }
     if let Some((kind, dir)) = &opts.test_client {
         return testclient::run(kind, dir);
+    }
+    if let Some(on) = opts.register_folders {
+        log::init(&paths::log_file(), "register");
+        return openfolder::register_folders(on);
+    }
+    if let Some(path) = &opts.open {
+        log::init(&paths::log_file(), "open");
+        return openfolder::forward_open(path);
     }
     if opts.exthost {
         return exthost::host_main();

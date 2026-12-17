@@ -245,6 +245,55 @@ pub fn title(loc: &str) -> String {
     crumbs(loc).last().map(|c| c.label.clone()).unwrap_or_else(|| loc.to_owned())
 }
 
+/// What `explorer.exe` was asked to show: its arguments are comma- or
+/// space-separated switches (`/e`, `/n`, `/root,X`, `/select,X`) and a place.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExplorerArgs {
+    /// The folder to open (None: the default, Home).
+    pub loc: Option<String>,
+    /// An item to select in it.
+    pub select: Option<String>,
+}
+
+pub fn explorer_args(params: &str) -> ExplorerArgs {
+    // Split on commas and spaces outside quotes.
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in params.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ',' | ' ' | '\t' if !quoted => {
+                if !cur.is_empty() {
+                    parts.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        parts.push(cur);
+    }
+    let mut out = ExplorerArgs::default();
+    let mut it = parts.into_iter();
+    while let Some(p) = it.next() {
+        match p.to_ascii_lowercase().as_str() {
+            "/e" | "/n" | "/separate" | "-e" | "-n" => {}
+            "/root" => out.loc = it.next(),
+            "/select" => {
+                if let Some(x) = it.next() {
+                    out.loc = parent(&tidy(&x));
+                    out.select = Some(tidy(&x));
+                }
+            }
+            _ if p.starts_with('/') && !p.starts_with("//") => {}
+            _ => out.loc = Some(p),
+        }
+    }
+    out.loc = out.loc.map(|l| if l.starts_with("::") || l.to_ascii_lowercase().starts_with("shell:") { l } else { tidy(&l) });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +375,18 @@ mod tests {
         assert_eq!(parse_address("https://example.com/x", here), Address::Url("https://example.com/x".into()));
         assert_eq!(tidy(r"c:\a\\b\"), r"C:\a\b");
         assert_eq!(tidy(r"C:\"), r"C:\");
+    }
+
+    #[test]
+    fn explorer_command_lines() {
+        assert_eq!(explorer_args(""), ExplorerArgs::default());
+        assert_eq!(explorer_args(r"C:\Users").loc.as_deref(), Some(r"C:\Users"));
+        assert_eq!(explorer_args(r"/e,C:\Windows").loc.as_deref(), Some(r"C:\Windows"));
+        assert_eq!(explorer_args(r#"/n,/e,"C:\Program Files""#).loc.as_deref(), Some(r"C:\Program Files"));
+        assert_eq!(explorer_args("shell:Downloads").loc.as_deref(), Some("shell:Downloads"));
+        assert_eq!(explorer_args("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}").loc.as_deref(), Some(THIS_PC));
+        let s = explorer_args(r#"/select,"C:\Users\me\a b.txt""#);
+        assert_eq!(s.loc.as_deref(), Some(r"C:\Users\me"));
+        assert_eq!(s.select.as_deref(), Some(r"C:\Users\me\a b.txt"));
     }
 }

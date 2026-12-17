@@ -429,8 +429,10 @@ const CLEANUP: u32 = 33;
 const START_MENU: u32 = 100;
 const POWER_MENU: u32 = 113;
 pub(super) const DESK: u32 = 200;
+/// The file manager steps (after the desktop's).
+pub(super) const FILES: u32 = 300;
 /// The step after the desktop steps.
-pub(super) const AFTER_DESK: u32 = 35;
+pub(super) const AFTER_DESK: u32 = FILES;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -992,6 +994,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= FILES => super::selftest_files::step(sh, st),
         n if n >= DESK => super::selftest_desk::step(sh, st),
         _ => {}
     }

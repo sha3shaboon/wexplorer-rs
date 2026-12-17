@@ -85,3 +85,4 @@ sort = "name"                # "name", "modified", "type", "size", "created"
 sort_descending = false
 columns = ""                 # e.g. "name:280,modified:170,type:150,size:100"; empty = default
 preview = false              # show the preview pane
+open_folders = true          # Win+E, desktop folders and explorer.exe PATH open wexplorer's own windows

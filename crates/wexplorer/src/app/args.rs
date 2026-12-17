@@ -13,6 +13,10 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
                             stand-in app the self-test uses
   wexplorer --exthost       context-menu host the shell starts (other apps'
                             menu entries run there, not in the shell)
+  wexplorer --open PATH     open PATH in a folder window of the running shell
+  wexplorer --register-folders
+                            make opening folders (from any app) use wexplorer,
+                            for the current user; --unregister-folders undoes it
   wexplorer --version";
 
 #[derive(Debug, Clone, Default)]
@@ -27,13 +31,23 @@ pub struct Options {
     pub test_client: Option<(String, PathBuf)>,
     /// Run as the shell's context-menu extension host (talks over stdin/stdout).
     pub exthost: bool,
+    /// Hand a location to the running shell's file manager.
+    pub open: Option<String>,
+    /// Take over (true) or give back (false) "open" on folders.
+    pub register_folders: Option<bool>,
     pub help: bool,
 }
 
 impl Options {
     /// The default invocation runs the supervisor, which runs `--shell`.
     pub fn supervise(&self) -> bool {
-        !self.shell && !self.dev && !self.exthost && self.selftest.is_none() && self.test_client.is_none()
+        !self.shell
+            && !self.dev
+            && !self.exthost
+            && self.selftest.is_none()
+            && self.test_client.is_none()
+            && self.open.is_none()
+            && self.register_folders.is_none()
     }
 
     pub fn role(&self) -> &'static str {
@@ -72,6 +86,9 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 o.test_client = Some((kind, PathBuf::from(dir)));
             }
             "--exthost" => o.exthost = true,
+            "--open" => o.open = Some(it.next().ok_or("--open needs a location")?),
+            "--register-folders" => o.register_folders = Some(true),
+            "--unregister-folders" => o.register_folders = Some(false),
             "--help" | "-h" | "/?" => o.help = true,
             "--version" | "-V" => return Err(format!("wexplorer {}", env!("CARGO_PKG_VERSION"))),
             other => return Err(format!("unknown argument {other:?}\n\n{USAGE}")),

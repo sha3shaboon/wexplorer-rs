@@ -278,11 +278,21 @@ pub struct FilesConfig {
     pub columns: String,
     /// Show the preview pane.
     pub preview: bool,
+    /// Open folders (Win+E, desktop icons, `explorer.exe PATH`) in wexplorer's
+    /// own windows rather than starting explorer.exe.
+    pub open_folders: bool,
 }
 
 impl Default for FilesConfig {
     fn default() -> Self {
-        Self { view: "details".into(), sort: "name".into(), sort_descending: false, columns: String::new(), preview: false }
+        Self {
+            view: "details".into(),
+            sort: "name".into(),
+            sort_descending: false,
+            columns: String::new(),
+            preview: false,
+            open_folders: true,
+        }
     }
 }
 

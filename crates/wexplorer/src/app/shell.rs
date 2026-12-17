@@ -333,7 +333,7 @@ pub fn run(opts: Options) -> u32 {
     }
 
     let mode = if opts.dev || shellreg::another_shell_running() { Mode::Dev } else { Mode::Shell };
-    log::info(&format!("mode: {mode:?}"));
+    log::info(&format!("mode: {mode:?}; folder handler registered: {}", super::openfolder::registered()));
 
     let controller = match window::create_window(&CreateSpec {
         class: CLASS_CONTROLLER,
@@ -618,6 +618,10 @@ impl Shell {
 
     fn controller_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
+            WM_COPYDATA if lp.0 != 0 => {
+                let cds = unsafe { &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT) };
+                Some(LRESULT(self.open_copydata(cds) as isize))
+            }
             WM_WEX_LATE_INIT => {
                 self.late_init();
                 Some(LRESULT(0))
@@ -956,10 +960,10 @@ impl Shell {
     }
 
     pub fn launch_simple(&mut self, file: &str, params: &str, origin: Origin) {
-        launch::spawn(launch::request(file, params, origin), self.controller);
+        self.launch(launch::request(file, params, origin));
     }
 
-    fn on_launched(&mut self, outcome: Outcome) {
+    pub(super) fn on_launched(&mut self, outcome: Outcome) {
         if let Some(st) = &mut self.selftest {
             if outcome.request.origin == Origin::SelfTest {
                 st.launched(&outcome);

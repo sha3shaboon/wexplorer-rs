@@ -370,11 +370,6 @@ impl IconWorker {
         q.jobs = jobs.into();
         cv.notify_all();
     }
-
-    #[allow(dead_code)] // for the self-test
-    pub fn pending(&self) -> usize {
-        self.shared.0.lock().map(|q| q.jobs.len()).unwrap_or(0)
-    }
 }
 
 impl Drop for IconWorker {

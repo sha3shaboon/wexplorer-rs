@@ -566,7 +566,7 @@ impl Shell {
             X_TERMINAL_ADMIN => {
                 let mut req = super::launch::request(&super::launch::terminal(), "", Origin::Menu);
                 req.elevate = true;
-                super::launch::spawn(req, self.controller);
+                self.launch(req);
             }
             X_SEARCH => self.show_start(true),
             REBOOT => self.power(Power::Restart),
