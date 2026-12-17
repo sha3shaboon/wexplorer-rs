@@ -4,6 +4,7 @@ mod appbarhost;
 mod apps;
 mod args;
 mod bubble;
+mod catalog;
 mod desktop;
 mod envrefresh;
 mod flyout;
@@ -17,6 +18,7 @@ mod runbox;
 mod selftest;
 mod shell;
 mod shellreg;
+mod startmenu;
 mod startup;
 mod supervisor;
 mod sysactions;
@@ -25,6 +27,7 @@ mod testclient;
 mod tracker;
 mod trayhost;
 mod watch;
+mod winkey;
 
 pub use args::Options;
 

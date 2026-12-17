@@ -5,6 +5,7 @@
 //! system state into these models and render the layouts they produce.
 
 pub mod appbar;
+pub mod catalog;
 pub mod clock;
 pub mod cmdline;
 pub mod color;
@@ -13,6 +14,8 @@ pub mod envblock;
 pub mod geom;
 pub mod history;
 pub mod menu;
+pub mod search;
+pub mod start;
 pub mod startup;
 pub mod taskbar;
 pub mod textedit;

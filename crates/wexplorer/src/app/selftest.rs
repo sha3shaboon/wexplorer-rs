@@ -15,7 +15,8 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_READ};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN,
-    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY, VK_ESCAPE,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY, VK_ESCAPE, VK_LWIN,
+    VK_RETURN, VK_X,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, IsWindowVisible, KillTimer, PostMessageW, SendMessageTimeoutW, SetCursorPos, HWND_BROADCAST, SMTO_ABORTIFHUNG,
@@ -29,8 +30,9 @@ use wex_win::icons::window_exe;
 use wex_win::window;
 
 use super::launch::{self, Origin, Outcome};
-use super::popup::Purpose;
+use super::popup::{ids, Purpose};
 use super::shell::{Mode, Shell, TIMER_SELFTEST};
+use super::startmenu::{Found, Row, Target, View};
 use super::testclient::{TRAY_TIP, TRAY_TIP_SELECTED};
 use super::trayhost::hwnd_from_u32;
 use super::{log, reg, startup, sysactions, tracker};
@@ -58,6 +60,12 @@ pub struct SelfTest {
     clients: Vec<std::process::Child>,
     /// The stand-in app window under test (tray icon owner or appbar).
     client_hwnd: u32,
+    /// Start's saved state before the test, put back at the end.
+    saved_start_state: Option<String>,
+    /// Catalog id of the app the Start steps work with.
+    start_app: Option<String>,
+    start_app_pinned: bool,
+    notepads_before: usize,
 }
 
 fn cpu_time_100ns() -> u64 {
@@ -109,6 +117,10 @@ impl SelfTest {
             list_target: None,
             clients: Vec::new(),
             client_hwnd: 0,
+            saved_start_state: None,
+            start_app: None,
+            start_app_pinned: false,
+            notepads_before: 0,
         }
     }
 
@@ -184,11 +196,31 @@ impl SelfTest {
         sh.tray.model.icons().iter().position(|i| i.tip == TRAY_TIP || i.tip == TRAY_TIP_SELECTED)
     }
 
-    fn click_launcher(sh: &Shell) {
-        let Some(l) = sh.taskbar.last_layout.as_ref() else { return };
+    fn launcher_center(sh: &Shell) -> Option<(i32, i32)> {
+        let l = sh.taskbar.last_layout.as_ref()?;
         let s = sh.taskbar.scale();
         let (cx, cy) = (l.launcher.x + l.launcher.w / 2.0, l.launcher.y + l.launcher.h / 2.0);
-        click_at(sh.taskbar.rect.left + (cx * s) as i32, sh.taskbar.rect.top + (cy * s) as i32);
+        Some((sh.taskbar.rect.left + (cx * s) as i32, sh.taskbar.rect.top + (cy * s) as i32))
+    }
+
+    fn click_launcher(sh: &Shell) {
+        if let Some((x, y)) = Self::launcher_center(sh) {
+            click_at(x, y);
+        }
+    }
+
+    fn right_click_launcher(sh: &Shell) {
+        if let Some((x, y)) = Self::launcher_center(sh) {
+            right_click_at(x, y);
+        }
+    }
+
+    fn start_hwnd_visible(sh: &Shell) -> bool {
+        sh.start_visible() && sh.start.as_ref().is_some_and(|s| unsafe { IsWindowVisible(s.hwnd).as_bool() })
+    }
+
+    fn start_is_foreground(sh: &Shell) -> bool {
+        sh.start.as_ref().is_some_and(|s| unsafe { GetForegroundWindow() } == s.hwnd)
     }
 
     fn write_report(&self, sh: &Shell, idle_cpu_pct: f64) -> bool {
@@ -233,14 +265,22 @@ fn click_at(x: i32, y: i32) {
     send(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
 }
 
-fn key(vk: VIRTUAL_KEY) {
-    let k = |up: bool| INPUT {
+fn key_event(vk: VIRTUAL_KEY, up: bool) -> INPUT {
+    INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
         },
-    };
-    send(&[k(false), k(true)]);
+    }
+}
+
+fn key(vk: VIRTUAL_KEY) {
+    send(&[key_event(vk, false), key_event(vk, true)]);
+}
+
+/// A key pressed while the Win key is held (Win+X).
+fn win_chord(vk: VIRTUAL_KEY) {
+    send(&[key_event(VK_LWIN, false), key_event(vk, false), key_event(vk, true), key_event(VK_LWIN, true)]);
 }
 
 fn type_text(text: &str) {
@@ -377,6 +417,8 @@ const APPBAR: u32 = 25;
 const STARTUP: u32 = 28;
 const ENV: u32 = 30;
 const CLEANUP: u32 = 33;
+const START_MENU: u32 = 100;
+const POWER_MENU: u32 = 113;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -387,6 +429,7 @@ pub fn tick(sh: &mut Shell) {
 fn run_step(sh: &mut Shell, st: &mut SelfTest) {
     match st.step {
         START if st.waited(1500) => {
+            st.saved_start_state = Some(sh.start_state.to_text());
             st.shot(sh, "01-startup");
             let tb = &sh.taskbar;
             let visible = unsafe { IsWindowVisible(tb.hwnd).as_bool() };
@@ -514,13 +557,169 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             let ok = st.list_target.is_some_and(|t| t == fg);
             st.check("window_list_activates", ok, format!("foreground {fg:#x}, expected {:?}", st.list_target));
             st.check("menu_closed_after_choice", !sh.menu_is_open(), "");
-            SelfTest::click_launcher(sh);
+            st.goto(START_MENU);
+        }
+        START_MENU => {
+            // The app catalog is filled in the background after the first frame.
+            let ready = sh.catalog.scanned && sh.catalog.icons_done;
+            if ready || st.waited(60_000) {
+                let c = &sh.catalog;
+                st.check("catalog_loaded", c.apps.len() >= 10, format!("{} apps, scan {:.0} ms", c.apps.len(), c.scan_ms));
+                st.check(
+                    "catalog_icons",
+                    c.icons.len() >= 10,
+                    format!("{} icons at {} px, extraction {:.0} ms", c.icons.len(), c.icon_px, c.icons_ms),
+                );
+                SelfTest::click_launcher(sh);
+                st.next();
+            }
+        }
+        101 if st.waited(700) => {
+            let open = SelfTest::start_hwnd_visible(sh);
+            let ms = sh.start.as_ref().map(|s| s.last_open_ms).unwrap_or(-1.0);
+            st.check("launcher_click_opens_start", open, format!("opened in {ms:.1} ms"));
+            st.check("start_takes_focus", SelfTest::start_is_foreground(sh), "");
+            st.check("start_opens_fast", open && ms < 100.0, format!("{ms:.1} ms (show + first paint)"));
+            let pins = sh.start.as_ref().map(|s| s.pins.len()).unwrap_or(0);
+            st.check("start_default_pins", pins >= 3, format!("{pins} pins"));
+            st.shot(sh, "05a-start");
+            type_text("notepad");
+            st.next();
+        }
+        102 if st.waited(700) => {
+            let (view, best, ms) = match &sh.start {
+                Some(s) => (Some(s.view), s.rows.get(1).cloned(), s.last_search_ms),
+                None => (None, None, -1.0),
+            };
+            let best_app = match best {
+                Some(Row::Item(Found::App(i))) => sh.catalog.apps.get(i).cloned(),
+                _ => None,
+            };
+            let name = best_app.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+            st.check(
+                "start_search_best_match",
+                view == Some(View::Search) && name.to_lowercase().contains("notepad"),
+                format!("best match {name:?} in {ms:.2} ms"),
+            );
+            st.check("start_search_fast", (0.0..20.0).contains(&ms), format!("{ms:.2} ms"));
+            st.shot(sh, "05b-start-search");
+            st.start_app = best_app.map(|a| a.id);
+            st.start_app_pinned = st.start_app.as_ref().is_some_and(|id| sh.start_state.is_pinned(id, &sh.catalog.apps));
+            match sh.start_target_rect(Target::Row(1)) {
+                Some(r) => {
+                    let (x, y) = center(r);
+                    right_click_at(x, y);
+                }
+                None => log::warn("no search result to right-click"),
+            }
+            st.next();
+        }
+        103 if st.waited(700) => {
+            let purpose = sh.menu.as_ref().map(|m| m.purpose.clone());
+            let ok = matches!(&purpose, Some(Purpose::StartApp(id)) if Some(id) == st.start_app.as_ref());
+            st.check("start_context_menu", ok, format!("{purpose:?}"));
+            st.shot(sh, "05c-start-context-menu");
+            // Open, Run as administrator, Open file location, separator, then Pin or Unpin.
+            match sh.menu_item_screen_center(4) {
+                Some((x, y)) if ok => click_at(x, y),
+                _ => key(VK_ESCAPE),
+            }
+            st.next();
+        }
+        104 if st.waited(700) => {
+            let id = st.start_app.clone().unwrap_or_default();
+            let pinned = sh.start_state.is_pinned(&id, &sh.catalog.apps);
+            let saved = std::fs::read_to_string(super::startmenu::state_file()).unwrap_or_default();
+            let saved_pinned = super::startmenu::load_state().is_pinned(&id, &sh.catalog.apps);
+            st.check(
+                "start_pin_toggles",
+                pinned != st.start_app_pinned && saved_pinned == pinned,
+                format!("{id}: pinned {} -> {pinned}; saved file has {} lines", st.start_app_pinned, saved.lines().count()),
+            );
+            st.check("start_stays_open_after_menu", SelfTest::start_hwnd_visible(sh) && SelfTest::start_is_foreground(sh), "");
+            // Put the pin back as it was.
+            sh.start_app_command(&id, if pinned { ids::START_UNPIN } else { ids::START_PIN });
+            st.notepads_before = SelfTest::find_notepads(sh).len();
+            key(VK_RETURN);
+            st.next();
+        }
+        105 => {
+            let now = SelfTest::find_notepads(sh);
+            let launched = now.len() > st.notepads_before;
+            if (launched && st.waited(1000)) || st.waited(15_000) {
+                st.check("start_enter_launches", launched, format!("{} notepads, {} before", now.len(), st.notepads_before));
+                st.check("start_closes_on_launch", !sh.start_visible(), "");
+                let id = st.start_app.clone().unwrap_or_default();
+                let used = sh.start_state.usage.get(&id).map(|u| u.count).unwrap_or(0);
+                st.check("start_records_launch", used > 0, format!("{id} used {used} times"));
+                // Cleanup closes these too.
+                for w in now {
+                    if !st.notepads.contains(&w) {
+                        st.notepads.push(w);
+                    }
+                }
+                SelfTest::click_launcher(sh);
+                st.next();
+            }
+        }
+        106 if st.waited(700) => {
+            match sh.start_target_rect(Target::HeaderButton) {
+                Some(r) => {
+                    let (x, y) = center(r);
+                    click_at(x, y);
+                }
+                None => log::warn("Start is not open"),
+            }
+            st.next();
+        }
+        107 if st.waited(600) => {
+            let (view, rows) = sh.start.as_ref().map(|s| (Some(s.view), s.rows.len())).unwrap_or((None, 0));
+            let apps = sh.catalog.apps.len();
+            st.check("start_all_apps", view == Some(View::AllApps) && rows > apps, format!("{rows} rows for {apps} apps"));
+            st.shot(sh, "05d-start-all-apps");
+            key(VK_ESCAPE);
+            st.next();
+        }
+        108 if st.waited(400) => {
+            let view = sh.start.as_ref().map(|s| s.view);
+            st.check("start_escape_goes_back", view == Some(View::Home) && sh.start_visible(), format!("{view:?}"));
+            key(VK_ESCAPE);
+            st.next();
+        }
+        109 if st.waited(500) => {
+            st.check("start_escape_closes", !SelfTest::start_hwnd_visible(sh), "");
+            if sh.mode == Mode::Shell {
+                key(VK_LWIN);
+                st.next();
+            } else {
+                st.goto(POWER_MENU);
+            }
+        }
+        110 if st.waited(800) => {
+            st.check("win_key_opens_start", SelfTest::start_hwnd_visible(sh), "");
+            key(VK_LWIN);
+            st.next();
+        }
+        111 if st.waited(800) => {
+            st.check("win_key_closes_start", !SelfTest::start_hwnd_visible(sh), "");
+            win_chord(VK_X);
+            st.next();
+        }
+        112 if st.waited(800) => {
+            let purpose = sh.menu.as_ref().map(|m| m.purpose.clone());
+            st.check("win_x_opens_power_menu", purpose == Some(Purpose::Launcher), format!("{purpose:?}"));
+            st.check("win_x_leaves_start_closed", !sh.start_visible(), "");
+            key(VK_ESCAPE);
+            st.next();
+        }
+        POWER_MENU if st.waited(500) => {
+            SelfTest::right_click_launcher(sh);
             st.goto(LAUNCHER);
         }
         LAUNCHER if st.waited(600) => {
-            let open = sh.menu.as_ref().is_some_and(|m| unsafe { IsWindowVisible(m.hwnd).as_bool() });
-            st.check("launcher_click_opens_menu", open, "");
-            st.shot(sh, "05-launcher-menu");
+            let open = sh.menu.as_ref().is_some_and(|m| m.purpose == Purpose::Launcher && unsafe { IsWindowVisible(m.hwnd).as_bool() });
+            st.check("launcher_right_click_opens_power_menu", open, "");
+            st.shot(sh, "05e-power-menu");
             key(VK_ESCAPE);
             st.next();
         }
@@ -730,8 +929,19 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             }
         }
         CLEANUP => {
+            sh.hide_start();
+            // Every notepad still open now (some may have been started after the last look).
+            for id in SelfTest::find_notepads(sh) {
+                if !st.notepads.contains(&id) {
+                    st.notepads.push(id);
+                }
+            }
             for &id in &st.notepads {
                 sysactions::close(tracker::hwnd_of(id));
+            }
+            if let Some(text) = st.saved_start_state.take() {
+                sh.start_state = wex_core::start::StartState::parse(&text);
+                sh.save_start_state();
             }
             set_user_env(None);
             remove_startup_entries();

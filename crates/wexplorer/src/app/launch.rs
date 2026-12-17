@@ -21,6 +21,7 @@ pub enum Origin {
     RunBox,
     Pinned,
     Menu,
+    Start,
     SelfTest,
 }
 
@@ -54,6 +55,17 @@ pub fn parse(command: &str, origin: Origin, elevate: bool) -> Option<Request> {
     let candidates = candidate_splits(&expanded);
     let (file, params) = candidates.iter().find(|(f, _)| exists(f)).or(candidates.last()).cloned()?;
     Some(Request { display: command.trim().to_owned(), file, params, elevate, origin })
+}
+
+/// Windows Terminal when installed, otherwise the console host.
+pub fn terminal() -> String {
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    let wt = format!("{local}\\Microsoft\\WindowsApps\\wt.exe");
+    if !local.is_empty() && exists(&wt) {
+        "wt.exe".into()
+    } else {
+        "cmd.exe".into()
+    }
 }
 
 pub fn request(file: &str, params: &str, origin: Origin) -> Request {

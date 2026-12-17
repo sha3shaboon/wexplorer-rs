@@ -26,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wex_core::appbar::AppBarHost;
 use wex_core::config::{Config, DEFAULT_CONFIG_TOML};
 use wex_core::history::History;
+use wex_core::start::StartState;
 use wex_core::taskbar::{TaskbarModel, WindowId, WindowInfo};
 use wex_core::watchdog::{EXIT_CLEAN, EXIT_FALLBACK, EXIT_RESTART};
 use wex_win::gfx::{error_is_device_lost, Gfx};
@@ -33,6 +34,7 @@ use wex_win::window::{self, register_class, ClassSpec, CreateSpec};
 
 use super::apps::{self, AppInfo, AppNames};
 use super::bubble::Bubble;
+use super::catalog::{Catalog, CatalogMsg, WM_WEX_CATALOG};
 use super::desktop::Desktop;
 use super::flyout::Flyout;
 use super::indicators::{Indicators, WM_WEX_AUDIO, WM_WEX_NETWORK};
@@ -41,10 +43,12 @@ use super::popup::Popup;
 use super::runbox::RunBox;
 use super::selftest::SelfTest;
 use super::shellreg::{self, Hotkey};
+use super::startmenu::{self, StartMenu};
 use super::taskbar::Taskbar;
 use super::tracker::{self, Hooks, WM_WEX_WINEVENT};
 use super::trayhost::{self, TrayHost, WM_WEX_TRAYDATA};
 use super::watch::{self, Watcher, WM_WEX_CONFIG};
+use super::winkey::{self, WinKey, WM_WEX_WINKEY};
 use super::{envrefresh, log, paths, startup, supervisor, sysactions, Options};
 
 pub const WM_WEX_APPBAR: u32 = WM_APP + 10;
@@ -56,6 +60,9 @@ pub const TIMER_SELFTEST: usize = 2;
 pub const TIMER_CLOCK: usize = 3;
 pub const TIMER_CARET: usize = 4;
 pub const TIMER_BALLOON: usize = 5;
+
+const TOGGLE_WINKEY: u8 = 1;
+const TOGGLE_TASKLIST: u8 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -74,6 +81,7 @@ pub enum Kind {
     Run,
     Bubble,
     Flyout,
+    Start,
 }
 
 #[derive(Debug, Default)]
@@ -114,6 +122,16 @@ pub struct Shell {
     pub menu: Option<Popup>,
     pub run: Option<RunBox>,
     pub history: History,
+    /// Installed apps (Start Menu shortcuts and packaged apps).
+    pub catalog: Catalog,
+    pub start: Option<StartMenu>,
+    /// Start's pins and launch counts.
+    pub start_state: StartState,
+    /// When Start was last toggled, and by which source (Win key, Ctrl+Esc).
+    last_toggle: Option<(Instant, u8)>,
+    /// The window that took the focus from the open menu, if any.
+    pub menu_deactivated_to: Option<HWND>,
+    winkey: Option<WinKey>,
     /// Windows minimized by "show desktop", restored by pressing it again.
     pub desktop_shown: Vec<WindowId>,
     pub selftest: Option<SelfTest>,
@@ -183,6 +201,7 @@ wndproc!(menu_proc, Kind::Menu);
 wndproc!(run_proc, Kind::Run);
 wndproc!(bubble_proc, Kind::Bubble);
 wndproc!(flyout_proc, Kind::Flyout);
+wndproc!(start_proc, Kind::Start);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -201,9 +220,10 @@ pub const CLASS_RUN: &str = "WexRun";
 pub const CLASS_BUBBLE: &str = "WexBubble";
 pub const CLASS_FLYOUT: &str = "WexFlyout";
 pub const CLASS_TRAY_NOTIFY: &str = "TrayNotifyWnd";
+pub const CLASS_START: &str = "WexStart";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 9] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 10] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -213,6 +233,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_BUBBLE, Some(bubble_proc), WNDCLASS_STYLES(0)),
         (CLASS_FLYOUT, Some(flyout_proc), CS_DROPSHADOW),
         (CLASS_TRAY_NOTIFY, Some(tray_notify_proc), WNDCLASS_STYLES(0)),
+        (CLASS_START, Some(start_proc), CS_DBLCLKS),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -346,6 +367,12 @@ pub fn run(opts: Options) -> u32 {
         menu: None,
         run: None,
         history,
+        catalog: Catalog::default(),
+        start: None,
+        start_state: startmenu::load_state(),
+        last_toggle: None,
+        menu_deactivated_to: None,
+        winkey: None,
         desktop_shown: Vec::new(),
         selftest,
         started,
@@ -479,6 +506,7 @@ impl Shell {
             Kind::Run => self.run_message(hwnd, msg, wp, lp),
             Kind::Bubble => self.bubble_message(hwnd, msg, wp, lp),
             Kind::Flyout => self.flyout_message(hwnd, msg, wp, lp),
+            Kind::Start => self.start_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -518,6 +546,14 @@ impl Shell {
         self.taskbar.invalidate();
         if self.tray_enabled() {
             self.broadcast_taskbar_created();
+        }
+        // Start: find the apps in the background and have the window ready.
+        let scale = window::primary_monitor().map(|m| m.dpi as f32 / 96.0).unwrap_or(1.0);
+        self.catalog.icon_px = (32.0 * scale).round() as u32;
+        self.catalog.refresh(self.controller, 0);
+        self.create_start();
+        if self.mode == Mode::Shell && self.cfg.shell.hotkeys && self.cfg.start.win_key {
+            self.winkey = winkey::install(self.controller);
         }
         if self.mode == Mode::Shell && self.cfg.shell.run_startup_apps && self.selftest.is_none() && startup::first_run_this_session() {
             startup::spawn(None);
@@ -564,14 +600,29 @@ impl Shell {
                     Some(Hotkey::Run) => self.open_run(None, None),
                     Some(Hotkey::Explorer) => self.launch_simple("explorer.exe", "", Origin::Menu),
                     Some(Hotkey::ShowDesktop) => self.toggle_show_desktop(),
-                    Some(Hotkey::Launcher) => self.open_launcher_menu(),
+                    Some(Hotkey::Search) => self.show_start(true),
+                    Some(Hotkey::PowerMenu) => self.open_launcher_menu(),
                     None => {}
                 }
                 Some(LRESULT(0))
             }
-            // Ctrl+Esc goes to the task manager window, which is us.
+            // Ctrl+Esc (and on some systems the Win key) goes to the task manager window, which is us.
             WM_SYSCOMMAND if (wp.0 as u32 & 0xFFF0) == SC_TASKLIST => {
-                self.open_launcher_menu();
+                self.toggle_start_from(TOGGLE_TASKLIST);
+                Some(LRESULT(0))
+            }
+            WM_WEX_WINKEY => {
+                self.toggle_start_from(TOGGLE_WINKEY);
+                Some(LRESULT(0))
+            }
+            WM_WEX_CATALOG => {
+                let msg = unsafe { Box::from_raw(lp.0 as *mut CatalogMsg) };
+                let changed_apps = matches!(*msg, CatalogMsg::Apps { .. });
+                let rev = self.catalog.revision;
+                self.catalog.apply(*msg);
+                if !changed_apps || rev != self.catalog.revision {
+                    self.start_catalog_changed();
+                }
                 Some(LRESULT(0))
             }
             WM_WEX_LAUNCHED => {
@@ -718,6 +769,14 @@ impl Shell {
     }
 
     pub fn on_foreground(&mut self, hwnd: HWND) {
+        // Start closes when another app comes to the front. It normally sees
+        // its own deactivation; this covers a Start that never got the focus.
+        if let Some(st) = &self.start {
+            let ours = hwnd == st.hwnd || self.menu.as_ref().is_some_and(|m| m.hwnd == hwnd);
+            if st.visible && !ours && !hwnd.is_invalid() && unsafe { GetForegroundWindow() } != st.hwnd {
+                self.hide_start();
+            }
+        }
         let id = tracker::id_of(hwnd);
         let target = if self.model.get(id).is_some() { id } else { tracker::id_of(tracker::button_owner(hwnd)) };
         if self.model.set_active(Some(target).filter(|t| self.model.get(*t).is_some())) {
@@ -820,6 +879,9 @@ impl Shell {
             self.broadcast_taskbar_created();
         }
         self.taskbar.apply_config(&self.gfx, &self.cfg);
+        if self.start.is_some() {
+            self.recreate_start();
+        }
         self.position_taskbar();
         if let Some(d) = &mut self.desktop {
             d.reload_wallpaper(&self.cfg);
@@ -887,6 +949,19 @@ impl Shell {
 
     pub fn request_restart(&mut self) {
         self.quit(EXIT_RESTART);
+    }
+
+    /// Toggle Start for the Win key or Ctrl+Esc. Both can arrive for one
+    /// key press (the hook and the system's SC_TASKLIST): the second is ignored.
+    fn toggle_start_from(&mut self, source: u8) {
+        if let Some((t, s)) = self.last_toggle {
+            if s != source && t.elapsed().as_millis() < 400 {
+                return;
+            }
+        }
+        self.last_toggle = Some((Instant::now(), source));
+        self.close_menu();
+        self.toggle_start();
     }
 
     pub fn power(&mut self, p: sysactions::Power) {

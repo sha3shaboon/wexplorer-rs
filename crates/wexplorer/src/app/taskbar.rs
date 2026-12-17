@@ -422,6 +422,7 @@ impl Shell {
         let (w, bar_h) = tb.size_dip();
         let hover = tb.hover;
         let pressed = tb.pressed.map(|(h, _)| h);
+        let start_open = self.start.as_ref().is_some_and(|s| s.visible);
         let clock = tb.clock.clone();
         let theme = &cfg.theme;
         let tc = &cfg.taskbar;
@@ -446,7 +447,7 @@ impl Shell {
 
             // Launcher: four squares.
             let l = layout.launcher;
-            if let Some(bg) = state_bg(Hit::Launcher) {
+            if let Some(bg) = state_bg(Hit::Launcher).or(start_open.then_some(tc.item_hover)) {
                 p.fill_round(l, radius, bg);
             }
             let sq = (icon * 0.44).round();
@@ -657,7 +658,11 @@ impl Shell {
                     self.flyout_is_open() && matches!(hit, Hit::Indicator(i) if self.indicator_kind(i) == Some(Indicator::Volume));
                 let closed_menu = self.close_menu();
                 let closed_flyout = self.close_flyout();
-                self.taskbar.swallow_release = (closed_menu && reopening_same) || (closed_flyout && flyout_toggle);
+                // The taskbar never takes the focus, so Start does not see this click: close it here.
+                let closed_start = self.hide_start();
+                self.taskbar.swallow_release = (closed_menu && reopening_same)
+                    || (closed_flyout && flyout_toggle)
+                    || (closed_start && hit == Hit::Launcher && button == BTN_LEFT);
                 self.taskbar.pressed = Some((hit, button));
                 unsafe { SetCapture(hwnd) };
                 if let Hit::Tray(s) = hit {
@@ -792,7 +797,8 @@ impl Shell {
 
     fn taskbar_click(&mut self, hit: Hit, button: u32, screen: (i32, i32)) {
         match (hit, button) {
-            (Hit::Launcher, BTN_LEFT) => self.open_launcher_menu(),
+            (Hit::Launcher, BTN_LEFT) => self.show_start(false),
+            (Hit::Launcher, BTN_RIGHT) => self.open_launcher_menu(),
             (Hit::Button(i), BTN_LEFT) => {
                 if key_down(VK_SHIFT) {
                     self.launch_group(i);
@@ -912,33 +918,44 @@ impl Shell {
         self.taskbar_anchor(x)
     }
 
+    /// The power-user menu (Win+X, or right-click on Start).
     pub fn open_launcher_menu(&mut self) {
         use super::popup::ids::*;
+        self.hide_start();
         let mut items = Vec::new();
         if let Some(err) = &self.cfg_error {
             let short: String = err.lines().next().unwrap_or("").chars().take(60).collect();
             items.push(MenuItem::action(0, format!("Config error: {short}")).enabled(false));
             items.push(MenuItem::Separator);
         }
-        for (i, app) in self.cfg.taskbar.pinned.iter().enumerate() {
-            items.push(MenuItem::action(PINNED_BASE + i as u32, app.name.replace('&', "&&")));
-        }
-        if !self.cfg.taskbar.pinned.is_empty() {
-            items.push(MenuItem::Separator);
-        }
         items.extend([
-            MenuItem::action(RUN, "&Run…").hint("Win+R"),
+            MenuItem::action(X_APPS, "Installed a&pps"),
+            MenuItem::action(X_POWER_OPTIONS, "P&ower Options"),
+            MenuItem::action(X_EVENT_VIEWER, "E&vent Viewer"),
+            MenuItem::action(X_SYSTEM, "S&ystem"),
+            MenuItem::action(X_DEVICE_MANAGER, "Device &Manager"),
+            MenuItem::action(X_NETWORK, "Net&work Connections"),
+            MenuItem::action(X_DISK_MANAGEMENT, "Dis&k Management"),
+            MenuItem::action(X_COMPUTER_MANAGEMENT, "Computer Mana&gement"),
+            MenuItem::action(TERMINAL, "&Terminal"),
+            MenuItem::action(X_TERMINAL_ADMIN, "Terminal (&Admin)"),
+            MenuItem::Separator,
+            MenuItem::action(TASK_MANAGER, "Task Manager").hint("Ctrl+Shift+Esc"),
+            MenuItem::action(SETTINGS, "Setti&ngs"),
             MenuItem::action(FILE_EXPLORER, "File &Explorer").hint("Win+E"),
-            MenuItem::action(TASK_MANAGER, "&Task Manager").hint("Ctrl+Shift+Esc"),
-            MenuItem::action(SETTINGS, "&Settings"),
+            MenuItem::action(X_SEARCH, "&Search").hint("Win+S"),
+            MenuItem::action(RUN, "&Run").hint("Win+R"),
+            MenuItem::Separator,
+            MenuItem::action(LOCK, "&Lock"),
+            MenuItem::action(SIGN_OUT, "Sign o&ut"),
+            MenuItem::action(REBOOT, "Restart"),
+            MenuItem::action(SHUTDOWN, "Shut &down"),
+            MenuItem::Separator,
+            MenuItem::action(SHOW_DESKTOP, "&Desktop").hint("Win+D"),
             MenuItem::Separator,
             MenuItem::action(EDIT_CONFIG, "Edit wexplorer &configuration"),
             MenuItem::action(RESTART_SHELL, "Restart wexplorer"),
             MenuItem::action(EXIT_SHELL, if self.mode == Mode::Shell { "Switch to Windows Explorer" } else { "Exit wexplorer" }),
-            MenuItem::Separator,
-            MenuItem::action(SIGN_OUT, "Sign &out"),
-            MenuItem::action(REBOOT, "&Restart"),
-            MenuItem::action(SHUTDOWN, "Shut &down"),
         ]);
         let l = self.taskbar.last_layout.clone().unwrap_or_else(|| self.current_layout());
         let x = self.taskbar.to_screen(l.launcher).left;

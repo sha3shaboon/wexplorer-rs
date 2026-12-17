@@ -125,12 +125,15 @@ pub enum Hotkey {
     Run = 1,
     Explorer = 2,
     ShowDesktop = 3,
-    Launcher = 4,
+    /// Win+S: Start, ready to search.
+    Search = 4,
+    /// Win+X: the power-user menu.
+    PowerMenu = 5,
 }
 
 impl Hotkey {
     pub fn from_id(id: usize) -> Option<Hotkey> {
-        [Hotkey::Run, Hotkey::Explorer, Hotkey::ShowDesktop, Hotkey::Launcher].into_iter().find(|h| *h as usize == id)
+        [Hotkey::Run, Hotkey::Explorer, Hotkey::ShowDesktop, Hotkey::Search, Hotkey::PowerMenu].into_iter().find(|h| *h as usize == id)
     }
 }
 
@@ -141,7 +144,8 @@ pub fn register_hotkeys(hwnd: HWND) {
         (Hotkey::Run, MOD_WIN, VK_R),
         (Hotkey::Explorer, MOD_WIN, VK_E),
         (Hotkey::ShowDesktop, MOD_WIN, VK_D),
-        (Hotkey::Launcher, MOD_WIN, VK_S),
+        (Hotkey::Search, MOD_WIN, VK_S),
+        (Hotkey::PowerMenu, MOD_WIN, VK_X),
     ];
     for (id, m, vk) in keys {
         if unsafe { RegisterHotKey(Some(hwnd), id as i32, m | MOD_NOREPEAT, vk.0 as u32) }.is_err() {

@@ -47,6 +47,25 @@ pub mod ids {
     pub const VOL_MUTE: u32 = 40;
     pub const VOL_MIXER: u32 = 41;
     pub const SOUND_SETTINGS: u32 = 42;
+    pub const START_OPEN: u32 = 50;
+    pub const START_ADMIN: u32 = 51;
+    pub const START_LOCATION: u32 = 52;
+    pub const START_PIN: u32 = 53;
+    pub const START_UNPIN: u32 = 54;
+    pub const START_FRONT: u32 = 55;
+    pub const START_UNINSTALL: u32 = 56;
+    pub const LOCK: u32 = 60;
+    pub const ACCOUNT_SETTINGS: u32 = 61;
+    pub const X_APPS: u32 = 70;
+    pub const X_POWER_OPTIONS: u32 = 71;
+    pub const X_EVENT_VIEWER: u32 = 72;
+    pub const X_SYSTEM: u32 = 73;
+    pub const X_DEVICE_MANAGER: u32 = 74;
+    pub const X_NETWORK: u32 = 75;
+    pub const X_DISK_MANAGEMENT: u32 = 76;
+    pub const X_COMPUTER_MANAGEMENT: u32 = 77;
+    pub const X_TERMINAL_ADMIN: u32 = 78;
+    pub const X_SEARCH: u32 = 79;
     pub const PINNED_BASE: u32 = 1000;
     pub const OVERFLOW_BASE: u32 = 2000;
     pub const WINLIST_BASE: u32 = 3000;
@@ -70,6 +89,17 @@ pub enum Purpose {
     /// Keyboard layouts (HKL values).
     Language(Vec<isize>),
     Volume,
+    /// Right-click menu of an app in Start, by catalog id.
+    StartApp(String),
+    /// Start's power button or user picture.
+    StartPower,
+}
+
+impl Purpose {
+    /// Menus opened from Start, which stays open behind them.
+    pub fn opened_from_start(&self) -> bool {
+        matches!(self, Purpose::StartApp(_) | Purpose::StartPower)
+    }
 }
 
 /// Where the menu goes relative to its anchor point.
@@ -148,6 +178,7 @@ impl Shell {
 
     /// Close the open menu. Returns true if one was open.
     pub fn close_menu(&mut self) -> bool {
+        self.menu_deactivated_to = None;
         match self.menu.take() {
             Some(m) => {
                 unsafe {
@@ -220,7 +251,10 @@ impl Shell {
                 Some(c) if !c.is_control() => self.menu.as_mut()?.view.char(c),
                 _ => MenuInput::None,
             },
-            WM_ACTIVATE if loword(wp) == WA_INACTIVE => MenuInput::Close,
+            WM_ACTIVATE if loword(wp) == WA_INACTIVE => {
+                self.menu_deactivated_to = Some(HWND(lp.0 as *mut _));
+                MenuInput::Close
+            }
             _ => return None,
         };
         self.apply_menu_input(input);
@@ -236,13 +270,22 @@ impl Shell {
                 }
             }
             MenuInput::Close => {
+                let from_start = self.menu.as_ref().is_some_and(|m| m.purpose.opened_from_start());
                 self.close_menu();
+                if from_start {
+                    let to = self.menu_deactivated_to.take();
+                    self.start_after_menu(to);
+                }
             }
             MenuInput::Choose(id) => {
                 let purpose = self.menu.as_ref().map(|m| m.purpose.clone());
                 self.close_menu();
                 if let Some(p) = purpose {
+                    let from_start = p.opened_from_start();
                     self.menu_command(p, id);
+                    if from_start {
+                        self.start_after_menu(None);
+                    }
                 }
             }
         }
@@ -301,6 +344,11 @@ impl Shell {
                 }
                 return;
             }
+            Purpose::StartApp(app) => {
+                let app = app.clone();
+                self.start_app_command(&app, id);
+                return;
+            }
             Purpose::Volume => {
                 match id {
                     VOL_MUTE => self.toggle_mute(),
@@ -318,7 +366,7 @@ impl Shell {
             TASK_MANAGER => self.launch_simple("taskmgr.exe", "", Origin::Menu),
             SETTINGS => self.launch_simple("ms-settings:", "", Origin::Menu),
             PERSONALIZE => self.launch_simple("ms-settings:personalization-background", "", Origin::Menu),
-            TERMINAL => self.launch_simple("cmd.exe", "", Origin::Menu),
+            TERMINAL => self.launch_simple(&super::launch::terminal(), "", Origin::Menu),
             EDIT_CONFIG => self.edit_config(),
             RELOAD_CONFIG => self.reload_config(),
             REFRESH => {
@@ -330,6 +378,22 @@ impl Shell {
             RESTART_SHELL => self.request_restart(),
             EXIT_SHELL => self.request_exit(true),
             SIGN_OUT => self.power(Power::SignOut),
+            LOCK => self.power(Power::Lock),
+            ACCOUNT_SETTINGS => self.launch_simple("ms-settings:yourinfo", "", Origin::Menu),
+            X_APPS => self.launch_simple("ms-settings:appsfeatures", "", Origin::Menu),
+            X_POWER_OPTIONS => self.launch_simple("ms-settings:powersleep", "", Origin::Menu),
+            X_EVENT_VIEWER => self.launch_simple("eventvwr.msc", "", Origin::Menu),
+            X_SYSTEM => self.launch_simple("ms-settings:about", "", Origin::Menu),
+            X_DEVICE_MANAGER => self.launch_simple("devmgmt.msc", "", Origin::Menu),
+            X_NETWORK => self.launch_simple("ms-settings:network", "", Origin::Menu),
+            X_DISK_MANAGEMENT => self.launch_simple("diskmgmt.msc", "", Origin::Menu),
+            X_COMPUTER_MANAGEMENT => self.launch_simple("compmgmt.msc", "", Origin::Menu),
+            X_TERMINAL_ADMIN => {
+                let mut req = super::launch::request(&super::launch::terminal(), "", Origin::Menu);
+                req.elevate = true;
+                super::launch::spawn(req, self.controller);
+            }
+            X_SEARCH => self.show_start(true),
             REBOOT => self.power(Power::Restart),
             SHUTDOWN => self.power(Power::Shutdown),
             SHOW_DESKTOP => self.toggle_show_desktop(),

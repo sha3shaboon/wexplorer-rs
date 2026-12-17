@@ -52,6 +52,7 @@ pub fn is_maximized(hwnd: HWND) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Power {
+    Lock,
     SignOut,
     Restart,
     Shutdown,
@@ -77,6 +78,12 @@ fn enable_shutdown_privilege() -> bool {
 pub fn power(action: Power) {
     log::info(&format!("power action {action:?}"));
     let flags = match action {
+        Power::Lock => {
+            if let Err(e) = unsafe { LockWorkStation() } {
+                log::error(&format!("LockWorkStation failed: {e}"));
+            }
+            return;
+        }
         Power::SignOut => EWX_LOGOFF,
         Power::Restart => {
             enable_shutdown_privilege();

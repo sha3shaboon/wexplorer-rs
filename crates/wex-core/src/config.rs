@@ -14,8 +14,40 @@ pub const DEFAULT_CONFIG_TOML: &str = include_str!("../../../config/default.toml
 pub struct Config {
     pub theme: Theme,
     pub taskbar: TaskbarConfig,
+    pub start: StartConfig,
     pub desktop: DesktopConfig,
     pub shell: ShellConfig,
+}
+
+/// Where Start opens along the taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StartAlign {
+    /// At the start of the bar, above the launcher button.
+    #[default]
+    Left,
+    Center,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartConfig {
+    /// Size in DIPs (shrunk to fit the screen).
+    pub width: f32,
+    pub height: f32,
+    /// Pinned apps per row.
+    pub columns: u32,
+    pub align: StartAlign,
+    /// Show recently used apps under the pins.
+    pub show_recent: bool,
+    /// The Windows key alone opens Start (shell mode).
+    pub win_key: bool,
+}
+
+impl Default for StartConfig {
+    fn default() -> Self {
+        Self { width: 640.0, height: 700.0, columns: 6, align: StartAlign::Left, show_recent: true, win_key: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -247,6 +279,10 @@ impl Config {
         tb.height = clamp_or(tb.height, 24.0, 160.0, 48.0);
         tb.button_min_width = clamp_or(tb.button_min_width, 24.0, 400.0, 44.0);
         tb.button_max_width = clamp_or(tb.button_max_width, tb.button_min_width, 800.0, 220.0).max(tb.button_min_width);
+        let st = &mut self.start;
+        st.width = clamp_or(st.width, 360.0, 1600.0, 640.0);
+        st.height = clamp_or(st.height, 320.0, 1400.0, 700.0);
+        st.columns = st.columns.clamp(3, 10);
         let sh = &mut self.shell;
         sh.watchdog_max_restarts = sh.watchdog_max_restarts.min(100);
         sh.watchdog_window_secs = sh.watchdog_window_secs.clamp(1, 3600);
