@@ -23,14 +23,19 @@ use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CON
 use windows::Win32::UI::Shell::{ABN_FULLSCREENAPP, ABN_POSCHANGED};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use wex_core::appbar::AppBarHost;
 use wex_core::config::{Config, DEFAULT_CONFIG_TOML};
 use wex_core::history::History;
-use wex_core::taskbar::{TaskbarModel, WindowId};
+use wex_core::taskbar::{TaskbarModel, WindowId, WindowInfo};
 use wex_core::watchdog::{EXIT_CLEAN, EXIT_FALLBACK, EXIT_RESTART};
 use wex_win::gfx::{error_is_device_lost, Gfx};
 use wex_win::window::{self, register_class, ClassSpec, CreateSpec};
 
+use super::apps::{self, AppInfo, AppNames};
+use super::bubble::Bubble;
 use super::desktop::Desktop;
+use super::flyout::Flyout;
+use super::indicators::{Indicators, WM_WEX_AUDIO, WM_WEX_NETWORK};
 use super::launch::{self, Origin, Outcome, WM_WEX_LAUNCHED};
 use super::popup::Popup;
 use super::runbox::RunBox;
@@ -38,15 +43,19 @@ use super::selftest::SelfTest;
 use super::shellreg::{self, Hotkey};
 use super::taskbar::Taskbar;
 use super::tracker::{self, Hooks, WM_WEX_WINEVENT};
+use super::trayhost::{self, TrayHost, WM_WEX_TRAYDATA};
 use super::watch::{self, Watcher, WM_WEX_CONFIG};
-use super::{log, paths, supervisor, sysactions, Options};
+use super::{envrefresh, log, paths, startup, supervisor, sysactions, Options};
 
 pub const WM_WEX_APPBAR: u32 = WM_APP + 10;
+/// Posted after the first frame: work that should not delay it.
+pub const WM_WEX_LATE_INIT: u32 = WM_APP + 11;
 
 pub const TIMER_CONFIG: usize = 1;
 pub const TIMER_SELFTEST: usize = 2;
 pub const TIMER_CLOCK: usize = 3;
 pub const TIMER_CARET: usize = 4;
+pub const TIMER_BALLOON: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -63,6 +72,8 @@ pub enum Kind {
     Desktop,
     Menu,
     Run,
+    Bubble,
+    Flyout,
 }
 
 #[derive(Debug, Default)]
@@ -86,6 +97,18 @@ pub struct Shell {
     pub claimed: bool,
     pub model: TaskbarModel,
     pub icons: HashMap<WindowId, Option<ID2D1Bitmap1>>,
+    /// Grouping keys of the pinned apps, in pinned order.
+    pub pinned_keys: Vec<String>,
+    /// Which app each tracked window belongs to (looked up once per window).
+    pub window_apps: HashMap<WindowId, AppInfo>,
+    pub app_names: AppNames,
+    pub tray: TrayHost,
+    pub appbars: AppBarHost,
+    pub indicators: Option<Indicators>,
+    pub tip: Option<Bubble>,
+    pub balloon: Option<Bubble>,
+    pub flyout: Option<Flyout>,
+    late_init_done: bool,
     pub taskbar: Taskbar,
     pub desktop: Option<Desktop>,
     pub menu: Option<Popup>,
@@ -114,11 +137,36 @@ pub fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> Option<R> {
 }
 
 fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let r = with_shell(|sh| sh.handle(kind, hwnd, msg, wp, lp)).flatten();
-    match r {
+    let r = SHELL.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut g) => g.as_mut().map(|sh| sh.handle(kind, hwnd, msg, wp, lp)),
+        Err(_) => Some(busy(kind, hwnd, msg, lp)),
+    });
+    match r.flatten() {
         Some(v) => v,
         None => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
+}
+
+/// A message that arrived while the state is borrowed further up the stack
+/// (a Win32 call we made pumped messages). Tray icon updates are copied and
+/// replayed from the message loop instead of being lost.
+fn busy(kind: Kind, hwnd: HWND, msg: u32, lp: LPARAM) -> Option<LRESULT> {
+    if kind != Kind::Taskbar || msg != WM_COPYDATA || lp.0 == 0 {
+        return None;
+    }
+    let cds = unsafe { &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT) };
+    if cds.dwData != wex_core::tray::COPYDATA_NOTIFY {
+        return Some(LRESULT(0));
+    }
+    let bytes = Box::new(trayhost::copydata_bytes(cds).to_vec());
+    let raw = Box::into_raw(bytes);
+    unsafe {
+        if PostMessageW(Some(hwnd), WM_WEX_TRAYDATA, WPARAM(0), LPARAM(raw as isize)).is_err() {
+            drop(Box::from_raw(raw));
+            return Some(LRESULT(0));
+        }
+    }
+    Some(LRESULT(1))
 }
 
 macro_rules! wndproc {
@@ -133,6 +181,16 @@ wndproc!(taskbar_proc, Kind::Taskbar);
 wndproc!(desktop_proc, Kind::Desktop);
 wndproc!(menu_proc, Kind::Menu);
 wndproc!(run_proc, Kind::Run);
+wndproc!(bubble_proc, Kind::Bubble);
+wndproc!(flyout_proc, Kind::Flyout);
+
+/// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
+unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+}
 
 pub const CLASS_CONTROLLER: &str = "WexShellController";
 pub const CLASS_TASKBAR_SHELL: &str = "Shell_TrayWnd";
@@ -140,15 +198,21 @@ pub const CLASS_TASKBAR_DEV: &str = "WexTaskbar";
 pub const CLASS_DESKTOP: &str = "Progman";
 pub const CLASS_MENU: &str = "WexMenu";
 pub const CLASS_RUN: &str = "WexRun";
+pub const CLASS_BUBBLE: &str = "WexBubble";
+pub const CLASS_FLYOUT: &str = "WexFlyout";
+pub const CLASS_TRAY_NOTIFY: &str = "TrayNotifyWnd";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 6] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 9] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
-        (CLASS_TASKBAR_SHELL, Some(taskbar_proc), WNDCLASS_STYLES(0)),
-        (CLASS_TASKBAR_DEV, Some(taskbar_proc), WNDCLASS_STYLES(0)),
+        (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
+        (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_DESKTOP, Some(desktop_proc), WNDCLASS_STYLES(0)),
         (CLASS_MENU, Some(menu_proc), CS_DROPSHADOW),
         (CLASS_RUN, Some(run_proc), CS_DROPSHADOW),
+        (CLASS_BUBBLE, Some(bubble_proc), WNDCLASS_STYLES(0)),
+        (CLASS_FLYOUT, Some(flyout_proc), CS_DROPSHADOW),
+        (CLASS_TRAY_NOTIFY, Some(tray_notify_proc), WNDCLASS_STYLES(0)),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -252,6 +316,7 @@ pub fn run(opts: Options) -> u32 {
     let hooks = tracker::install_hooks(controller);
     let history = History::from_lines(&std::fs::read_to_string(paths::history_file()).unwrap_or_default(), 50);
     let selftest = opts.selftest.clone().map(SelfTest::new);
+    let pinned_keys = cfg.taskbar.pinned.iter().map(apps::pinned_key).collect();
 
     let shell = Shell {
         opts,
@@ -266,6 +331,16 @@ pub fn run(opts: Options) -> u32 {
         claimed: false,
         model: TaskbarModel::default(),
         icons: HashMap::new(),
+        pinned_keys,
+        window_apps: HashMap::new(),
+        app_names: AppNames::default(),
+        tray: TrayHost::new(),
+        appbars: AppBarHost::default(),
+        indicators: None,
+        tip: None,
+        balloon: None,
+        flyout: None,
+        late_init_done: false,
         taskbar,
         desktop,
         menu: None,
@@ -402,6 +477,8 @@ impl Shell {
             Kind::Desktop => self.desktop_message(hwnd, msg, wp, lp),
             Kind::Menu => self.menu_message(hwnd, msg, wp, lp),
             Kind::Run => self.run_message(hwnd, msg, wp, lp),
+            Kind::Bubble => self.bubble_message(hwnd, msg, wp, lp),
+            Kind::Flyout => self.flyout_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -425,11 +502,58 @@ impl Shell {
             let since_start = self.started.elapsed().as_secs_f64() * 1000.0;
             self.stats.first_paint_ms = Some(since_start);
             log::info(&format!("first frame on screen {since_start:.1} ms after start"));
+            unsafe {
+                let _ = PostMessageW(Some(self.controller), WM_WEX_LATE_INIT, WPARAM(0), LPARAM(0));
+            }
         }
+    }
+
+    /// Work that waits until the first frame is on screen.
+    fn late_init(&mut self) {
+        if std::mem::replace(&mut self.late_init_done, true) {
+            return;
+        }
+        let t0 = Instant::now();
+        self.indicators = Some(Indicators::new(&self.gfx, self.controller));
+        self.taskbar.invalidate();
+        if self.tray_enabled() {
+            self.broadcast_taskbar_created();
+        }
+        if self.mode == Mode::Shell && self.cfg.shell.run_startup_apps && self.selftest.is_none() && startup::first_run_this_session() {
+            startup::spawn(None);
+        }
+        log::info(&format!("late init took {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
     }
 
     fn controller_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
+            WM_WEX_LATE_INIT => {
+                self.late_init();
+                Some(LRESULT(0))
+            }
+            WM_WEX_AUDIO => {
+                if self.indicators.as_mut().is_some_and(|i| i.on_audio(wp.0)) {
+                    self.taskbar.invalidate();
+                    self.refresh_flyout();
+                }
+                Some(LRESULT(0))
+            }
+            WM_WEX_NETWORK => {
+                if self.indicators.as_mut().is_some_and(|i| i.on_network()) {
+                    self.taskbar.invalidate();
+                }
+                Some(LRESULT(0))
+            }
+            WM_POWERBROADCAST => {
+                const PBT_APMPOWERSTATUSCHANGE: usize = 0x000A;
+                const PBT_POWERSETTINGCHANGE: usize = 0x8013;
+                if matches!(wp.0, PBT_APMPOWERSTATUSCHANGE | PBT_POWERSETTINGCHANGE)
+                    && self.indicators.as_mut().is_some_and(|i| i.on_power())
+                {
+                    self.taskbar.invalidate();
+                }
+                Some(LRESULT(1))
+            }
             WM_WEX_WINEVENT => {
                 self.on_win_event(wp.0 as u32, HWND(lp.0 as *mut _));
                 Some(LRESULT(0))
@@ -489,6 +613,14 @@ impl Shell {
                         }
                     }
                     x if x == SPI_SETWORKAREA.0 && self.mode == Mode::Shell => self.position_taskbar(),
+                    0 if lp.0 != 0 => {
+                        let what = unsafe { windows::core::PCWSTR(lp.0 as *const u16).to_string() }.unwrap_or_default();
+                        if what.eq_ignore_ascii_case("Environment") {
+                            // Apps we start from now on get the new variables.
+                            let (set, removed) = envrefresh::refresh();
+                            log::info(&format!("environment refreshed: {set} set, {removed} removed"));
+                        }
+                    }
                     _ => {}
                 }
                 None
@@ -517,9 +649,16 @@ impl Shell {
         match event {
             EVENT_SYSTEM_FOREGROUND => self.on_foreground(hwnd),
             EVENT_OBJECT_DESTROY => {
-                if self.model.remove(tracker::id_of(hwnd)) {
-                    self.icons.remove(&tracker::id_of(hwnd));
+                let id = tracker::id_of(hwnd);
+                self.window_apps.remove(&id);
+                if self.model.remove(id) {
+                    self.icons.remove(&id);
                     self.taskbar.invalidate();
+                }
+                // Tray icons and appbars of a window that is gone.
+                self.tray_owner_gone(hwnd);
+                if self.appbars.remove(trayhost::hwnd_to_u32(hwnd)) {
+                    self.apply_work_areas();
                 }
             }
             EVENT_OBJECT_CREATE
@@ -534,6 +673,10 @@ impl Shell {
                 if event == EVENT_OBJECT_NAMECHANGE && self.model.get(tracker::id_of(hwnd)).is_none() && !tracker::is_top_level(hwnd) {
                     return;
                 }
+                if event == EVENT_OBJECT_SHOW {
+                    // Apps often set their AppUserModelID only once the window exists.
+                    self.window_apps.remove(&tracker::id_of(hwnd));
+                }
                 self.refresh_window(hwnd);
             }
             _ => {}
@@ -541,12 +684,20 @@ impl Shell {
     }
 
     /// Re-evaluate one window: add, update or remove its button.
+    fn window_info(&mut self, hwnd: HWND) -> WindowInfo {
+        let id = tracker::id_of(hwnd);
+        let app = self.window_apps.entry(id).or_insert_with(|| apps::window_identity(hwnd)).key.clone();
+        WindowInfo { id, title: tracker::title(hwnd), minimized: tracker::is_minimized(hwnd), app }
+    }
+
     pub fn refresh_window(&mut self, hwnd: HWND) {
         let id = tracker::id_of(hwnd);
         let changed = if tracker::eligible(hwnd, self.own_pid) {
-            self.model.upsert(id, &tracker::title(hwnd), tracker::is_minimized(hwnd))
+            let info = self.window_info(hwnd);
+            self.model.upsert(&info)
         } else {
             self.icons.remove(&id);
+            self.window_apps.remove(&id);
             self.model.remove(id)
         };
         if changed {
@@ -555,13 +706,15 @@ impl Shell {
     }
 
     pub fn resync_windows(&mut self) {
-        let mut current = tracker::enumerate(self.own_pid);
+        let mut hwnds = tracker::enumerate(self.own_pid);
         // EnumWindows is front-to-back; buttons read better oldest-first.
-        current.reverse();
+        hwnds.reverse();
+        let current: Vec<WindowInfo> = hwnds.into_iter().map(|h| self.window_info(h)).collect();
         if self.model.sync(&current) {
-            self.icons.retain(|id, _| current.iter().any(|(c, ..)| c == id));
+            self.icons.retain(|id, _| current.iter().any(|c| c.id == *id));
             self.taskbar.invalidate();
         }
+        self.window_apps.retain(|id, _| current.iter().any(|c| c.id == *id));
     }
 
     pub fn on_foreground(&mut self, hwnd: HWND) {
@@ -575,9 +728,23 @@ impl Shell {
             self.refresh_window(hwnd);
             self.model.set_active(Some(id));
         }
-        if self.mode == Mode::Shell && self.cfg.taskbar.yield_to_fullscreen {
+        if self.mode == Mode::Shell {
             let fullscreen = !hwnd.is_invalid() && self.is_fullscreen_app(hwnd);
-            self.taskbar.set_topmost(!fullscreen);
+            let was_topmost = self.taskbar.is_topmost();
+            if self.cfg.taskbar.yield_to_fullscreen {
+                self.taskbar.set_topmost(!fullscreen);
+            }
+            if was_topmost == fullscreen && !self.appbars.bars().is_empty() {
+                self.notify_appbars(wex_core::appbar::ABN_FULLSCREENAPP, fullscreen as isize, None);
+            }
+        }
+        // Keyboard layouts are per thread: show the one of the window in front.
+        self.refresh_keyboard_layout();
+    }
+
+    fn refresh_keyboard_layout(&mut self) {
+        if self.indicators.as_mut().is_some_and(|i| i.refresh_layouts(None)) {
+            self.taskbar.invalidate();
         }
     }
 
@@ -597,6 +764,7 @@ impl Shell {
         const HSHELL_WINDOWACTIVATED: u32 = 4;
         const HSHELL_GETMINRECT: u32 = 5;
         const HSHELL_REDRAW: u32 = 6;
+        const HSHELL_LANGUAGE: u32 = 8;
         const HSHELL_HIGHBIT: u32 = 0x8000;
         const HSHELL_FLASH: u32 = HSHELL_REDRAW | HSHELL_HIGHBIT;
         const HSHELL_RUDEAPPACTIVATED: u32 = HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT;
@@ -604,7 +772,7 @@ impl Shell {
             HSHELL_GETMINRECT => {
                 // Where the minimize animation should fly to: the window's button.
                 let info = unsafe { &mut *(lp.0 as *mut SHELLHOOKINFO) };
-                return match self.taskbar.button_screen_rect(&self.model, tracker::id_of(info.hwnd)) {
+                return match self.button_screen_rect(tracker::id_of(info.hwnd)) {
                     Some(r) => {
                         info.rc = window::win_rect(r);
                         Some(LRESULT(1))
@@ -624,10 +792,12 @@ impl Shell {
             HSHELL_REDRAW => {
                 let hwnd = HWND(lp.0 as *mut _);
                 self.icons.remove(&tracker::id_of(hwnd));
+                self.window_apps.remove(&tracker::id_of(hwnd));
                 self.refresh_window(hwnd);
                 self.taskbar.invalidate();
             }
             HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED => self.on_foreground(HWND(lp.0 as *mut _)),
+            HSHELL_LANGUAGE => self.refresh_keyboard_layout(),
             _ => {}
         }
         Some(LRESULT(0))
@@ -643,7 +813,12 @@ impl Shell {
             return;
         }
         log::info("config reloaded");
+        let tray_was = self.tray_enabled();
         self.cfg = cfg;
+        self.pinned_keys = self.cfg.taskbar.pinned.iter().map(apps::pinned_key).collect();
+        if self.tray_enabled() && !tray_was {
+            self.broadcast_taskbar_created();
+        }
         self.taskbar.apply_config(&self.gfx, &self.cfg);
         self.position_taskbar();
         if let Some(d) = &mut self.desktop {

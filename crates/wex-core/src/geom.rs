@@ -95,6 +95,15 @@ impl PxRect {
     pub fn covers(&self, other: &PxRect) -> bool {
         self.left <= other.left && self.top <= other.top && self.right >= other.right && self.bottom >= other.bottom
     }
+    pub fn intersects(&self, other: &PxRect) -> bool {
+        self.left < other.right && other.left < self.right && self.top < other.bottom && other.top < self.bottom
+    }
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.left && x < self.right && y >= self.top && y < self.bottom
+    }
+    pub fn is_empty(&self) -> bool {
+        self.right <= self.left || self.bottom <= self.top
+    }
 }
 
 /// Factor (never above 1) that shrinks an `iw` x `ih` image until it just

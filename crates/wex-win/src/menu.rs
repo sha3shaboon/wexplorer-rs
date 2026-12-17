@@ -43,6 +43,11 @@ impl MenuView {
         Self { items, layout, hover: None, label, hint, gutter: metrics.gutter }
     }
 
+    /// Row of item `index`, in menu-local DIPs.
+    pub fn item_rect(&self, index: usize) -> Option<Rect> {
+        self.layout.rows.get(index).copied()
+    }
+
     /// Size in DIPs.
     pub fn size(&self) -> (f32, f32) {
         (self.layout.width, self.layout.height)

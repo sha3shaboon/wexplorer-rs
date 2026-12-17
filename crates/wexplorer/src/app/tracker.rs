@@ -115,7 +115,7 @@ pub fn eligible(hwnd: HWND, own_pid: u32) -> bool {
 }
 
 /// All windows that should have a button, in z-order (front first).
-pub fn enumerate(own_pid: u32) -> Vec<(WindowId, String, bool)> {
+pub fn enumerate(own_pid: u32) -> Vec<HWND> {
     unsafe extern "system" fn cb(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
         let v = unsafe { &mut *(lp.0 as *mut Vec<HWND>) };
         v.push(hwnd);
@@ -125,7 +125,8 @@ pub fn enumerate(own_pid: u32) -> Vec<(WindowId, String, bool)> {
     unsafe {
         let _ = EnumWindows(Some(cb), LPARAM(&mut all as *mut _ as isize));
     }
-    all.into_iter().filter(|&h| wants_button(&traits(h, own_pid))).map(|h| (id_of(h), title(h), is_minimized(h))).collect()
+    all.retain(|&h| wants_button(&traits(h, own_pid)));
+    all
 }
 
 /// The window whose button should light up when `hwnd` is in front: owned

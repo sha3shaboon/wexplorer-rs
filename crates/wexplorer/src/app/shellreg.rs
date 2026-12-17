@@ -100,6 +100,16 @@ pub fn set_work_area(r: PxRect) {
     }
 }
 
+/// Set the work area of a secondary monitor (the one `r` lies on).
+/// `SPI_SETWORKAREA` picks the monitor from the rectangle.
+pub fn set_monitor_work_area(r: PxRect) {
+    let mut rc = win_rect(r);
+    log::info(&format!("monitor work area -> {r:?}"));
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut rc as *mut _ as *mut _), SPIF_SENDCHANGE);
+    }
+}
+
 /// Subscribe `hwnd` to shell hook messages; returns the message id they arrive with.
 pub fn register_shell_hook(hwnd: HWND) -> u32 {
     unsafe {

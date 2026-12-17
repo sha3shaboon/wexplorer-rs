@@ -47,5 +47,8 @@ pub fn expand_env(s: &str) -> String {
     from_wide(&buf)
 }
 
+/// `WM_MOUSEHOVER` (TrackMouseEvent with `TME_HOVER`).
+pub const WM_MOUSEHOVER: u32 = 0x02A1;
+
 /// `WM_MOUSELEAVE` (declared in the Controls headers, needed everywhere).
 pub const WM_MOUSELEAVE: u32 = 0x02A3;

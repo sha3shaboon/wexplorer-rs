@@ -81,8 +81,23 @@ pub enum Backdrop {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MiddleClick {
+    /// Close the window (only when the button holds exactly one window).
     Close,
+    /// Start a new instance of the app, like Windows 11.
+    New,
     None,
+}
+
+/// Built-in status icons next to the clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Indicator {
+    /// Keyboard layout; shown only when more than one is installed.
+    Language,
+    Network,
+    Volume,
+    /// Shown only on machines with a battery.
+    Battery,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,6 +110,10 @@ pub struct PinnedApp {
     /// Optional icon source (exe/dll/ico). Defaults to `command`.
     #[serde(default)]
     pub icon: Option<String>,
+    /// AppUserModelID of the app's windows, for apps whose windows do not
+    /// come from `command` itself (packaged apps, launchers).
+    #[serde(default)]
+    pub app_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,6 +125,8 @@ pub struct TaskbarConfig {
     pub background: Color,
     pub backdrop: Backdrop,
     pub show_labels: bool,
+    /// One button per app ("always", like Windows 11) or per window ("never").
+    pub combine: crate::taskbar::Combine,
     pub button_max_width: f32,
     pub button_min_width: f32,
     pub item_hover: Color,
@@ -116,6 +137,9 @@ pub struct TaskbarConfig {
     pub middle_click: MiddleClick,
     /// Drop "always on top" while a fullscreen app is in the foreground.
     pub yield_to_fullscreen: bool,
+    /// Host notification-area icons (shell mode only; next to explorer they stay in its tray).
+    pub show_tray: bool,
+    pub indicators: Vec<Indicator>,
     pub pinned: Vec<PinnedApp>,
 }
 
@@ -127,6 +151,7 @@ impl Default for TaskbarConfig {
             background: Color::parse("#1C1C1CD0").unwrap(),
             backdrop: Backdrop::Acrylic,
             show_labels: true,
+            combine: crate::taskbar::Combine::Always,
             button_max_width: 220.0,
             button_min_width: 44.0,
             item_hover: Color::parse("#FFFFFF14").unwrap(),
@@ -136,9 +161,11 @@ impl Default for TaskbarConfig {
             show_date: true,
             middle_click: MiddleClick::Close,
             yield_to_fullscreen: true,
+            show_tray: true,
+            indicators: vec![Indicator::Language, Indicator::Network, Indicator::Volume, Indicator::Battery],
             pinned: vec![
-                PinnedApp { name: "Terminal".into(), command: "cmd.exe".into(), args: String::new(), icon: None },
-                PinnedApp { name: "Notepad".into(), command: "notepad.exe".into(), args: String::new(), icon: None },
+                PinnedApp { name: "Terminal".into(), command: "cmd.exe".into(), args: String::new(), icon: None, app_id: None },
+                PinnedApp { name: "Notepad".into(), command: "notepad.exe".into(), args: String::new(), icon: None, app_id: None },
             ],
         }
     }
@@ -181,11 +208,19 @@ pub struct ShellConfig {
     pub watchdog_window_secs: u64,
     /// Program started when the watchdog gives up.
     pub fallback_shell: String,
+    /// Start the Run/RunOnce keys and Startup folders once per sign-in (shell mode only).
+    pub run_startup_apps: bool,
 }
 
 impl Default for ShellConfig {
     fn default() -> Self {
-        Self { hotkeys: true, watchdog_max_restarts: 3, watchdog_window_secs: 60, fallback_shell: r"C:\Windows\explorer.exe".into() }
+        Self {
+            hotkeys: true,
+            watchdog_max_restarts: 3,
+            watchdog_window_secs: 60,
+            fallback_shell: r"C:\Windows\explorer.exe".into(),
+            run_startup_apps: true,
+        }
     }
 }
 

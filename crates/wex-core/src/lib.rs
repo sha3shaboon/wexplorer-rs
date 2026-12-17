@@ -4,16 +4,21 @@
 //! every platform. The Windows crates (`wex-win`, `wexplorer`) feed real
 //! system state into these models and render the layouts they produce.
 
+pub mod appbar;
 pub mod clock;
 pub mod cmdline;
 pub mod color;
 pub mod config;
+pub mod envblock;
 pub mod geom;
 pub mod history;
 pub mod menu;
+pub mod startup;
 pub mod taskbar;
 pub mod textedit;
+pub mod tray;
 pub mod watchdog;
+pub mod wire;
 
 pub use color::Color;
 pub use geom::{Point, Rect};

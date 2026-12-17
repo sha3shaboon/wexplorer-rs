@@ -40,15 +40,36 @@ pub fn wants_button(t: &WindowTraits) -> bool {
 
 pub type WindowId = u64;
 
+/// The key windows are grouped by: the explicit AppUserModelID when the app
+/// sets one, otherwise the executable path. Case-insensitive.
+pub fn app_key(aumid: Option<&str>, exe: Option<&str>) -> String {
+    match (aumid.map(str::trim).filter(|s| !s.is_empty()), exe.map(str::trim).filter(|s| !s.is_empty())) {
+        (Some(id), _) => format!("aumid:{}", id.to_lowercase()),
+        (None, Some(exe)) => format!("exe:{}", exe.replace('/', "\\").to_lowercase()),
+        (None, None) => String::new(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskItem {
     pub id: WindowId,
     pub title: String,
     pub flashing: bool,
     pub minimized: bool,
+    /// Grouping key from [`app_key`]; empty when unknown (never grouped).
+    pub app: String,
 }
 
-/// The ordered set of window buttons and the active window.
+/// A window as seen by one enumeration pass.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WindowInfo {
+    pub id: WindowId,
+    pub title: String,
+    pub minimized: bool,
+    pub app: String,
+}
+
+/// The ordered set of windows with buttons, and the active window.
 #[derive(Debug, Default, Clone)]
 pub struct TaskbarModel {
     items: Vec<TaskItem>,
@@ -72,20 +93,21 @@ impl TaskbarModel {
         self.items.iter().position(|i| i.id == id)
     }
 
-    /// Add a window, or update its title and minimized state. New windows go
-    /// to the end. Returns true when something visible changed.
-    pub fn upsert(&mut self, id: WindowId, title: &str, minimized: bool) -> bool {
-        match self.items.iter_mut().find(|i| i.id == id) {
+    /// Add a window, or update it. New windows go to the end. Returns true
+    /// when something visible changed.
+    pub fn upsert(&mut self, w: &WindowInfo) -> bool {
+        match self.items.iter_mut().find(|i| i.id == w.id) {
             Some(item) => {
-                let changed = item.title != title || item.minimized != minimized;
-                if item.title != title {
-                    item.title = title.to_owned();
+                let changed = item.title != w.title || item.minimized != w.minimized || item.app != w.app;
+                if changed {
+                    item.title.clone_from(&w.title);
+                    item.app.clone_from(&w.app);
+                    item.minimized = w.minimized;
                 }
-                item.minimized = minimized;
                 changed
             }
             None => {
-                self.items.push(TaskItem { id, title: title.to_owned(), flashing: false, minimized });
+                self.items.push(TaskItem { id: w.id, title: w.title.clone(), flashing: false, minimized: w.minimized, app: w.app.clone() });
                 true
             }
         }
@@ -127,13 +149,13 @@ impl TaskbarModel {
 
     /// Replace the whole set from a fresh enumeration, keeping the existing
     /// order for windows that survive. Returns true when anything changed.
-    pub fn sync(&mut self, current: &[(WindowId, String, bool)]) -> bool {
+    pub fn sync(&mut self, current: &[WindowInfo]) -> bool {
         let mut changed = false;
         let before = self.items.len();
-        self.items.retain(|i| current.iter().any(|(id, ..)| *id == i.id));
+        self.items.retain(|i| current.iter().any(|w| w.id == i.id));
         changed |= before != self.items.len();
-        for (id, title, minimized) in current {
-            changed |= self.upsert(*id, title, *minimized);
+        for w in current {
+            changed |= self.upsert(w);
         }
         if self.active.is_some_and(|a| self.get(a).is_none()) {
             self.active = None;
@@ -141,6 +163,83 @@ impl TaskbarModel {
         }
         changed
     }
+}
+
+/// Whether windows of the same app share one button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Combine {
+    /// One button per app, like Windows 11.
+    #[default]
+    Always,
+    /// One button per window.
+    Never,
+}
+
+/// One taskbar button: a pinned app, an app's windows, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    pub app: String,
+    /// Index into the configured pinned apps.
+    pub pinned: Option<usize>,
+    /// Windows in taskbar order.
+    pub windows: Vec<WindowId>,
+}
+
+impl Group {
+    pub fn is_active(&self, model: &TaskbarModel) -> bool {
+        model.active().is_some_and(|a| self.windows.contains(&a))
+    }
+
+    pub fn is_flashing(&self, model: &TaskbarModel) -> bool {
+        self.windows.iter().any(|w| model.get(*w).is_some_and(|i| i.flashing))
+    }
+
+    pub fn all_minimized(&self, model: &TaskbarModel) -> bool {
+        !self.windows.is_empty() && self.windows.iter().all(|w| model.get(*w).is_some_and(|i| i.minimized))
+    }
+
+    pub fn contains(&self, id: WindowId) -> bool {
+        self.windows.contains(&id)
+    }
+}
+
+/// Build the buttons: pinned apps first, in their configured order, each
+/// carrying its running windows; then the other apps in the order their
+/// first window appeared. `pinned_apps` holds the app key of each pinned
+/// entry (empty when it could not be resolved; it then never matches).
+pub fn build_groups(model: &TaskbarModel, pinned_apps: &[String], combine: Combine) -> Vec<Group> {
+    let mut groups: Vec<Group> =
+        pinned_apps.iter().enumerate().map(|(i, app)| Group { app: app.clone(), pinned: Some(i), windows: Vec::new() }).collect();
+    for item in model.items() {
+        let existing = if item.app.is_empty() { None } else { groups.iter_mut().find(|g| g.app == item.app) };
+        match existing {
+            Some(g) => g.windows.push(item.id),
+            None => groups.push(Group { app: item.app.clone(), pinned: None, windows: vec![item.id] }),
+        }
+    }
+    if combine == Combine::Never {
+        // One button per window; the first window of a pinned app takes its slot.
+        groups = groups
+            .into_iter()
+            .flat_map(|g| {
+                if g.windows.len() <= 1 {
+                    return vec![g];
+                }
+                g.windows
+                    .iter()
+                    .enumerate()
+                    .map(|(k, w)| Group { app: g.app.clone(), pinned: if k == 0 { g.pinned } else { None }, windows: vec![*w] })
+                    .collect()
+            })
+            .collect();
+    }
+    groups
+}
+
+/// Index of the button that holds window `id`.
+pub fn group_of(groups: &[Group], id: WindowId) -> Option<usize> {
+    groups.iter().position(|g| g.contains(id))
 }
 
 /// What a click on a window button should do.
@@ -161,12 +260,46 @@ pub fn click_action(item: &TaskItem, active: Option<WindowId>) -> ClickAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// What a left click on a group button should do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupAction {
+    /// No windows: start the pinned app.
+    Launch,
+    /// One window: the classic activate/minimize/restore toggle.
+    Window(ClickAction, WindowId),
+    /// Several windows: pick one from a list.
+    ShowList,
+    /// Several windows, cycling (Ctrl+click): bring this one to the front.
+    Activate(WindowId),
+}
+
+pub fn group_click(g: &Group, model: &TaskbarModel, cycle: bool) -> GroupAction {
+    let windows: Vec<&TaskItem> = g.windows.iter().filter_map(|w| model.get(*w)).collect();
+    match windows.as_slice() {
+        [] => GroupAction::Launch,
+        [one] => GroupAction::Window(click_action(one, model.active()), one.id),
+        many if cycle => {
+            let next = match many.iter().position(|w| model.active() == Some(w.id)) {
+                Some(i) => many[(i + 1) % many.len()].id,
+                None => many[0].id,
+            };
+            GroupAction::Activate(next)
+        }
+        _ => GroupAction::ShowList,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct LayoutInput {
     pub width: f32,
     pub height: f32,
-    pub pinned: usize,
-    pub items: usize,
+    /// One entry per button, in order: true when it may carry a label
+    /// (it has windows), false for a square pinned-only launcher.
+    pub buttons: Vec<bool>,
+    /// Visible (not hidden) notification-area icons.
+    pub tray_icons: usize,
+    /// Width of each built-in indicator (network, volume, ...).
+    pub indicators: Vec<f32>,
     /// Width the clock text needs (measured by the renderer).
     pub clock_width: f32,
     pub show_labels: bool,
@@ -177,103 +310,156 @@ pub struct LayoutInput {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layout {
     pub launcher: Rect,
-    pub pinned: Vec<Rect>,
-    /// X of the divider between pinned apps and windows, if both exist.
-    pub divider_x: Option<f32>,
-    /// Rects for the first `items.len()` windows; the rest overflow.
-    pub items: Vec<Rect>,
+    /// Rects for the first `buttons.len()` buttons; the rest overflow.
+    pub buttons: Vec<Rect>,
     pub overflow: Option<Rect>,
+    /// Opens the flyout with the tray icons that did not fit.
+    pub tray_chevron: Option<Rect>,
+    /// Rects for the first `tray.len()` tray icons.
+    pub tray: Vec<Rect>,
+    pub indicators: Vec<Rect>,
     pub clock: Rect,
+    /// The sliver at the far end (Fitts' corner) that shows the desktop.
+    pub show_desktop: Rect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     Launcher,
-    Pinned(usize),
-    Item(usize),
+    Button(usize),
     Overflow,
+    TrayChevron,
+    Tray(usize),
+    Indicator(usize),
     Clock,
+    ShowDesktop,
     Empty,
 }
 
 pub const PAD: f32 = 4.0;
 const GAP: f32 = 2.0;
 const SECTION_GAP: f32 = 8.0;
+/// Width of one notification-area icon slot.
+pub const TRAY_SLOT: f32 = 24.0;
+pub const SHOW_DESKTOP_W: f32 = 8.0;
+/// The tray never takes more than this share of the bar.
+const TRAY_MAX_SHARE: f32 = 0.3;
 
 pub fn layout(input: &LayoutInput) -> Layout {
     let h = (input.height - 2.0 * PAD).max(1.0);
     let y = PAD;
-    let mut x = PAD;
-    let mut out = Layout { launcher: Rect::new(x, y, h, h), ..Default::default() };
-    x += h + SECTION_GAP;
+    let mut out = Layout { launcher: Rect::new(PAD, y, h, h), ..Default::default() };
 
-    for _ in 0..input.pinned {
-        out.pinned.push(Rect::new(x, y, h, h));
-        x += h + GAP;
-    }
-    if input.pinned > 0 {
-        x += SECTION_GAP - GAP;
-        if input.items > 0 {
-            out.divider_x = Some(x - SECTION_GAP / 2.0);
-        }
-    }
-
+    // Right side, from the corner inwards.
+    let sd_w = SHOW_DESKTOP_W.min(input.width / 4.0).max(0.0);
+    out.show_desktop = Rect::new(input.width - sd_w, 0.0, sd_w, input.height);
+    let mut right = out.show_desktop.x - GAP;
     let clock_w = (input.clock_width + 2.0 * 3.0 * PAD).min(input.width / 3.0).max(0.0);
-    out.clock = Rect::new(input.width - PAD - clock_w, y, clock_w, h);
+    out.clock = Rect::new(right - clock_w, y, clock_w, h);
+    right = out.clock.x - GAP;
+    let mut indicators = Vec::with_capacity(input.indicators.len());
+    for w in input.indicators.iter().rev() {
+        let w = w.max(0.0);
+        indicators.push(Rect::new(right - w, y, w, h));
+        right -= w;
+    }
+    indicators.reverse();
+    out.indicators = indicators;
+    if !input.indicators.is_empty() {
+        right -= GAP;
+    }
 
-    let area_start = x;
-    let area_end = (out.clock.x - SECTION_GAP).max(area_start);
+    let n_tray = input.tray_icons;
+    if n_tray > 0 {
+        let max_w = (input.width * TRAY_MAX_SHARE).max(TRAY_SLOT * 2.0);
+        let (shown, chevron) = if n_tray as f32 * TRAY_SLOT <= max_w + 0.01 {
+            (n_tray, false)
+        } else {
+            ((((max_w - TRAY_SLOT) / TRAY_SLOT).floor() as usize).min(n_tray), true)
+        };
+        let start = right - shown as f32 * TRAY_SLOT - if chevron { TRAY_SLOT } else { 0.0 };
+        let mut x = start;
+        if chevron {
+            out.tray_chevron = Some(Rect::new(x, y, TRAY_SLOT, h));
+            x += TRAY_SLOT;
+        }
+        for _ in 0..shown {
+            out.tray.push(Rect::new(x, y, TRAY_SLOT, h));
+            x += TRAY_SLOT;
+        }
+        right = start - GAP;
+    }
+
+    // Buttons fill the space between the launcher and the tray.
+    let area_start = out.launcher.right() + SECTION_GAP;
+    let area_end = (right - SECTION_GAP).max(area_start);
     let avail = area_end - area_start;
     let (min_w, max_w) =
         if input.show_labels { (input.button_min_width.max(h.min(input.button_max_width)), input.button_max_width.max(h)) } else { (h, h) };
 
-    let n = input.items;
+    let n = input.buttons.len();
     if n == 0 {
         return out;
     }
-    let fits = |count: usize, w: f32| count as f32 * w + (count.saturating_sub(1)) as f32 * GAP <= avail + 0.01;
-    if fits(n, min_w) {
-        let w = ((avail - (n - 1) as f32 * GAP) / n as f32).clamp(min_w, max_w).floor();
-        for i in 0..n {
-            out.items.push(Rect::new(area_start + i as f32 * (w + GAP), y, w, h));
+    let n_wide = input.buttons.iter().filter(|w| **w).count();
+    let fixed = (n - n_wide) as f32 * h + (n - 1) as f32 * GAP;
+    if fixed + n_wide as f32 * min_w <= avail + 0.01 {
+        let w = if n_wide > 0 { ((avail - fixed) / n_wide as f32).clamp(min_w, max_w).floor() } else { h };
+        let mut x = area_start;
+        for &wide in &input.buttons {
+            let bw = if wide { w } else { h };
+            out.buttons.push(Rect::new(x, y, bw, h));
+            x += bw + GAP;
         }
     } else {
         // Reserve a square overflow button at the end and fit what we can.
-        let room = (avail - h - GAP).max(0.0);
-        let visible = ((room + GAP) / (min_w + GAP)).floor() as usize;
-        let visible = visible.min(n);
-        for i in 0..visible {
-            out.items.push(Rect::new(area_start + i as f32 * (min_w + GAP), y, min_w, h));
+        let limit = area_start + (avail - h - GAP).max(0.0);
+        let mut x = area_start;
+        for &wide in &input.buttons {
+            let bw = if wide { min_w } else { h };
+            if x + bw > limit + 0.01 {
+                break;
+            }
+            out.buttons.push(Rect::new(x, y, bw, h));
+            x += bw + GAP;
         }
-        let ox = area_start + visible as f32 * (min_w + GAP);
-        out.overflow = Some(Rect::new(ox, y, h, h));
+        out.overflow = Some(Rect::new(x, y, h, h));
     }
     out
 }
 
 impl Layout {
     pub fn hit(&self, p: Point) -> Hit {
+        let find = |rs: &[Rect]| rs.iter().position(|r| r.contains(p));
         if self.launcher.contains(p) {
-            return Hit::Launcher;
+            Hit::Launcher
+        } else if let Some(i) = find(&self.buttons) {
+            Hit::Button(i)
+        } else if self.overflow.is_some_and(|r| r.contains(p)) {
+            Hit::Overflow
+        } else if self.tray_chevron.is_some_and(|r| r.contains(p)) {
+            Hit::TrayChevron
+        } else if let Some(i) = find(&self.tray) {
+            Hit::Tray(i)
+        } else if let Some(i) = find(&self.indicators) {
+            Hit::Indicator(i)
+        } else if self.clock.contains(p) {
+            Hit::Clock
+        } else if self.show_desktop.contains(p) {
+            Hit::ShowDesktop
+        } else {
+            Hit::Empty
         }
-        if let Some(i) = self.pinned.iter().position(|r| r.contains(p)) {
-            return Hit::Pinned(i);
-        }
-        if let Some(i) = self.items.iter().position(|r| r.contains(p)) {
-            return Hit::Item(i);
-        }
-        if self.overflow.is_some_and(|r| r.contains(p)) {
-            return Hit::Overflow;
-        }
-        if self.clock.contains(p) {
-            return Hit::Clock;
-        }
-        Hit::Empty
     }
 
-    /// Index of the first window that did not get a button.
+    /// Index of the first button that did not fit.
     pub fn overflow_start(&self) -> usize {
-        self.items.len()
+        self.buttons.len()
+    }
+
+    /// Index of the first tray icon that did not fit.
+    pub fn tray_overflow_start(&self) -> usize {
+        self.tray.len()
     }
 }
 
@@ -299,13 +485,26 @@ mod tests {
         assert!(!wants_button(&WindowTraits { class_name: "Progman".into(), ..traits() }));
     }
 
+    fn win(id: WindowId, app: &str) -> WindowInfo {
+        WindowInfo { id, title: format!("w{id}"), minimized: false, app: app.into() }
+    }
+
+    #[test]
+    fn app_keys() {
+        assert_eq!(app_key(Some("Contoso.App"), Some("C:\\x.exe")), "aumid:contoso.app");
+        assert_eq!(app_key(None, Some("C:\\Windows\\System32\\Notepad.exe")), "exe:c:\\windows\\system32\\notepad.exe");
+        assert_eq!(app_key(Some("  "), Some("c:/a/B.exe")), "exe:c:\\a\\b.exe");
+        assert_eq!(app_key(None, None), "");
+    }
+
     #[test]
     fn model_lifecycle() {
         let mut m = TaskbarModel::default();
-        assert!(m.upsert(1, "a", false));
-        assert!(m.upsert(2, "b", false));
-        assert!(!m.upsert(1, "a", false), "no-op update reports no change");
-        assert!(m.upsert(1, "a2", false));
+        assert!(m.upsert(&win(1, "a")));
+        assert!(m.upsert(&win(2, "b")));
+        assert!(!m.upsert(&win(1, "a")), "no-op update reports no change");
+        assert!(m.upsert(&WindowInfo { title: "new".into(), ..win(1, "a") }));
+        assert!(m.upsert(&WindowInfo { title: "new".into(), ..win(1, "a2") }), "app key change is a change");
         assert_eq!(m.items().iter().map(|i| i.id).collect::<Vec<_>>(), vec![1, 2]);
 
         assert!(m.set_active(Some(2)));
@@ -322,8 +521,8 @@ mod tests {
     #[test]
     fn flashing_rules() {
         let mut m = TaskbarModel::default();
-        m.upsert(1, "a", false);
-        m.upsert(2, "b", false);
+        m.upsert(&win(1, "a"));
+        m.upsert(&win(2, "b"));
         m.set_active(Some(1));
         assert!(!m.set_flashing(1, true), "foreground window never flashes");
         assert!(m.set_flashing(2, true));
@@ -335,33 +534,111 @@ mod tests {
     #[test]
     fn sync_keeps_order_and_drops_gone_windows() {
         let mut m = TaskbarModel::default();
-        m.upsert(1, "a", false);
-        m.upsert(2, "b", false);
-        m.upsert(3, "c", false);
+        m.upsert(&win(1, "a"));
+        m.upsert(&win(2, "a"));
+        m.upsert(&win(3, "a"));
         m.set_active(Some(2));
-        let changed = m.sync(&[(3, "c".into(), true), (1, "a".into(), false), (4, "d".into(), false)]);
+        let changed = m.sync(&[WindowInfo { minimized: true, ..win(3, "a") }, win(1, "a"), win(4, "a")]);
         assert!(changed);
         assert_eq!(m.items().iter().map(|i| i.id).collect::<Vec<_>>(), vec![1, 3, 4]);
         assert!(m.get(3).unwrap().minimized);
         assert_eq!(m.active(), None);
-        assert!(!m.sync(&[(1, "a".into(), false), (3, "c".into(), true), (4, "d".into(), false)]));
+        assert!(!m.sync(&[win(1, "a"), WindowInfo { minimized: true, ..win(3, "a") }, win(4, "a")]));
+    }
+
+    #[test]
+    fn groups_merge_with_pinned_and_keep_order() {
+        let mut m = TaskbarModel::default();
+        m.upsert(&win(1, "exe:b"));
+        m.upsert(&win(2, "exe:notepad"));
+        m.upsert(&win(3, "exe:b"));
+        m.upsert(&win(4, ""));
+        m.upsert(&win(5, ""));
+        let pinned = vec!["exe:cmd".to_owned(), "exe:notepad".to_owned()];
+        let g = build_groups(&m, &pinned, Combine::Always);
+        let summary: Vec<(Option<usize>, Vec<WindowId>)> = g.iter().map(|g| (g.pinned, g.windows.clone())).collect();
+        assert_eq!(
+            summary,
+            vec![(Some(0), vec![]), (Some(1), vec![2]), (None, vec![1, 3]), (None, vec![4]), (None, vec![5])],
+            "pinned first; unknown apps never group"
+        );
+        assert_eq!(group_of(&g, 3), Some(2));
+        assert_eq!(group_of(&g, 99), None);
+    }
+
+    #[test]
+    fn unresolved_pin_never_matches_unknown_windows() {
+        let mut m = TaskbarModel::default();
+        m.upsert(&win(1, ""));
+        let g = build_groups(&m, &[String::new()], Combine::Always);
+        assert_eq!(g.len(), 2);
+        assert!(g[0].windows.is_empty());
+    }
+
+    #[test]
+    fn never_combine_splits_but_keeps_pinned_slot() {
+        let mut m = TaskbarModel::default();
+        m.upsert(&win(1, "exe:a"));
+        m.upsert(&win(2, "exe:a"));
+        let g = build_groups(&m, &["exe:a".to_owned()], Combine::Never);
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].pinned, g[0].windows.clone()), (Some(0), vec![1]));
+        assert_eq!((g[1].pinned, g[1].windows.clone()), (None, vec![2]));
+    }
+
+    #[test]
+    fn group_states() {
+        let mut m = TaskbarModel::default();
+        m.upsert(&win(1, "exe:a"));
+        m.upsert(&WindowInfo { minimized: true, ..win(2, "exe:a") });
+        let g = &build_groups(&m, &[], Combine::Always)[0];
+        assert!(!g.is_active(&m));
+        assert!(!g.all_minimized(&m));
+        m.set_active(Some(1));
+        assert!(g.is_active(&m));
+        m.set_flashing(2, true);
+        assert!(g.is_flashing(&m));
     }
 
     #[test]
     fn click_actions() {
-        let item = TaskItem { id: 1, title: String::new(), flashing: false, minimized: false };
+        let item = TaskItem { id: 1, title: String::new(), flashing: false, minimized: false, app: String::new() };
         assert_eq!(click_action(&item, Some(1)), ClickAction::Minimize);
         assert_eq!(click_action(&item, Some(2)), ClickAction::Activate);
         let min = TaskItem { minimized: true, ..item };
         assert_eq!(click_action(&min, Some(1)), ClickAction::RestoreAndActivate);
     }
 
-    fn input(items: usize) -> LayoutInput {
+    #[test]
+    fn group_click_actions() {
+        let mut m = TaskbarModel::default();
+        let pinned_only = Group { app: "exe:x".into(), pinned: Some(0), windows: vec![] };
+        assert_eq!(group_click(&pinned_only, &m, false), GroupAction::Launch);
+
+        m.upsert(&win(1, "exe:a"));
+        let one = Group { app: "exe:a".into(), pinned: None, windows: vec![1] };
+        assert_eq!(group_click(&one, &m, false), GroupAction::Window(ClickAction::Activate, 1));
+        m.set_active(Some(1));
+        assert_eq!(group_click(&one, &m, false), GroupAction::Window(ClickAction::Minimize, 1));
+
+        m.upsert(&win(2, "exe:a"));
+        m.upsert(&win(3, "exe:a"));
+        let many = Group { app: "exe:a".into(), pinned: None, windows: vec![1, 2, 3] };
+        assert_eq!(group_click(&many, &m, false), GroupAction::ShowList);
+        assert_eq!(group_click(&many, &m, true), GroupAction::Activate(2), "Ctrl+click cycles to the next window");
+        m.set_active(Some(3));
+        assert_eq!(group_click(&many, &m, true), GroupAction::Activate(1), "and wraps around");
+        m.set_active(None);
+        assert_eq!(group_click(&many, &m, true), GroupAction::Activate(1));
+    }
+
+    fn input(buttons: Vec<bool>) -> LayoutInput {
         LayoutInput {
             width: 1000.0,
             height: 48.0,
-            pinned: 2,
-            items,
+            buttons,
+            tray_icons: 3,
+            indicators: vec![28.0, 28.0],
             clock_width: 60.0,
             show_labels: true,
             button_min_width: 44.0,
@@ -369,59 +646,96 @@ mod tests {
         }
     }
 
+    fn all_rects(l: &Layout) -> Vec<Rect> {
+        let mut all = vec![l.launcher];
+        all.extend(&l.buttons);
+        all.extend(l.overflow);
+        all.extend(l.tray_chevron);
+        all.extend(&l.tray);
+        all.extend(&l.indicators);
+        all.push(l.clock);
+        all.push(l.show_desktop);
+        all
+    }
+
+    fn assert_ordered(l: &Layout, width: f32) {
+        let all = all_rects(l);
+        for w in all.windows(2) {
+            assert!(w[0].right() <= w[1].x + 0.01, "{:?} overlaps {:?}", w[0], w[1]);
+        }
+        assert!(l.show_desktop.right() <= width + 0.01);
+    }
+
     #[test]
     fn layout_basic() {
-        let l = layout(&input(3));
-        assert_eq!(l.pinned.len(), 2);
-        assert_eq!(l.items.len(), 3);
+        let l = layout(&input(vec![false, true, true, true]));
+        assert_eq!(l.buttons.len(), 4);
         assert!(l.overflow.is_none());
-        assert!(l.divider_x.is_some());
-        assert_eq!(l.items[0].w, 200.0, "few windows get the max width");
-        // Nothing overlaps and everything stays inside the bar.
-        let mut all = vec![l.launcher];
-        all.extend(&l.pinned);
-        all.extend(&l.items);
-        all.push(l.clock);
-        for w in all.windows(2) {
-            assert!(w[0].right() <= w[1].x, "{:?} overlaps {:?}", w[0], w[1]);
-        }
-        assert!(l.clock.right() <= 1000.0);
+        assert_eq!(l.buttons[0].w, l.buttons[0].h, "pinned-only buttons are square");
+        assert_eq!(l.buttons[1].w, 200.0, "few windows get the max width");
+        assert_eq!(l.tray.len(), 3);
+        assert!(l.tray_chevron.is_none());
+        assert_eq!(l.indicators.len(), 2);
+        assert_eq!(l.show_desktop.right(), 1000.0);
+        assert_eq!(l.show_desktop.h, 48.0, "show-desktop strip spans the full height");
+        assert_ordered(&l, 1000.0);
     }
 
     #[test]
     fn layout_shrinks_then_overflows() {
-        let l = layout(&input(8));
-        assert_eq!(l.items.len(), 8);
-        assert!(l.items[0].w < 200.0 && l.items[0].w >= 44.0);
+        let l = layout(&input(vec![true; 8]));
+        assert_eq!(l.buttons.len(), 8);
+        assert!(l.buttons[0].w < 200.0 && l.buttons[0].w >= 44.0);
         assert!(l.overflow.is_none());
 
-        let l = layout(&input(100));
-        assert!(l.items.len() < 100);
+        let l = layout(&input(vec![true; 100]));
+        assert!(l.buttons.len() < 100);
         let o = l.overflow.expect("overflow button");
-        assert!(o.right() <= l.clock.x, "overflow must not cover the clock");
-        assert_eq!(l.overflow_start(), l.items.len());
+        assert!(o.right() <= l.tray[0].x, "overflow must not cover the tray");
+        assert_eq!(l.overflow_start(), l.buttons.len());
+        assert_ordered(&l, 1000.0);
+    }
+
+    #[test]
+    fn layout_tray_overflows_into_chevron() {
+        let l = layout(&LayoutInput { tray_icons: 40, ..input(vec![true; 3]) });
+        let chevron = l.tray_chevron.expect("chevron");
+        assert!(l.tray.len() < 40 && !l.tray.is_empty());
+        assert!(chevron.right() <= l.tray[0].x + 0.01, "chevron sits left of the icons");
+        assert!(l.tray.len() as f32 * TRAY_SLOT <= 1000.0 * TRAY_MAX_SHARE);
+        assert_eq!(l.tray_overflow_start(), l.tray.len());
+        assert_ordered(&l, 1000.0);
+    }
+
+    #[test]
+    fn layout_no_tray_no_indicators() {
+        let l = layout(&LayoutInput { tray_icons: 0, indicators: vec![], ..input(vec![true]) });
+        assert!(l.tray.is_empty() && l.tray_chevron.is_none() && l.indicators.is_empty());
+        assert_ordered(&l, 1000.0);
     }
 
     #[test]
     fn layout_icons_only() {
-        let l = layout(&LayoutInput { show_labels: false, ..input(5) });
-        assert!(l.items.iter().all(|r| r.w == r.h));
+        let l = layout(&LayoutInput { show_labels: false, ..input(vec![true; 5]) });
+        assert!(l.buttons.iter().all(|r| r.w == r.h));
     }
 
     #[test]
     fn layout_tiny_bar_does_not_panic() {
-        let l = layout(&LayoutInput { width: 10.0, height: 2.0, ..input(50) });
-        assert!(l.items.len() <= 50);
+        let l = layout(&LayoutInput { width: 10.0, height: 2.0, tray_icons: 30, ..input(vec![true; 50]) });
+        assert!(l.buttons.len() <= 50);
     }
 
     #[test]
     fn hit_testing() {
-        let l = layout(&input(3));
+        let l = layout(&input(vec![false, true, true]));
         let c = |r: Rect| Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
         assert_eq!(l.hit(c(l.launcher)), Hit::Launcher);
-        assert_eq!(l.hit(c(l.pinned[1])), Hit::Pinned(1));
-        assert_eq!(l.hit(c(l.items[2])), Hit::Item(2));
+        assert_eq!(l.hit(c(l.buttons[2])), Hit::Button(2));
+        assert_eq!(l.hit(c(l.tray[1])), Hit::Tray(1));
+        assert_eq!(l.hit(c(l.indicators[0])), Hit::Indicator(0));
         assert_eq!(l.hit(c(l.clock)), Hit::Clock);
-        assert_eq!(l.hit(Point::new(l.clock.x - 2.0, 24.0)), Hit::Empty);
+        assert_eq!(l.hit(Point::new(999.0, 1.0)), Hit::ShowDesktop);
+        assert_eq!(l.hit(Point::new(l.buttons[2].right() + 30.0, 24.0)), Hit::Empty);
     }
 }

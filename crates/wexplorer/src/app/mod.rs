@@ -1,19 +1,29 @@
 //! The Windows shell application.
 
+mod appbarhost;
+mod apps;
 mod args;
+mod bubble;
 mod desktop;
+mod envrefresh;
+mod flyout;
+mod indicators;
 mod launch;
 mod log;
 mod paths;
 mod popup;
+mod reg;
 mod runbox;
 mod selftest;
 mod shell;
 mod shellreg;
+mod startup;
 mod supervisor;
 mod sysactions;
 mod taskbar;
+mod testclient;
 mod tracker;
+mod trayhost;
 mod watch;
 
 pub use args::Options;
@@ -29,6 +39,9 @@ pub fn main() -> u32 {
     if opts.help {
         show_usage_error(args::USAGE);
         return 0;
+    }
+    if let Some((kind, dir)) = &opts.test_client {
+        return testclient::run(kind, dir);
     }
     let log_path = opts.selftest.as_ref().map(|d| d.join("wexplorer.log")).unwrap_or_else(paths::log_file);
     log::init(&log_path, opts.role());

@@ -63,19 +63,25 @@ pub enum Weight {
     Bold,
 }
 
-/// How a piece of text is laid out: single line, vertically centered,
-/// ellipsized when it does not fit.
+/// How a piece of text is laid out: by default a single line, vertically
+/// centered, ellipsized when it does not fit; with `wrap`, word-wrapped
+/// paragraphs from the top.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyle {
     pub family: String,
     pub size: f32,
     pub weight: Weight,
     pub align: Align,
+    pub wrap: bool,
 }
 
 impl TextStyle {
     pub fn new(family: &str, size: f32) -> Self {
-        Self { family: family.to_owned(), size, weight: Weight::Normal, align: Align::Leading }
+        Self { family: family.to_owned(), size, weight: Weight::Normal, align: Align::Leading, wrap: false }
+    }
+    pub fn wrapped(mut self) -> Self {
+        self.wrap = true;
+        self
     }
     pub fn weight(mut self, w: Weight) -> Self {
         self.weight = w;
@@ -93,6 +99,7 @@ struct FormatKey {
     size_centi: u32,
     weight: Weight,
     align: Align,
+    wrap: bool,
 }
 
 pub fn rect_f(r: Rect) -> D2D_RECT_F {
@@ -155,6 +162,7 @@ impl Gfx {
             size_centi: (style.size * 100.0).round() as u32,
             weight: style.weight,
             align: style.align,
+            wrap: style.wrap,
         };
         if let Some(f) = self.formats.borrow().get(&key) {
             return Ok(f.clone());
@@ -176,8 +184,13 @@ impl Gfx {
                 style.size,
                 PCWSTR(locale.as_ptr()),
             )?;
-            f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-            f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+            if style.wrap {
+                f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+                f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
+            } else {
+                f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+                f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+            }
             f.SetTextAlignment(match style.align {
                 Align::Leading => DWRITE_TEXT_ALIGNMENT_LEADING,
                 Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -202,6 +215,33 @@ impl Gfx {
                 Ok((m.widthIncludingTrailingWhitespace, m.height))
             })
             .unwrap_or((0.0, style.size * 1.33))
+    }
+
+    /// Size of word-wrapped `text` laid out at most `max_w` wide, in DIPs.
+    pub fn measure_wrapped(&self, text: &str, style: &TextStyle, max_w: f32) -> (f32, f32) {
+        let style = style.clone().wrapped();
+        self.layout(text, &style, max_w.max(1.0), MEASURE_EXTENT)
+            .and_then(|l| unsafe {
+                let mut m = DWRITE_TEXT_METRICS::default();
+                l.GetMetrics(&mut m)?;
+                Ok((m.width, m.height))
+            })
+            .unwrap_or((max_w, style.size * 1.33))
+    }
+
+    /// Whether a font family is installed (icon fonts differ between Windows versions).
+    pub fn font_exists(&self, family: &str) -> bool {
+        unsafe {
+            let mut coll = None;
+            if self.dwrite.GetSystemFontCollection(&mut coll, false).is_err() {
+                return false;
+            }
+            let Some(coll) = coll else { return false };
+            let name = wide(family);
+            let mut index = 0u32;
+            let mut exists = BOOL(0);
+            coll.FindFamilyName(PCWSTR(name.as_ptr()), &mut index, &mut exists).is_ok() && exists.as_bool()
+        }
     }
 
     pub fn layout(&self, text: &str, style: &TextStyle, max_w: f32, max_h: f32) -> Result<IDWriteTextLayout> {

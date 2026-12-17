@@ -28,6 +28,7 @@ height = 48.0
 background = "#1C1C1CD0"
 backdrop = "acrylic"         # "none", "blur", "acrylic" or "mica"
 show_labels = true           # window titles next to icons
+combine = "always"           # "always": one button per app; "never": one per window
 button_max_width = 220.0
 button_min_width = 44.0
 item_hover = "#FFFFFF14"
@@ -35,11 +36,17 @@ item_active = "#FFFFFF26"
 item_flash = "#E8A400A0"     # windows asking for attention
 indicator = "#4CC2FF"        # underline of the active window
 show_date = true
-middle_click = "close"       # "close" or "none"
+middle_click = "close"       # "close" (single window), "new" (new instance) or "none"
 yield_to_fullscreen = true   # stop being topmost over fullscreen apps
+show_tray = true             # notification-area icons (when wexplorer is the shell)
+# Status icons next to the clock, in this order. Language only shows with
+# more than one keyboard layout, battery only on machines with a battery.
+indicators = ["language", "network", "volume", "battery"]
 
-# Pinned launchers, left of the window buttons. `command` can be a program,
-# a file, a URL or a shell: URI. `args` and `icon` are optional.
+# Pinned apps, first on the taskbar. `command` can be a program, a file, a
+# URL or a shell: URI. `args`, `icon` and `app_id` are optional. Running
+# windows of a pinned app share its button; `app_id` (an AppUserModelID)
+# matches windows that do not come from `command` itself.
 [[taskbar.pinned]]
 name = "Terminal"
 command = "cmd.exe"
@@ -60,3 +67,4 @@ hotkeys = true               # Win+R etc. (only when explorer is not running)
 watchdog_max_restarts = 3    # crashes allowed within the window below...
 watchdog_window_secs = 60    # ...before falling back to the fallback shell
 fallback_shell = 'C:\Windows\explorer.exe'
+run_startup_apps = true      # Run/RunOnce keys and Startup folders, once per sign-in

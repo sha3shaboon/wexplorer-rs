@@ -3,10 +3,11 @@
 //! - [`gfx`]: Direct3D11 + Direct2D + DirectWrite + DirectComposition renderer.
 //! - [`window`]: window classes, creation, DPI, deferred actions.
 //! - [`menu`], [`textbox`]: reusable widgets drawn with [`gfx`].
-//! - [`icons`], [`backdrop`], [`capture`], [`clipboard`]: system helpers.
+//! - [`icons`], [`backdrop`], [`capture`], [`clipboard`], [`audio`]: system helpers.
 #![cfg(windows)]
 #![allow(clippy::missing_safety_doc)]
 
+pub mod audio;
 pub mod backdrop;
 pub mod capture;
 pub mod clipboard;

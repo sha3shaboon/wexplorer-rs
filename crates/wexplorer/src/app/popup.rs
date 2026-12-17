@@ -7,7 +7,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
 use wex_core::menu::{place_popup, MenuItem};
-use wex_core::taskbar::WindowId;
+use wex_core::taskbar::{Group, WindowId};
+use wex_core::tray::TrayMouse;
 use wex_core::Point;
 use wex_win::backdrop;
 use wex_win::gfx::Surface;
@@ -41,17 +42,34 @@ pub mod ids {
     pub const WIN_MINIMIZE: u32 = 21;
     pub const WIN_MAXIMIZE: u32 = 22;
     pub const WIN_CLOSE: u32 = 23;
+    pub const GROUP_NEW: u32 = 30;
+    pub const GROUP_CLOSE_ALL: u32 = 31;
+    pub const VOL_MUTE: u32 = 40;
+    pub const VOL_MIXER: u32 = 41;
+    pub const SOUND_SETTINGS: u32 = 42;
     pub const PINNED_BASE: u32 = 1000;
     pub const OVERFLOW_BASE: u32 = 2000;
+    pub const WINLIST_BASE: u32 = 3000;
+    pub const TRAY_BASE: u32 = 4000;
+    pub const LANG_BASE: u32 = 5000;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purpose {
     Launcher,
-    Window(WindowId),
+    /// Right-click menu of a taskbar button.
+    Group(Group),
+    /// The windows of a multi-window button.
+    WindowList(Vec<WindowId>),
     Taskbar,
     Desktop,
-    Overflow(Vec<WindowId>),
+    /// Taskbar buttons that did not fit.
+    OverflowGroups(Vec<Group>),
+    /// Tray icons that did not fit, as (owner, id).
+    TrayOverflow(Vec<(u32, u32)>),
+    /// Keyboard layouts (HKL values).
+    Language(Vec<isize>),
+    Volume,
 }
 
 /// Where the menu goes relative to its anchor point.
@@ -145,6 +163,15 @@ impl Shell {
         self.menu.is_some()
     }
 
+    /// Screen position of the centre of item `index` of the open menu.
+    pub fn menu_item_screen_center(&self, index: usize) -> Option<(i32, i32)> {
+        let m = self.menu.as_ref()?;
+        let r = m.view.item_rect(index)?;
+        let s = m.surface.scale();
+        let wr = window::window_rect(m.hwnd);
+        Some((wr.left + ((r.x + r.w / 2.0) * s) as i32, wr.top + ((r.y + r.h / 2.0) * s) as i32))
+    }
+
     fn paint_menu(&mut self) {
         let Some(m) = &mut self.menu else { return };
         shell::validate_paint(m.hwnd);
@@ -224,22 +251,66 @@ impl Shell {
     fn menu_command(&mut self, purpose: Purpose, id: u32) {
         use ids::*;
         log::info(&format!("menu {purpose:?} -> {id}"));
-        if let Purpose::Window(win) = purpose {
-            let hwnd = tracker::hwnd_of(win);
-            match id {
-                WIN_RESTORE => sysactions::restore(hwnd),
-                WIN_MINIMIZE => sysactions::minimize(hwnd),
-                WIN_MAXIMIZE => sysactions::maximize(hwnd),
-                WIN_CLOSE => sysactions::close(hwnd),
-                _ => {}
+        match &purpose {
+            Purpose::Group(g) => {
+                match (id, g.windows.as_slice()) {
+                    (GROUP_NEW, _) => self.launch_new_instance(g),
+                    (GROUP_CLOSE_ALL, wins) => wins.iter().for_each(|w| sysactions::close(tracker::hwnd_of(*w))),
+                    (_, [one]) => window_command(id, tracker::hwnd_of(*one)),
+                    _ => {}
+                }
+                return;
             }
-            return;
-        }
-        if let Purpose::Overflow(wins) = &purpose {
-            if let Some(&win) = id.checked_sub(OVERFLOW_BASE).and_then(|k| wins.get(k as usize)) {
-                sysactions::activate(tracker::hwnd_of(win));
+            Purpose::WindowList(wins) => {
+                if id == GROUP_CLOSE_ALL {
+                    wins.iter().for_each(|w| sysactions::close(tracker::hwnd_of(*w)));
+                } else if let Some(&win) = id.checked_sub(WINLIST_BASE).and_then(|k| wins.get(k as usize)) {
+                    self.activate_window(win);
+                }
+                return;
             }
-            return;
+            Purpose::OverflowGroups(groups) => {
+                if let Some(g) = id.checked_sub(OVERFLOW_BASE).and_then(|k| groups.get(k as usize)) {
+                    self.overflow_chosen(g);
+                }
+                return;
+            }
+            Purpose::TrayOverflow(icons) => {
+                if let Some(&(h, u)) = id.checked_sub(TRAY_BASE).and_then(|k| icons.get(k as usize)) {
+                    if let Some(i) = self.tray.model.find(h, u, None) {
+                        // The app sees a click on its icon (with the cursor where the menu was).
+                        let cursor = cursor_pos();
+                        self.tray_mouse(i, TrayMouse::LeftDown, cursor);
+                        self.tray_mouse(i, TrayMouse::LeftUp, cursor);
+                    }
+                }
+                return;
+            }
+            Purpose::Language(layouts) => {
+                if let Some(&hkl) = id.checked_sub(LANG_BASE).and_then(|k| layouts.get(k as usize)) {
+                    // Ask the foreground window to switch, as the language bar does.
+                    unsafe {
+                        let fg = GetForegroundWindow();
+                        let _ = PostMessageW(Some(fg), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl));
+                    }
+                    if let Some(ind) = &mut self.indicators {
+                        if ind.refresh_layouts(Some(windows::Win32::UI::Input::KeyboardAndMouse::HKL(hkl as *mut _))) {
+                            self.taskbar.invalidate();
+                        }
+                    }
+                }
+                return;
+            }
+            Purpose::Volume => {
+                match id {
+                    VOL_MUTE => self.toggle_mute(),
+                    VOL_MIXER => self.launch_simple("sndvol.exe", "", Origin::Menu),
+                    SOUND_SETTINGS => self.launch_simple("ms-settings:sound", "", Origin::Menu),
+                    _ => {}
+                }
+                return;
+            }
+            _ => {}
         }
         match id {
             RUN => self.open_run(None, None),
@@ -266,4 +337,23 @@ impl Shell {
             _ => {}
         }
     }
+}
+
+fn window_command(id: u32, hwnd: HWND) {
+    use ids::*;
+    match id {
+        WIN_RESTORE => sysactions::restore(hwnd),
+        WIN_MINIMIZE => sysactions::minimize(hwnd),
+        WIN_MAXIMIZE => sysactions::maximize(hwnd),
+        WIN_CLOSE => sysactions::close(hwnd),
+        _ => {}
+    }
+}
+
+fn cursor_pos() -> (i32, i32) {
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    (p.x, p.y)
 }

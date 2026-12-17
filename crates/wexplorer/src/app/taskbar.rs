@@ -1,33 +1,42 @@
-//! The taskbar: launcher button, pinned apps, one button per window, clock.
+//! The taskbar: launcher, one button per app (pinned apps and running
+//! windows grouped like Windows 11), notification-area icons, status
+//! indicators, clock and the show-desktop corner.
 
 use std::time::Instant;
 
 use windows::core::{Result, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, DATE_SHORTDATE, TIME_NOSECONDS};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, DATE_LONGDATE, DATE_SHORTDATE, TIME_NOSECONDS};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::clock::ms_until_next_minute;
-use wex_core::config::{Config, Edge, MiddleClick};
+use wex_core::config::{Config, Edge, Indicator, MiddleClick};
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
-use wex_core::taskbar::{self, click_action, ClickAction, Hit, Layout, LayoutInput, TaskbarModel, WindowId};
+use wex_core::taskbar::{self, build_groups, group_click, ClickAction, Group, GroupAction, Hit, Layout, LayoutInput, WindowId};
+use wex_core::tray::TrayMouse;
 use wex_core::{Point, Rect};
 use wex_win::gfx::{Align, Gfx, Painter, Surface, TextStyle, Weight};
-use wex_win::util::{from_wide, x_of, y_of, WM_MOUSELEAVE};
+use wex_win::util::{from_wide, x_of, y_of, WM_MOUSEHOVER, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 use wex_win::{backdrop, icons};
 
+use super::indicators::{Content, IndicatorView};
 use super::launch::Origin;
 use super::popup::{AnchorKind, Purpose};
-use super::shell::{self, Mode, Shell, CLASS_TASKBAR_DEV, CLASS_TASKBAR_SHELL, TIMER_CLOCK};
-use super::shellreg::{self, AppBar};
+use super::shell::{self, Mode, Shell, CLASS_TASKBAR_DEV, CLASS_TASKBAR_SHELL, CLASS_TRAY_NOTIFY, TIMER_CLOCK};
+use super::shellreg::AppBar;
 use super::{sysactions, tracker};
 
 pub struct Taskbar {
     pub hwnd: HWND,
+    /// `TrayNotifyWnd` child over the tray area: some apps look it up to find the tray.
+    tray_notify: Option<HWND>,
     surface: Surface,
     appbar: Option<AppBar>,
     /// Screen rect in physical pixels.
@@ -42,8 +51,11 @@ pub struct Taskbar {
     pinned_icons: Option<Vec<Option<ID2D1Bitmap1>>>,
     clock: (String, String),
     clock_w: f32,
-    /// Layout used for the last frame (hit testing between frames, menus).
+    /// What the last frame showed (hit testing between frames, menus, self-test).
     pub last_layout: Option<Layout>,
+    pub last_groups: Vec<Group>,
+    pub last_tray: Vec<usize>,
+    pub last_indicators: Vec<IndicatorView>,
 }
 
 const BTN_LEFT: u32 = 0;
@@ -56,11 +68,33 @@ impl Taskbar {
         let hwnd = window::create_window(&CreateSpec {
             class: if mode == Mode::Shell { CLASS_TASKBAR_SHELL } else { CLASS_TASKBAR_DEV },
             title: "",
-            style: WS_POPUP,
+            style: WS_POPUP | WS_CLIPCHILDREN,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(mon.left, mon.bottom - 48, mon.right, mon.bottom),
             owner: None,
         })?;
+        let tray_notify = if mode == Mode::Shell {
+            let class = wex_win::util::wide(CLASS_TRAY_NOTIFY);
+            unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    PCWSTR(class.as_ptr()),
+                    PCWSTR::null(),
+                    WS_CHILD | WS_VISIBLE,
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(hwnd),
+                    None,
+                    None,
+                    None,
+                )
+                .ok()
+            }
+        } else {
+            None
+        };
         let dpi = window::dpi_of_window(hwnd);
         let (w, h) = window::client_size(hwnd);
         let surface = Surface::new(gfx, hwnd, w, h, dpi)?;
@@ -68,6 +102,7 @@ impl Taskbar {
         backdrop::round_corners(hwnd, false);
         let mut t = Taskbar {
             hwnd,
+            tray_notify,
             surface,
             appbar: None,
             rect: window::window_rect(hwnd),
@@ -81,6 +116,9 @@ impl Taskbar {
             clock: (String::new(), String::new()),
             clock_w: 0.0,
             last_layout: None,
+            last_groups: Vec::new(),
+            last_tray: Vec::new(),
+            last_indicators: Vec::new(),
         };
         t.update_clock(gfx, cfg);
         Ok(t)
@@ -96,6 +134,17 @@ impl Taskbar {
 
     pub fn scale(&self) -> f32 {
         self.dpi as f32 / 96.0
+    }
+
+    /// Bar-local DIPs to screen pixels.
+    pub fn to_screen(&self, r: Rect) -> PxRect {
+        let s = self.scale();
+        PxRect::new(
+            self.rect.left + (r.x * s).round() as i32,
+            self.rect.top + (r.y * s).round() as i32,
+            self.rect.left + (r.right() * s).round() as i32,
+            self.rect.top + (r.bottom() * s).round() as i32,
+        )
     }
 
     pub fn set_topmost(&mut self, on: bool) {
@@ -116,6 +165,10 @@ impl Taskbar {
         }
     }
 
+    pub fn is_topmost(&self) -> bool {
+        self.topmost
+    }
+
     pub fn apply_config(&mut self, _gfx: &Gfx, cfg: &Config) {
         backdrop::apply(self.hwnd, cfg.taskbar.backdrop, cfg.taskbar.background);
         self.pinned_icons = None;
@@ -125,12 +178,8 @@ impl Taskbar {
 
     /// Refresh the clock text. Returns true when it changed.
     pub fn update_clock(&mut self, gfx: &Gfx, cfg: &Config) -> bool {
-        let mut buf = [0u16; 128];
-        let n = unsafe { GetTimeFormatEx(PCWSTR::null(), TIME_NOSECONDS, None, PCWSTR::null(), Some(&mut buf)) };
-        let time = from_wide(&buf[..(n.max(0) as usize).min(buf.len())]);
-        let mut buf = [0u16; 128];
-        let n = unsafe { GetDateFormatEx(PCWSTR::null(), DATE_SHORTDATE, None, PCWSTR::null(), Some(&mut buf), PCWSTR::null()) };
-        let date = if cfg.taskbar.show_date { from_wide(&buf[..(n.max(0) as usize).min(buf.len())]) } else { String::new() };
+        let time = time_text(TIME_NOSECONDS);
+        let date = if cfg.taskbar.show_date { date_text(DATE_SHORTDATE) } else { String::new() };
         let changed = self.clock != (time.clone(), date.clone());
         if changed || self.clock_w == 0.0 {
             let style = clock_style(cfg);
@@ -150,36 +199,43 @@ impl Taskbar {
         (self.rect.width() as f32 / s, self.rect.height() as f32 / s)
     }
 
-    pub fn layout(&self, cfg: &Config, model: &TaskbarModel) -> Layout {
-        let (w, h) = self.size_dip();
-        taskbar::layout(&LayoutInput {
-            width: w,
-            height: h,
-            pinned: cfg.taskbar.pinned.len(),
-            items: model.items().len(),
-            clock_width: self.clock_w,
-            show_labels: cfg.taskbar.show_labels,
-            button_min_width: cfg.taskbar.button_min_width,
-            button_max_width: cfg.taskbar.button_max_width,
-        })
-    }
-
-    /// Screen rect of a window's button, for the minimize animation.
-    pub fn button_screen_rect(&self, model: &TaskbarModel, id: WindowId) -> Option<PxRect> {
-        let idx = model.index_of(id)?;
-        let r = *self.last_layout.as_ref()?.items.get(idx)?;
-        let s = self.scale();
-        Some(PxRect::new(
-            self.rect.left + (r.x * s) as i32,
-            self.rect.top + (r.y * s) as i32,
-            self.rect.left + (r.right() * s) as i32,
-            self.rect.top + (r.bottom() * s) as i32,
-        ))
-    }
-
     fn icon_dip(&self, h: f32) -> f32 {
         (h * 0.5).clamp(16.0, 32.0).round()
     }
+
+    /// Keep the `TrayNotifyWnd` child over the tray icons.
+    fn place_tray_notify(&self, layout: &Layout) {
+        let Some(child) = self.tray_notify else { return };
+        let r = match (layout.tray_chevron, layout.tray.first(), layout.tray.last()) {
+            (Some(c), _, Some(last)) => Rect::new(c.x, c.y, last.right() - c.x, c.h),
+            (None, Some(first), Some(last)) => Rect::new(first.x, first.y, last.right() - first.x, first.h),
+            _ => Rect::new(layout.clock.x, layout.clock.y, 0.0, layout.clock.h),
+        };
+        let s = self.scale();
+        unsafe {
+            let _ = SetWindowPos(
+                child,
+                None,
+                (r.x * s).round() as i32,
+                (r.y * s).round() as i32,
+                (r.w * s).round() as i32,
+                (r.h * s).round() as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+        }
+    }
+}
+
+fn time_text(flags: windows::Win32::Globalization::TIME_FORMAT_FLAGS) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetTimeFormatEx(PCWSTR::null(), flags, None, PCWSTR::null(), Some(&mut buf)) };
+    from_wide(&buf[..(n.max(0) as usize).min(buf.len())])
+}
+
+fn date_text(flags: windows::Win32::Globalization::ENUM_DATE_FORMATS_FLAGS) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetDateFormatEx(PCWSTR::null(), flags, None, PCWSTR::null(), Some(&mut buf), PCWSTR::null()) };
+    from_wide(&buf[..(n.max(0) as usize).min(buf.len())])
 }
 
 fn clock_style(cfg: &Config) -> TextStyle {
@@ -190,7 +246,68 @@ fn pt_dip(lp: LPARAM, scale: f32) -> Point {
     Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale)
 }
 
+fn key_down(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(vk.0 as i32) < 0 }
+}
+
+fn cursor_pos() -> (i32, i32) {
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    (p.x, p.y)
+}
+
 impl Shell {
+    /// The taskbar's buttons right now.
+    pub fn groups(&self) -> Vec<Group> {
+        build_groups(&self.model, &self.pinned_keys, self.cfg.taskbar.combine)
+    }
+
+    fn tray_visible(&self) -> Vec<usize> {
+        if self.tray_enabled() {
+            self.tray.model.visible()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn indicator_views(&self) -> Vec<IndicatorView> {
+        self.indicators.as_ref().map(|i| i.views(&self.cfg.taskbar.indicators)).unwrap_or_default()
+    }
+
+    fn compute_layout(&self, groups: &[Group], tray: usize, views: &[IndicatorView]) -> Layout {
+        let (w, h) = self.taskbar.size_dip();
+        taskbar::layout(&LayoutInput {
+            width: w,
+            height: h,
+            buttons: groups.iter().map(|g| !g.windows.is_empty()).collect(),
+            tray_icons: tray,
+            indicators: views.iter().map(|v| v.width).collect(),
+            clock_width: self.taskbar.clock_w,
+            show_labels: self.cfg.taskbar.show_labels,
+            button_min_width: self.cfg.taskbar.button_min_width,
+            button_max_width: self.cfg.taskbar.button_max_width,
+        })
+    }
+
+    /// The current layout (for code that runs between frames).
+    pub fn current_layout(&self) -> Layout {
+        self.compute_layout(&self.groups(), self.tray_visible().len(), &self.indicator_views())
+    }
+
+    /// Screen rect of the button that holds window `id`, from the last frame.
+    pub fn button_screen_rect(&self, id: WindowId) -> Option<PxRect> {
+        let i = taskbar::group_of(&self.taskbar.last_groups, id)?;
+        self.button_rect(i)
+    }
+
+    /// Screen rect of button `i` of the last frame.
+    pub fn button_rect(&self, i: usize) -> Option<PxRect> {
+        let r = *self.taskbar.last_layout.as_ref()?.buttons.get(i)?;
+        Some(self.taskbar.to_screen(r))
+    }
+
     /// Place the taskbar on the primary monitor and reserve its space.
     pub fn position_taskbar(&mut self) {
         let Some(mon) = window::primary_monitor() else { return };
@@ -213,13 +330,7 @@ impl Shell {
         if let Err(e) = tb.surface.resize(rect.width() as u32, rect.height() as u32, tb.dpi) {
             self.render_failed("taskbar resize", &e);
         }
-        if self.mode == Mode::Shell {
-            let work = match self.cfg.taskbar.position {
-                Edge::Bottom => PxRect::new(b.left, b.top, b.right, rect.top),
-                Edge::Top => PxRect::new(b.left, rect.bottom, b.right, b.bottom),
-            };
-            shellreg::set_work_area(work);
-        }
+        self.apply_work_areas();
         self.taskbar.clock_w = 0.0;
         self.taskbar.update_clock(&self.gfx, &self.cfg);
         self.taskbar.invalidate();
@@ -252,17 +363,58 @@ impl Shell {
         icon
     }
 
+    /// What a button is called: its window's title, or the app's name when
+    /// it holds several windows (or none).
+    pub fn group_label(&mut self, g: &Group) -> String {
+        if let [one] = g.windows.as_slice() {
+            return self.model.get(*one).map(|i| i.title.clone()).unwrap_or_default();
+        }
+        self.group_name(g)
+    }
+
+    /// The app's name: the pinned name, else the executable's description.
+    pub fn group_name(&mut self, g: &Group) -> String {
+        if let Some(app) = g.pinned.and_then(|p| self.cfg.taskbar.pinned.get(p)) {
+            return app.name.clone();
+        }
+        let exe = g.windows.iter().find_map(|w| self.window_apps.get(w).and_then(|a| a.exe.clone()));
+        match exe {
+            Some(exe) => self.app_names.name_for_exe(&exe),
+            None => g.windows.first().and_then(|w| self.model.get(*w)).map(|i| i.title.clone()).unwrap_or_default(),
+        }
+    }
+
     pub fn paint_taskbar(&mut self) {
         let t0 = Instant::now();
         shell::validate_paint(self.taskbar.hwnd);
         self.pinned_icons();
-        let layout = self.taskbar.layout(&self.cfg, &self.model);
+        let groups = self.groups();
+        let tray_visible = self.tray_visible();
+        let views = self.indicator_views();
+        let layout = self.compute_layout(&groups, tray_visible.len(), &views);
         let h = layout.launcher.h;
         let icon = self.taskbar.icon_dip(h);
         let icon_px = (icon * self.taskbar.scale()).round() as u32;
-        // Fetch icons before borrowing the surface for drawing.
-        let ids: Vec<WindowId> = self.model.items().iter().take(layout.items.len()).map(|i| i.id).collect();
-        let win_icons: Vec<Option<ID2D1Bitmap1>> = ids.iter().map(|&id| self.window_icon(id, icon_px)).collect();
+        // Fetch icons and labels before borrowing the surface for drawing.
+        let shown = &groups[..layout.buttons.len()];
+        let pinned_icons = self.taskbar.pinned_icons.clone().unwrap_or_default();
+        let button_icons: Vec<Option<ID2D1Bitmap1>> = shown
+            .iter()
+            .map(|g| match g.pinned.and_then(|p| pinned_icons.get(p).cloned().flatten()) {
+                Some(b) => Some(b),
+                None => g.windows.first().and_then(|&w| self.window_icon(w, icon_px)),
+            })
+            .collect();
+        let labels: Vec<String> = shown.iter().map(|g| self.group_label(g)).collect();
+        let tray_icons: Vec<(Option<ID2D1Bitmap1>, String)> = tray_visible
+            .iter()
+            .take(layout.tray.len())
+            .map(|&i| {
+                let ic = &self.tray.model.icons()[i];
+                (self.tray_bitmap(ic.hwnd, ic.uid), ic.tip.clone())
+            })
+            .collect();
+        let glyph_font = self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into());
 
         let cfg = &self.cfg;
         let model = &self.model;
@@ -271,12 +423,11 @@ impl Shell {
         let hover = tb.hover;
         let pressed = tb.pressed.map(|(h, _)| h);
         let clock = tb.clock.clone();
-        let pinned_icons = tb.pinned_icons.clone().unwrap_or_default();
         let theme = &cfg.theme;
         let tc = &cfg.taskbar;
         let radius = theme.corner_radius;
         let label = TextStyle::new(&theme.font_family, theme.font_size);
-        let overflow_count = model.items().len().saturating_sub(layout.items.len());
+        let overflow_count = groups.len().saturating_sub(layout.buttons.len());
 
         let state_bg = |hit: Hit| {
             if pressed == Some(hit) {
@@ -306,50 +457,46 @@ impl Shell {
                 p.fill_round(Rect::new(ox + dx * (sq + gap), oy + dy * (sq + gap), sq, sq), 1.5, theme.accent);
             }
 
-            for (i, r) in layout.pinned.iter().enumerate() {
-                if let Some(bg) = state_bg(Hit::Pinned(i)) {
-                    p.fill_round(*r, radius, bg);
-                }
-                let ir = Rect::new(r.x + (r.w - icon) / 2.0, r.y + (r.h - icon) / 2.0, icon, icon);
-                match pinned_icons.get(i).cloned().flatten() {
-                    Some(bmp) => p.bitmap(&bmp, ir, 1.0),
-                    None => letter_icon(p, ir, cfg.taskbar.pinned.get(i).map(|a| a.name.as_str()).unwrap_or("?"), cfg),
-                }
-            }
-            if let Some(x) = layout.divider_x {
-                let x = x.round() + 0.5;
-                p.line(x, bar_h * 0.3, x, bar_h * 0.7, theme.menu_border, 1.0);
-            }
-
-            for (i, (item, r)) in model.items().iter().zip(&layout.items).enumerate() {
-                let active = model.active() == Some(item.id);
-                let bg = if item.flashing {
+            for (i, (g, r)) in shown.iter().zip(&layout.buttons).enumerate() {
+                let active = g.is_active(model);
+                let bg = if g.is_flashing(model) {
                     Some(tc.item_flash)
                 } else if active {
-                    Some(if pressed == Some(Hit::Item(i)) { tc.item_hover } else { tc.item_active })
+                    Some(if pressed == Some(Hit::Button(i)) { tc.item_hover } else { tc.item_active })
                 } else {
-                    state_bg(Hit::Item(i))
+                    state_bg(Hit::Button(i))
                 };
                 if let Some(bg) = bg {
                     p.fill_round(*r, radius, bg);
                 }
-                let labelled = tc.show_labels && r.w >= h * 1.6;
+                let running = !g.windows.is_empty();
+                let labelled = running && tc.show_labels && r.w >= h * 1.6;
                 let ix = if labelled { r.x + 10.0 } else { r.x + (r.w - icon) / 2.0 };
                 let ir = Rect::new(ix.round(), (r.y + (r.h - icon) / 2.0).round(), icon, icon);
-                let opacity = if item.minimized { 0.75 } else { 1.0 };
-                match win_icons.get(i).cloned().flatten() {
-                    Some(bmp) => p.bitmap(&bmp, ir, opacity),
-                    None => letter_icon(p, ir, &item.title, cfg),
+                let dim = g.all_minimized(model);
+                match button_icons.get(i).cloned().flatten() {
+                    Some(bmp) => p.bitmap(&bmp, ir, if dim { 0.75 } else { 1.0 }),
+                    None => letter_icon(p, ir, &labels[i], cfg),
+                }
+                if g.windows.len() > 1 {
+                    // Window count badge on the icon's corner.
+                    let (bx, by) = (ir.right() - 1.0, ir.bottom() - 1.0);
+                    p.fill_circle(bx, by, 7.0, tc.background.with_alpha(1.0));
+                    p.fill_circle(bx, by, 6.0, theme.accent);
+                    let st = TextStyle::new(&theme.font_family, 8.5).align(Align::Center).weight(Weight::Bold);
+                    let n = g.windows.len().min(99).to_string();
+                    p.text(&n, Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, wex_core::Color::rgba(0.0, 0.0, 0.0, 0.9));
                 }
                 if labelled {
                     let tr = Rect::new(ir.right() + 8.0, r.y, r.right() - ir.right() - 16.0, r.h);
-                    let fg = if item.minimized { theme.foreground_dim } else { theme.foreground };
-                    p.text(&item.title, tr, &label, fg);
+                    p.text(&labels[i], tr, &label, if dim { theme.foreground_dim } else { theme.foreground });
                 }
-                // Running indicator: a short dash, wider and accented when active.
-                let (iw, color) = if active { (16.0, tc.indicator) } else { (6.0, theme.foreground_dim) };
-                let iy = if tc.position == Edge::Bottom { r.bottom() - 3.0 } else { r.y };
-                p.fill_round(Rect::new(r.x + (r.w - iw) / 2.0, iy, iw, 3.0), 1.5, color);
+                if running {
+                    // Running indicator: a short dash, wider and accented when active.
+                    let (iw, color) = if active { (16.0, tc.indicator) } else { (6.0, theme.foreground_dim) };
+                    let iy = if tc.position == Edge::Bottom { r.bottom() - 3.0 } else { r.y };
+                    p.fill_round(Rect::new(r.x + (r.w - iw) / 2.0, iy, iw, 3.0), 1.5, color);
+                }
             }
 
             if let Some(o) = layout.overflow {
@@ -358,6 +505,40 @@ impl Shell {
                 }
                 let st = label.clone().align(Align::Center).weight(Weight::SemiBold);
                 p.text(&format!("+{overflow_count}"), o, &st, theme.foreground);
+            }
+
+            let glyph = TextStyle::new(&glyph_font, 15.0).align(Align::Center);
+            if let Some(c) = layout.tray_chevron {
+                if let Some(bg) = state_bg(Hit::TrayChevron) {
+                    p.fill_round(c, radius, bg);
+                }
+                p.text("\u{E70E}", c, &TextStyle::new(&glyph_font, 11.0).align(Align::Center), theme.foreground);
+            }
+            for (slot, r) in layout.tray.iter().enumerate() {
+                if let Some(bg) = state_bg(Hit::Tray(slot)) {
+                    p.fill_round(*r, radius, bg);
+                }
+                let ir = Rect::new((r.x + (r.w - 16.0) / 2.0).round(), (r.y + (r.h - 16.0) / 2.0).round(), 16.0, 16.0);
+                match tray_icons.get(slot) {
+                    Some((Some(bmp), _)) => p.bitmap(bmp, ir, 1.0),
+                    Some((None, tip)) => letter_icon(p, ir, tip, cfg),
+                    None => {}
+                }
+            }
+            for (i, (v, r)) in views.iter().zip(&layout.indicators).enumerate() {
+                if let Some(bg) = state_bg(Hit::Indicator(i)) {
+                    p.fill_round(*r, radius, bg);
+                }
+                let fg = if v.dim { theme.foreground_dim } else { theme.foreground };
+                match &v.content {
+                    Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
+                    Content::Lines(a, b) => {
+                        let st = TextStyle::new(&theme.font_family, theme.font_size - 1.0).align(Align::Center);
+                        let half = r.h / 2.0;
+                        p.text(a, Rect::new(r.x, r.y + 3.0, r.w, half - 3.0), &st, fg);
+                        p.text(b, Rect::new(r.x, r.y + half, r.w, half - 3.0), &st, fg);
+                    }
+                }
             }
 
             let c = layout.clock;
@@ -372,12 +553,40 @@ impl Shell {
                 p.text(&clock.0, Rect::new(c.x, c.y + 2.0, c.w, half - 2.0), &cs, theme.foreground);
                 p.text(&clock.1, Rect::new(c.x, c.y + half, c.w, half - 2.0), &cs, theme.foreground);
             }
+
+            let sd = layout.show_desktop;
+            if let Some(bg) = state_bg(Hit::ShowDesktop) {
+                p.fill_rect(sd, bg);
+            }
+            p.line(sd.x + 0.5, bar_h * 0.3, sd.x + 0.5, bar_h * 0.7, theme.menu_border, 1.0);
         });
+        self.taskbar.place_tray_notify(&layout);
         self.taskbar.last_layout = Some(layout);
+        self.taskbar.last_groups = groups;
+        self.taskbar.last_tray = tray_visible;
+        self.taskbar.last_indicators = views;
         match result {
             Ok(()) => self.record_paint(t0),
             Err(e) => self.render_failed("taskbar", &e),
         }
+    }
+
+    fn track_mouse(&mut self, hwnd: HWND, hover: bool) {
+        let mut flags = TME_LEAVE;
+        if hover {
+            flags |= TME_HOVER;
+        }
+        let mut tme =
+            TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: flags, hwndTrack: hwnd, dwHoverTime: 400 };
+        unsafe {
+            let _ = TrackMouseEvent(&mut tme);
+        }
+        self.taskbar.tracking_mouse = true;
+    }
+
+    /// Model index of the tray icon in visible slot `slot` (last frame).
+    fn tray_index(&self, slot: usize) -> Option<usize> {
+        self.taskbar.last_tray.get(slot).copied()
     }
 
     pub fn taskbar_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
@@ -389,27 +598,41 @@ impl Shell {
             }
             WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_MOUSEMOVE => {
-                if !self.taskbar.tracking_mouse {
-                    let mut tme = TRACKMOUSEEVENT {
-                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: TME_LEAVE,
-                        hwndTrack: hwnd,
-                        dwHoverTime: 0,
-                    };
-                    unsafe {
-                        let _ = TrackMouseEvent(&mut tme);
-                    }
-                    self.taskbar.tracking_mouse = true;
-                }
                 let hit = self.taskbar_hit(pt_dip(lp, scale));
-                if hit != self.taskbar.hover {
+                let changed = hit != self.taskbar.hover;
+                if !self.taskbar.tracking_mouse || changed {
+                    self.track_mouse(hwnd, true);
+                }
+                if changed {
                     self.taskbar.hover = hit;
+                    let tip_was_up = self.tip.is_some();
+                    self.hide_tip();
+                    let tray = if let Hit::Tray(s) = hit { self.tray_index(s) } else { None };
+                    self.tray_hover(tray, cursor_pos());
+                    // Moving between items while a tooltip is up shows the next one at once.
+                    if tip_was_up && self.taskbar.pressed.is_none() {
+                        self.on_taskbar_hover();
+                    }
                     self.taskbar.invalidate();
                 }
+                if let Hit::Tray(s) = hit {
+                    if let Some(i) = self.tray_index(s) {
+                        self.tray_mouse(i, TrayMouse::Move, cursor_pos());
+                    }
+                }
+                Some(LRESULT(0))
+            }
+            WM_MOUSEHOVER => {
+                if self.taskbar.pressed.is_none() && !self.menu_is_open() && !self.flyout_is_open() {
+                    self.on_taskbar_hover();
+                }
+                self.track_mouse(hwnd, false);
                 Some(LRESULT(0))
             }
             WM_MOUSELEAVE => {
                 self.taskbar.tracking_mouse = false;
+                self.hide_tip();
+                self.tray_hover(None, cursor_pos());
                 if self.taskbar.hover != Hit::Empty {
                     self.taskbar.hover = Hit::Empty;
                     self.taskbar.invalidate();
@@ -422,12 +645,32 @@ impl Shell {
                     WM_RBUTTONDOWN => BTN_RIGHT,
                     _ => BTN_LEFT,
                 };
+                self.hide_tip();
                 let hit = self.taskbar_hit(pt_dip(lp, scale));
-                // A click on the button that opened the open menu just closes it.
-                let reopening_same = matches!((&self.menu, hit), (Some(m), Hit::Launcher) if m.purpose == Purpose::Launcher);
-                self.taskbar.swallow_release = self.close_menu() && reopening_same;
+                // A click on the button that opened the open menu or flyout just closes it.
+                let reopening_same = match (&self.menu, hit) {
+                    (Some(m), Hit::Launcher) => m.purpose == Purpose::Launcher,
+                    (Some(m), Hit::TrayChevron) => matches!(m.purpose, Purpose::TrayOverflow(_)),
+                    _ => false,
+                };
+                let flyout_toggle =
+                    self.flyout_is_open() && matches!(hit, Hit::Indicator(i) if self.indicator_kind(i) == Some(Indicator::Volume));
+                let closed_menu = self.close_menu();
+                let closed_flyout = self.close_flyout();
+                self.taskbar.swallow_release = (closed_menu && reopening_same) || (closed_flyout && flyout_toggle);
                 self.taskbar.pressed = Some((hit, button));
                 unsafe { SetCapture(hwnd) };
+                if let Hit::Tray(s) = hit {
+                    if let Some(i) = self.tray_index(s) {
+                        let ev = match (msg, button) {
+                            (WM_LBUTTONDBLCLK, _) => TrayMouse::LeftDouble,
+                            (_, BTN_MIDDLE) => TrayMouse::MiddleDown,
+                            (_, BTN_RIGHT) => TrayMouse::RightDown,
+                            _ => TrayMouse::LeftDown,
+                        };
+                        self.tray_mouse(i, ev, cursor_pos());
+                    }
+                }
                 self.taskbar.invalidate();
                 Some(LRESULT(0))
             }
@@ -447,6 +690,19 @@ impl Shell {
                 }
                 Some(LRESULT(0))
             }
+            WM_MOUSEWHEEL => {
+                // With "scroll inactive windows" the wheel reaches us under the cursor.
+                let pt = Point::new((x_of(lp) - self.taskbar.rect.left) as f32 / scale, (y_of(lp) - self.taskbar.rect.top) as f32 / scale);
+                if let Hit::Indicator(i) = self.taskbar_hit(pt) {
+                    if self.indicator_kind(i) == Some(Indicator::Volume) {
+                        let delta = (wp.0 >> 16) as u16 as i16 as f32 / 120.0;
+                        self.volume_step(delta * 0.02);
+                        self.hide_tip();
+                        self.on_taskbar_hover();
+                    }
+                }
+                Some(LRESULT(0))
+            }
             WM_TIMER if wp.0 == TIMER_CLOCK => {
                 if self.taskbar.update_clock(&self.gfx, &self.cfg) {
                     self.taskbar.invalidate();
@@ -458,9 +714,16 @@ impl Shell {
                 self.position_taskbar();
                 Some(LRESULT(0))
             }
-            // Tray traffic (Shell_NotifyIcon) arrives here once we are
-            // Shell_TrayWnd; the tray host comes in milestone 2.
-            WM_COPYDATA => Some(LRESULT(0)),
+            // Shell_NotifyIcon, SHAppBarMessage and Shell_NotifyIconGetRect traffic.
+            WM_COPYDATA => {
+                let cds = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
+                Some(self.tray_copydata(cds))
+            }
+            super::trayhost::WM_WEX_TRAYDATA => {
+                let bytes = unsafe { Box::from_raw(lp.0 as *mut Vec<u8>) };
+                self.tray_notify(&bytes);
+                Some(LRESULT(0))
+            }
             WM_ACTIVATE => {
                 if let Some(ab) = &self.taskbar.appbar {
                     ab.activated();
@@ -471,28 +734,115 @@ impl Shell {
         }
     }
 
+    pub fn indicator_kind(&self, i: usize) -> Option<Indicator> {
+        self.taskbar.last_indicators.get(i).map(|v| v.kind)
+    }
+
+    /// The mouse rested on the taskbar: show what is under it.
+    fn on_taskbar_hover(&mut self) {
+        let hit = self.taskbar.hover;
+        let Some(layout) = self.taskbar.last_layout.clone() else { return };
+        let tb_rect = self.taskbar.rect;
+        let scale = self.taskbar.scale();
+        let rect_of = move |r: Rect| {
+            PxRect::new(
+                tb_rect.left + (r.x * scale).round() as i32,
+                tb_rect.top + (r.y * scale).round() as i32,
+                tb_rect.left + (r.right() * scale).round() as i32,
+                tb_rect.top + (r.bottom() * scale).round() as i32,
+            )
+        };
+        let (text, anchor) = match hit {
+            Hit::Button(i) => {
+                let Some(g) = self.taskbar.last_groups.get(i).cloned() else { return };
+                let text = match g.windows.as_slice() {
+                    [] | [_] => self.group_label(&g),
+                    many => {
+                        let titles: Vec<String> = many.iter().filter_map(|w| self.model.get(*w)).map(|i| i.title.clone()).collect();
+                        format!("{}\n{}", self.group_name(&g), titles.join("\n"))
+                    }
+                };
+                (text, layout.buttons.get(i).map(|r| rect_of(*r)))
+            }
+            Hit::Tray(s) => {
+                if let Some(i) = self.tray_index(s) {
+                    self.tray_hovered(i, cursor_pos());
+                }
+                return;
+            }
+            Hit::TrayChevron => ("Show hidden icons".into(), layout.tray_chevron.map(rect_of)),
+            Hit::Indicator(i) => {
+                let text = self.indicator_views().get(i).map(|v| v.tooltip.clone()).unwrap_or_default();
+                (text, layout.indicators.get(i).map(|r| rect_of(*r)))
+            }
+            Hit::Clock => (date_text(DATE_LONGDATE), Some(rect_of(layout.clock))),
+            Hit::ShowDesktop => ("Show desktop".into(), Some(rect_of(layout.show_desktop))),
+            Hit::Launcher => ("Start".into(), Some(rect_of(layout.launcher))),
+            Hit::Overflow => ("More windows".into(), layout.overflow.map(rect_of)),
+            Hit::Empty => return,
+        };
+        if let Some(a) = anchor {
+            self.show_tip(&text, a);
+        }
+    }
+
     pub fn taskbar_hit(&mut self, pt: Point) -> Hit {
-        self.taskbar.layout(&self.cfg, &self.model).hit(pt)
+        self.current_layout().hit(pt)
     }
 
     fn taskbar_click(&mut self, hit: Hit, button: u32, screen: (i32, i32)) {
         match (hit, button) {
             (Hit::Launcher, BTN_LEFT) => self.open_launcher_menu(),
-            (Hit::Pinned(i), BTN_LEFT | BTN_MIDDLE) => self.launch_pinned(i),
-            (Hit::Item(i), BTN_LEFT) => self.click_item(i),
-            (Hit::Item(i), BTN_MIDDLE) if self.cfg.taskbar.middle_click == MiddleClick::Close => {
-                if let Some(item) = self.model.items().get(i) {
-                    sysactions::close(tracker::hwnd_of(item.id));
+            (Hit::Button(i), BTN_LEFT) => {
+                if key_down(VK_SHIFT) {
+                    self.launch_group(i);
+                } else {
+                    self.click_group(i, key_down(VK_CONTROL));
                 }
             }
-            (Hit::Item(i), BTN_RIGHT) => {
-                if let Some(item) = self.model.items().get(i) {
-                    self.open_window_menu(item.id, screen);
+            (Hit::Button(i), BTN_MIDDLE) => match self.cfg.taskbar.middle_click {
+                MiddleClick::New => self.launch_group(i),
+                MiddleClick::Close => {
+                    if let Some([one]) = self.groups().get(i).map(|g| g.windows.clone()).as_deref() {
+                        sysactions::close(tracker::hwnd_of(*one));
+                    }
+                }
+                MiddleClick::None => {}
+            },
+            (Hit::Button(i), BTN_RIGHT) => self.open_group_menu(i, screen),
+            (Hit::Tray(s), _) => {
+                if let Some(i) = self.tray_index(s) {
+                    let ev = match button {
+                        BTN_RIGHT => TrayMouse::RightUp,
+                        BTN_MIDDLE => TrayMouse::MiddleUp,
+                        _ => TrayMouse::LeftUp,
+                    };
+                    self.tray_mouse(i, ev, cursor_pos());
                 }
             }
+            (Hit::TrayChevron, BTN_LEFT) => self.open_tray_overflow_menu(),
+            (Hit::Indicator(i), BTN_LEFT) => self.click_indicator(i),
+            (Hit::Indicator(i), BTN_RIGHT) if self.indicator_kind(i) == Some(Indicator::Volume) => self.open_volume_menu(screen),
             (Hit::Overflow, BTN_LEFT) => self.open_overflow_menu(),
+            (Hit::ShowDesktop, BTN_LEFT) => self.toggle_show_desktop(),
             (_, BTN_RIGHT) => self.open_taskbar_menu(screen),
             _ => {}
+        }
+    }
+
+    pub fn click_indicator(&mut self, i: usize) {
+        let Some(kind) = self.indicator_kind(i) else { return };
+        match kind {
+            Indicator::Volume => {
+                let anchor =
+                    self.taskbar.last_layout.as_ref().and_then(|l| l.indicators.get(i).copied()).map(|r| self.taskbar.to_screen(r));
+                if let Some(a) = anchor {
+                    self.open_volume_flyout(a);
+                }
+            }
+            Indicator::Network => self.launch_simple("ms-settings:network-status", "", Origin::Menu),
+            Indicator::Battery => self.launch_simple("ms-settings:batterysaver", "", Origin::Menu),
+            Indicator::Language => self.open_language_menu(i),
         }
     }
 
@@ -502,20 +852,51 @@ impl Shell {
         }
     }
 
-    /// What clicking a window button does: activate, minimize or restore.
-    pub fn click_item(&mut self, i: usize) {
-        let Some(item) = self.model.items().get(i).cloned() else { return };
-        let hwnd = tracker::hwnd_of(item.id);
-        match click_action(&item, self.model.active()) {
-            ClickAction::Minimize => sysactions::minimize(hwnd),
-            ClickAction::Activate | ClickAction::RestoreAndActivate => {
-                sysactions::activate(hwnd);
-                // Highlight whatever actually is in front now (the activation
-                // can be refused), rather than assuming it worked.
-                let fg = unsafe { GetForegroundWindow() };
-                self.on_foreground(fg);
-            }
+    /// Start a new instance of button `i`'s app.
+    pub fn launch_group(&mut self, i: usize) {
+        let Some(g) = self.groups().get(i).cloned() else { return };
+        self.launch_new_instance(&g);
+    }
+
+    pub fn launch_new_instance(&mut self, g: &Group) {
+        if let Some(p) = g.pinned {
+            self.launch_pinned(p);
+            return;
         }
+        let app = g.windows.iter().find_map(|w| self.window_apps.get(w).cloned());
+        let Some(app) = app else { return };
+        match (&app.exe, &app.aumid) {
+            // Packaged apps start through their AppUserModelID.
+            (Some(exe), Some(id)) if exe.to_ascii_lowercase().contains("\\windowsapps\\") => {
+                self.launch_simple(&format!("shell:AppsFolder\\{id}"), "", Origin::Pinned)
+            }
+            (Some(exe), _) => self.launch_simple(exe, "", Origin::Pinned),
+            (None, Some(id)) => self.launch_simple(&format!("shell:AppsFolder\\{id}"), "", Origin::Pinned),
+            (None, None) => {}
+        }
+    }
+
+    /// A left click on button `i`: launch, toggle the window, list the windows, or cycle (Ctrl).
+    pub fn click_group(&mut self, i: usize, cycle: bool) {
+        let Some(g) = self.groups().get(i).cloned() else { return };
+        self.act_on_group(&g, cycle, i);
+    }
+
+    fn act_on_group(&mut self, g: &Group, cycle: bool, index: usize) {
+        match group_click(g, &self.model, cycle) {
+            GroupAction::Launch => self.launch_new_instance(g),
+            GroupAction::Window(ClickAction::Minimize, id) => sysactions::minimize(tracker::hwnd_of(id)),
+            GroupAction::Window(_, id) | GroupAction::Activate(id) => self.activate_window(id),
+            GroupAction::ShowList => self.open_window_list(g, index),
+        }
+    }
+
+    /// Bring a window to the front (restoring it if minimized) and highlight
+    /// whatever actually is in front afterwards (activation can be refused).
+    pub fn activate_window(&mut self, id: WindowId) {
+        sysactions::activate(tracker::hwnd_of(id));
+        let fg = unsafe { GetForegroundWindow() };
+        self.on_foreground(fg);
     }
 
     /// Anchor for menus that open from the taskbar.
@@ -524,6 +905,11 @@ impl Shell {
             Edge::Bottom => (x, self.taskbar.rect.top, AnchorKind::Above),
             Edge::Top => (x, self.taskbar.rect.bottom, AnchorKind::Below),
         }
+    }
+
+    fn button_anchor(&self, i: usize) -> (i32, i32, AnchorKind) {
+        let x = self.button_rect(i).map(|r| r.left).unwrap_or(self.taskbar.rect.left);
+        self.taskbar_anchor(x)
     }
 
     pub fn open_launcher_menu(&mut self) {
@@ -554,26 +940,64 @@ impl Shell {
             MenuItem::action(REBOOT, "&Restart"),
             MenuItem::action(SHUTDOWN, "Shut &down"),
         ]);
-        let l = self.taskbar.last_layout.clone().unwrap_or_else(|| self.taskbar.layout(&self.cfg, &self.model));
-        let x = self.taskbar.rect.left + (l.launcher.x * self.taskbar.scale()) as i32;
+        let l = self.taskbar.last_layout.clone().unwrap_or_else(|| self.current_layout());
+        let x = self.taskbar.to_screen(l.launcher).left;
         let (ax, ay, kind) = self.taskbar_anchor(x);
         self.show_menu(Purpose::Launcher, items, (ax, ay), kind);
     }
 
-    pub fn open_window_menu(&mut self, id: WindowId, screen: (i32, i32)) {
+    /// Right-click menu of a button: new instance, window commands, close.
+    pub fn open_group_menu(&mut self, i: usize, screen: (i32, i32)) {
         use super::popup::ids::*;
-        let hwnd = tracker::hwnd_of(id);
-        let minimized = tracker::is_minimized(hwnd);
-        let maximized = sysactions::is_maximized(hwnd);
-        let items = vec![
-            MenuItem::action(WIN_RESTORE, "&Restore").enabled(minimized || maximized),
-            MenuItem::action(WIN_MINIMIZE, "Mi&nimize").enabled(!minimized),
-            MenuItem::action(WIN_MAXIMIZE, "Ma&ximize").enabled(!maximized),
-            MenuItem::Separator,
-            MenuItem::action(WIN_CLOSE, "&Close window").hint("Alt+F4"),
-        ];
+        let Some(g) = self.groups().get(i).cloned() else { return };
+        let name = self.group_name(&g);
+        let mut items = vec![MenuItem::action(GROUP_NEW, if name.is_empty() { "New window".to_owned() } else { name.replace('&', "&&") })];
+        match g.windows.as_slice() {
+            [] => {}
+            [one] => {
+                let hwnd = tracker::hwnd_of(*one);
+                let minimized = tracker::is_minimized(hwnd);
+                let maximized = sysactions::is_maximized(hwnd);
+                items.extend([
+                    MenuItem::Separator,
+                    MenuItem::action(WIN_RESTORE, "&Restore").enabled(minimized || maximized),
+                    MenuItem::action(WIN_MINIMIZE, "Mi&nimize").enabled(!minimized),
+                    MenuItem::action(WIN_MAXIMIZE, "Ma&ximize").enabled(!maximized),
+                    MenuItem::Separator,
+                    MenuItem::action(WIN_CLOSE, "&Close window").hint("Alt+F4"),
+                ]);
+            }
+            many => {
+                items.push(MenuItem::Separator);
+                items.push(MenuItem::action(GROUP_CLOSE_ALL, format!("&Close all {} windows", many.len())));
+            }
+        }
         let (ax, ay, kind) = self.taskbar_anchor(screen.0);
-        self.show_menu(Purpose::Window(id), items, (ax, ay), kind);
+        self.show_menu(Purpose::Group(g), items, (ax, ay), kind);
+    }
+
+    /// The windows of a multi-window button, to pick one.
+    pub fn open_window_list(&mut self, g: &Group, index: usize) {
+        use super::popup::ids::*;
+        let mut items: Vec<MenuItem> = g
+            .windows
+            .iter()
+            .enumerate()
+            .filter_map(|(k, w)| {
+                let it = self.model.get(*w)?;
+                let title: String = it.title.chars().take(60).collect();
+                let title = if title.is_empty() { "(untitled)".to_owned() } else { title.replace('&', "&&") };
+                Some(MenuItem::action(WINLIST_BASE + k as u32, title).checked(self.model.active() == Some(*w)).hint(if it.minimized {
+                    "minimized"
+                } else {
+                    ""
+                }))
+            })
+            .collect();
+        items.push(MenuItem::Separator);
+        items.push(MenuItem::action(GROUP_CLOSE_ALL, "Close all windows"));
+        let (ax, ay, kind) = self.button_anchor(index);
+        self.show_menu(Purpose::WindowList(g.windows.clone()), items, (ax, ay), kind);
     }
 
     pub fn open_taskbar_menu(&mut self, screen: (i32, i32)) {
@@ -590,24 +1014,83 @@ impl Shell {
         self.show_menu(Purpose::Taskbar, items, (ax, ay), kind);
     }
 
+    /// Buttons that did not fit, by name.
     pub fn open_overflow_menu(&mut self) {
         let Some(l) = self.taskbar.last_layout.clone() else { return };
-        let ids: Vec<WindowId> = self.model.items().iter().skip(l.overflow_start()).map(|i| i.id).collect();
-        let items = self
-            .model
-            .items()
+        let rest: Vec<Group> = self.taskbar.last_groups.iter().skip(l.overflow_start()).cloned().collect();
+        let mut items = Vec::new();
+        for (k, g) in rest.iter().enumerate() {
+            let label: String = self.group_label(g).chars().take(60).collect();
+            let label = if label.is_empty() { "(untitled)".to_owned() } else { label.replace('&', "&&") };
+            let label = if g.windows.len() > 1 { format!("{label} ({})", g.windows.len()) } else { label };
+            items.push(MenuItem::action(super::popup::ids::OVERFLOW_BASE + k as u32, label).checked(g.is_active(&self.model)));
+        }
+        let x = l.overflow.map(|o| self.taskbar.to_screen(o).left).unwrap_or(self.taskbar.rect.left);
+        let (ax, ay, kind) = self.taskbar_anchor(x);
+        self.show_menu(Purpose::OverflowGroups(rest), items, (ax, ay), kind);
+    }
+
+    /// Act on a button chosen from the overflow menu, as if it was clicked.
+    pub fn overflow_chosen(&mut self, g: &Group) {
+        let mut g = g.clone();
+        g.windows.retain(|w| self.model.get(*w).is_some());
+        let index = self.groups().iter().position(|x| x.app == g.app && x.pinned == g.pinned).unwrap_or(0);
+        self.act_on_group(&g, false, index);
+    }
+
+    /// Tray icons that did not fit.
+    pub fn open_tray_overflow_menu(&mut self) {
+        let Some(l) = self.taskbar.last_layout.clone() else { return };
+        let rest: Vec<(u32, u32)> = self
+            .taskbar
+            .last_tray
             .iter()
-            .skip(l.overflow_start())
+            .skip(l.tray_overflow_start())
+            .filter_map(|&i| self.tray.model.icons().get(i).map(|ic| (ic.hwnd, ic.uid)))
+            .collect();
+        let items = rest
+            .iter()
             .enumerate()
-            .map(|(k, it)| {
-                let title: String = it.title.chars().take(60).collect();
-                let title = if title.is_empty() { "(untitled)".to_owned() } else { title.replace('&', "&&") };
-                MenuItem::action(super::popup::ids::OVERFLOW_BASE + k as u32, title).checked(self.model.active() == Some(it.id))
+            .map(|(k, &(h, u))| {
+                let tip = self.tray.model.find(h, u, None).map(|i| self.tray.model.icons()[i].tip.clone()).unwrap_or_default();
+                let tip: String = tip.lines().next().unwrap_or("").chars().take(60).collect();
+                let tip = if tip.is_empty() { "(no name)".to_owned() } else { tip.replace('&', "&&") };
+                MenuItem::action(super::popup::ids::TRAY_BASE + k as u32, tip)
             })
             .collect();
-        let x = l.overflow.map(|o| self.taskbar.rect.left + (o.x * self.taskbar.scale()) as i32).unwrap_or(self.taskbar.rect.left);
+        let x = l.tray_chevron.map(|c| self.taskbar.to_screen(c).left).unwrap_or(self.taskbar.rect.left);
         let (ax, ay, kind) = self.taskbar_anchor(x);
-        self.show_menu(Purpose::Overflow(ids), items, (ax, ay), kind);
+        self.show_menu(Purpose::TrayOverflow(rest), items, (ax, ay), kind);
+    }
+
+    fn open_volume_menu(&mut self, screen: (i32, i32)) {
+        use super::popup::ids::*;
+        let muted = self.indicators.as_ref().and_then(|i| i.volume).map(|v| v.muted);
+        let items = vec![
+            MenuItem::action(VOL_MUTE, "&Mute").checked(muted == Some(true)).enabled(muted.is_some()),
+            MenuItem::Separator,
+            MenuItem::action(VOL_MIXER, "Open volume &mixer"),
+            MenuItem::action(SOUND_SETTINGS, "&Sound settings"),
+        ];
+        let (ax, ay, kind) = self.taskbar_anchor(screen.0);
+        self.show_menu(Purpose::Volume, items, (ax, ay), kind);
+    }
+
+    fn open_language_menu(&mut self, i: usize) {
+        let Some(ind) = &self.indicators else { return };
+        let layouts = ind.layouts.clone();
+        let current = ind.layout;
+        let items = layouts
+            .iter()
+            .enumerate()
+            .map(|(k, hkl)| {
+                let (lang, region) = super::indicators::layout_names(*hkl);
+                MenuItem::action(super::popup::ids::LANG_BASE + k as u32, format!("{lang}  {region}")).checked(*hkl == current)
+            })
+            .collect();
+        let x = self.taskbar.last_layout.as_ref().and_then(|l| l.indicators.get(i).copied()).map(|r| self.taskbar.to_screen(r).left);
+        let (ax, ay, kind) = self.taskbar_anchor(x.unwrap_or(self.taskbar.rect.right));
+        self.show_menu(Purpose::Language(layouts.iter().map(|h| h.0 as isize).collect()), items, (ax, ay), kind);
     }
 }
 
