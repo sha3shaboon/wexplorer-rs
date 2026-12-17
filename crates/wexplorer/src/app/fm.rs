@@ -1948,9 +1948,15 @@ impl Shell {
                 }
                 return Some(LRESULT(1));
             }
-            WM_CLOSE => unsafe {
-                let _ = DestroyWindow(hwnd);
-            },
+            // Forget the window first: DestroyWindow sends WM_DESTROY while
+            // the shell state is borrowed here, so it would not reach us.
+            WM_CLOSE => {
+                self.fm_closed(hwnd);
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                self.refresh_window(hwnd);
+            }
             WM_DESTROY => self.fm_closed(hwnd),
             _ => return None,
         }
