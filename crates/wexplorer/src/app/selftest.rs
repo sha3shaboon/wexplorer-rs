@@ -11,13 +11,16 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible, KillTimer};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN,
+    MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_ESCAPE,
+};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible, KillTimer, SetCursorPos};
 
 use wex_core::config::DEFAULT_CONFIG_TOML;
 use wex_core::taskbar::WindowId;
 use wex_win::capture;
 use wex_win::icons::window_exe;
-use wex_win::menu::MenuInput;
 use wex_win::window;
 
 use super::launch::{self, Origin, Outcome};
@@ -133,14 +136,22 @@ impl SelfTest {
             .collect()
     }
 
-    fn click_notepad(sh: &mut Shell, id: WindowId) -> bool {
-        match sh.model.index_of(id) {
-            Some(i) => {
-                sh.click_item(i);
+    /// Click a window's taskbar button with the real mouse, like a user.
+    fn click_button(sh: &Shell, id: WindowId) -> bool {
+        match sh.taskbar.button_screen_rect(&sh.model, id) {
+            Some(r) => {
+                click_at((r.left + r.right) / 2, (r.top + r.bottom) / 2);
                 true
             }
             None => false,
         }
+    }
+
+    fn click_launcher(sh: &Shell) {
+        let Some(l) = sh.taskbar.last_layout.as_ref() else { return };
+        let s = sh.taskbar.scale();
+        let (cx, cy) = (l.launcher.x + l.launcher.w / 2.0, l.launcher.y + l.launcher.h / 2.0);
+        click_at(sh.taskbar.rect.left + (cx * s) as i32, sh.taskbar.rect.top + (cy * s) as i32);
     }
 
     fn write_report(&self, sh: &Shell, idle_cpu_pct: f64) -> bool {
@@ -172,7 +183,58 @@ impl SelfTest {
     }
 }
 
-const CLEANUP: u32 = 12;
+/// Real input through the OS: the shell sees exactly what a user's click or
+/// keystroke produces (hit testing, capture, foreground rights).
+fn click_at(x: i32, y: i32) {
+    unsafe {
+        let _ = SetCursorPos(x, y);
+    }
+    let mouse = |flags| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+    };
+    send(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
+}
+
+fn key(vk: VIRTUAL_KEY) {
+    let k = |up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    send(&[k(false), k(true)]);
+}
+
+fn type_text(text: &str) {
+    let mut inputs = Vec::new();
+    for unit in text.encode_utf16() {
+        for up in [false, true] {
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(0),
+                        wScan: unit,
+                        dwFlags: if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE },
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            });
+        }
+    }
+    send(&inputs);
+}
+
+fn send(inputs: &[INPUT]) {
+    let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize != inputs.len() {
+        log::warn(&format!("SendInput sent {sent} of {} events", inputs.len()));
+    }
+}
+
+const CLEANUP: u32 = 14;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -205,14 +267,22 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         1 => {
-            for _ in 0..2 {
-                launch::spawn(launch::request("notepad.exe", "", Origin::SelfTest), sh.controller);
-            }
+            // One at a time, so the second window cannot steal the front later.
+            launch::spawn(launch::request("notepad.exe", "", Origin::SelfTest), sh.controller);
             st.next();
         }
-        2 => {
+        2 if !SelfTest::find_notepads(sh).is_empty() && st.waited(500) => {
+            launch::spawn(launch::request("notepad.exe", "", Origin::SelfTest), sh.controller);
+            st.next();
+        }
+        2 if st.waited(15_000) => {
+            st.check("windows_get_buttons", false, format!("no notepad button; launch errors {:?}", st.launch_errors));
+            st.goto(CLEANUP);
+        }
+        3 => {
             let found = SelfTest::find_notepads(sh);
-            if found.len() >= 2 {
+            let fg = tracker::id_of(unsafe { GetForegroundWindow() });
+            if found.len() >= 2 && st.waited(1000) && found.contains(&fg) {
                 st.notepads = found;
                 st.check("windows_get_buttons", true, format!("{} notepad buttons", st.notepads.len()));
                 st.shot(sh, "02-windows");
@@ -222,57 +292,69 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 st.goto(CLEANUP);
             }
         }
-        3 => {
-            let id = st.notepads[0];
-            SelfTest::click_notepad(sh, id);
-            st.next();
-        }
-        4 if st.waited(800) => {
-            let id = st.notepads[0];
-            let fg = unsafe { GetForegroundWindow() };
-            st.check("click_activates", tracker::id_of(fg) == id, format!("foreground {:?}", fg.0));
-            SelfTest::click_notepad(sh, id);
+        4 => {
+            // The button of the notepad that is *not* in front.
+            let fg = tracker::id_of(unsafe { GetForegroundWindow() });
+            let target = st.notepads.iter().copied().find(|id| *id != fg).unwrap_or(st.notepads[0]);
+            st.notepads.retain(|id| *id != target);
+            st.notepads.insert(0, target);
+            SelfTest::click_button(sh, target);
             st.next();
         }
         5 if st.waited(800) => {
             let id = st.notepads[0];
-            st.check("click_minimizes", tracker::is_minimized(tracker::hwnd_of(id)), "");
-            SelfTest::click_notepad(sh, id);
+            let fg = unsafe { GetForegroundWindow() };
+            st.check("click_activates", tracker::id_of(fg) == id, format!("foreground {:?}, expected {:#x}", fg.0, id));
+            SelfTest::click_button(sh, id);
             st.next();
         }
         6 if st.waited(800) => {
             let id = st.notepads[0];
+            st.check("click_minimizes", tracker::is_minimized(tracker::hwnd_of(id)), "");
+            SelfTest::click_button(sh, id);
+            st.next();
+        }
+        7 if st.waited(800) => {
+            let id = st.notepads[0];
             let hwnd = tracker::hwnd_of(id);
             let fg = unsafe { GetForegroundWindow() };
             st.check("click_restores", !tracker::is_minimized(hwnd) && fg == hwnd, format!("foreground {:?}", fg.0));
-            sh.open_launcher_menu();
+            SelfTest::click_launcher(sh);
             st.next();
         }
-        7 if st.waited(600) => {
+        8 if st.waited(600) => {
             let open = sh.menu.as_ref().is_some_and(|m| unsafe { IsWindowVisible(m.hwnd).as_bool() });
-            st.check("launcher_menu_opens", open, "");
+            st.check("launcher_click_opens_menu", open, "");
             st.shot(sh, "03-launcher-menu");
-            sh.apply_menu_input(MenuInput::Close);
+            key(VK_ESCAPE);
             st.next();
         }
-        8 if st.waited(300) => {
-            st.check("menu_closes", !sh.menu_is_open(), "");
-            sh.open_run(Some("notepad"), None);
+        9 if st.waited(400) => {
+            st.check("escape_closes_menu", !sh.menu_is_open(), "");
+            sh.open_run(Some(""), None);
             st.next();
         }
-        9 if st.waited(600) => {
-            let open = sh.run.as_ref().is_some_and(|r| unsafe { IsWindowVisible(r.hwnd).as_bool() });
+        10 if st.waited(300) => {
+            type_text("notepad");
+            st.next();
+        }
+        11 if st.waited(500) => {
+            let r = sh.run.as_ref();
+            let open = r.is_some_and(|r| unsafe { IsWindowVisible(r.hwnd).as_bool() });
+            let text = r.map(|r| r.textbox.edit.text().to_owned()).unwrap_or_default();
             st.check("run_box_opens", open, "");
+            st.check("run_box_typing", text == "notepad", format!("text {text:?}"));
             st.shot(sh, "04-run-box");
-            sh.close_run();
+            key(VK_ESCAPE);
             st.next();
         }
-        10 => {
+        12 if st.waited(400) => {
+            st.check("escape_closes_run_box", sh.run.is_none(), "");
             let cfg = DEFAULT_CONFIG_TOML.replace("height = 48.0", "height = 36.0").replace("show_labels = true", "show_labels = false");
             let _ = std::fs::write(&sh.cfg_path, cfg);
             st.next();
         }
-        11 => {
+        13 => {
             let expected = (36.0 * sh.taskbar.scale()).round() as i32;
             if sh.taskbar.rect.height() == expected {
                 st.check("config_hot_reload", true, format!("taskbar now {expected} px"));
@@ -291,7 +373,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        13 => {
+        15 => {
             let left: Vec<_> = st.notepads.iter().filter(|id| sh.model.get(**id).is_some()).collect();
             if left.is_empty() {
                 if !st.notepads.is_empty() {
@@ -303,11 +385,11 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        14 if st.waited(1000) => {
+        16 if st.waited(1000) => {
             st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
             st.next();
         }
-        15 if st.waited(3000) => {
+        17 if st.waited(3000) => {
             let (t0, c0) = st.cpu_mark.unwrap_or((Instant::now(), cpu_time_100ns()));
             let wall_100ns = t0.elapsed().as_nanos() as f64 / 100.0;
             let pct = (cpu_time_100ns() - c0) as f64 / wall_100ns.max(1.0) * 100.0;

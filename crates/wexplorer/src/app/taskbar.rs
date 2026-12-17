@@ -510,10 +510,10 @@ impl Shell {
             ClickAction::Minimize => sysactions::minimize(hwnd),
             ClickAction::Activate | ClickAction::RestoreAndActivate => {
                 sysactions::activate(hwnd);
-                // Highlight right away; the foreground event confirms it.
-                if self.model.set_active(Some(item.id)) {
-                    self.taskbar.invalidate();
-                }
+                // Highlight whatever actually is in front now (the activation
+                // can be refused), rather than assuming it worked.
+                let fg = unsafe { GetForegroundWindow() };
+                self.on_foreground(fg);
             }
         }
     }
