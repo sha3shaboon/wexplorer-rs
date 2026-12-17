@@ -43,19 +43,45 @@ idle CPU, a 58 MB working set, and paints averaging about 4 ms. The
 supervisor's restart and explorer fallback were verified by killing the shell
 four times.
 
-## M2 — System tray and session plumbing ⏳
+## M2 — Grouped taskbar, system tray and session plumbing ✅
 
-- Host the notification area: a `Shell_TrayWnd` window that receives
-  `Shell_NotifyIcon` traffic (`WM_COPYDATA` NIM_ADD/MODIFY/DELETE/SETVERSION),
-  plus callback forwarding, balloon/info tips, and an overflow flyout.
-- Built-in indicators: volume (Core Audio), network (NLM), battery, input
-  language.
-- Startup apps: the `Run`/`RunOnce` keys and Startup folders, in the right
-  order and only once per session.
-- Environment refresh on `WM_SETTINGCHANGE("Environment")`, so newly
-  launched apps see updated variables.
-- AppBar host (`SHAppBarMessage`) for third-party docks, and
-  `TaskbarCreated` broadcast.
+- **Grouped buttons, Windows 11 style.** Windows of one app share a button,
+  found by AppUserModelID (window property or packaged process), else by
+  executable. A pinned app's windows go into its pinned slot. Several
+  windows show a count badge. A click on them lists the windows, Ctrl+click
+  cycles through them, Shift+click (or middle-click with
+  `middle_click = "new"`) starts another instance. The tooltip lists the
+  titles, and the right-click menu offers a new window and *Close all*.
+  `combine = "never"` brings back one button per window.
+- **Notification area** on `Shell_TrayWnd`: `Shell_NotifyIcon` over
+  `WM_COPYDATA` (ADD/MODIFY/DELETE/SETVERSION, hidden icons,
+  GUID-identified icons). Icons sit inline on the taskbar, and the ones that
+  don't fit go behind a chevron menu. Mouse callbacks follow each icon's
+  version (0–4, including NIN_SELECT, WM_CONTEXTMENU and the version-4 pop-up
+  events). Also balloons (`NIF_INFO`) with their NIN_BALLOON* events,
+  tooltips, `Shell_NotifyIconGetRect`, and a `TaskbarCreated` broadcast so
+  running apps re-add their icons.
+- **Indicators**: volume (Core Audio, with a flyout slider, mute and wheel
+  control), network (connectivity hint + adapter type), battery, and
+  keyboard layout (shown with two or more layouts; click to switch). All
+  event driven.
+- **AppBar host** (`SHAppBarMessage`) for docks and toolbars: they get their
+  edge, and the work area of each monitor shrinks to match. They hear about
+  position changes and fullscreen apps.
+- **Startup apps**: `Run` (64/32-bit), `RunOnce`, and the user and common
+  Startup folders, in Explorer's order, once per sign-in, skipping entries
+  turned off in Settings. HKLM `RunOnce` only runs elevated.
+- **Environment refresh** on `WM_SETTINGCHANGE("Environment")`.
+- Hover tooltips for every taskbar item.
+
+Measured by the CI self-test on the same Windows Server 2025 VM (shell mode,
+explorer.exe killed): all 53 checks pass (32 in dev mode next to explorer). The first frame comes **51 ms**
+after start (indicators, the tray broadcast and startup apps wait until
+after it), with 0.000% idle CPU, a 60 MB working set and paints averaging
+3.4 ms. A real third-party tray app already running on the VM re-added its
+icon on our TaskbarCreated broadcast.
+
+Manual checklist: [M2-TEST-PLAN.md](M2-TEST-PLAN.md).
 
 ## M3 — Start menu and search ⏳
 
@@ -124,7 +150,7 @@ four times.
 
 | Surface | Owner today | Feasibility |
 |---|---|---|
-| Taskbar, desktop, tray, menus, file manager | explorer.exe | ✅ planned above |
+| Taskbar, desktop, tray, menus, file manager | explorer.exe | ✅ M1/M2 done, rest planned above |
 | Start / search UI | StartMenuExperienceHost, SearchHost | ✅ M3 |
 | Quick settings, notifications, clock flyout | ShellExperienceHost | ✅/🔬 M7 |
 | Alt-Tab, Task View | explorer.exe | ✅ M6 |

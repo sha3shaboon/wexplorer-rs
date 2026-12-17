@@ -56,6 +56,16 @@ explicitly. The rare call that pumps messages (the modal move loop when
 dragging the run box) is queued with `window::defer` and runs after the
 borrow is released.
 
+One nested message cannot be dropped: a `Shell_NotifyIcon` update
+(`WM_COPYDATA`) that arrives while the state is borrowed. Its bytes are
+copied, posted back to the taskbar as `WM_WEX_TRAYDATA`, and applied from
+the message loop. The sending app is told it succeeded.
+
+Work that would delay the first frame waits for it: once the first paint
+lands, the shell posts itself `WM_WEX_LATE_INIT`. That sets up the
+indicators (Core Audio, network and power notifications), broadcasts
+`TaskbarCreated` and starts the startup apps.
+
 ## Window tracking
 
 Out-of-context `SetWinEventHook` hooks watch create/destroy/show/hide, name
@@ -65,6 +75,13 @@ window with the same rules the Windows taskbar uses
 (`wex_core::taskbar::wants_button`) and updates `TaskbarModel`. Shell hook
 messages add flashing (`HSHELL_FLASH`) and minimize-animation targets
 (`HSHELL_GETMINRECT`). There is no polling.
+
+Each window's app is looked up once, when it is first seen (and again when
+it is shown or redrawn, since apps often set it late): the AppUserModelID
+from the window's property store, else the packaged process's ID, else the
+executable path. `wex_core::taskbar::build_groups` turns the windows and the
+pinned apps into buttons. Windows of one app share a button, and a pinned
+app's windows go into its pinned slot.
 
 Window titles come from `GetWindowTextW`, which reads the cached caption of
 other processes' windows without sending messages. Icons come from
@@ -80,8 +97,27 @@ freeze the shell.
   being parked as title bars at the bottom-left.
 - `SPI_SETWORKAREA` reserves the taskbar's space, so maximized windows don't
   cover it.
-- The taskbar's class is `Shell_TrayWnd`, which apps look for. The tray
-  protocol arrives there in M2.
+- The taskbar's class is `Shell_TrayWnd`, which apps look for, with a
+  `TrayNotifyWnd` child over the icons. Three protocols arrive there as
+  `WM_COPYDATA`:
+  - `dwData = 1`: `Shell_NotifyIcon`. shell32 sends a `SHELLTRAYDATA` (a
+    magic number, the NIM_ command and a `NOTIFYICONDATAW` with 32-bit
+    handles). `wex_core::tray` parses it and keeps the icon model. Icons are
+    copied to bitmaps at once, because apps may destroy them right after
+    the call. Mouse events go back to the app in its version's format (0–4),
+    with `AllowSetForegroundWindow` so its menu can take focus.
+  - `dwData = 0`: `SHAppBarMessage`. `wex_core::appbar` keeps the docked
+    bars, answers QUERYPOS/SETPOS, and the work area of each monitor is the
+    monitor minus the taskbar and the bars. Replies go back through the
+    shared memory block the app passed (`SHLockShared`).
+  - `dwData = 3`: `Shell_NotifyIconGetRect`.
+- `TaskbarCreated` is broadcast from a worker thread once the taskbar is up,
+  so running apps add their icons again.
+- Startup apps (`Run`, `RunOnce`, the Startup folders, honouring
+  `StartupApproved`) run once per sign-in. A volatile registry key marks the
+  session, so shell restarts don't run them twice.
+- `WM_SETTINGCHANGE("Environment")` rebuilds our environment from the
+  registry (`CreateEnvironmentBlock`), so apps we start see new variables.
 
 In **dev mode** (explorer running) none of that happens. The taskbar
 registers as an AppBar, so explorer reserves space for it.
@@ -89,9 +125,12 @@ registers as an AppBar, so explorer reserves space for it.
 ## Testing
 
 - `wex-core` has unit tests for every model, layout and policy decision.
-- `--selftest DIR` drives the real shell through the same code paths as
-  user input: it launches windows, clicks their buttons, opens menus, types
-  in the run box and edits the config file. It verifies each effect with
+- `--selftest DIR` drives the real shell with real input (`SendInput`): it
+  launches windows, clicks their buttons and the window list, opens menus
+  and the volume flyout, hovers for tooltips, types in the run box and edits
+  the config file. Stand-in apps (`--test-client tray|appbar`, separate
+  processes) use the real `Shell_NotifyIconW` and `SHAppBarMessage`. It
+  also plants startup entries and changes a user environment variable. It verifies each effect with
   Win32 queries, saves screenshots and writes `report.json`.
 - CI runs it on a Windows VM twice: next to explorer (dev mode) and with
   explorer killed (shell mode). It also kills the shell repeatedly to prove
