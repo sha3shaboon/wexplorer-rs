@@ -1,0 +1,150 @@
+//! Popup menu widget: drawing and input for a [`wex_core::menu`] model. The
+//! shell owns the popup window and forwards its messages here.
+
+use wex_core::config::Theme;
+use wex_core::menu::{self, MenuItem, MenuLayout, MenuMetrics};
+use wex_core::{Point, Rect};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
+use crate::gfx::{Align, Gfx, Painter, TextStyle};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuInput {
+    None,
+    Redraw,
+    Choose(u32),
+    Close,
+}
+
+pub struct MenuView {
+    pub items: Vec<MenuItem>,
+    layout: MenuLayout,
+    hover: Option<usize>,
+    label: TextStyle,
+    hint: TextStyle,
+    gutter: f32,
+}
+
+impl MenuView {
+    pub fn new(gfx: &Gfx, items: Vec<MenuItem>, theme: &Theme) -> Self {
+        let label = TextStyle::new(&theme.font_family, theme.font_size + 1.0);
+        let hint = TextStyle::new(&theme.font_family, theme.font_size).align(Align::Trailing);
+        let metrics = MenuMetrics { row_height: (theme.font_size * 2.6).round(), ..Default::default() };
+        let lw: Vec<f32> =
+            items.iter().map(|i| if let MenuItem::Action { .. } = i { gfx.measure(&i.display_label(), &label).0 } else { 0.0 }).collect();
+        let hw: Vec<f32> = items
+            .iter()
+            .map(|i| match i {
+                MenuItem::Action { hint: h, .. } if !h.is_empty() => gfx.measure(h, &hint).0,
+                _ => 0.0,
+            })
+            .collect();
+        let layout = menu::layout(&items, &lw, &hw, &metrics);
+        Self { items, layout, hover: None, label, hint, gutter: metrics.gutter }
+    }
+
+    /// Size in DIPs.
+    pub fn size(&self) -> (f32, f32) {
+        (self.layout.width, self.layout.height)
+    }
+
+    pub fn paint(&self, p: &mut Painter, theme: &Theme) {
+        let (w, h) = self.size();
+        let bounds = Rect::new(0.0, 0.0, w, h);
+        let radius = theme.corner_radius + 2.0;
+        p.fill_round(bounds, radius, theme.menu_background);
+        p.stroke_round(bounds, radius, theme.menu_border, 1.0);
+        for (i, (item, row)) in self.items.iter().zip(&self.layout.rows).enumerate() {
+            match item {
+                MenuItem::Separator => {
+                    let y = (row.y + row.h / 2.0).floor() + 0.5;
+                    p.line(row.x + 8.0, y, row.right() - 8.0, y, theme.menu_border, 1.0);
+                }
+                MenuItem::Action { enabled, checked, hint, .. } => {
+                    if self.hover == Some(i) && *enabled {
+                        p.fill_round(row.inset(0.0, 1.0), theme.corner_radius, theme.menu_hover);
+                    }
+                    let fg = if *enabled { theme.foreground } else { theme.foreground_dim.with_alpha(theme.foreground_dim.a * 0.6) };
+                    if *checked {
+                        let c = Rect::new(row.x, row.y, self.gutter, row.h);
+                        p.text("\u{2713}", c, &self.label.clone().align(Align::Center), theme.accent);
+                    }
+                    let text_r = Rect::new(row.x + self.gutter, row.y, row.w - self.gutter * 1.5, row.h);
+                    p.text(&item.display_label(), text_r, &self.label, fg);
+                    if !hint.is_empty() {
+                        let hr = Rect::new(row.x, row.y, row.w - self.gutter / 2.0, row.h);
+                        p.text(hint, hr, &self.hint, theme.foreground_dim);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn hovered(&self) -> Option<usize> {
+        self.hover
+    }
+
+    pub fn mouse_move(&mut self, pt: Point) -> MenuInput {
+        let h = self.layout.hit(pt).filter(|&i| self.items[i].is_selectable());
+        if h != self.hover {
+            self.hover = h;
+            MenuInput::Redraw
+        } else {
+            MenuInput::None
+        }
+    }
+
+    pub fn mouse_leave(&mut self) -> MenuInput {
+        if self.hover.take().is_some() {
+            MenuInput::Redraw
+        } else {
+            MenuInput::None
+        }
+    }
+
+    pub fn click(&self, pt: Point) -> MenuInput {
+        match self.layout.hit(pt).map(|i| &self.items[i]) {
+            Some(item) if item.is_selectable() => MenuInput::Choose(item.id().unwrap_or(0)),
+            // Clicking a separator or disabled item keeps the menu open.
+            Some(_) => MenuInput::None,
+            None => MenuInput::Close,
+        }
+    }
+
+    pub fn key(&mut self, vk: VIRTUAL_KEY) -> MenuInput {
+        let step = |s: &mut Self, dir: i32| {
+            s.hover = menu::next_selectable(&s.items, s.hover, dir);
+            MenuInput::Redraw
+        };
+        match vk {
+            VK_DOWN => step(self, 1),
+            VK_UP => step(self, -1),
+            VK_HOME => {
+                self.hover = menu::next_selectable(&self.items, None, 1);
+                MenuInput::Redraw
+            }
+            VK_END => {
+                self.hover = menu::next_selectable(&self.items, None, -1);
+                MenuInput::Redraw
+            }
+            VK_RETURN | VK_SPACE => match self.hover.and_then(|i| self.items[i].id()) {
+                Some(id) => MenuInput::Choose(id),
+                None => MenuInput::None,
+            },
+            VK_ESCAPE | VK_LEFT | VK_MENU => MenuInput::Close,
+            _ => MenuInput::None,
+        }
+    }
+
+    /// Mnemonic keys. A unique mnemonic chooses at once; a shared one cycles.
+    pub fn char(&mut self, ch: char) -> MenuInput {
+        let Some(i) = menu::find_mnemonic(&self.items, ch, self.hover) else { return MenuInput::None };
+        let shared = self.items.iter().filter(|it| it.is_selectable() && it.mnemonic() == ch.to_lowercase().next()).count() > 1;
+        if shared {
+            self.hover = Some(i);
+            MenuInput::Redraw
+        } else {
+            MenuInput::Choose(self.items[i].id().unwrap_or(0))
+        }
+    }
+}

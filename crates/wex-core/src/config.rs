@@ -1,0 +1,279 @@
+//! User configuration, stored as TOML at `%APPDATA%\wexplorer\config.toml`.
+//!
+//! Every field has a default, so a partial (or empty) file is valid. The
+//! shell watches the file and reloads it live.
+
+use crate::color::Color;
+use serde::{Deserialize, Serialize};
+
+/// The documented default config, written out when the user first opens it.
+pub const DEFAULT_CONFIG_TOML: &str = include_str!("../../../config/default.toml");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Config {
+    pub theme: Theme,
+    pub taskbar: TaskbarConfig,
+    pub desktop: DesktopConfig,
+    pub shell: ShellConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Theme {
+    pub font_family: String,
+    /// Base font size in DIPs.
+    pub font_size: f32,
+    pub foreground: Color,
+    pub foreground_dim: Color,
+    pub accent: Color,
+    pub corner_radius: f32,
+    pub menu_background: Color,
+    pub menu_border: Color,
+    pub menu_hover: Color,
+    pub input_background: Color,
+    pub input_border: Color,
+    pub selection: Color,
+    pub error: Color,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            font_family: "Segoe UI".into(),
+            font_size: 12.0,
+            foreground: Color::parse("#F3F3F3").unwrap(),
+            foreground_dim: Color::parse("#F3F3F3A0").unwrap(),
+            accent: Color::parse("#4CC2FF").unwrap(),
+            corner_radius: 6.0,
+            menu_background: Color::parse("#2C2C2CF8").unwrap(),
+            menu_border: Color::parse("#FFFFFF24").unwrap(),
+            menu_hover: Color::parse("#FFFFFF18").unwrap(),
+            input_background: Color::parse("#FFFFFF0F").unwrap(),
+            input_border: Color::parse("#FFFFFF30").unwrap(),
+            selection: Color::parse("#4CC2FF70").unwrap(),
+            error: Color::parse("#FF99A4").unwrap(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    Bottom,
+    Top,
+}
+
+/// How the window behind a surface shows through its transparent parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Backdrop {
+    /// Plain alpha blending over whatever is behind.
+    None,
+    /// Gaussian blur of what is behind.
+    Blur,
+    /// Blur, noise and tint (Fluent acrylic).
+    Acrylic,
+    /// Windows 11 Mica (wallpaper-tinted). Ignored where unsupported.
+    Mica,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MiddleClick {
+    Close,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PinnedApp {
+    pub name: String,
+    /// File, program name on PATH / App Paths, URL or shell: URI.
+    pub command: String,
+    #[serde(default)]
+    pub args: String,
+    /// Optional icon source (exe/dll/ico). Defaults to `command`.
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskbarConfig {
+    pub position: Edge,
+    /// Height in DIPs.
+    pub height: f32,
+    pub background: Color,
+    pub backdrop: Backdrop,
+    pub show_labels: bool,
+    pub button_max_width: f32,
+    pub button_min_width: f32,
+    pub item_hover: Color,
+    pub item_active: Color,
+    pub item_flash: Color,
+    pub indicator: Color,
+    pub show_date: bool,
+    pub middle_click: MiddleClick,
+    /// Drop "always on top" while a fullscreen app is in the foreground.
+    pub yield_to_fullscreen: bool,
+    pub pinned: Vec<PinnedApp>,
+}
+
+impl Default for TaskbarConfig {
+    fn default() -> Self {
+        Self {
+            position: Edge::Bottom,
+            height: 48.0,
+            background: Color::parse("#1C1C1CD0").unwrap(),
+            backdrop: Backdrop::Acrylic,
+            show_labels: true,
+            button_max_width: 220.0,
+            button_min_width: 44.0,
+            item_hover: Color::parse("#FFFFFF14").unwrap(),
+            item_active: Color::parse("#FFFFFF26").unwrap(),
+            item_flash: Color::parse("#E8A400A0").unwrap(),
+            indicator: Color::parse("#4CC2FF").unwrap(),
+            show_date: true,
+            middle_click: MiddleClick::Close,
+            yield_to_fullscreen: true,
+            pinned: vec![
+                PinnedApp { name: "Terminal".into(), command: "cmd.exe".into(), args: String::new(), icon: None },
+                PinnedApp { name: "Notepad".into(), command: "notepad.exe".into(), args: String::new(), icon: None },
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WallpaperMode {
+    Fill,
+    Fit,
+    Stretch,
+    Center,
+    Tile,
+    Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesktopConfig {
+    /// Image path. Empty means "use the Windows wallpaper setting".
+    pub wallpaper: String,
+    pub mode: WallpaperMode,
+    /// Shown behind the image, or alone when there is none.
+    pub background: Color,
+}
+
+impl Default for DesktopConfig {
+    fn default() -> Self {
+        Self { wallpaper: String::new(), mode: WallpaperMode::Fill, background: Color::parse("#0B2A4A").unwrap() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShellConfig {
+    /// Register Win+R and friends (only possible when explorer is not running).
+    pub hotkeys: bool,
+    /// Crashes allowed within `watchdog_window_secs` before falling back to explorer.exe.
+    pub watchdog_max_restarts: u32,
+    pub watchdog_window_secs: u64,
+    /// Program started when the watchdog gives up.
+    pub fallback_shell: String,
+}
+
+impl Default for ShellConfig {
+    fn default() -> Self {
+        Self { hotkeys: true, watchdog_max_restarts: 3, watchdog_window_secs: 60, fallback_shell: r"C:\Windows\explorer.exe".into() }
+    }
+}
+
+impl Config {
+    /// Parse a config file. Missing fields take defaults; values are then
+    /// clamped to sane ranges so a typo cannot make the shell unusable.
+    pub fn from_toml(text: &str) -> Result<Config, String> {
+        let cfg: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        Ok(cfg.sanitized())
+    }
+
+    pub fn to_toml(&self) -> String {
+        toml::to_string_pretty(self).unwrap_or_default()
+    }
+
+    pub fn sanitized(mut self) -> Config {
+        let t = &mut self.theme;
+        t.font_size = clamp_or(t.font_size, 6.0, 48.0, 12.0);
+        t.corner_radius = clamp_or(t.corner_radius, 0.0, 24.0, 6.0);
+        if t.font_family.trim().is_empty() {
+            t.font_family = Theme::default().font_family;
+        }
+        let tb = &mut self.taskbar;
+        tb.height = clamp_or(tb.height, 24.0, 160.0, 48.0);
+        tb.button_min_width = clamp_or(tb.button_min_width, 24.0, 400.0, 44.0);
+        tb.button_max_width = clamp_or(tb.button_max_width, tb.button_min_width, 800.0, 220.0).max(tb.button_min_width);
+        let sh = &mut self.shell;
+        sh.watchdog_max_restarts = sh.watchdog_max_restarts.min(100);
+        sh.watchdog_window_secs = sh.watchdog_window_secs.clamp(1, 3600);
+        self
+    }
+}
+
+fn clamp_or(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(lo, hi)
+    } else {
+        fallback
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_file_is_default() {
+        assert_eq!(Config::from_toml("").unwrap(), Config::default().sanitized());
+    }
+
+    #[test]
+    fn shipped_default_file_parses_and_matches_defaults() {
+        let shipped = Config::from_toml(DEFAULT_CONFIG_TOML).expect("config/default.toml must parse");
+        assert_eq!(shipped, Config::default().sanitized(), "config/default.toml drifted from Config::default()");
+    }
+
+    #[test]
+    fn partial_override() {
+        let c = Config::from_toml("[taskbar]\nposition = \"top\"\nheight = 40\n").unwrap();
+        assert_eq!(c.taskbar.position, Edge::Top);
+        assert_eq!(c.taskbar.height, 40.0);
+        assert_eq!(c.taskbar.backdrop, Backdrop::Acrylic);
+        assert_eq!(c.theme, Theme::default());
+    }
+
+    #[test]
+    fn values_are_clamped() {
+        let c = Config::from_toml("[taskbar]\nheight = 5000\nbutton_min_width = 300\nbutton_max_width = 10\n").unwrap();
+        assert_eq!(c.taskbar.height, 160.0);
+        assert!(c.taskbar.button_max_width >= c.taskbar.button_min_width);
+    }
+
+    #[test]
+    fn bad_color_is_an_error() {
+        let err = Config::from_toml("[theme]\naccent = \"blue\"\n").unwrap_err();
+        assert!(err.contains("invalid color"), "{err}");
+    }
+
+    #[test]
+    fn pinned_apps() {
+        let c = Config::from_toml("[taskbar]\n[[taskbar.pinned]]\nname = \"X\"\ncommand = \"x.exe\"\n").unwrap();
+        assert_eq!(c.taskbar.pinned.len(), 1);
+        assert_eq!(c.taskbar.pinned[0].args, "");
+    }
+
+    #[test]
+    fn roundtrip() {
+        let c = Config::default();
+        assert_eq!(Config::from_toml(&c.to_toml()).unwrap(), c.sanitized());
+    }
+}

@@ -1,0 +1,61 @@
+//! The Windows shell application.
+
+mod args;
+mod desktop;
+mod launch;
+mod log;
+mod paths;
+mod popup;
+mod runbox;
+mod selftest;
+mod shell;
+mod shellreg;
+mod supervisor;
+mod sysactions;
+mod taskbar;
+mod tracker;
+mod watch;
+
+pub use args::Options;
+
+pub fn main() -> u32 {
+    let opts = match args::parse(std::env::args().skip(1)) {
+        Ok(o) => o,
+        Err(msg) => {
+            show_usage_error(&msg);
+            return 2;
+        }
+    };
+    if opts.help {
+        show_usage_error(args::USAGE);
+        return 0;
+    }
+    let log_path = opts.selftest.as_ref().map(|d| d.join("wexplorer.log")).unwrap_or_else(paths::log_file);
+    log::init(&log_path, opts.role());
+    install_panic_hook();
+    crate::app::log::info(&format!("wexplorer {} starting: {:?}", env!("CARGO_PKG_VERSION"), opts));
+
+    if opts.supervise() {
+        supervisor::run(&opts)
+    } else {
+        shell::run(opts)
+    }
+}
+
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        crate::app::log::error(&format!("PANIC: {info}\n{bt}"));
+    }));
+}
+
+fn show_usage_error(msg: &str) {
+    use wex_win::util::wide;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+    let text = wide(msg);
+    let title = wide("wexplorer");
+    unsafe {
+        MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONINFORMATION);
+    }
+}

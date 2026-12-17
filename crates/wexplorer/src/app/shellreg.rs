@@ -1,0 +1,193 @@
+//! Becoming the shell: the registrations explorer.exe normally makes, plus
+//! the AppBar protocol used when running next to explorer in dev mode.
+
+use windows::core::{s, w, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use wex_core::config::Edge;
+use wex_core::geom::PxRect;
+use wex_win::window::{px_rect, win_rect};
+
+use super::log;
+
+type HwndFn = unsafe extern "system" fn(HWND) -> i32;
+
+fn user32_fn(name: windows::core::PCSTR) -> Option<HwndFn> {
+    unsafe {
+        let m = GetModuleHandleW(w!("user32.dll")).ok()?;
+        GetProcAddress(m, name).map(|f| std::mem::transmute::<_, HwndFn>(f))
+    }
+}
+
+fn window_pid(hwnd: HWND) -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid
+}
+
+/// True when some other process (normally explorer.exe) is the shell.
+pub fn another_shell_running() -> bool {
+    let me = unsafe { GetCurrentProcessId() };
+    let shell = unsafe { GetShellWindow() };
+    if !shell.is_invalid() && window_pid(shell) != me {
+        return true;
+    }
+    let tray = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.unwrap_or_default();
+    !tray.is_invalid() && window_pid(tray) != me
+}
+
+/// Register `desktop` as the shell's desktop window and `controller` as the
+/// task manager window, which makes Windows send us shell hook messages,
+/// Ctrl+Esc (`SC_TASKLIST`) and the like. `SetShellWindow`,
+/// `SetProgmanWindow` and `SetTaskmanWindow` are user32 exports that are
+/// not in the SDK headers; every alternative shell uses them.
+pub fn claim_shell(desktop: HWND, controller: HWND) -> bool {
+    let mut ok = true;
+    for (name, hwnd) in [(s!("SetShellWindow"), desktop), (s!("SetProgmanWindow"), desktop), (s!("SetTaskmanWindow"), controller)] {
+        let done = user32_fn(name).map(|f| unsafe { f(hwnd) } != 0).unwrap_or(false);
+        if !done {
+            log::warn(&format!("{} failed", unsafe { name.to_string() }.unwrap_or_default()));
+            ok = false;
+        }
+    }
+    ok
+}
+
+/// Minimized windows: without explorer, Windows parks them as tiny title bars
+/// above the bottom-left corner. Tell it to hide them (the taskbar shows them).
+pub fn hide_minimized_windows() {
+    let mut mm = MINIMIZEDMETRICS { cbSize: std::mem::size_of::<MINIMIZEDMETRICS>() as u32, ..Default::default() };
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETMINIMIZEDMETRICS,
+            mm.cbSize,
+            Some(&mut mm as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+        mm.iArrange = MINIMIZEDMETRICS_ARRANGE(ARW_HIDE);
+        let _ = SystemParametersInfoW(
+            SPI_SETMINIMIZEDMETRICS,
+            mm.cbSize,
+            Some(&mut mm as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+}
+
+pub fn work_area() -> PxRect {
+    let mut r = RECT::default();
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut r as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    px_rect(r)
+}
+
+/// Reserve screen space for the taskbar on the primary monitor. Maximized
+/// windows are resized by the system because of `SPIF_SENDCHANGE`.
+pub fn set_work_area(r: PxRect) {
+    if work_area() == r {
+        return;
+    }
+    let mut rc = win_rect(r);
+    log::info(&format!("work area -> {r:?}"));
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut rc as *mut _ as *mut _), SPIF_SENDCHANGE);
+    }
+}
+
+/// Subscribe `hwnd` to shell hook messages; returns the message id they arrive with.
+pub fn register_shell_hook(hwnd: HWND) -> u32 {
+    unsafe {
+        if !RegisterShellHookWindow(hwnd).as_bool() {
+            log::warn("RegisterShellHookWindow failed");
+        }
+        RegisterWindowMessageW(w!("SHELLHOOK"))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hotkey {
+    Run = 1,
+    Explorer = 2,
+    ShowDesktop = 3,
+    Launcher = 4,
+}
+
+impl Hotkey {
+    pub fn from_id(id: usize) -> Option<Hotkey> {
+        [Hotkey::Run, Hotkey::Explorer, Hotkey::ShowDesktop, Hotkey::Launcher].into_iter().find(|h| *h as usize == id)
+    }
+}
+
+/// Global hotkeys. These only succeed while explorer.exe is not running,
+/// since it owns them otherwise.
+pub fn register_hotkeys(hwnd: HWND) {
+    let keys = [
+        (Hotkey::Run, MOD_WIN, VK_R),
+        (Hotkey::Explorer, MOD_WIN, VK_E),
+        (Hotkey::ShowDesktop, MOD_WIN, VK_D),
+        (Hotkey::Launcher, MOD_WIN, VK_S),
+    ];
+    for (id, m, vk) in keys {
+        if unsafe { RegisterHotKey(Some(hwnd), id as i32, m | MOD_NOREPEAT, vk.0 as u32) }.is_err() {
+            log::warn(&format!("hotkey {id:?} is taken"));
+        }
+    }
+}
+
+/// Dev mode: ask explorer to reserve space for us as an application desktop
+/// toolbar (AppBar). Returns the rect we were given.
+pub struct AppBar {
+    hwnd: HWND,
+}
+
+impl AppBar {
+    pub fn register(hwnd: HWND, callback: u32) -> AppBar {
+        let mut abd =
+            APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: callback, ..Default::default() };
+        unsafe { SHAppBarMessage(ABM_NEW, &mut abd) };
+        AppBar { hwnd }
+    }
+
+    /// Negotiate a `thickness`-pixel bar along `edge` of `monitor`.
+    pub fn place(&self, edge: Edge, monitor: PxRect, thickness: i32) -> PxRect {
+        let uedge = match edge {
+            Edge::Bottom => ABE_BOTTOM,
+            Edge::Top => ABE_TOP,
+        };
+        let mut abd = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            hWnd: self.hwnd,
+            uEdge: uedge,
+            rc: win_rect(monitor),
+            ..Default::default()
+        };
+        unsafe {
+            SHAppBarMessage(ABM_QUERYPOS, &mut abd);
+            match edge {
+                Edge::Bottom => abd.rc.top = abd.rc.bottom - thickness,
+                Edge::Top => abd.rc.bottom = abd.rc.top + thickness,
+            }
+            SHAppBarMessage(ABM_SETPOS, &mut abd);
+        }
+        px_rect(abd.rc)
+    }
+
+    pub fn activated(&self) {
+        let mut abd =
+            APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, hWnd: self.hwnd, lParam: LPARAM(0), ..Default::default() };
+        unsafe { SHAppBarMessage(ABM_ACTIVATE, &mut abd) };
+    }
+}
+
+impl Drop for AppBar {
+    fn drop(&mut self) {
+        let mut abd = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, hWnd: self.hwnd, ..Default::default() };
+        unsafe { SHAppBarMessage(ABM_REMOVE, &mut abd) };
+    }
+}

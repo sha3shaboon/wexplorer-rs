@@ -1,0 +1,62 @@
+# wexplorer configuration
+#
+# Location: %APPDATA%\wexplorer\config.toml
+# Changes are picked up live when you save the file. Every key is optional:
+# anything you delete falls back to the value shown here.
+#
+# Colors are "#RRGGBB" or "#RRGGBBAA" (alpha last). Sizes are in
+# device-independent pixels and scale with the monitor's DPI.
+
+[theme]
+font_family = "Segoe UI"
+font_size = 12.0
+foreground = "#F3F3F3"
+foreground_dim = "#F3F3F3A0"
+accent = "#4CC2FF"
+corner_radius = 6.0
+menu_background = "#2C2C2CF8"
+menu_border = "#FFFFFF24"
+menu_hover = "#FFFFFF18"
+input_background = "#FFFFFF0F"
+input_border = "#FFFFFF30"
+selection = "#4CC2FF70"
+error = "#FF99A4"
+
+[taskbar]
+position = "bottom"          # "bottom" or "top"
+height = 48.0
+background = "#1C1C1CD0"
+backdrop = "acrylic"         # "none", "blur", "acrylic" or "mica"
+show_labels = true           # window titles next to icons
+button_max_width = 220.0
+button_min_width = 44.0
+item_hover = "#FFFFFF14"
+item_active = "#FFFFFF26"
+item_flash = "#E8A400A0"     # windows asking for attention
+indicator = "#4CC2FF"        # underline of the active window
+show_date = true
+middle_click = "close"       # "close" or "none"
+yield_to_fullscreen = true   # stop being topmost over fullscreen apps
+
+# Pinned launchers, left of the window buttons. `command` can be a program,
+# a file, a URL or a shell: URI. `args` and `icon` are optional.
+[[taskbar.pinned]]
+name = "Terminal"
+command = "cmd.exe"
+args = ""
+
+[[taskbar.pinned]]
+name = "Notepad"
+command = "notepad.exe"
+args = ""
+
+[desktop]
+wallpaper = ""               # empty = use the Windows wallpaper setting
+mode = "fill"                # "fill", "fit", "stretch", "center", "tile", "span"
+background = "#0B2A4A"       # behind the image, or alone when there is none
+
+[shell]
+hotkeys = true               # Win+R etc. (only when explorer is not running)
+watchdog_max_restarts = 3    # crashes allowed within the window below...
+watchdog_window_secs = 60    # ...before falling back to the fallback shell
+fallback_shell = 'C:\Windows\explorer.exe'

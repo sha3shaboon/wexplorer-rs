@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: Core tests, lint, Windows cross-check (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace -- -D warnings
+      - name: Clippy for Windows (cross-check)
+        run: cargo clippy --workspace --target x86_64-pc-windows-gnu -- -D warnings
+
+  windows:
+    name: Build and end-to-end self-test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo build --release
+      - name: Environment
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber | Format-List
+          Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime
+          "Session: $((Get-Process -Id $PID).SessionId)"
+
+      # 1) Next to explorer.exe: dev mode (AppBar negotiation, no shell claim).
+      - name: Self-test in dev mode (explorer running)
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest-dev'
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--dev','--selftest',"`"$out`"" -PassThru -Wait
+          if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue }
+          "exit code: $($p.ExitCode)"
+          exit $p.ExitCode
+
+      # 2) The real thing: explorer.exe gone, wexplorer becomes the shell.
+      - name: Stop explorer.exe for good
+        shell: pwsh
+        run: |
+          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -Type DWord
+          Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $left = Get-Process explorer -ErrorAction SilentlyContinue
+          if ($left) { "explorer.exe is still running: $($left.Id)"; exit 1 } else { "explorer.exe stopped" }
+
+      - name: Self-test in shell mode (explorer stopped)
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest-shell'
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"" -PassThru -Wait
+          if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue }
+          "exit code: $($p.ExitCode)"
+          $r = Get-Content "$out\report.json" -Raw | ConvertFrom-Json
+          if ($r.mode -ne 'shell') { "expected shell mode, got $($r.mode)"; exit 1 }
+          exit $p.ExitCode
+
+      - name: Supervisor restarts a crashed shell and falls back to explorer
+        shell: pwsh
+        run: |
+          # Supervisor in the foreground of this job; kill its child 4 times quickly.
+          $sup = Start-Process target\release\wexplorer.exe -PassThru
+          Start-Sleep -Seconds 3
+          for ($i = 1; $i -le 4; $i++) {
+            $child = Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe' AND ParentProcessId=$($sup.Id)"
+            if (-not $child) { "no shell child on round $i"; break }
+            "round ${i}: killing shell pid $($child.ProcessId)"
+            Stop-Process -Id $child.ProcessId -Force
+            Start-Sleep -Seconds 2
+          }
+          Start-Sleep -Seconds 3
+          $explorer = Get-Process explorer -ErrorAction SilentlyContinue
+          Get-Content "$env:LOCALAPPDATA\wexplorer\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 30
+          if (-not $explorer) { "fallback explorer.exe did not start"; exit 1 }
+          "fallback explorer.exe running (pid $($explorer.Id))"
+          Stop-Process -Id $sup.Id -Force -ErrorAction SilentlyContinue
+
+      - name: Upload self-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-results
+          path: |
+            selftest-dev
+            selftest-shell
+          if-no-files-found: warn
+
+      - name: Upload build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wexplorer-windows-x64
+          path: |
+            target/release/wexplorer.exe
+            scripts/*.ps1
+            config/default.toml

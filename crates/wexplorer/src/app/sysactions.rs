@@ -1,0 +1,94 @@
+//! Acting on other apps' windows and on the session (sign out, restart...).
+
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LUID, WPARAM};
+use windows::Win32::Security::*;
+use windows::Win32::System::Shutdown::*;
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use super::log;
+
+/// Bring `hwnd` to the front, restoring it if minimized. We are allowed to
+/// take the foreground because the user just clicked one of our windows;
+/// `SwitchToThisWindow` covers the cases where `SetForegroundWindow` is refused.
+pub fn activate(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        }
+        if !SetForegroundWindow(hwnd).as_bool() || GetForegroundWindow() != hwnd {
+            SwitchToThisWindow(hwnd, true);
+        }
+    }
+}
+
+fn syscommand(hwnd: HWND, cmd: u32) {
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(cmd as usize), LPARAM(0));
+    }
+}
+
+pub fn minimize(hwnd: HWND) {
+    syscommand(hwnd, SC_MINIMIZE);
+}
+
+pub fn maximize(hwnd: HWND) {
+    syscommand(hwnd, SC_MAXIMIZE);
+    activate(hwnd);
+}
+
+pub fn restore(hwnd: HWND) {
+    syscommand(hwnd, SC_RESTORE);
+    activate(hwnd);
+}
+
+pub fn close(hwnd: HWND) {
+    syscommand(hwnd, SC_CLOSE);
+}
+
+pub fn is_maximized(hwnd: HWND) -> bool {
+    unsafe { IsZoomed(hwnd).as_bool() }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Power {
+    SignOut,
+    Restart,
+    Shutdown,
+}
+
+fn enable_shutdown_privilege() -> bool {
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let mut luid = LUID::default();
+        let ok = LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut luid).is_ok() && {
+            let tp =
+                TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }] };
+            AdjustTokenPrivileges(token, false, Some(&tp), 0, None, None).is_ok()
+        };
+        let _ = CloseHandle(token);
+        ok
+    }
+}
+
+pub fn power(action: Power) {
+    log::info(&format!("power action {action:?}"));
+    let flags = match action {
+        Power::SignOut => EWX_LOGOFF,
+        Power::Restart => {
+            enable_shutdown_privilege();
+            EWX_REBOOT
+        }
+        Power::Shutdown => {
+            enable_shutdown_privilege();
+            EWX_POWEROFF
+        }
+    };
+    let reason = SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
+    if let Err(e) = unsafe { ExitWindowsEx(flags, reason) } {
+        log::error(&format!("ExitWindowsEx failed: {e}"));
+    }
+}

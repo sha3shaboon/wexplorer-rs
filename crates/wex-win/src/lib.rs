@@ -1,0 +1,21 @@
+//! Native Windows layer of the wexplorer shell.
+//!
+//! - [`gfx`]: Direct3D11 + Direct2D + DirectWrite + DirectComposition renderer.
+//! - [`window`]: window classes, creation, DPI, deferred actions.
+//! - [`menu`], [`textbox`]: reusable widgets drawn with [`gfx`].
+//! - [`icons`], [`backdrop`], [`capture`], [`clipboard`]: system helpers.
+#![cfg(windows)]
+#![allow(clippy::missing_safety_doc)]
+
+pub mod backdrop;
+pub mod capture;
+pub mod clipboard;
+pub mod gfx;
+pub mod icons;
+pub mod menu;
+pub mod textbox;
+pub mod util;
+pub mod window;
+
+pub use windows;
+pub use windows_numerics;

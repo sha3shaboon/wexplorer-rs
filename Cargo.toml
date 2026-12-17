@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = ["crates/wex-core", "crates/wex-win", "crates/wexplorer"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+repository = "https://github.com/sha3shaboon/wexplorer-rs"
+
+[workspace.dependencies]
+wex-core = { path = "crates/wex-core" }
+wex-win = { path = "crates/wex-win" }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+opt-level = 3
+
+[profile.dev]
+# Keep debug builds reasonably fast: the renderer does real work per frame.
+opt-level = 1

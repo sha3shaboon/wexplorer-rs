@@ -1,0 +1,19 @@
+//! Platform-independent core of the wexplorer shell.
+//!
+//! Everything here is plain Rust with no OS calls, so it is unit-tested on
+//! every platform. The Windows crates (`wex-win`, `wexplorer`) feed real
+//! system state into these models and render the layouts they produce.
+
+pub mod clock;
+pub mod cmdline;
+pub mod color;
+pub mod config;
+pub mod geom;
+pub mod history;
+pub mod menu;
+pub mod taskbar;
+pub mod textedit;
+pub mod watchdog;
+
+pub use color::Color;
+pub use geom::{Point, Rect};

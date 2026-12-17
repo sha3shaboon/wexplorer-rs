@@ -1,0 +1,103 @@
+//! Translucent backdrops behind our windows (blur, acrylic, Mica) and other
+//! DWM window attributes.
+
+use windows::core::{s, w};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::UI::Controls::MARGINS;
+
+use wex_core::config::Backdrop;
+use wex_core::Color;
+
+#[repr(C)]
+struct AccentPolicy {
+    accent_state: u32,
+    accent_flags: u32,
+    gradient_color: u32,
+    animation_id: u32,
+}
+
+#[repr(C)]
+struct CompositionAttribData {
+    attrib: u32,
+    data: *mut core::ffi::c_void,
+    size: usize,
+}
+
+const WCA_ACCENT_POLICY: u32 = 19;
+const ACCENT_DISABLED: u32 = 0;
+const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
+
+type SetWindowCompositionAttribute = unsafe extern "system" fn(HWND, *mut CompositionAttribData) -> i32;
+
+/// `SetWindowCompositionAttribute` is undocumented but stable since Windows
+/// 10 1803 and is what every third-party taskbar uses for blur on popups.
+fn set_accent(hwnd: HWND, state: u32, tint: Color) -> bool {
+    unsafe {
+        let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return false };
+        let Some(f) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) else { return false };
+        let f: SetWindowCompositionAttribute = std::mem::transmute(f);
+        // Acrylic with a fully transparent tint renders black on some builds.
+        let tint = tint.with_alpha(tint.a.max(1.0 / 255.0));
+        let mut policy = AccentPolicy { accent_state: state, accent_flags: 0, gradient_color: tint.to_abgr_u32(), animation_id: 0 };
+        let mut data = CompositionAttribData {
+            attrib: WCA_ACCENT_POLICY,
+            data: &mut policy as *mut _ as *mut _,
+            size: std::mem::size_of::<AccentPolicy>(),
+        };
+        f(hwnd, &mut data) != 0
+    }
+}
+
+fn set_dwm_u32(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, value: u32) -> bool {
+    unsafe { DwmSetWindowAttribute(hwnd, attr, &value as *const u32 as *const _, 4).is_ok() }
+}
+
+/// Apply `kind` behind `hwnd`. `tint` is mixed into blur/acrylic (our own
+/// content draws the main background color on top). Returns false when the
+/// system does not support it; the window then just uses plain alpha.
+pub fn apply(hwnd: HWND, kind: Backdrop, tint: Color) -> bool {
+    // Dark mode for any system-drawn parts and the Mica tint.
+    set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+    match kind {
+        Backdrop::None => {
+            set_accent(hwnd, ACCENT_DISABLED, tint);
+            true
+        }
+        Backdrop::Blur => set_accent(hwnd, ACCENT_ENABLE_BLURBEHIND, tint.with_alpha(0.0)),
+        Backdrop::Acrylic => set_accent(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, tint.with_alpha(0.01)),
+        Backdrop::Mica => unsafe {
+            let m = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+            let _ = DwmExtendFrameIntoClientArea(hwnd, &m);
+            set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, 2) // DWMSBT_MAINWINDOW
+        },
+    }
+}
+
+/// Ask DWM to round the window's corners (Windows 11; ignored elsewhere).
+pub fn round_corners(hwnd: HWND, small: bool) {
+    let pref = if small { DWMWCP_ROUNDSMALL } else { DWMWCP_ROUND };
+    set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, pref.0 as u32);
+}
+
+/// Keep DWM from drawing any border color on our frameless windows.
+pub fn no_border(hwnd: HWND) {
+    set_dwm_u32(hwnd, DWMWA_BORDER_COLOR, 0xFFFF_FFFE); // DWMWA_COLOR_NONE
+}
+
+/// True when DWM hides the window (other virtual desktop, suspended app...).
+pub fn is_cloaked(hwnd: HWND) -> bool {
+    let mut v = 0u32;
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut v as *mut u32 as *mut _, 4).is_ok() && v != 0 }
+}
+
+/// Window bounds without the invisible resize borders.
+pub fn visible_bounds(hwnd: HWND) -> Option<wex_core::geom::PxRect> {
+    let mut r = windows::Win32::Foundation::RECT::default();
+    unsafe {
+        DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, std::mem::size_of_val(&r) as u32).ok()?;
+    }
+    Some(crate::window::px_rect(r))
+}

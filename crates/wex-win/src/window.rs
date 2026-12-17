@@ -1,0 +1,212 @@
+//! Window classes, creation, DPI helpers and deferred actions.
+//!
+//! The shell keeps all of its state in one place and window procedures
+//! borrow it. Some Win32 calls (showing, moving or destroying our own
+//! windows) send messages back to us synchronously, which would need a
+//! second borrow. Such calls are queued with [`defer`] and run by
+//! [`run_deferred`] once the current message is done.
+
+use std::cell::RefCell;
+use std::collections::{HashSet, VecDeque};
+
+use windows::core::{Result, PCWSTR};
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use wex_core::geom::PxRect;
+
+use crate::util::wide;
+
+thread_local! {
+    static REGISTERED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    static DEFERRED: RefCell<VecDeque<Box<dyn FnOnce()>>> = RefCell::new(VecDeque::new());
+}
+
+/// Queue `f` to run after the current message has been handled.
+pub fn defer(f: impl FnOnce() + 'static) {
+    DEFERRED.with(|q| q.borrow_mut().push_back(Box::new(f)));
+}
+
+/// Run queued actions (including any they queue in turn).
+pub fn run_deferred() {
+    loop {
+        let next = DEFERRED.with(|q| q.borrow_mut().pop_front());
+        match next {
+            Some(f) => f(),
+            None => break,
+        }
+    }
+}
+
+pub struct ClassSpec<'a> {
+    pub name: &'a str,
+    pub wndproc: WNDPROC,
+    /// Extra class styles (e.g. `CS_DROPSHADOW`). `CS_DBLCLKS` is always set.
+    pub style: WNDCLASS_STYLES,
+}
+
+pub fn register_class(spec: &ClassSpec) -> Result<()> {
+    if REGISTERED.with(|r| r.borrow().contains(spec.name)) {
+        return Ok(());
+    }
+    let name = wide(spec.name);
+    unsafe {
+        let hinstance = GetModuleHandleW(None)?;
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: CS_DBLCLKS | spec.style,
+            lpfnWndProc: spec.wndproc,
+            hInstance: hinstance.into(),
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            lpszClassName: PCWSTR(name.as_ptr()),
+            ..Default::default()
+        };
+        if RegisterClassExW(&wc) == 0 {
+            return Err(windows::core::Error::from_thread());
+        }
+    }
+    REGISTERED.with(|r| r.borrow_mut().insert(spec.name.to_owned()));
+    Ok(())
+}
+
+pub struct CreateSpec<'a> {
+    pub class: &'a str,
+    pub title: &'a str,
+    pub style: WINDOW_STYLE,
+    pub ex_style: WINDOW_EX_STYLE,
+    pub rect: PxRect,
+    pub owner: Option<HWND>,
+}
+
+/// Create a top-level window. Call this outside of any state borrow:
+/// creation sends `WM_NCCREATE`/`WM_CREATE`/`WM_SIZE` synchronously.
+pub fn create_window(spec: &CreateSpec) -> Result<HWND> {
+    let class = wide(spec.class);
+    let title = wide(spec.title);
+    unsafe {
+        let hinstance = GetModuleHandleW(None)?;
+        CreateWindowExW(
+            spec.ex_style,
+            PCWSTR(class.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            spec.style,
+            spec.rect.left,
+            spec.rect.top,
+            spec.rect.width(),
+            spec.rect.height(),
+            spec.owner,
+            None,
+            Some(hinstance.into()),
+            None,
+        )
+    }
+}
+
+pub fn dpi_of_window(hwnd: HWND) -> u32 {
+    let d = unsafe { GetDpiForWindow(hwnd) };
+    if d == 0 {
+        96
+    } else {
+        d
+    }
+}
+
+pub fn dpi_of_monitor(mon: HMONITOR) -> u32 {
+    let (mut x, mut y) = (96u32, 96u32);
+    unsafe {
+        if GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut x, &mut y).is_err() {
+            return 96;
+        }
+    }
+    x
+}
+
+pub fn px_rect(r: RECT) -> PxRect {
+    PxRect::new(r.left, r.top, r.right, r.bottom)
+}
+
+pub fn win_rect(r: PxRect) -> RECT {
+    RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MonitorInfo {
+    pub handle: HMONITOR,
+    pub bounds: PxRect,
+    pub work: PxRect,
+    pub dpi: u32,
+    pub primary: bool,
+}
+
+pub fn monitor_info(mon: HMONITOR) -> Option<MonitorInfo> {
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+            return None;
+        }
+    }
+    Some(MonitorInfo {
+        handle: mon,
+        bounds: px_rect(mi.rcMonitor),
+        work: px_rect(mi.rcWork),
+        dpi: dpi_of_monitor(mon),
+        primary: mi.dwFlags & 1 != 0, // MONITORINFOF_PRIMARY
+    })
+}
+
+pub fn primary_monitor() -> Option<MonitorInfo> {
+    monitor_info(unsafe { MonitorFromPoint(Default::default(), MONITOR_DEFAULTTOPRIMARY) })
+}
+
+pub fn monitor_of_window(hwnd: HWND) -> Option<MonitorInfo> {
+    monitor_info(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) })
+}
+
+pub fn all_monitors() -> Vec<MonitorInfo> {
+    use windows::Win32::Foundation::{LPARAM, TRUE};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC};
+    unsafe extern "system" fn cb(mon: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> windows::core::BOOL {
+        let v = unsafe { &mut *(lp.0 as *mut Vec<MonitorInfo>) };
+        if let Some(mi) = monitor_info(mon) {
+            v.push(mi);
+        }
+        TRUE
+    }
+    let mut v: Vec<MonitorInfo> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut v as *mut _ as isize));
+    }
+    v
+}
+
+/// The bounding box of all monitors (`SM_*VIRTUALSCREEN`).
+pub fn virtual_screen() -> PxRect {
+    unsafe {
+        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        PxRect::new(x, y, x + w, y + h)
+    }
+}
+
+pub fn client_size(hwnd: HWND) -> (u32, u32) {
+    let mut r = RECT::default();
+    unsafe {
+        let _ = GetClientRect(hwnd, &mut r);
+    }
+    ((r.right - r.left).max(1) as u32, (r.bottom - r.top).max(1) as u32)
+}
+
+pub fn window_rect(hwnd: HWND) -> PxRect {
+    let mut r = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut r);
+    }
+    px_rect(r)
+}
