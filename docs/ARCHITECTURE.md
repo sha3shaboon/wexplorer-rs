@@ -6,7 +6,8 @@
 winlogon ──starts──▶ wexplorer.exe            (supervisor, tiny, no UI)
                         │  restarts on crash, falls back to explorer.exe
                         └─▶ wexplorer.exe --shell   (the shell: all UI, one thread)
-                               └─ worker threads: launches, config watcher
+                               ├─ worker threads: launches, watchers, scans, file operations
+                               └─▶ wexplorer.exe --exthost  (other apps' context-menu entries)
 ```
 
 - The **supervisor** applies `wex_core::watchdog::CrashPolicy`. A clean exit
@@ -19,8 +20,9 @@ winlogon ──starts──▶ wexplorer.exe            (supervisor, tiny, no UI
   watching the config folder) runs on a worker thread and reports back with
   `PostMessage`.
 
-Later milestones add out-of-process helpers where isolation pays off, such
-as the shell-extension host for third-party context menus (M4).
+- The **extension host** runs third-party `IContextMenu` handlers (see
+  *Desktop icons and context menus*). The shell starts it and starts it
+  again if it dies.
 
 ## Rendering
 
@@ -106,6 +108,42 @@ window, installs the Win key hook and starts the startup apps.
   within 400 ms is ignored, because some systems send both for one press.
   Win+S (Start, search) and Win+X (power-user menu) are ordinary hotkeys.
 
+## Desktop icons and context menus
+
+- **Items** come from the shell namespace: `SHGetDesktopFolder` lists the
+  merged user and public Desktop, plus the system icons (Recycle Bin, This
+  PC…) that are turned on under `HideDesktopIcons\NewStartPanel`. A worker
+  thread lists them, then extracts icons and thumbnails with
+  `IShellItemImageFactory` in batches, skipping any whose stamp (path, size,
+  date, Recycle Bin full or empty) has not changed. Change notifications
+  on both Desktop folders trigger a rescan 150 ms after the last change.
+- **Layout and input** are `wex_core::desktop`: a column-major grid in the
+  primary monitor's work area, sort orders, saved cells, moving icons,
+  arrow-key navigation, type-to-find and click/band selection rules. Icons
+  are drawn on the wallpaper surface with the rest of the desktop.
+- **File operations** (rename, delete, paste, new folder) use
+  `IFileOperation` on a worker thread that owns its own OLE apartment, so
+  Windows' progress, conflict and confirmation dialogs never block the
+  shell, and undo works as in File Explorer. Copy and cut put the items'
+  own shell data object on the clipboard with *Preferred DropEffect*.
+- **Drag and drop**: the desktop window's `IDropTarget` hands every drag to
+  the shell's own drop target for whatever is under the cursor (a folder
+  or Recycle Bin icon, a program, or the Desktop folder), so the effects
+  and key modifiers are Explorer's. Our own drags start with
+  `SHDoDragDrop` after the current message, never while the state is
+  borrowed, and icons dropped back on the desktop only move on the grid.
+- **Context menus** are drawn by our menu renderer, with cascading
+  submenus. For other apps' entries the shell asks the extension host
+  (`wex_core::exthost`, one escaped line per message over stdin/stdout).
+  The host builds the real menu with `IContextMenu` (filling lazy submenus
+  such as *New* and *Send to* via `WM_INITMENUPOPUP`), sends it back as a
+  tree with verbs, and later invokes the chosen entry. The shell waits at
+  most `extension_timeout_ms`; after that the menu opens with the built-in
+  entries and the late answer is dropped. Entries the shell does itself
+  (cut, copy, paste, delete, rename, new folder) are taken over by verb.
+  A host that dies is started again at once; one that crashes five times
+  in a minute is left off for a while.
+
 ## Window tracking
 
 Out-of-context `SetWinEventHook` hooks watch create/destroy/show/hide, name
@@ -170,7 +208,11 @@ registers as an AppBar, so explorer reserves space for it.
   and the volume flyout, hovers for tooltips, types in the run box and edits
   the config file. It opens Start, searches, pins and unpins from the
   right-click menu, launches from the results, browses All apps, and in
-  shell mode presses the Win key and Win+X. Stand-in apps (`--test-client tray|appbar`, separate
+  shell mode presses the Win key and Win+X. In shell mode it also makes
+  files on the desktop and selects, band-selects, renames, copies, pastes,
+  deletes and drags them (onto a folder and to an empty spot), opens item
+  and desktop menus with the host's entries and their submenus, makes a
+  New folder, and makes the host hang and crash. Stand-in apps (`--test-client tray|appbar`, separate
   processes) use the real `Shell_NotifyIconW` and `SHAppBarMessage`. It
   also plants startup entries and changes a user environment variable. It verifies each effect with
   Win32 queries, saves screenshots and writes `report.json`.
