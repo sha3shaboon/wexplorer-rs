@@ -66,7 +66,11 @@ jobs:
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'selftest-shell'
-          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"" -PassThru
+          New-Item -ItemType Directory -Force $out | Out-Null
+          # Output to files: nothing the test starts may inherit this step's output pipe
+          # (the runner waits until every holder of it has exited).
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"" -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
           # A stuck self-test must not eat the job: stop it and show where it was.
           if (-not $p.WaitForExit(600000)) {
             "self-test still running after 10 minutes; stopping it"
@@ -76,6 +80,8 @@ jobs:
           }
           if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue }
           "exit code: $($p.ExitCode)"
+          $left = Get-Process wexplorer -ErrorAction SilentlyContinue
+          if ($left) { "still running after the self-test: $($left | ForEach-Object { $_.Id })"; $left | Stop-Process -Force }
           $r = Get-Content "$out\report.json" -Raw | ConvertFrom-Json
           if ($r.mode -ne 'shell') { "expected shell mode, got $($r.mode)"; exit 1 }
           exit $p.ExitCode
