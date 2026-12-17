@@ -76,3 +76,5 @@ watchdog_max_restarts = 3    # crashes allowed within the window below...
 watchdog_window_secs = 60    # ...before falling back to the fallback shell
 fallback_shell = 'C:\Windows\explorer.exe'
 run_startup_apps = true      # Run/RunOnce keys and Startup folders, once per sign-in
+shell_extensions = true      # other apps' entries in right-click menus (run in a separate process)
+extension_timeout_ms = 800   # show the menu without them if they take longer than this

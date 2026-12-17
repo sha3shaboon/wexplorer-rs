@@ -13,12 +13,30 @@ pub enum MenuItem {
         /// Right-aligned hint such as `"Win+R"`.
         hint: String,
     },
+    /// Opens another menu to the side.
+    Submenu {
+        label: String,
+        enabled: bool,
+        items: Vec<MenuItem>,
+    },
     Separator,
 }
 
 impl MenuItem {
     pub fn action(id: u32, label: impl Into<String>) -> Self {
         MenuItem::Action { id, label: label.into(), enabled: true, checked: false, hint: String::new() }
+    }
+
+    pub fn submenu(label: impl Into<String>, items: Vec<MenuItem>) -> Self {
+        MenuItem::Submenu { label: label.into(), enabled: true, items }
+    }
+
+    /// The items of a submenu.
+    pub fn children(&self) -> Option<&[MenuItem]> {
+        match self {
+            MenuItem::Submenu { items, .. } => Some(items),
+            _ => None,
+        }
     }
 
     pub fn hint(mut self, h: impl Into<String>) -> Self {
@@ -29,7 +47,7 @@ impl MenuItem {
     }
 
     pub fn enabled(mut self, on: bool) -> Self {
-        if let MenuItem::Action { enabled, .. } = &mut self {
+        if let MenuItem::Action { enabled, .. } | MenuItem::Submenu { enabled, .. } = &mut self {
             *enabled = on;
         }
         self
@@ -43,30 +61,73 @@ impl MenuItem {
     }
 
     pub fn is_selectable(&self) -> bool {
-        matches!(self, MenuItem::Action { enabled: true, .. })
+        match self {
+            MenuItem::Action { enabled, .. } => *enabled,
+            MenuItem::Submenu { enabled, items, .. } => *enabled && !items.is_empty(),
+            MenuItem::Separator => false,
+        }
+    }
+
+    pub fn is_submenu(&self) -> bool {
+        matches!(self, MenuItem::Submenu { .. })
     }
 
     pub fn id(&self) -> Option<u32> {
         match self {
             MenuItem::Action { id, .. } => Some(*id),
-            MenuItem::Separator => None,
+            _ => None,
+        }
+    }
+
+    fn label(&self) -> &str {
+        match self {
+            MenuItem::Action { label, .. } | MenuItem::Submenu { label, .. } => label,
+            MenuItem::Separator => "",
         }
     }
 
     /// Label without mnemonic markers.
     pub fn display_label(&self) -> String {
-        match self {
-            MenuItem::Action { label, .. } => strip_mnemonic(label).0,
-            MenuItem::Separator => String::new(),
-        }
+        strip_mnemonic(self.label()).0
     }
 
     pub fn mnemonic(&self) -> Option<char> {
-        match self {
-            MenuItem::Action { label, .. } => strip_mnemonic(label).1,
-            MenuItem::Separator => None,
-        }
+        strip_mnemonic(self.label()).1
     }
+}
+
+/// Drop separators at the ends and in runs, and empty submenus (recursively).
+pub fn tidy(items: Vec<MenuItem>) -> Vec<MenuItem> {
+    let mut out: Vec<MenuItem> = Vec::with_capacity(items.len());
+    for it in items {
+        let it = match it {
+            MenuItem::Submenu { label, enabled, items } => {
+                let items = tidy(items);
+                if items.is_empty() {
+                    continue;
+                }
+                MenuItem::Submenu { label, enabled, items }
+            }
+            other => other,
+        };
+        if it == MenuItem::Separator && matches!(out.last(), None | Some(MenuItem::Separator)) {
+            continue;
+        }
+        out.push(it);
+    }
+    while out.last() == Some(&MenuItem::Separator) {
+        out.pop();
+    }
+    out
+}
+
+/// The item with command `id`, searching submenus too.
+pub fn find_id(items: &[MenuItem], id: u32) -> Option<&MenuItem> {
+    items.iter().find_map(|it| match it {
+        MenuItem::Action { id: i, .. } if *i == id => Some(it),
+        MenuItem::Submenu { items, .. } => find_id(items, id),
+        _ => None,
+    })
 }
 
 /// Returns the label without `&` markers and the lowercase mnemonic, if any.
@@ -245,6 +306,34 @@ mod tests {
         assert_eq!(l.height, l.rows[4].bottom() + m.padding);
         assert!(l.width >= m.min_width);
         assert_eq!(l.hit(Point::new(10.0, l.rows[3].y + 1.0)), Some(3));
+    }
+
+    #[test]
+    fn submenus() {
+        let sub = MenuItem::submenu("&New", vec![MenuItem::action(7, "Folder")]);
+        assert!(sub.is_selectable());
+        assert_eq!(sub.id(), None);
+        assert_eq!(sub.mnemonic(), Some('n'));
+        assert!(!MenuItem::submenu("Empty", vec![]).is_selectable());
+        assert!(!sub.clone().enabled(false).is_selectable());
+        let items = vec![MenuItem::action(1, "a"), sub];
+        assert_eq!(find_id(&items, 7).map(MenuItem::display_label), Some("Folder".into()));
+        assert!(find_id(&items, 9).is_none());
+    }
+
+    #[test]
+    fn tidy_separators() {
+        let s = || MenuItem::Separator;
+        let items = vec![
+            s(),
+            MenuItem::action(1, "a"),
+            s(),
+            s(),
+            MenuItem::submenu("x", vec![s()]),
+            MenuItem::submenu("y", vec![s(), MenuItem::action(2, "b"), s()]),
+            s(),
+        ];
+        assert_eq!(tidy(items), vec![MenuItem::action(1, "a"), s(), MenuItem::submenu("y", vec![MenuItem::action(2, "b")])]);
     }
 
     #[test]

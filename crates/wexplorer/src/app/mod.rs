@@ -5,8 +5,13 @@ mod apps;
 mod args;
 mod bubble;
 mod catalog;
+mod deskicons;
+mod deskitems;
 mod desktop;
+mod dragdrop;
 mod envrefresh;
+mod exthost;
+mod fileops;
 mod flyout;
 mod indicators;
 mod launch;
@@ -16,7 +21,9 @@ mod popup;
 mod reg;
 mod runbox;
 mod selftest;
+mod selftest_desk;
 mod shell;
+mod shellitem;
 mod shellreg;
 mod startmenu;
 mod startup;
@@ -45,6 +52,9 @@ pub fn main() -> u32 {
     }
     if let Some((kind, dir)) = &opts.test_client {
         return testclient::run(kind, dir);
+    }
+    if opts.exthost {
+        return exthost::host_main();
     }
     let log_path = opts.selftest.as_ref().map(|d| d.join("wexplorer.log")).unwrap_or_else(paths::log_file);
     log::init(&log_path, opts.role());

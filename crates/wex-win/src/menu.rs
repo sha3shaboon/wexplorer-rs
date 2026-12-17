@@ -13,6 +13,10 @@ pub enum MenuInput {
     None,
     Redraw,
     Choose(u32),
+    /// Open the submenu of item `index`.
+    Open(usize),
+    /// Close this submenu and go back to its parent (closes a top-level menu).
+    Back,
     Close,
 }
 
@@ -23,6 +27,8 @@ pub struct MenuView {
     label: TextStyle,
     hint: TextStyle,
     gutter: f32,
+    /// The item whose submenu is open, drawn as selected.
+    pub open_child: Option<usize>,
 }
 
 impl MenuView {
@@ -30,8 +36,15 @@ impl MenuView {
         let label = TextStyle::new(&theme.font_family, theme.font_size + 1.0);
         let hint = TextStyle::new(&theme.font_family, theme.font_size).align(Align::Trailing);
         let metrics = MenuMetrics { row_height: (theme.font_size * 2.6).round(), ..Default::default() };
-        let lw: Vec<f32> =
-            items.iter().map(|i| if let MenuItem::Action { .. } = i { gfx.measure(&i.display_label(), &label).0 } else { 0.0 }).collect();
+        let lw: Vec<f32> = items
+            .iter()
+            .map(|i| match i {
+                MenuItem::Action { .. } => gfx.measure(&i.display_label(), &label).0,
+                // Room for the chevron.
+                MenuItem::Submenu { .. } => gfx.measure(&i.display_label(), &label).0 + 24.0,
+                MenuItem::Separator => 0.0,
+            })
+            .collect();
         let hw: Vec<f32> = items
             .iter()
             .map(|i| match i {
@@ -40,7 +53,7 @@ impl MenuView {
             })
             .collect();
         let layout = menu::layout(&items, &lw, &hw, &metrics);
-        Self { items, layout, hover: None, label, hint, gutter: metrics.gutter }
+        Self { items, layout, hover: None, label, hint, gutter: metrics.gutter, open_child: None }
     }
 
     /// Row of item `index`, in menu-local DIPs.
@@ -81,12 +94,32 @@ impl MenuView {
                         p.text(hint, hr, &self.hint, theme.foreground_dim);
                     }
                 }
+                MenuItem::Submenu { .. } => {
+                    if (self.hover == Some(i) || self.open_child == Some(i)) && item.is_selectable() {
+                        p.fill_round(row.inset(0.0, 1.0), theme.corner_radius, theme.menu_hover);
+                    }
+                    let fg =
+                        if item.is_selectable() { theme.foreground } else { theme.foreground_dim.with_alpha(theme.foreground_dim.a * 0.6) };
+                    let text_r = Rect::new(row.x + self.gutter, row.y, row.w - self.gutter * 1.5, row.h);
+                    p.text(&item.display_label(), text_r, &self.label, fg);
+                    let ar = Rect::new(row.x, row.y, row.w - self.gutter / 3.0, row.h);
+                    p.text("\u{203A}", ar, &self.label.clone().align(Align::Trailing), fg);
+                }
             }
         }
     }
 
     pub fn hovered(&self) -> Option<usize> {
         self.hover
+    }
+
+    /// Select the first item (a submenu opened from the keyboard).
+    pub fn select_first(&mut self) {
+        self.hover = menu::next_selectable(&self.items, None, 1);
+    }
+
+    pub fn set_hover(&mut self, i: Option<usize>) {
+        self.hover = i.filter(|&i| self.items.get(i).is_some_and(MenuItem::is_selectable));
     }
 
     pub fn mouse_move(&mut self, pt: Point) -> MenuInput {
@@ -109,6 +142,7 @@ impl MenuView {
 
     pub fn click(&self, pt: Point) -> MenuInput {
         match self.layout.hit(pt).map(|i| &self.items[i]) {
+            Some(item) if item.is_submenu() && item.is_selectable() => MenuInput::Open(self.layout.hit(pt).unwrap_or(0)),
             Some(item) if item.is_selectable() => MenuInput::Choose(item.id().unwrap_or(0)),
             // Clicking a separator or disabled item keeps the menu open.
             Some(_) => MenuInput::None,
@@ -132,11 +166,13 @@ impl MenuView {
                 self.hover = menu::next_selectable(&self.items, None, -1);
                 MenuInput::Redraw
             }
-            VK_RETURN | VK_SPACE => match self.hover.and_then(|i| self.items[i].id()) {
-                Some(id) => MenuInput::Choose(id),
-                None => MenuInput::None,
+            VK_RETURN | VK_SPACE | VK_RIGHT => match self.hover.map(|i| (i, &self.items[i])) {
+                Some((i, it)) if it.is_submenu() => MenuInput::Open(i),
+                Some((_, it)) if vk != VK_RIGHT => it.id().map(MenuInput::Choose).unwrap_or(MenuInput::None),
+                _ => MenuInput::None,
             },
-            VK_ESCAPE | VK_LEFT | VK_MENU => MenuInput::Close,
+            VK_ESCAPE | VK_LEFT => MenuInput::Back,
+            VK_MENU => MenuInput::Close,
             _ => MenuInput::None,
         }
     }
@@ -148,6 +184,9 @@ impl MenuView {
         if shared {
             self.hover = Some(i);
             MenuInput::Redraw
+        } else if self.items[i].is_submenu() {
+            self.hover = Some(i);
+            MenuInput::Open(i)
         } else {
             MenuInput::Choose(self.items[i].id().unwrap_or(0))
         }

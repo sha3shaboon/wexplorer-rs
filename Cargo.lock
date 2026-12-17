@@ -173,6 +173,7 @@ dependencies = [
  "wex-core",
  "wex-win",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

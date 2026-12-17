@@ -1,0 +1,332 @@
+//! File operations from the desktop (rename, delete, paste, new folder),
+//! done by the shell's own engine (`IFileOperation`) on a worker thread so
+//! progress and conflict dialogs never block the shell. Copy and cut put a
+//! shell data object on the clipboard, exactly as File Explorer does.
+
+use std::cell::RefCell;
+use std::time::Instant;
+
+use windows::core::{implement, Ref, Result, HRESULT, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Ole::{
+    OleGetClipboard, OleInitialize, OleSetClipboard, OleUninitialize, ReleaseStgMedium, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE,
+};
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+
+use wex_win::util::wide;
+
+use super::shellitem::{data_object, display_name, item_array, item_from_parsing_name};
+
+pub const WM_WEX_FILEOP: u32 = WM_APP + 15;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileOp {
+    Rename {
+        key: String,
+        name: String,
+    },
+    /// To the Recycle Bin, or gone for good with `permanent`.
+    Delete {
+        keys: Vec<String>,
+        permanent: bool,
+    },
+    /// What is on the clipboard, into the folder `dest`.
+    Paste {
+        dest: String,
+    },
+    NewFolder {
+        dest: String,
+        name: String,
+    },
+}
+
+impl FileOp {
+    pub fn name(&self) -> &'static str {
+        match self {
+            FileOp::Rename { .. } => "rename",
+            FileOp::Delete { .. } => "delete",
+            FileOp::Paste { .. } => "paste",
+            FileOp::NewFolder { .. } => "new folder",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct FileOpDone {
+    pub op: FileOp,
+    pub ok: bool,
+    pub error: Option<String>,
+    /// Parsing names of items the operation created (renamed, pasted, new).
+    pub created: Vec<String>,
+    pub ms: f64,
+}
+
+/// Start `op` on a worker thread; `notify` gets `WM_WEX_FILEOP` when done.
+/// Dialogs (conflicts, confirmations, progress) are owned by `owner`.
+/// With `quiet`, no dialog is shown at all (self-test).
+pub fn spawn(op: FileOp, notify: HWND, owner: HWND, quiet: bool) {
+    let (notify, owner) = (notify.0 as isize, owner.0 as isize);
+    std::thread::spawn(move || {
+        let t0 = Instant::now();
+        unsafe {
+            let _ = OleInitialize(None);
+        }
+        let created = RefCell::new(Vec::new());
+        let result = unsafe { perform(&op, HWND(owner as *mut _), quiet, &created) };
+        unsafe { OleUninitialize() };
+        let done = FileOpDone {
+            op,
+            ok: result.is_ok(),
+            error: result.err().map(|e| e.message().to_string()),
+            created: created.into_inner(),
+            ms: t0.elapsed().as_secs_f64() * 1000.0,
+        };
+        let raw = Box::into_raw(Box::new(done));
+        unsafe {
+            if PostMessageW(Some(HWND(notify as *mut _)), WM_WEX_FILEOP, WPARAM(0), LPARAM(raw as isize)).is_err() {
+                drop(Box::from_raw(raw));
+            }
+        }
+    });
+}
+
+/// Collects the items an operation created.
+#[implement(IFileOperationProgressSink)]
+struct Sink {
+    created: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Sink {
+    fn note(&self, item: Ref<IShellItem>) {
+        if let Some(item) = item.as_ref() {
+            let key = display_name(item, SIGDN_DESKTOPABSOLUTEPARSING);
+            if !key.is_empty() {
+                self.created.lock().unwrap().push(key);
+            }
+        }
+    }
+}
+
+#[allow(non_snake_case)]
+impl IFileOperationProgressSink_Impl for Sink_Impl {
+    fn StartOperations(&self) -> Result<()> {
+        Ok(())
+    }
+    fn FinishOperations(&self, _hr: HRESULT) -> Result<()> {
+        Ok(())
+    }
+    fn PreRenameItem(&self, _f: u32, _i: Ref<IShellItem>, _n: &PCWSTR) -> Result<()> {
+        Ok(())
+    }
+    fn PostRenameItem(&self, _f: u32, _i: Ref<IShellItem>, _n: &PCWSTR, hr: HRESULT, new: Ref<IShellItem>) -> Result<()> {
+        if hr.is_ok() {
+            self.note(new);
+        }
+        Ok(())
+    }
+    fn PreMoveItem(&self, _f: u32, _i: Ref<IShellItem>, _d: Ref<IShellItem>, _n: &PCWSTR) -> Result<()> {
+        Ok(())
+    }
+    fn PostMoveItem(
+        &self,
+        _f: u32,
+        _i: Ref<IShellItem>,
+        _d: Ref<IShellItem>,
+        _n: &PCWSTR,
+        hr: HRESULT,
+        new: Ref<IShellItem>,
+    ) -> Result<()> {
+        if hr.is_ok() {
+            self.note(new);
+        }
+        Ok(())
+    }
+    fn PreCopyItem(&self, _f: u32, _i: Ref<IShellItem>, _d: Ref<IShellItem>, _n: &PCWSTR) -> Result<()> {
+        Ok(())
+    }
+    fn PostCopyItem(
+        &self,
+        _f: u32,
+        _i: Ref<IShellItem>,
+        _d: Ref<IShellItem>,
+        _n: &PCWSTR,
+        hr: HRESULT,
+        new: Ref<IShellItem>,
+    ) -> Result<()> {
+        if hr.is_ok() {
+            self.note(new);
+        }
+        Ok(())
+    }
+    fn PreDeleteItem(&self, _f: u32, _i: Ref<IShellItem>) -> Result<()> {
+        Ok(())
+    }
+    fn PostDeleteItem(&self, _f: u32, _i: Ref<IShellItem>, _hr: HRESULT, _new: Ref<IShellItem>) -> Result<()> {
+        Ok(())
+    }
+    fn PreNewItem(&self, _f: u32, _d: Ref<IShellItem>, _n: &PCWSTR) -> Result<()> {
+        Ok(())
+    }
+    fn PostNewItem(
+        &self,
+        _f: u32,
+        _d: Ref<IShellItem>,
+        _n: &PCWSTR,
+        _t: &PCWSTR,
+        _a: u32,
+        hr: HRESULT,
+        new: Ref<IShellItem>,
+    ) -> Result<()> {
+        if hr.is_ok() {
+            self.note(new);
+        }
+        Ok(())
+    }
+    fn UpdateProgress(&self, _total: u32, _done: u32) -> Result<()> {
+        Ok(())
+    }
+    fn ResetTimer(&self) -> Result<()> {
+        Ok(())
+    }
+    fn PauseTimer(&self) -> Result<()> {
+        Ok(())
+    }
+    fn ResumeTimer(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
+unsafe fn perform(op: &FileOp, owner: HWND, quiet: bool, created: &RefCell<Vec<String>>) -> Result<()> {
+    unsafe {
+        let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+        let _ = fo.SetOwnerWindow(owner);
+        let quiet_flags = if quiet { FOF_SILENT.0 | FOF_NOCONFIRMATION.0 | FOF_NOERRORUI.0 } else { 0 };
+        let mut flags = FOF_ALLOWUNDO.0 | FOF_NOCONFIRMMKDIR.0 | FOFX_ADDUNDORECORD.0 | quiet_flags;
+        let mut move_paste = false;
+        match op {
+            FileOp::Rename { key, name } => {
+                let item = item_from_parsing_name(key)?;
+                let w = wide(name);
+                fo.RenameItem(&item, PCWSTR(w.as_ptr()), None)?;
+            }
+            FileOp::Delete { keys, permanent } => {
+                if *permanent {
+                    flags &= !(FOF_ALLOWUNDO.0 | FOFX_ADDUNDORECORD.0);
+                } else {
+                    // Windows 11 does not ask before recycling.
+                    flags |= FOFX_RECYCLEONDELETE.0 | FOF_NOCONFIRMATION.0;
+                }
+                fo.DeleteItems(&item_array(keys)?)?;
+            }
+            FileOp::Paste { dest } => {
+                let data = OleGetClipboard()?;
+                let items: IShellItemArray = SHCreateShellItemArrayFromDataObject(&data)?;
+                let dest = item_from_parsing_name(dest)?;
+                // Pasting into the folder the items came from makes "name - Copy".
+                flags |= FOF_RENAMEONCOLLISION.0;
+                move_paste = preferred_effect(&data).is_some_and(|e| e.0 & DROPEFFECT_MOVE.0 != 0);
+                if move_paste {
+                    fo.MoveItems(&items, &dest)?;
+                } else {
+                    fo.CopyItems(&items, &dest)?;
+                }
+            }
+            FileOp::NewFolder { dest, name } => {
+                let dest = item_from_parsing_name(dest)?;
+                let w = wide(name);
+                fo.NewItem(&dest, FILE_ATTRIBUTE_DIRECTORY.0, PCWSTR(w.as_ptr()), PCWSTR::null(), None)?;
+            }
+        }
+        fo.SetOperationFlags(FILEOPERATION_FLAGS(flags))?;
+        let list = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink: IFileOperationProgressSink = Sink { created: list.clone() }.into();
+        let cookie = fo.Advise(&sink).ok();
+        let result = fo.PerformOperations();
+        if let Some(c) = cookie {
+            let _ = fo.Unadvise(c);
+        }
+        created.borrow_mut().extend(list.lock().unwrap().drain(..));
+        result?;
+        if fo.GetAnyOperationsAborted().map(|b| b.as_bool()).unwrap_or(false) {
+            return Err(windows::core::Error::new(windows::Win32::Foundation::E_ABORT, "cancelled"));
+        }
+        // Cut and pasted: the clipboard no longer points at anything.
+        if move_paste && OpenClipboard(None).is_ok() {
+            let _ = EmptyClipboard();
+            let _ = CloseClipboard();
+        }
+        Ok(())
+    }
+}
+
+fn drop_effect_format() -> u16 {
+    let name = wide("Preferred DropEffect");
+    unsafe { RegisterClipboardFormatW(PCWSTR(name.as_ptr())) as u16 }
+}
+
+fn formatetc(cf: u16) -> FORMATETC {
+    FORMATETC { cfFormat: cf, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 }
+}
+
+/// Copy or move, as the program that filled the clipboard asked.
+fn preferred_effect(data: &IDataObject) -> Option<DROPEFFECT> {
+    unsafe {
+        let mut medium = data.GetData(&formatetc(drop_effect_format())).ok()?;
+        let h = medium.u.hGlobal;
+        let p = GlobalLock(h) as *const u32;
+        let v = if p.is_null() { None } else { Some(DROPEFFECT(*p)) };
+        let _ = GlobalUnlock(h);
+        ReleaseStgMedium(&mut medium);
+        v
+    }
+}
+
+/// Put the items on the clipboard to be copied, or moved with `cut`.
+pub fn set_clipboard(keys: &[String], cut: bool) -> Result<()> {
+    let data = data_object(keys)?;
+    unsafe {
+        let effect = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+        let h = GlobalAlloc(GMEM_MOVEABLE, 4)?;
+        let p = GlobalLock(h) as *mut u32;
+        if !p.is_null() {
+            *p = effect.0;
+        }
+        let _ = GlobalUnlock(h);
+        let medium =
+            STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: h }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
+        data.SetData(&formatetc(drop_effect_format()), &medium, true)?;
+        OleSetClipboard(&data)?;
+    }
+    Ok(())
+}
+
+/// Whether there is something to paste (files from anywhere).
+pub fn can_paste() -> bool {
+    unsafe {
+        let Ok(data) = OleGetClipboard() else { return false };
+        let hdrop = formatetc(windows::Win32::System::Ole::CF_HDROP.0);
+        data.QueryGetData(&hdrop).is_ok() || {
+            let name = wide("Shell IDList Array");
+            let cf = RegisterClipboardFormatW(PCWSTR(name.as_ptr())) as u16;
+            data.QueryGetData(&formatetc(cf)).is_ok()
+        }
+    }
+}
+
+/// Keys on the clipboard to be moved (drawn faded on the desktop).
+pub fn cut_keys() -> Vec<String> {
+    unsafe {
+        let Ok(data) = OleGetClipboard() else { return Vec::new() };
+        if !preferred_effect(&data).is_some_and(|e| e.0 & DROPEFFECT_MOVE.0 != 0) {
+            return Vec::new();
+        }
+        let Ok(items) = SHCreateShellItemArrayFromDataObject::<_, IShellItemArray>(&data) else { return Vec::new() };
+        let n = items.GetCount().unwrap_or(0);
+        (0..n).filter_map(|i| items.GetItemAt(i).ok()).map(|it| display_name(&it, SIGDN_DESKTOPABSOLUTEPARSING)).collect()
+    }
+}

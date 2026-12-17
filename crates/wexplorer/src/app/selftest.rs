@@ -44,8 +44,8 @@ struct Check {
 }
 
 pub struct SelfTest {
-    dir: PathBuf,
-    step: u32,
+    pub(super) dir: PathBuf,
+    pub(super) step: u32,
     step_started: Instant,
     checks: Vec<Check>,
     launch_errors: Vec<String>,
@@ -66,6 +66,10 @@ pub struct SelfTest {
     start_app: Option<String>,
     start_app_pinned: bool,
     notepads_before: usize,
+    /// Desktop steps: when the current measurement started, and a counter to compare with.
+    pub mark: Instant,
+    pub counter: u32,
+    pub cell_before: Option<(u32, u32)>,
 }
 
 fn cpu_time_100ns() -> u64 {
@@ -121,6 +125,9 @@ impl SelfTest {
             start_app: None,
             start_app_pinned: false,
             notepads_before: 0,
+            mark: Instant::now(),
+            counter: 0,
+            cell_before: None,
         }
     }
 
@@ -130,27 +137,27 @@ impl SelfTest {
         }
     }
 
-    fn check(&mut self, name: &str, ok: bool, detail: impl Into<String>) {
+    pub(super) fn check(&mut self, name: &str, ok: bool, detail: impl Into<String>) {
         let detail = detail.into();
         log::info(&format!("selftest check {name}: {} {detail}", if ok { "PASS" } else { "FAIL" }));
         self.checks.push(Check { name: name.to_owned(), ok, detail });
     }
 
-    fn next(&mut self) {
+    pub(super) fn next(&mut self) {
         self.step += 1;
         self.step_started = Instant::now();
     }
 
-    fn goto(&mut self, step: u32) {
+    pub(super) fn goto(&mut self, step: u32) {
         self.step = step;
         self.step_started = Instant::now();
     }
 
-    fn waited(&self, ms: u64) -> bool {
+    pub(super) fn waited(&self, ms: u64) -> bool {
         self.step_started.elapsed() >= Duration::from_millis(ms)
     }
 
-    fn shot(&mut self, sh: &Shell, name: &str) {
+    pub(super) fn shot(&mut self, sh: &Shell, name: &str) {
         let file = format!("{name}.png");
         let path = self.dir.join(&file);
         match capture::capture_png(&sh.gfx, window::virtual_screen(), &path.display().to_string()) {
@@ -254,7 +261,7 @@ impl SelfTest {
 
 /// Real input through the OS: the shell sees exactly what a user's click or
 /// keystroke produces (hit testing, capture, foreground rights).
-fn click_at(x: i32, y: i32) {
+pub(super) fn click_at(x: i32, y: i32) {
     unsafe {
         let _ = SetCursorPos(x, y);
     }
@@ -265,7 +272,7 @@ fn click_at(x: i32, y: i32) {
     send(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
 }
 
-fn key_event(vk: VIRTUAL_KEY, up: bool) -> INPUT {
+pub(super) fn key_event(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -274,7 +281,7 @@ fn key_event(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     }
 }
 
-fn key(vk: VIRTUAL_KEY) {
+pub(super) fn key(vk: VIRTUAL_KEY) {
     send(&[key_event(vk, false), key_event(vk, true)]);
 }
 
@@ -283,7 +290,7 @@ fn win_chord(vk: VIRTUAL_KEY) {
     send(&[key_event(VK_LWIN, false), key_event(vk, false), key_event(vk, true), key_event(VK_LWIN, true)]);
 }
 
-fn type_text(text: &str) {
+pub(super) fn type_text(text: &str) {
     let mut inputs = Vec::new();
     for unit in text.encode_utf16() {
         for up in [false, true] {
@@ -304,7 +311,7 @@ fn type_text(text: &str) {
     send(&inputs);
 }
 
-fn send(inputs: &[INPUT]) {
+pub(super) fn send(inputs: &[INPUT]) {
     let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
     if sent as usize != inputs.len() {
         log::warn(&format!("SendInput sent {sent} of {} events", inputs.len()));
@@ -315,7 +322,7 @@ fn center(r: wex_core::geom::PxRect) -> (i32, i32) {
     ((r.left + r.right) / 2, (r.top + r.bottom) / 2)
 }
 
-fn right_click_at(x: i32, y: i32) {
+pub(super) fn right_click_at(x: i32, y: i32) {
     mouse_click(x, y, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP);
 }
 
@@ -419,6 +426,9 @@ const ENV: u32 = 30;
 const CLEANUP: u32 = 33;
 const START_MENU: u32 = 100;
 const POWER_MENU: u32 = 113;
+pub(super) const DESK: u32 = 200;
+/// The step after the desktop steps.
+pub(super) const AFTER_DESK: u32 = 35;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -953,10 +963,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 if !st.notepads.is_empty() {
                     st.check("closed_windows_lose_buttons", true, "");
                 }
-                st.next();
+                st.goto(DESK);
             } else if st.waited(10_000) {
                 st.check("closed_windows_lose_buttons", false, format!("{} buttons left", left.len()));
-                st.next();
+                st.goto(DESK);
             }
         }
         35 if st.waited(1500) => {
@@ -979,6 +989,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= DESK => super::selftest_desk::step(sh, st),
         _ => {}
     }
 }

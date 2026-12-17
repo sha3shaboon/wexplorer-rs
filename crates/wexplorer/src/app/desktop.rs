@@ -155,6 +155,15 @@ impl Desktop {
         shell::invalidate(self.hwnd);
     }
 
+    pub fn scale(&self) -> f32 {
+        self.surface.scale()
+    }
+
+    /// The virtual screen the window covers (screen pixels).
+    pub fn origin(&self) -> PxRect {
+        self.origin
+    }
+
     /// True once the configured wallpaper (if any) is on screen.
     pub fn wallpaper_ready(&self) -> bool {
         self.wallpaper_path.is_empty() || self.wallpaper.is_some()
@@ -183,19 +192,26 @@ impl Shell {
         let bg = self.cfg.desktop.background;
         let mode = self.cfg.desktop.mode;
         let wallpaper = d.wallpaper.clone();
+        let theme = &self.cfg.theme;
+        let desk = &mut self.desk;
+        let focused = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == d.hwnd;
         let result = d.surface.draw(|p| {
             p.clear(bg);
-            let Some(bmp) = &wallpaper else { return };
-            let size = unsafe { bmp.GetPixelSize() };
-            let (iw, ih) = (size.width as f32 / scale, size.height as f32 / scale);
-            for m in &monitors {
-                p.push_clip(*m);
-                if mode == WallpaperMode::Tile {
-                    p.tile(bmp, *m);
-                } else {
-                    p.bitmap(bmp, m.place_image(iw, ih, mode), 1.0);
+            if let Some(bmp) = &wallpaper {
+                let size = unsafe { bmp.GetPixelSize() };
+                let (iw, ih) = (size.width as f32 / scale, size.height as f32 / scale);
+                for m in &monitors {
+                    p.push_clip(*m);
+                    if mode == WallpaperMode::Tile {
+                        p.tile(bmp, *m);
+                    } else {
+                        p.bitmap(bmp, m.place_image(iw, ih, mode), 1.0);
+                    }
+                    p.pop_clip();
                 }
-                p.pop_clip();
+            }
+            if let Some(desk) = desk {
+                Shell::desk_paint(desk, p, theme, true, focused);
             }
         });
         match result {
@@ -204,9 +220,12 @@ impl Shell {
         }
     }
 
-    pub fn desktop_message(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    pub fn desktop_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         if self.desktop.as_ref().map(|d| d.hwnd) != Some(hwnd) {
             return None;
+        }
+        if let Some(r) = self.desk_message(hwnd, msg, wp, lp) {
+            return Some(r);
         }
         match msg {
             WM_PAINT => {

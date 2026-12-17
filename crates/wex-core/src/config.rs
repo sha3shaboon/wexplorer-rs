@@ -242,6 +242,11 @@ pub struct ShellConfig {
     pub fallback_shell: String,
     /// Start the Run/RunOnce keys and Startup folders once per sign-in (shell mode only).
     pub run_startup_apps: bool,
+    /// Add other apps' entries (shell extensions) to right-click menus. They
+    /// run in a separate process, so they can never hang or crash the shell.
+    pub shell_extensions: bool,
+    /// How long to wait for those entries before showing the menu without them.
+    pub extension_timeout_ms: u64,
 }
 
 impl Default for ShellConfig {
@@ -252,6 +257,8 @@ impl Default for ShellConfig {
             watchdog_window_secs: 60,
             fallback_shell: r"C:\Windows\explorer.exe".into(),
             run_startup_apps: true,
+            shell_extensions: true,
+            extension_timeout_ms: 800,
         }
     }
 }
@@ -286,6 +293,7 @@ impl Config {
         let sh = &mut self.shell;
         sh.watchdog_max_restarts = sh.watchdog_max_restarts.min(100);
         sh.watchdog_window_secs = sh.watchdog_window_secs.clamp(1, 3600);
+        sh.extension_timeout_ms = sh.extension_timeout_ms.clamp(100, 10_000);
         self
     }
 }

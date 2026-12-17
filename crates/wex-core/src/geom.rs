@@ -38,6 +38,11 @@ impl Rect {
         p.x >= self.x && p.y >= self.y && p.x < self.right() && p.y < self.bottom()
     }
 
+    /// True if the two rects overlap (touching edges do not count).
+    pub fn intersects(&self, o: &Rect) -> bool {
+        self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
+    }
+
     pub fn inset(&self, dx: f32, dy: f32) -> Rect {
         let w = (self.w - 2.0 * dx).max(0.0);
         let h = (self.h - 2.0 * dy).max(0.0);

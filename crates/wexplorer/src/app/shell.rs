@@ -35,7 +35,9 @@ use wex_win::window::{self, register_class, ClassSpec, CreateSpec};
 use super::apps::{self, AppInfo, AppNames};
 use super::bubble::Bubble;
 use super::catalog::{Catalog, CatalogMsg, WM_WEX_CATALOG};
+use super::deskicons::DeskIcons;
 use super::desktop::Desktop;
+use super::exthost::{ExtHost, OpenExtMenu, PendingMenu, WM_WEX_EXTHOST};
 use super::flyout::Flyout;
 use super::indicators::{Indicators, WM_WEX_AUDIO, WM_WEX_NETWORK};
 use super::launch::{self, Origin, Outcome, WM_WEX_LAUNCHED};
@@ -60,6 +62,9 @@ pub const TIMER_SELFTEST: usize = 2;
 pub const TIMER_CLOCK: usize = 3;
 pub const TIMER_CARET: usize = 4;
 pub const TIMER_BALLOON: usize = 5;
+pub const TIMER_SUBMENU: usize = 6;
+pub const TIMER_DESKSCAN: usize = 7;
+pub const TIMER_EXTMENU: usize = 8;
 
 const TOGGLE_WINKEY: u8 = 1;
 const TOGGLE_TASKLIST: u8 = 2;
@@ -119,7 +124,19 @@ pub struct Shell {
     late_init_done: bool,
     pub taskbar: Taskbar,
     pub desktop: Option<Desktop>,
+    /// Desktop icons (shell mode).
+    pub desk: Option<DeskIcons>,
+    /// The context-menu extension host process.
+    pub ext: ExtHost,
+    /// A context menu waiting for the host's entries.
+    pub ext_pending: Option<PendingMenu>,
+    /// The host entries of the context menu on screen.
+    pub ext_menu: Option<OpenExtMenu>,
     pub menu: Option<Popup>,
+    /// Open submenus of `menu`, outermost first.
+    pub submenus: Vec<Popup>,
+    /// A submenu to open (or, with no index, to close) once the mouse rests: (level, item).
+    pub pending_submenu: Option<(usize, Option<usize>)>,
     pub run: Option<RunBox>,
     pub history: History,
     /// Installed apps (Start Menu shortcuts and packaged apps).
@@ -273,6 +290,8 @@ pub fn run(opts: Options) -> u32 {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        // Drag and drop and the clipboard need OLE on this thread.
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
     if let Some(dir) = &opts.selftest {
         let _ = std::fs::create_dir_all(dir);
@@ -364,7 +383,13 @@ pub fn run(opts: Options) -> u32 {
         late_init_done: false,
         taskbar,
         desktop,
+        desk: None,
+        ext: ExtHost::default(),
+        ext_pending: None,
+        ext_menu: None,
         menu: None,
+        submenus: Vec::new(),
+        pending_submenu: None,
         run: None,
         history,
         catalog: Catalog::default(),
@@ -552,6 +577,17 @@ impl Shell {
         self.catalog.icon_px = (32.0 * scale).round() as u32;
         self.catalog.refresh(self.controller, 0);
         self.create_start();
+        // Desktop icons, drops on the desktop, and the context-menu host ready for the first right-click.
+        self.desk_init();
+        if let Some(d) = &self.desktop {
+            if self.desk.is_some() {
+                super::dragdrop::register(d.hwnd);
+            }
+        }
+        if self.desk.is_some() && self.cfg.shell.shell_extensions {
+            let notify = self.controller;
+            self.ext.ensure(notify);
+        }
         if self.mode == Mode::Shell && self.cfg.shell.hotkeys && self.cfg.start.win_key {
             self.winkey = winkey::install(self.controller);
         }
@@ -627,6 +663,10 @@ impl Shell {
                 }
                 Some(LRESULT(0))
             }
+            WM_WEX_EXTHOST => {
+                self.ext_message(wp, lp);
+                Some(LRESULT(0))
+            }
             WM_WEX_LAUNCHED => {
                 let outcome = unsafe { Box::from_raw(lp.0 as *mut Outcome) };
                 self.on_launched(*outcome);
@@ -654,6 +694,7 @@ impl Shell {
                         self.reload_config();
                     }
                     TIMER_SELFTEST => super::selftest::tick(self),
+                    TIMER_EXTMENU => self.ext_timer(),
                     _ => {}
                 }
                 Some(LRESULT(0))
@@ -665,7 +706,10 @@ impl Shell {
                             d.reload_wallpaper(&self.cfg);
                         }
                     }
-                    x if x == SPI_SETWORKAREA.0 && self.mode == Mode::Shell => self.position_taskbar(),
+                    x if x == SPI_SETWORKAREA.0 && self.mode == Mode::Shell => {
+                        self.position_taskbar();
+                        self.desk_layout();
+                    }
                     0 if lp.0 != 0 => {
                         let what = unsafe { windows::core::PCWSTR(lp.0 as *const u16).to_string() }.unwrap_or_default();
                         if what.eq_ignore_ascii_case("Environment") {
@@ -684,6 +728,7 @@ impl Shell {
                     d.fit_to_screens();
                 }
                 self.position_taskbar();
+                self.desk_layout();
                 None
             }
             WM_QUERYENDSESSION => Some(LRESULT(1)),

@@ -11,14 +11,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use windows::core::{Interface, PWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, SIZE, WPARAM};
+use windows::core::Interface;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
-use windows::Win32::Graphics::Gdi::{DeleteObject, HPALETTE};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
 use windows::Win32::UI::Shell::*;
@@ -28,6 +27,7 @@ use wex_core::catalog::{decode_apps, decode_icons, encode_apps, encode_icons, so
 use wex_win::gfx::{DecodedImage, Gfx};
 
 use super::log;
+use super::shellitem::{icon_pixels, take_string};
 
 /// A [`CatalogMsg`] from the worker (`lParam` is a `Box<CatalogMsg>`).
 pub const WM_WEX_CATALOG: u32 = WM_APP + 12;
@@ -189,7 +189,7 @@ fn scan(target: isize, px: u32, use_cache: bool) {
             continue;
         }
         let Some(wic) = &wic else { break };
-        if let Some(pixels) = unsafe { icon_pixels(item, px, wic) } {
+        if let Some(pixels) = unsafe { icon_pixels(item, px, false, wic) } {
             let icon = IconPixels { id: app.id.clone(), px, pixels };
             cached.insert(app.id.clone(), icon.clone());
             batch.push(icon);
@@ -210,12 +210,6 @@ fn scan(target: isize, px: u32, use_cache: bool) {
     let keep: Vec<IconPixels> = apps.iter().filter_map(|a| cached.remove(&a.id)).collect();
     let _ = std::fs::write(icons_cache(px), encode_icons(&keep));
     post(target, CatalogMsg::Done { icons_ms, extracted });
-}
-
-unsafe fn take_string(p: PWSTR) -> String {
-    let s = unsafe { p.to_string() }.unwrap_or_default();
-    unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
-    s
 }
 
 /// Every item of the Apps folder, with the item kept for icon extraction.
@@ -247,32 +241,5 @@ unsafe fn enumerate() -> windows::core::Result<Vec<(App, IShellItem)>> {
             out.push((App { id, name, target, packaged }, item));
         }
         Ok(out)
-    }
-}
-
-/// The item's icon as `px` x `px` premultiplied BGRA.
-unsafe fn icon_pixels(item: &IShellItem, px: u32, wic: &IWICImagingFactory) -> Option<Vec<u8>> {
-    unsafe {
-        let factory: IShellItemImageFactory = item.cast().ok()?;
-        let hbmp = factory.GetImage(SIZE { cx: px as i32, cy: px as i32 }, SIIGBF_ICONONLY).ok()?;
-        let result = (|| -> windows::core::Result<Vec<u8>> {
-            let bmp = wic.CreateBitmapFromHBITMAP(hbmp, HPALETTE::default(), WICBitmapUsePremultipliedAlpha)?;
-            let (mut w, mut h) = (0u32, 0u32);
-            bmp.GetSize(&mut w, &mut h)?;
-            let source: IWICBitmapSource = if (w, h) != (px, px) {
-                let scaler = wic.CreateBitmapScaler()?;
-                scaler.Initialize(&bmp, px, px, WICBitmapInterpolationModeFant)?;
-                scaler.cast()?
-            } else {
-                bmp.cast()?
-            };
-            let conv = wic.CreateFormatConverter()?;
-            conv.Initialize(&source, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
-            let mut pixels = vec![0u8; (px * px * 4) as usize];
-            conv.CopyPixels(std::ptr::null(), px * 4, &mut pixels)?;
-            Ok(pixels)
-        })();
-        let _ = DeleteObject(hbmp.into());
-        result.ok().filter(|p| p.chunks_exact(4).any(|c| c[3] != 0))
     }
 }

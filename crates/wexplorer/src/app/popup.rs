@@ -17,7 +17,7 @@ use wex_win::util::{loword, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
 use super::launch::Origin;
-use super::shell::{self, Shell, CLASS_MENU};
+use super::shell::{self, Shell, CLASS_MENU, TIMER_SUBMENU};
 use super::sysactions::{self, Power};
 use super::{log, tracker};
 
@@ -93,6 +93,10 @@ pub enum Purpose {
     StartApp(String),
     /// Start's power button or user picture.
     StartPower,
+    /// Right-click menu of desktop icons, by parsing name.
+    DeskItems(Vec<String>),
+    /// Right-click menu of the desktop itself (with icons).
+    DeskBackground,
 }
 
 impl Purpose {
@@ -116,42 +120,40 @@ pub enum AnchorKind {
 pub struct Popup {
     pub hwnd: HWND,
     surface: Surface,
-    view: MenuView,
+    pub view: MenuView,
     pub purpose: Purpose,
     tracking_mouse: bool,
+    pub rect: PxRect,
 }
 
+/// Delay before a submenu opens (or closes) under a resting mouse.
+const SUBMENU_HOVER_MS: u32 = 300;
+
 impl Shell {
-    pub fn show_menu(&mut self, purpose: Purpose, items: Vec<MenuItem>, anchor: (i32, i32), kind: AnchorKind) {
-        self.close_menu();
-        let view = MenuView::new(&self.gfx, items, &self.cfg.theme);
-        let mon = window::monitor_info(unsafe { MonitorFromPoint(POINT { x: anchor.0, y: anchor.1 }, MONITOR_DEFAULTTONEAREST) });
-        let Some(mon) = mon else { return };
+    /// Create a popup window for `view` with its top-left near `at` (screen px).
+    fn create_popup(
+        &mut self,
+        view: MenuView,
+        purpose: Purpose,
+        place: impl FnOnce(f32, f32, PxRect, f32) -> (i32, i32),
+        anchor: (i32, i32),
+        child: bool,
+    ) -> Option<Popup> {
+        let mon = window::monitor_info(unsafe { MonitorFromPoint(POINT { x: anchor.0, y: anchor.1 }, MONITOR_DEFAULTTONEAREST) })?;
         let scale = mon.dpi as f32 / 96.0;
         let (w, h) = view.size();
         let (w, h) = ((w * scale).ceil(), (h * scale).ceil());
-        let work = mon.work;
-        let area = wex_core::Rect::new(work.left as f32, work.top as f32, work.width() as f32, work.height() as f32);
-        let gap = (4.0 * scale).round();
-        let at = match kind {
-            AnchorKind::Above => Point::new(anchor.0 as f32, (anchor.1 as f32 - h - gap).max(area.y)),
-            AnchorKind::Below => Point::new(anchor.0 as f32, anchor.1 as f32 + gap),
-            AnchorKind::AtPoint => Point::new(anchor.0 as f32, anchor.1 as f32),
-        };
-        let pos = place_popup(at, w, h, area);
-        let rect = PxRect::new(pos.x as i32, pos.y as i32, (pos.x + w) as i32, (pos.y + h) as i32);
-        let hwnd = match window::create_window(&CreateSpec {
-            class: CLASS_MENU,
-            title: "",
-            style: WS_POPUP,
-            ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
-            rect,
-            owner: None,
-        }) {
+        let (x, y) = place(w, h, mon.work, scale);
+        let rect = PxRect::new(x, y, x + w as i32, y + h as i32);
+        let mut ex_style = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP;
+        if child {
+            ex_style |= WS_EX_NOACTIVATE;
+        }
+        let hwnd = match window::create_window(&CreateSpec { class: CLASS_MENU, title: "", style: WS_POPUP, ex_style, rect, owner: None }) {
             Ok(h) => h,
             Err(e) => {
                 log::error(&format!("menu window: {e}"));
-                return;
+                return None;
             }
         };
         let surface = match Surface::new(&self.gfx, hwnd, rect.width() as u32, rect.height() as u32, mon.dpi) {
@@ -161,14 +163,33 @@ impl Shell {
                 unsafe {
                     let _ = DestroyWindow(hwnd);
                 }
-                return;
+                return None;
             }
         };
         backdrop::round_corners(hwnd, false);
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
-        self.menu = Some(Popup { hwnd, surface, view, purpose, tracking_mouse: false });
+        Some(Popup { hwnd, surface, view, purpose, tracking_mouse: false, rect })
+    }
+
+    pub fn show_menu(&mut self, purpose: Purpose, items: Vec<MenuItem>, anchor: (i32, i32), kind: AnchorKind) {
+        self.close_menu();
+        let view = MenuView::new(&self.gfx, items, &self.cfg.theme);
+        let place = move |w: f32, h: f32, work: PxRect, scale: f32| {
+            let area = wex_core::Rect::new(work.left as f32, work.top as f32, work.width() as f32, work.height() as f32);
+            let gap = (4.0 * scale).round();
+            let at = match kind {
+                AnchorKind::Above => Point::new(anchor.0 as f32, (anchor.1 as f32 - h - gap).max(area.y)),
+                AnchorKind::Below => Point::new(anchor.0 as f32, anchor.1 as f32 + gap),
+                AnchorKind::AtPoint => Point::new(anchor.0 as f32, anchor.1 as f32),
+            };
+            let pos = place_popup(at, w, h, area);
+            (pos.x as i32, pos.y as i32)
+        };
+        let Some(popup) = self.create_popup(view, purpose, place, anchor, false) else { return };
+        let hwnd = popup.hwnd;
+        self.menu = Some(popup);
         // Draw the first frame before showing, so it never flashes empty.
-        self.paint_menu();
+        self.paint_menu(0);
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
@@ -176,9 +197,97 @@ impl Shell {
         }
     }
 
+    /// The popup at `level` (0 is the menu itself, 1.. its open submenus).
+    pub fn popup_at(&self, level: usize) -> Option<&Popup> {
+        if level == 0 {
+            self.menu.as_ref()
+        } else {
+            self.submenus.get(level - 1)
+        }
+    }
+
+    fn popup_at_mut(&mut self, level: usize) -> Option<&mut Popup> {
+        if level == 0 {
+            self.menu.as_mut()
+        } else {
+            self.submenus.get_mut(level - 1)
+        }
+    }
+
+    fn popup_level(&self, hwnd: HWND) -> Option<usize> {
+        if self.menu.as_ref().is_some_and(|m| m.hwnd == hwnd) {
+            return Some(0);
+        }
+        self.submenus.iter().position(|m| m.hwnd == hwnd).map(|i| i + 1)
+    }
+
+    /// Close the submenus deeper than `level`.
+    fn close_submenus_below(&mut self, level: usize) {
+        while self.submenus.len() > level {
+            if let Some(m) = self.submenus.pop() {
+                unsafe {
+                    let _ = DestroyWindow(m.hwnd);
+                }
+            }
+        }
+        if let Some(p) = self.popup_at_mut(level) {
+            if p.view.open_child.take().is_some() {
+                shell::invalidate(p.hwnd);
+            }
+        }
+    }
+
+    /// Open the submenu of item `index` of the popup at `level`.
+    pub fn open_submenu(&mut self, level: usize, index: usize, keyboard: bool) {
+        let Some(parent) = self.popup_at(level) else { return };
+        if parent.view.open_child == Some(index) && self.submenus.len() > level {
+            if keyboard {
+                if let Some(c) = self.submenus.get_mut(level) {
+                    c.view.select_first();
+                    shell::invalidate(c.hwnd);
+                }
+            }
+            return;
+        }
+        let Some(children) = parent.view.items.get(index).and_then(|i| i.children()).map(|c| c.to_vec()) else { return };
+        let Some(row) = parent.view.item_rect(index) else { return };
+        let prect = parent.rect;
+        let ps = parent.surface.scale();
+        let purpose = parent.purpose.clone();
+        self.close_submenus_below(level);
+        let row_top = prect.top + ((row.y - 4.0) * ps) as i32;
+        let anchor = (prect.right, row_top);
+        let place = move |w: f32, h: f32, work: PxRect, scale: f32| {
+            let overlap = (4.0 * scale) as i32;
+            let mut x = prect.right - overlap;
+            if x + w as i32 > work.right {
+                x = (prect.left - w as i32 + overlap).max(work.left);
+            }
+            let y = row_top.min(work.bottom - h as i32).max(work.top);
+            (x, y)
+        };
+        let mut view = MenuView::new(&self.gfx, children, &self.cfg.theme);
+        if keyboard {
+            view.select_first();
+        }
+        let Some(popup) = self.create_popup(view, purpose, place, anchor, true) else { return };
+        let hwnd = popup.hwnd;
+        self.submenus.push(popup);
+        if let Some(p) = self.popup_at_mut(level) {
+            p.view.open_child = Some(index);
+            shell::invalidate(p.hwnd);
+        }
+        self.paint_menu(level + 1);
+        unsafe {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    }
+
     /// Close the open menu. Returns true if one was open.
     pub fn close_menu(&mut self) -> bool {
         self.menu_deactivated_to = None;
+        self.pending_submenu = None;
+        self.close_submenus_below(0);
         match self.menu.take() {
             Some(m) => {
                 unsafe {
@@ -194,38 +303,43 @@ impl Shell {
         self.menu.is_some()
     }
 
-    /// Screen position of the centre of item `index` of the open menu.
-    pub fn menu_item_screen_center(&self, index: usize) -> Option<(i32, i32)> {
-        let m = self.menu.as_ref()?;
+    /// Screen position of the centre of item `index` of the popup at `level`.
+    pub fn popup_item_screen_center(&self, level: usize, index: usize) -> Option<(i32, i32)> {
+        let m = self.popup_at(level)?;
         let r = m.view.item_rect(index)?;
         let s = m.surface.scale();
-        let wr = window::window_rect(m.hwnd);
-        Some((wr.left + ((r.x + r.w / 2.0) * s) as i32, wr.top + ((r.y + r.h / 2.0) * s) as i32))
+        Some((m.rect.left + ((r.x + r.w / 2.0) * s) as i32, m.rect.top + ((r.y + r.h / 2.0) * s) as i32))
     }
 
-    fn paint_menu(&mut self) {
-        let Some(m) = &mut self.menu else { return };
+    /// Screen position of the centre of item `index` of the open menu.
+    pub fn menu_item_screen_center(&self, index: usize) -> Option<(i32, i32)> {
+        self.popup_item_screen_center(0, index)
+    }
+
+    fn paint_menu(&mut self, level: usize) {
+        let theme = self.cfg.theme.clone();
+        let Some(m) = self.popup_at_mut(level) else { return };
         shell::validate_paint(m.hwnd);
-        let theme = &self.cfg.theme;
         let view = &m.view;
-        if let Err(e) = m.surface.draw(|p| view.paint(p, theme)) {
+        if let Err(e) = m.surface.draw(|p| view.paint(p, &theme)) {
             self.render_failed("menu", &e);
         }
     }
 
     pub fn menu_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
-        if self.menu.as_ref().map(|m| m.hwnd) != Some(hwnd) {
-            return None;
-        }
-        let scale = self.menu.as_ref().map(|m| m.surface.scale()).unwrap_or(1.0);
+        let level = self.popup_level(hwnd)?;
+        let scale = self.popup_at(level).map(|m| m.surface.scale()).unwrap_or(1.0);
         let pt = || Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
-        let input = match msg {
+        // Keys arrive at the top-level menu and act on the deepest open level.
+        let deepest = self.submenus.len();
+        let (input, at, keyboard) = match msg {
             WM_PAINT => {
-                self.paint_menu();
+                self.paint_menu(level);
                 return Some(LRESULT(0));
             }
+            WM_MOUSEACTIVATE if level > 0 => return Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_MOUSEMOVE => {
-                let m = self.menu.as_mut()?;
+                let m = self.popup_at_mut(level)?;
                 if !m.tracking_mouse {
                     let mut tme = TRACKMOUSEEVENT {
                         cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
@@ -238,42 +352,81 @@ impl Shell {
                     }
                     m.tracking_mouse = true;
                 }
-                m.view.mouse_move(pt())
+                let input = m.view.mouse_move(pt());
+                let hovered = m.view.hovered();
+                let open_child = m.view.open_child;
+                let is_sub = hovered.and_then(|i| m.view.items.get(i)).is_some_and(|i| i.is_submenu());
+                // Open a hovered submenu, or close one the mouse left, after a short rest.
+                let want = match (hovered, is_sub) {
+                    (Some(i), true) if open_child != Some(i) => Some((level, Some(i))),
+                    (Some(_), false) if open_child.is_some() => Some((level, None)),
+                    _ => None,
+                };
+                if want.is_some() && want != self.pending_submenu {
+                    self.pending_submenu = want;
+                    if let Some(root) = &self.menu {
+                        unsafe { SetTimer(Some(root.hwnd), TIMER_SUBMENU, SUBMENU_HOVER_MS, None) };
+                    }
+                } else if want.is_none() && level > 0 {
+                    // Back on an open submenu: keep it.
+                    self.pending_submenu = None;
+                }
+                (input, level, false)
+            }
+            WM_TIMER if wp.0 == TIMER_SUBMENU => {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), TIMER_SUBMENU);
+                }
+                match self.pending_submenu.take() {
+                    Some((l, Some(i))) => self.open_submenu(l, i, false),
+                    Some((l, None)) => self.close_submenus_below(l),
+                    None => {}
+                }
+                return Some(LRESULT(0));
             }
             WM_MOUSELEAVE => {
-                let m = self.menu.as_mut()?;
+                let m = self.popup_at_mut(level)?;
                 m.tracking_mouse = false;
-                m.view.mouse_leave()
+                (m.view.mouse_leave(), level, false)
             }
-            WM_LBUTTONUP | WM_RBUTTONUP => self.menu.as_ref()?.view.click(pt()),
-            WM_KEYDOWN | WM_SYSKEYDOWN => self.menu.as_mut()?.view.key(VIRTUAL_KEY(wp.0 as u16)),
+            WM_LBUTTONUP | WM_RBUTTONUP => {
+                let input = self.popup_at(level)?.view.click(pt());
+                // A click on a submenu's padding does nothing.
+                let input = if level > 0 && input == MenuInput::Close { MenuInput::None } else { input };
+                (input, level, false)
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN => (self.popup_at_mut(deepest)?.view.key(VIRTUAL_KEY(wp.0 as u16)), deepest, true),
             WM_CHAR | WM_SYSCHAR => match char::from_u32(wp.0 as u32) {
-                Some(c) if !c.is_control() => self.menu.as_mut()?.view.char(c),
-                _ => MenuInput::None,
+                Some(c) if !c.is_control() => (self.popup_at_mut(deepest)?.view.char(c), deepest, true),
+                _ => (MenuInput::None, deepest, true),
             },
-            WM_ACTIVATE if loword(wp) == WA_INACTIVE => {
+            WM_ACTIVATE if level == 0 && loword(wp) == WA_INACTIVE => {
                 self.menu_deactivated_to = Some(HWND(lp.0 as *mut _));
-                MenuInput::Close
+                (MenuInput::Close, 0, false)
             }
             _ => return None,
         };
-        self.apply_menu_input(input);
+        self.apply_menu_input(input, at, keyboard);
         Some(LRESULT(0))
     }
 
-    pub fn apply_menu_input(&mut self, input: MenuInput) {
+    pub fn apply_menu_input(&mut self, input: MenuInput, level: usize, keyboard: bool) {
         match input {
             MenuInput::None => {}
             MenuInput::Redraw => {
-                if let Some(m) = &self.menu {
+                if let Some(m) = self.popup_at(level) {
                     shell::invalidate(m.hwnd);
                 }
             }
-            MenuInput::Close => {
+            MenuInput::Open(i) => self.open_submenu(level, i, keyboard),
+            MenuInput::Back if level > 0 => {
+                self.close_submenus_below(level - 1);
+            }
+            MenuInput::Back | MenuInput::Close => {
                 let from_start = self.menu.as_ref().is_some_and(|m| m.purpose.opened_from_start());
+                let to = self.menu_deactivated_to.take();
                 self.close_menu();
                 if from_start {
-                    let to = self.menu_deactivated_to.take();
                     self.start_after_menu(to);
                 }
             }
@@ -349,6 +502,15 @@ impl Shell {
                 self.start_app_command(&app, id);
                 return;
             }
+            Purpose::DeskItems(_) | Purpose::DeskBackground => {
+                if id >= super::exthost::EXT_BASE {
+                    self.ext_command(id);
+                    return;
+                }
+                if self.desk_command(&purpose, id) {
+                    return;
+                }
+            }
             Purpose::Volume => {
                 match id {
                     VOL_MUTE => self.toggle_mute(),
@@ -374,6 +536,7 @@ impl Shell {
                     d.reload_wallpaper(&self.cfg);
                 }
                 self.resync_windows();
+                self.desk_rescan();
             }
             RESTART_SHELL => self.request_restart(),
             EXIT_SHELL => self.request_exit(true),

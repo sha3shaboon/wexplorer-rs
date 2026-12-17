@@ -11,6 +11,8 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
   wexplorer --config FILE   use FILE instead of %APPDATA%\\wexplorer\\config.toml
   wexplorer --test-client tray|appbar DIR
                             stand-in app the self-test uses
+  wexplorer --exthost       context-menu host the shell starts (other apps'
+                            menu entries run there, not in the shell)
   wexplorer --version";
 
 #[derive(Debug, Clone, Default)]
@@ -23,13 +25,15 @@ pub struct Options {
     pub config: Option<PathBuf>,
     /// Run a self-test stand-in app: (kind, output directory).
     pub test_client: Option<(String, PathBuf)>,
+    /// Run as the shell's context-menu extension host (talks over stdin/stdout).
+    pub exthost: bool,
     pub help: bool,
 }
 
 impl Options {
     /// The default invocation runs the supervisor, which runs `--shell`.
     pub fn supervise(&self) -> bool {
-        !self.shell && !self.dev && self.selftest.is_none() && self.test_client.is_none()
+        !self.shell && !self.dev && !self.exthost && self.selftest.is_none() && self.test_client.is_none()
     }
 
     pub fn role(&self) -> &'static str {
@@ -67,6 +71,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 let dir = it.next().ok_or("--test-client needs a directory")?;
                 o.test_client = Some((kind, PathBuf::from(dir)));
             }
+            "--exthost" => o.exthost = true,
             "--help" | "-h" | "/?" => o.help = true,
             "--version" | "-V" => return Err(format!("wexplorer {}", env!("CARGO_PKG_VERSION"))),
             other => return Err(format!("unknown argument {other:?}\n\n{USAGE}")),
