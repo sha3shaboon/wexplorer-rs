@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::core::{Interface, PCSTR, PCWSTR, PSTR, PWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -60,11 +60,29 @@ pub struct ExtHost {
     restarts_recent: Vec<Instant>,
     pub timeouts: u32,
     pub last_menu_ms: Option<f64>,
+    /// When the host first missed a deadline without answering since.
+    stalled_since: Option<Instant>,
+    /// Hosts replaced because they stopped answering.
+    pub replaced: u32,
 }
+
+/// A host that has answered nothing for this long is replaced.
+const STALL_LIMIT: Duration = Duration::from_secs(5);
 
 impl Default for ExtHost {
     fn default() -> Self {
-        Self { child: None, stdin: None, pid: 0, next_req: 1, starts: 0, restarts_recent: Vec::new(), timeouts: 0, last_menu_ms: None }
+        Self {
+            child: None,
+            stdin: None,
+            pid: 0,
+            next_req: 1,
+            starts: 0,
+            restarts_recent: Vec::new(),
+            timeouts: 0,
+            last_menu_ms: None,
+            stalled_since: None,
+            replaced: 0,
+        }
     }
 }
 
@@ -87,6 +105,18 @@ impl ExtHost {
     pub fn forget(&mut self) {
         self.child = None;
         self.stdin = None;
+        self.stalled_since = None;
+    }
+
+    /// A request went unanswered past its deadline.
+    pub fn missed_deadline(&mut self) {
+        self.timeouts += 1;
+        self.stalled_since.get_or_insert_with(Instant::now);
+    }
+
+    /// The host answered something: it is not stuck.
+    pub fn answered(&mut self) {
+        self.stalled_since = None;
     }
 
     /// Start the host (if it is not running). Replies go to `notify`.
@@ -172,6 +202,7 @@ impl ExtHost {
     /// Stop the host now (self-test cleanup).
     pub fn stop(&mut self) {
         self.stdin = None;
+        self.stalled_since = None;
         // Its end is then not taken for a crash (which would start it again).
         self.pid = 0;
         if let Some(mut c) = self.child.take() {
@@ -186,6 +217,15 @@ impl ExtHost {
     }
 
     pub fn request_menu(&mut self, notify: HWND, target: Target) -> Option<u64> {
+        if self.stalled_since.is_some_and(|t| t.elapsed() > STALL_LIMIT) {
+            log::warn(&format!(
+                "context-menu host {} has not answered for {:.1} s; starting a new one",
+                self.pid,
+                self.stalled_since.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0)
+            ));
+            self.stop();
+            self.replaced += 1;
+        }
         let req = self.next_id();
         self.send(notify, &Request::Menu { req, target }).then_some(req)
     }
@@ -317,7 +357,7 @@ impl Shell {
 
     pub fn ext_timer(&mut self) {
         if let Some(p) = &self.ext_pending {
-            self.ext.timeouts += 1;
+            self.ext.missed_deadline();
             log::warn(&format!("context-menu host did not answer in {} ms; showing the built-in entries", p.asked.elapsed().as_millis()));
         }
         self.finish_pending_menu(None);
@@ -343,6 +383,9 @@ impl Shell {
             return;
         }
         let reply = unsafe { Box::from_raw(lp.0 as *mut Reply) };
+        if wp.0 as u32 == self.ext.pid {
+            self.ext.answered();
+        }
         match *reply {
             Reply::Ready { pid } => log::info(&format!("context-menu host {pid} ready")),
             Reply::Menu { req, ms, nodes, error } => {
@@ -662,6 +705,10 @@ fn handle(req: Request) {
         }
         Request::Crash => {
             eprintln!("crashing (self-test)");
+            // Like a real crash: no DLL unloading, which a shell extension may hold up.
+            unsafe {
+                let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 3);
+            }
             std::process::exit(3);
         }
     }

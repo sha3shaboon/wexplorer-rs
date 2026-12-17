@@ -13,6 +13,7 @@ pub mod config;
 pub mod desktop;
 pub mod envblock;
 pub mod exthost;
+pub mod files;
 pub mod geom;
 pub mod history;
 pub mod menu;

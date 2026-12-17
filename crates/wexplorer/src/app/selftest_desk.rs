@@ -555,7 +555,42 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             if (menu_open(sh) && has_host_items(&items)) || st.waited(4000) {
                 st.check("exthost_menu_after_restart", has_host_items(&items), format!("{:.0} ms", ms_since(st.mark)));
                 key(VK_ESCAPE);
+                st.goto(DESK + 40);
+            }
+        }
+        // 40..43: a host that stays stuck is replaced (then back to 24).
+        40 if st.waited(400) => {
+            let notify = sh.controller;
+            st.counter = sh.ext.replaced;
+            sh.ext.test_request(notify, Request::Hang { ms: 9000 });
+            if let Some(p) = center(sh, RENAMED) {
+                right_click_at(p.0, p.1);
+            }
+            st.next();
+        }
+        41 => {
+            if menu_open(sh) || st.waited(4000) {
+                key(VK_ESCAPE);
                 st.next();
+            }
+        }
+        42 if st.waited(5600) => {
+            if let Some(p) = center(sh, RENAMED) {
+                right_click_at(p.0, p.1);
+            }
+            st.mark = Instant::now();
+            st.next();
+        }
+        43 => {
+            let items = sh.menu.as_ref().map(|m| m.view.items.clone()).unwrap_or_default();
+            if (menu_open(sh) && has_host_items(&items)) || st.waited(5000) {
+                st.check(
+                    "exthost_replaced_when_stuck",
+                    sh.ext.replaced > st.counter && has_host_items(&items),
+                    format!("{} replaced; menu in {:.0} ms from a new host (pid {})", sh.ext.replaced, ms_since(st.mark), sh.ext.pid),
+                );
+                key(VK_ESCAPE);
+                st.goto(DESK + 24);
             }
         }
         24 if st.waited(400) => {
