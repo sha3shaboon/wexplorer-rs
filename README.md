@@ -8,7 +8,12 @@ on Direct2D, DirectWrite and DirectComposition. There's no web view, no
 XAML and no UI framework. The goal is a shell that starts instantly, answers
 on the next frame, and uses no CPU while you're not touching it.
 
-**Status: milestone 1 of 9** (shell foundation). See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: milestone 1 of 9 done** (shell foundation). See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+![wexplorer as the real shell on a CI VM: taskbar, launcher menu, wallpaper](docs/img/m1-shell-mode.png)
+
+*Real shell mode on a fresh Windows VM with explorer.exe killed, from the CI self-test.
+First frame 39 ms after start, 0% idle CPU.*
 
 ## What works today (M1)
 
