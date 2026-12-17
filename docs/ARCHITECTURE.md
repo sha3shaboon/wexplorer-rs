@@ -64,7 +64,47 @@ the message loop. The sending app is told it succeeded.
 Work that would delay the first frame waits for it: once the first paint
 lands, the shell posts itself `WM_WEX_LATE_INIT`. That sets up the
 indicators (Core Audio, network and power notifications), broadcasts
-`TaskbarCreated` and starts the startup apps.
+`TaskbarCreated`, starts the app catalog scan, creates the (hidden) Start
+window, installs the Win key hook and starts the startup apps.
+
+## Start and the app catalog
+
+- **Catalog.** A worker thread (COM STA, background priority) enumerates
+  `shell:AppsFolder`, the same merged list Explorer's Start uses: Start Menu
+  shortcuts of all users and the current user, plus packaged apps. Each item
+  gives a display name, a parsing name (a known-folder path or an
+  AppUserModelID), and for shortcuts the target path. Apps launch as
+  `shell:AppsFolder\<id>`, so shortcuts keep their arguments and packaged
+  apps activate normally. Icons come from `IShellItemImageFactory` at the
+  display's scale, as premultiplied BGRA pixels. Results are posted to the
+  controller as `WM_WEX_CATALOG`. The list and the icons are cached under
+  `%LOCALAPPDATA%\wexplorer\cache`, so after the first sign-in Start is
+  filled from disk at once. A fresh scan runs in the background when Start
+  opens, at most once a minute.
+- **Search** (`wex_core::search`) ranks in memory on the UI thread: exact,
+  prefix, word-prefix, initials ("vsc"), substring and subsequence matches,
+  accent and case folded, plus a boost for apps you launch often or
+  recently. It also searches about 50 Settings and Control Panel pages by
+  name and keyword. A query over a couple of hundred apps takes well under
+  a millisecond.
+- **Start window.** Created hidden after the first frame and painted once
+  while hidden, so opening it is a show plus one paint. Layout, keyboard
+  navigation and pin/recent state are in `wex_core::start`. Pins and
+  launch counts live in `%LOCALAPPDATA%\wexplorer\start.txt`.
+- **Focus.** Start closes when it loses activation, except to its own
+  right-click menu. When that menu closes, Start takes the focus back unless
+  the click went to another window. The taskbar never takes the focus, so a
+  mouse-down on it closes Start explicitly. When the system refuses
+  `SetForegroundWindow`, Start shares input state with the foreground
+  thread for a moment (`AttachThreadInput`). Before launching an app, Start
+  calls `AllowSetForegroundWindow` so the app comes to the front.
+- **Win key.** With explorer gone nothing opens Start on the Win key. A
+  low-level keyboard hook on its own thread watches for LWin/RWin pressed
+  and released with nothing else in between (no other key, no click) and
+  posts `WM_WEX_WINKEY`. The hook only watches; it never swallows keys.
+  Ctrl+Esc arrives as `SC_TASKLIST`; a second toggle from the other source
+  within 400 ms is ignored, because some systems send both for one press.
+  Win+S (Start, search) and Win+X (power-user menu) are ordinary hotkeys.
 
 ## Window tracking
 
@@ -128,7 +168,9 @@ registers as an AppBar, so explorer reserves space for it.
 - `--selftest DIR` drives the real shell with real input (`SendInput`): it
   launches windows, clicks their buttons and the window list, opens menus
   and the volume flyout, hovers for tooltips, types in the run box and edits
-  the config file. Stand-in apps (`--test-client tray|appbar`, separate
+  the config file. It opens Start, searches, pins and unpins from the
+  right-click menu, launches from the results, browses All apps, and in
+  shell mode presses the Win key and Win+X. Stand-in apps (`--test-client tray|appbar`, separate
   processes) use the real `Shell_NotifyIconW` and `SHAppBarMessage`. It
   also plants startup entries and changes a user environment variable. It verifies each effect with
   Win32 queries, saves screenshots and writes `report.json`.

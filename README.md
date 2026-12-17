@@ -2,20 +2,20 @@
 
 A fast, native replacement for the Windows shell (`explorer.exe`), written in Rust.
 
-Every shell surface (taskbar, desktop, tray, menus, run box, and later
-Start, the file manager, Alt-Tab and quick settings) is drawn by our own renderer
+Every shell surface (taskbar, desktop, tray, Start, menus, run box, and later
+the file manager, Alt-Tab and quick settings) is drawn by our own renderer
 on Direct2D, DirectWrite and DirectComposition. There's no web view, no
 XAML and no UI framework. The goal is a shell that starts instantly, answers
 on the next frame, and uses no CPU while you're not touching it.
 
-**Status: milestones 1 and 2 of 9 done** (shell foundation; grouped
-taskbar, tray and session plumbing). See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: milestones 1 to 3 of 9 done** (shell foundation; grouped
+taskbar, tray and session plumbing; Start and search). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
-![wexplorer as the real shell on a CI VM: grouped Notepad button with a count badge, tray icons, a balloon, indicators](docs/img/m2-tray-and-groups.png)
+![wexplorer as the real shell on a CI VM: Start with pinned apps above the taskbar](docs/img/m3-start.png)
 
-*Real shell mode on a fresh Windows VM with explorer.exe killed, from the CI self-test:
-two Notepad windows share the pinned Notepad button, a test app's tray icon shows a balloon.
-First frame 51 ms after start, 0% idle CPU.*
+*Real shell mode on a fresh Windows VM with explorer.exe killed, from the CI self-test.
+Start opens in 3.6 ms and searches 176 apps and 50 Settings pages in 0.19 ms.
+First frame 27 ms after start, 0% idle CPU.*
 
 ## What works today
 
@@ -25,7 +25,12 @@ First frame 51 ms after start, 0% idle CPU.*
   back to `explorer.exe` after repeated crashes.
 - **Desktop.** Your Windows wallpaper (or one from the config) on every
   monitor, in fill/fit/stretch/center/tile/span modes.
-- **Taskbar.** Launcher button, pinned apps, and one button per app with
+- **Start.** Pinned apps, recent apps, All apps and instant search over
+  apps, Settings pages and commands, opened by the Start button, the Win
+  key, Ctrl+Esc or Win+S. Right-click to pin, run as administrator or open
+  the file location. The app list comes from the same place as Windows'
+  Start and is cached, so Start is full from the first frame.
+- **Taskbar.** Start button, pinned apps, and one button per app with
   its windows grouped as in Windows 11: a count badge, a window list on
   click, Ctrl+click to cycle, Shift+click for a new instance. Active,
   flashing and minimized states, tooltips, a right-click menu, overflow,
@@ -37,13 +42,14 @@ First frame 51 ms after start, 0% idle CPU.*
 - **Session plumbing.** Startup apps run once per sign-in, AppBar docks
   get their screen edge, and a changed environment reaches apps you start
   next.
-- **Menus** for the launcher, windows, taskbar and desktop, with keyboard
-  navigation and mnemonics.
+- **Menus** for Win+X (power-user tools, also on right-click of the Start
+  button), windows, the taskbar and the desktop, with keyboard navigation
+  and mnemonics.
 - **Run box** (Win+R): history, inline completion, Ctrl+Shift+Enter to run
   as administrator, paths with spaces work without quotes.
-- **Hotkeys** (when explorer isn't running): Win+R run, Win+E files,
-  Win+D show desktop, Win+S or Ctrl+Esc launcher.
-- **Session:** sign out, restart and shut down from the launcher.
+- **Hotkeys** (when explorer isn't running): Win or Ctrl+Esc Start, Win+S
+  search, Win+X power menu, Win+R run, Win+E files, Win+D show desktop.
+- **Session:** lock, sign out, restart and shut down from Start or Win+X.
 - **Live config:** `%APPDATA%\wexplorer\config.toml` reloads the moment you
   save it. See [config/default.toml](config/default.toml) for every option.
 - Per-monitor DPI, plus acrylic, blur or Mica backdrops.
@@ -55,9 +61,9 @@ artifact, or build it yourself (below). Then pick one:
 
 | How | What happens | How to go back |
 |---|---|---|
-| `scripts\try-now.ps1` | Asks explorer.exe to exit and starts wexplorer in this session. Changes no settings. | Launcher → *Switch to Windows Explorer*, or sign out |
+| `scripts\try-now.ps1` | Asks explorer.exe to exit and starts wexplorer in this session. Changes no settings. | Right-click the taskbar → *Switch to Windows Explorer*, or sign out |
 | `scripts\install-shell.ps1` | Sets wexplorer as your shell (per user, `-Scope Machine` for everyone). Takes effect at next sign-in. | `scripts\uninstall-shell.ps1`, then sign out |
-| `wexplorer.exe --dev` | Runs next to explorer, docked as an app bar. Good for poking around (no tray icons or startup apps in this mode). | Launcher → *Exit wexplorer* |
+| `wexplorer.exe --dev` | Runs next to explorer, docked as an app bar. Good for poking around (no tray icons, startup apps or Win key in this mode). | Right-click the taskbar → *Exit wexplorer* |
 
 **If you get stuck:** Ctrl+Shift+Esc opens Task Manager → *Run new task* →
 `explorer.exe`. Signing out always works too.
@@ -90,13 +96,14 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 | Crate | What it does |
 |---|---|
-| `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, menus, text editing, history, watchdog policy. Unit-tested on any OS. |
+| `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, the app catalog format, search ranking, Start layout and pins, menus, text editing, history, watchdog policy. Unit-tested on any OS. |
 | `crates/wex-win` | Native Windows layer: the D3D11/D2D/DirectWrite/DirectComposition renderer, windows and DPI, menu and text box widgets, icons, backdrops, Core Audio, clipboard, capture. |
-| `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, desktop, menus, run box, self-test. |
+| `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, Win key hook, desktop, menus, run box, self-test. |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
-[docs/M1-TEST-PLAN.md](docs/M1-TEST-PLAN.md) and
-[docs/M2-TEST-PLAN.md](docs/M2-TEST-PLAN.md) for the manual test checklists.
+[docs/M1-TEST-PLAN.md](docs/M1-TEST-PLAN.md),
+[docs/M2-TEST-PLAN.md](docs/M2-TEST-PLAN.md) and
+[docs/M3-TEST-PLAN.md](docs/M3-TEST-PLAN.md) for the manual test checklists.
 
 ## License
 

@@ -81,17 +81,45 @@ after it), with 0.000% idle CPU, a 60 MB working set and paints averaging
 3.4 ms. A real third-party tray app already running on the VM re-added its
 icon on our TaskbarCreated broadcast.
 
+![Grouped Notepad button with a count badge, a test app's tray icon and balloon](img/m2-tray-and-groups.png)
+
 Manual checklist: [M2-TEST-PLAN.md](M2-TEST-PLAN.md).
 
-## M3 — Start menu and search ⏳
+## M3 — Start menu and search ✅
 
-- App catalog: Start Menu folders (all users plus the current user) and
-  packaged apps (AppX/MSIX via `PackageManager`), with icons cached on disk.
-- Pinned grid, all-apps list, instant fuzzy search (in-memory index), and
-  launching with "run as admin".
-- Win key handling (the low-level hook trick needed once explorer is gone)
-  and the Win+X power menu.
+- **App catalog** from `shell:AppsFolder`: Start Menu shortcuts (all users
+  and the current user) and packaged apps, scanned on a background thread,
+  with names, targets and icons cached on disk. Rescanned in the
+  background when Start opens (at most once a minute).
+- **Start**: pinned grid (sensible defaults until you change it), recent
+  apps, All apps with letter headers, and a footer with the user (account
+  settings, lock, sign out), File Explorer, Settings and power (lock, sign
+  out, restart, shut down). Left or centered, sized from the config.
+- **Search** as you type, in memory: apps (exact, prefix, word starts,
+  initials, substring, fuzzy, ranked up by use), about 50 Settings and
+  Control Panel pages by keyword, and a *Run "…"* fallback that works like
+  the Run box.
+- **Launching**: Enter or click, Ctrl+Shift+Enter or the menu for *Run as
+  administrator*, *Open file location*, pin/unpin/move to front, uninstall.
+  Full keyboard navigation (arrows, Page Up/Down, Esc steps back, the menu
+  key).
+- **Win key** through a low-level keyboard hook (shell mode), Ctrl+Esc,
+  Win+S for search, and a **Win+X** power-user menu like Windows 11's (also
+  on right-click of the Start button).
 - Replaces: `StartMenuExperienceHost.exe`, `SearchHost.exe` (UI side).
+
+Measured by the CI self-test on the Windows Server 2025 VM (shell mode,
+explorer.exe killed): all 74 checks pass (49 in dev mode next to explorer).
+The catalog finds 176 apps in **61 ms**. Extracting their icons the first
+time takes 3.4 s in the background; after that they load from the cache
+at once. Start opens in **3.6 ms** (show plus one 1.5 ms paint), and a search
+for "notepad" ranks every app and Settings page in **0.19 ms**. The first
+frame comes 27 ms after start, with 0.000% idle CPU and a 74 MB working
+set.
+
+![Start in shell mode on the CI VM](img/m3-start.png)
+
+Manual checklist: [M3-TEST-PLAN.md](M3-TEST-PLAN.md).
 
 ## M4 — Desktop icons, shell namespace, context menus ⏳
 
