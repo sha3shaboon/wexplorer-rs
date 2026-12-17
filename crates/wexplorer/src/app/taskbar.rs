@@ -140,6 +140,11 @@ impl Taskbar {
         changed
     }
 
+    /// Width the clock text needs, in DIPs.
+    pub fn clock_width(&self) -> f32 {
+        self.clock_w
+    }
+
     fn size_dip(&self) -> (f32, f32) {
         let s = self.scale();
         (self.rect.width() as f32 / s, self.rect.height() as f32 / s)

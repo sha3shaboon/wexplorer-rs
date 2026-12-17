@@ -190,6 +190,12 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("taskbar_visible", visible, format!("rect {:?}", tb.rect));
             st.check("taskbar_height", tb.rect.height() == expected_h, format!("{} px, expected {expected_h}", tb.rect.height()));
             st.check("first_frame", sh.stats.first_paint_ms.is_some(), format!("{:?} ms", sh.stats.first_paint_ms));
+            let probe = wex_win::gfx::TextStyle::new(&sh.cfg.theme.font_family, sh.cfg.theme.font_size);
+            let (tw, th) = sh.gfx.measure("Run", &probe);
+            st.check("text_measures", tw > 1.0 && th > 1.0, format!("\"Run\" is {tw:.1} x {th:.1} DIP"));
+            let clock_w = tb.clock_width();
+            let clock_box = tb.last_layout.as_ref().map(|l| l.clock.w).unwrap_or(0.0);
+            st.check("clock_fits", clock_w > 1.0 && clock_box >= clock_w, format!("text {clock_w:.1} DIP in a {clock_box:.1} DIP box"));
             if sh.mode == Mode::Shell {
                 st.check("desktop_present", sh.desktop.is_some(), "");
                 st.check("shell_claimed", sh.claimed, "SetShellWindow / SetTaskmanWindow");

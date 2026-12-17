@@ -29,6 +29,8 @@ use wex_core::{Color, Rect};
 
 use crate::util::wide;
 
+const MEASURE_EXTENT: f32 = 100_000.0;
+
 /// Device-level objects shared by every surface on the UI thread.
 pub struct Gfx {
     pub d3d: ID3D11Device,
@@ -192,7 +194,8 @@ impl Gfx {
 
     /// Width and height `text` needs on one line, in DIPs.
     pub fn measure(&self, text: &str, style: &TextStyle) -> (f32, f32) {
-        self.layout(text, style, f32::MAX, f32::MAX)
+        // A large finite box: DirectWrite rejects FLT_MAX-sized layouts.
+        self.layout(text, style, MEASURE_EXTENT, MEASURE_EXTENT)
             .and_then(|l| unsafe {
                 let mut m = DWRITE_TEXT_METRICS::default();
                 l.GetMetrics(&mut m)?;
