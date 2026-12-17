@@ -121,27 +121,73 @@ set.
 
 Manual checklist: [M3-TEST-PLAN.md](M3-TEST-PLAN.md).
 
-## M4 — Desktop icons, shell namespace, context menus ⏳
+## M4 — Desktop icons, shell namespace, context menus ✅
 
-- Desktop icon view backed by the `IShellFolder` namespace (Desktop, This
-  PC, Recycle Bin), with drag-drop (`IDropTarget`/`IDataObject`), rename and
-  arrange.
-- Context menus drawn by our renderer. Third-party `IContextMenu` shell
-  extensions run in an out-of-process host (`wex-exthost.exe`) with
-  timeouts, so slow or crashing extensions cannot freeze or kill the shell.
+- **Desktop icons** from the shell namespace: your Desktop and the Public
+  Desktop, plus the system icons turned on in *Desktop icon settings*
+  (Recycle Bin, This PC…), with Explorer's own icons, shortcut arrows and
+  thumbnails, kept up to date by change notifications.
+- **Selection and keyboard** as in Explorer: click, Ctrl/Shift+click,
+  rubber band, arrows, type-to-find, Enter, F2, Delete, Ctrl+A/C/X/V.
+- **Arrange**: three icon sizes, auto arrange, sort by name, size, type or
+  date, and positions saved across restarts.
+- **Drag and drop** onto folders, programs and the Recycle Bin, out to
+  other apps, in from other apps, and moving icons on the desktop.
+- **File operations** (rename, delete, copy/cut/paste, new folder) through
+  `IFileOperation` off the UI thread, with undo shared with File Explorer.
+- **Context menus** drawn by our renderer with cascading submenus. Other
+  apps' entries (Open with, Send to, 7-Zip, New…) come from a separate
+  menu host process, so a slow or crashing shell extension can never hang
+  or crash the shell: the menu opens without them after 800 ms, a crashed
+  host restarts at once, and a stuck one is replaced.
+- Replaces: explorer.exe's desktop (`SHELLDLL_DefView`) and its menus.
 
-## M5 — File manager ⏳
+Measured by the CI self-test in shell mode (134 checks pass, 75 in dev
+mode): the desktop lists in **15.5 ms** and extracts its icons in batches
+of a few milliseconds. The menu host builds a full item menu in **113 ms**.
+When it hangs, the menu still opens in under a second with the built-in
+entries, and a replacement host serves the next menu in **222 ms**.
 
-- Virtualized list/grid (100k+ items), async enumeration, a direct
-  `NtQueryDirectoryFile` fast path for plain folders, and the shell
-  namespace for everything else.
-- Tabs, breadcrumb address bar, navigation pane, preview pane,
-  thumbnails (`IThumbnailCache`) on a background pool.
-- File operations through `IFileOperation`, with our own progress UI.
-- Registers as the folder handler (`Folder\shell\open`, `Directory`) so
-  "open folder" anywhere opens our window.
-- Optional: an instant search service reading the NTFS MFT/USN journal
-  (admin service).
+![Desktop icons and a context menu with 7-Zip's entries from the menu host](img/m4-desktop-menu.png)
+
+Manual checklist: [M4-TEST-PLAN.md](M4-TEST-PLAN.md).
+
+## M5 — File manager ✅
+
+- **Folder windows** with tabs, Back/Forward/Up, a breadcrumb address bar
+  (click to type a path, `shell:` name or command), search as you type, a
+  navigation pane, a preview pane (text and pictures) and a status bar
+  that also shows file-operation progress.
+- **Views**: Details (sortable, resizable, choosable columns), Tiles, and
+  Medium, Large and Extra large icons with thumbnails. Ctrl+wheel zooms.
+- **Fast listing**: plain folders through `FindFirstFileExW` with large
+  fetches; everything else through the shell namespace. Only what is on
+  screen is laid out, drawn and given icons.
+- **Everything you do in Explorer**: selection and keyboard as on the
+  desktop, rename, new folder, delete, copy/cut/paste, Copy as path, drag
+  and drop, other apps' menu entries, Open in Terminal, Properties, mouse
+  back/forward buttons.
+- **Folders open here**: Win+E, desktop folders, Start's File Explorer,
+  `explorer.exe PATH` and `explorer /select,FILE` from any program run by
+  the shell, `wexplorer --open PATH` from anywhere, and (opt-in)
+  `wexplorer --register-folders` so other apps' *Show in folder* comes
+  here too.
+- Replaces: File Explorer windows (`CabinetWClass`).
+- Deferred: an instant search service over the NTFS MFT/USN journal
+  (needs an admin service; search today filters the open folder), and
+  previews beyond text and pictures.
+
+Measured by the CI self-test, in both modes, on a generated folder of
+20,000 files: the first items show **8 ms** after opening and the whole
+folder is listed in **39 ms**. Scrolling through it page by page takes
+**15 ms** a frame including presentation (max 30 ms), and switching views
+redraws in 2 to 23 ms. Clicking, keys, search, preview, rename, new
+folder, delete, navigation, tabs, the context menu and `--open` from a
+second process are all driven like a user would.
+
+![A folder of 20,000 files with the preview pane, in shell mode on the CI VM](img/m5-files.png)
+
+Manual checklist: [M5-TEST-PLAN.md](M5-TEST-PLAN.md).
 
 ## M6 — Window switching ⏳
 
@@ -178,7 +224,7 @@ Manual checklist: [M3-TEST-PLAN.md](M3-TEST-PLAN.md).
 
 | Surface | Owner today | Feasibility |
 |---|---|---|
-| Taskbar, desktop, tray, menus, file manager | explorer.exe | ✅ M1/M2 done, rest planned above |
+| Taskbar, desktop, tray, menus, file manager | explorer.exe | ✅ M1/M2/M4/M5 |
 | Start / search UI | StartMenuExperienceHost, SearchHost | ✅ M3 |
 | Quick settings, notifications, clock flyout | ShellExperienceHost | ✅/🔬 M7 |
 | Alt-Tab, Task View | explorer.exe | ✅ M6 |

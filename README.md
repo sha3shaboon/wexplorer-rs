@@ -2,20 +2,21 @@
 
 A fast, native replacement for the Windows shell (`explorer.exe`), written in Rust.
 
-Every shell surface (taskbar, desktop, tray, Start, menus, run box, and later
-the file manager, Alt-Tab and quick settings) is drawn by our own renderer
+Every shell surface (taskbar, desktop, tray, Start, menus, run box, the file
+manager, and later Alt-Tab and quick settings) is drawn by our own renderer
 on Direct2D, DirectWrite and DirectComposition. There's no web view, no
 XAML and no UI framework. The goal is a shell that starts instantly, answers
 on the next frame, and uses no CPU while you're not touching it.
 
-**Status: milestones 1 to 3 of 9 done** (shell foundation; grouped
-taskbar, tray and session plumbing; Start and search). See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: milestones 1 to 5 of 9 done** (shell foundation; grouped
+taskbar, tray and session plumbing; Start and search; desktop icons and
+context menus; the file manager). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
-![wexplorer as the real shell on a CI VM: Start with pinned apps above the taskbar](docs/img/m3-start.png)
+![wexplorer as the real shell on a CI VM: a folder of 20,000 files with the preview pane](docs/img/m5-files.png)
 
 *Real shell mode on a fresh Windows VM with explorer.exe killed, from the CI self-test.
-Start opens in 3.6 ms and searches 176 apps and 50 Settings pages in 0.19 ms.
-First frame 27 ms after start, 0% idle CPU.*
+A folder of 20,000 files lists in 39 ms (first items after 8 ms) and scrolls at 15 ms a frame.
+Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% idle CPU.*
 
 ## What works today
 
@@ -24,7 +25,17 @@ First frame 27 ms after start, 0% idle CPU.*
   windows). A supervisor process restarts the shell if it crashes and falls
   back to `explorer.exe` after repeated crashes.
 - **Desktop.** Your Windows wallpaper (or one from the config) on every
-  monitor, in fill/fit/stretch/center/tile/span modes.
+  monitor, in fill/fit/stretch/center/tile/span modes, with your desktop
+  icons: Explorer's icons and thumbnails, selection, rename, copy/paste,
+  drag and drop, icon sizes, sorting and saved positions.
+- **File manager.** Folder windows with tabs, a breadcrumb address bar,
+  search, navigation and preview panes, details/tiles/icon views with
+  thumbnails, and every file operation. Win+E, desktop folders and
+  `explorer.exe PATH` open here; `wexplorer --register-folders` makes
+  other apps' *Show in folder* open here too.
+- **Context menus** with other apps' entries (Open with, Send to, 7-Zip…),
+  built in a separate process so a bad shell extension can't hang or crash
+  the shell.
 - **Start.** Pinned apps, recent apps, All apps and instant search over
   apps, Settings pages and commands, opened by the Start button, the Win
   key, Ctrl+Esc or Win+S. Right-click to pin, run as administrator or open
@@ -96,14 +107,16 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 | Crate | What it does |
 |---|---|
-| `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, the app catalog format, search ranking, Start layout and pins, menus, text editing, history, watchdog policy. Unit-tested on any OS. |
+| `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, the app catalog format, search ranking, Start layout and pins, menus, text editing, history, watchdog policy, desktop icon layout, and the file manager's locations, listings, sorting, search and view layout. Unit-tested on any OS. |
 | `crates/wex-win` | Native Windows layer: the D3D11/D2D/DirectWrite/DirectComposition renderer, windows and DPI, menu and text box widgets, icons, backdrops, Core Audio, clipboard, capture. |
-| `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, Win key hook, desktop, menus, run box, self-test. |
+| `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, Win key hook, desktop and its icons, drag and drop, file operations, the context-menu host, folder windows, menus, run box, self-test. |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M1-TEST-PLAN.md](docs/M1-TEST-PLAN.md),
-[docs/M2-TEST-PLAN.md](docs/M2-TEST-PLAN.md) and
-[docs/M3-TEST-PLAN.md](docs/M3-TEST-PLAN.md) for the manual test checklists.
+[docs/M2-TEST-PLAN.md](docs/M2-TEST-PLAN.md),
+[docs/M3-TEST-PLAN.md](docs/M3-TEST-PLAN.md),
+[docs/M4-TEST-PLAN.md](docs/M4-TEST-PLAN.md) and
+[docs/M5-TEST-PLAN.md](docs/M5-TEST-PLAN.md) for the manual test checklists.
 
 ## License
 

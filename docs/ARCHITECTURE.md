@@ -143,6 +143,38 @@ window, installs the Win key hook and starts the startup apps.
   (cut, copy, paste, delete, rename, new folder) are taken over by verb.
   A host that dies is started again at once; one that crashes five times
   in a minute is left off for a while.
+  A host that has not answered for 5 s is replaced on the next request.
+
+## File manager
+
+- **Folder windows** (`fm`, `fm_paint`) are ordinary top-level windows of
+  the shell process, on its UI thread, drawn with the same renderer. Each
+  has tabs; a tab owns its listing, selection, layout and history (all in
+  `wex_core::files`, unit-tested). Only the rows or cells in view are laid
+  out and drawn, so the cost of a frame does not depend on the folder's
+  size.
+- **Listing** (`folder`) runs on a worker per request, tagged with a
+  generation so answers for a place the tab has left are dropped. Plain
+  folders use `FindFirstFileExW` with the large-fetch flag and file types
+  looked up once per extension; shell locations (This PC, Recycle Bin,
+  libraries…) enumerate `IShellItem`s. The first 256 items are sent at
+  once, then batches of 8,192. A refresh collects into a side buffer and
+  swaps it in when complete, with the selection kept by key. A directory
+  watcher relists 250 ms after changes settle.
+- **Icons and thumbnails** come from a small pool of worker threads that
+  only ever work on what is visible: each frame replaces the queue with
+  the items on screen. Plain folders and files of one type share one icon
+  per size; executables, shortcuts and thumbnails are per item.
+- **Opening folders**: every launch goes through `Shell::launch`, which
+  keeps `explorer.exe` (with its `/e`, `/root`, `/select` arguments), folder
+  paths and shell folders and opens them in a folder window. Another
+  process can hand over a location with `wexplorer --open PATH`
+  (`WM_COPYDATA` to the controller window); `--register-folders` points
+  the per-user *open* verb of folders, directories and drives at that.
+- **File operations** reuse the desktop's `IFileOperation` worker, with a
+  progress sink that reports to the window's status bar instead of
+  Windows' progress dialog. Item menus use the extension host like the
+  desktop, with *open* and *explore* taken over so folders stay here.
 
 ## Window tracking
 
