@@ -28,7 +28,7 @@ jobs:
   windows:
     name: Build and end-to-end self-test (Windows)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -66,7 +66,14 @@ jobs:
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'selftest-shell'
-          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"" -PassThru -Wait
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"" -PassThru
+          # A stuck self-test must not eat the job: stop it and show where it was.
+          if (-not $p.WaitForExit(600000)) {
+            "self-test still running after 10 minutes; stopping it"
+            Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
+            Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
           if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue }
           "exit code: $($p.ExitCode)"
           $r = Get-Content "$out\report.json" -Raw | ConvertFrom-Json

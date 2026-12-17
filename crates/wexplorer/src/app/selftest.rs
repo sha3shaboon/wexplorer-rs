@@ -144,11 +144,13 @@ impl SelfTest {
     }
 
     pub(super) fn next(&mut self) {
+        log::info(&format!("selftest step {} -> {}", self.step, self.step + 1));
         self.step += 1;
         self.step_started = Instant::now();
     }
 
     pub(super) fn goto(&mut self, step: u32) {
+        log::info(&format!("selftest step {} -> {step}", self.step));
         self.step = step;
         self.step_started = Instant::now();
     }
@@ -973,6 +975,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             for c in &mut st.clients {
                 let _ = c.kill();
             }
+            sh.ext.stop();
             st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
             st.next();
         }

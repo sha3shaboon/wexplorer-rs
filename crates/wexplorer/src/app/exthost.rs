@@ -163,6 +163,17 @@ impl ExtHost {
         false
     }
 
+    /// Stop the host now (self-test cleanup).
+    pub fn stop(&mut self) {
+        self.stdin = None;
+        // Its end is then not taken for a crash (which would start it again).
+        self.pid = 0;
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
     pub fn next_id(&mut self) -> u64 {
         self.next_req += 1;
         self.next_req
@@ -440,7 +451,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     }
 }
 
-/// Any visible window of this process other than the host window.
+/// Any visible dialog-like window of this process other than the host window.
 fn has_open_windows(host: HWND) -> bool {
     struct Ctx {
         pid: u32,
@@ -451,7 +462,9 @@ fn has_open_windows(host: HWND) -> bool {
         let ctx = unsafe { &mut *(lp.0 as *mut Ctx) };
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-        if pid == ctx.pid && h != ctx.host && unsafe { IsWindowVisible(h) }.as_bool() {
+        // Dialogs and property sheets have a caption; helper windows do not.
+        let captioned = unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        if pid == ctx.pid && h != ctx.host && captioned && unsafe { IsWindowVisible(h) }.as_bool() {
             ctx.found = true;
             return false.into();
         }
