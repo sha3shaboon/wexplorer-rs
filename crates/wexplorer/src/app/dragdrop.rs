@@ -1,8 +1,8 @@
-//! Drag and drop on the desktop.
+//! Drag and drop on the desktop and in folder windows.
 //!
-//! The desktop window is an OLE drop target that hands every drop to the
+//! Each of these windows is an OLE drop target that hands every drop to the
 //! shell's own drop target for the place under the cursor: a folder or the
-//! Recycle Bin icon, a program, or the Desktop folder itself. So copying,
+//! Recycle Bin icon, a program, or the folder shown itself. So copying,
 //! moving, linking, recycling and running programs with dropped files all
 //! behave exactly as in File Explorer. Icons dragged and dropped back onto
 //! the desktop are only moved on the grid.
@@ -28,8 +28,9 @@ use super::shell::{with_shell, Shell};
 use super::shellitem::{data_object, item_from_parsing_name};
 
 thread_local! {
-    /// Set while one of our own drags runs: where it started (desktop DIPs).
-    static OWN_DRAG: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
+    /// Set while one of our own drags runs: the window it started in and
+    /// where (window DIPs).
+    static OWN_DRAG: Cell<Option<(isize, f32, f32)>> = const { Cell::new(None) };
     pub static DRAG_STATS: RefCell<DragStats> = RefCell::new(DragStats::default());
 }
 
@@ -41,13 +42,15 @@ pub struct DragStats {
     pub last_drop: Option<(String, u32)>,
 }
 
-/// Where a drag is: on an icon that takes drops, on the desktop, or on one
-/// of the icons being dragged (which means "move them").
+/// Where a drag is: on an item that takes drops, on a folder's background,
+/// on the desktop icons being dragged (which means "move them"), or
+/// somewhere nothing can be dropped.
 #[derive(Debug, Clone, PartialEq)]
-enum Spot {
+pub enum Spot {
     Item(String),
-    Desktop,
+    Folder(String),
     Reposition,
+    Nothing,
 }
 
 struct Over {
@@ -77,9 +80,9 @@ impl std::ops::Deref for UiThreadOnly {
 }
 
 #[implement(IDropTarget)]
-struct DeskDropTarget(UiThreadOnly);
+struct DropTarget(UiThreadOnly);
 
-impl std::ops::Deref for DeskDropTarget {
+impl std::ops::Deref for DropTarget {
     type Target = Inner;
     fn deref(&self) -> &Inner {
         &self.0
@@ -90,34 +93,33 @@ fn pt_of(p: &POINTL) -> POINT {
     POINT { x: p.x, y: p.y }
 }
 
-/// What is under screen point `p` for this drag.
-fn spot_at(p: &POINTL) -> Spot {
-    let own = OWN_DRAG.with(|o| o.get()).is_some();
-    with_shell(|sh| sh.desk_drop_spot((p.x, p.y), own)).flatten().unwrap_or(Spot::Desktop)
+/// What is under screen point `p` of window `hwnd` for this drag.
+fn spot_at(hwnd: HWND, p: &POINTL) -> Spot {
+    let own = OWN_DRAG.with(|o| o.get()).is_some_and(|(h, _, _)| h == hwnd.0 as isize);
+    with_shell(|sh| sh.drop_spot(hwnd, (p.x, p.y), own)).flatten().unwrap_or(Spot::Nothing)
 }
 
-/// The shell's drop target for an item, or for the Desktop folder.
+/// The shell's drop target for an item or a folder.
 fn drop_target_for(spot: &Spot) -> Option<IDropTarget> {
     let key = match spot {
-        Spot::Item(k) => k.clone(),
-        Spot::Desktop => deskitems::user_desktop()?,
-        Spot::Reposition => return None,
+        Spot::Item(k) | Spot::Folder(k) => k.clone(),
+        Spot::Reposition | Spot::Nothing => return None,
     };
     let item = item_from_parsing_name(&key).ok()?;
     unsafe { item.BindToHandler(None, &BHID_SFUIObject) }.ok()
 }
 
-impl DeskDropTarget {
-    fn new(hwnd: HWND) -> DeskDropTarget {
+impl DropTarget {
+    fn new(hwnd: HWND) -> DropTarget {
         let helper = unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) }.ok();
-        DeskDropTarget(UiThreadOnly(Inner { hwnd, data: RefCell::new(None), over: RefCell::new(None), helper }))
+        DropTarget(UiThreadOnly(Inner { hwnd, data: RefCell::new(None), over: RefCell::new(None), helper }))
     }
 }
 
 impl Inner {
     /// Follow the cursor: leave the old target and enter the new one when it changes.
     fn track(&self, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) {
-        let spot = spot_at(pt);
+        let spot = spot_at(self.hwnd, pt);
         let same = self.over.borrow().as_ref().is_some_and(|o| o.spot == spot);
         if !same {
             let old = self.over.borrow_mut().take();
@@ -159,7 +161,7 @@ impl Inner {
 }
 
 #[allow(non_snake_case)]
-impl IDropTarget_Impl for DeskDropTarget_Impl {
+impl IDropTarget_Impl for DropTarget_Impl {
     fn DragEnter(&self, data: Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         *self.data.borrow_mut() = data.as_ref().cloned();
         *self.over.borrow_mut() = None;
@@ -211,13 +213,13 @@ impl IDropTarget_Impl for DeskDropTarget_Impl {
         }
         let Some(over) = over else { return Ok(()) };
         let landed = match &over.spot {
-            Spot::Item(k) => k.clone(),
+            Spot::Item(k) | Spot::Folder(k) => k.clone(),
             _ => String::new(),
         };
         match (over.spot, over.target, data.as_ref()) {
             (Spot::Reposition, _, _) => {
                 let start = OWN_DRAG.with(|o| o.get());
-                if let Some((x, y)) = start {
+                if let Some((_, x, y)) = start {
                     let to = (pt.x, pt.y);
                     window::defer(move || {
                         with_shell(|sh| sh.desk_drop_reposition(Point::new(x, y), to));
@@ -235,7 +237,7 @@ impl IDropTarget_Impl for DeskDropTarget_Impl {
             _ => unsafe { *effect = DROPEFFECT_NONE },
         }
         let eff = unsafe { (*effect).0 };
-        log::info(&format!("drop on {:?}: effect {eff}", if landed.is_empty() { "the desktop" } else { landed.as_str() }));
+        log::info(&format!("drop on {landed:?}: effect {eff}"));
         DRAG_STATS.with(|s| {
             let mut s = s.borrow_mut();
             s.drops += 1;
@@ -245,15 +247,54 @@ impl IDropTarget_Impl for DeskDropTarget_Impl {
     }
 }
 
-/// Make the desktop window take drops.
+/// Make a window take drops (the shell decides what is under the cursor).
 pub fn register(hwnd: HWND) {
-    let target: IDropTarget = DeskDropTarget::new(hwnd).into();
+    let target: IDropTarget = DropTarget::new(hwnd).into();
     if let Err(e) = unsafe { RegisterDragDrop(hwnd, &target) } {
-        log::warn(&format!("desktop drag and drop unavailable: {e}"));
+        log::warn(&format!("drag and drop unavailable: {e}"));
     }
 }
 
+pub fn revoke(hwnd: HWND) {
+    unsafe {
+        let _ = RevokeDragDrop(hwnd);
+    }
+}
+
+/// Drag `keys` out of window `src` (run after the current message: the
+/// drag loop pumps messages until the button is released). `start` is the
+/// press point in window DIPs; `done` runs when the drag is over.
+pub fn begin_drag(src: HWND, keys: Vec<String>, start: Point, done: impl FnOnce(&mut Shell) + 'static) {
+    if keys.is_empty() {
+        return;
+    }
+    window::defer(move || {
+        let data = match data_object(&keys) {
+            Ok(d) => d,
+            Err(e) => {
+                log::warn(&format!("cannot drag {} items: {e}", keys.len()));
+                return;
+            }
+        };
+        DRAG_STATS.with(|s| s.borrow_mut().drags += 1);
+        OWN_DRAG.with(|o| o.set(Some((src.0 as isize, start.x, start.y))));
+        let r = unsafe { SHDoDragDrop(Some(src), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK) };
+        OWN_DRAG.with(|o| o.set(None));
+        log::info(&format!("drag of {} items ended: {r:?}", keys.len()));
+        with_shell(done);
+    });
+}
+
 impl Shell {
+    /// What a drag at screen point `at` over window `hwnd` is on. `own`: a
+    /// drag that started in that window.
+    fn drop_spot(&self, hwnd: HWND, at: (i32, i32), own: bool) -> Option<Spot> {
+        if self.desktop.as_ref().is_some_and(|d| d.hwnd == hwnd) {
+            return self.desk_drop_spot(at, own);
+        }
+        self.fm_drop_spot(hwnd, at, own)
+    }
+
     /// What a drag at screen point `at` is over. `own`: one of our own drags.
     fn desk_drop_spot(&self, at: (i32, i32), own: bool) -> Option<Spot> {
         let desk = self.desk.as_ref()?;
@@ -264,7 +305,7 @@ impl Shell {
             Some(i) if own && desk.selected.contains(&i) => Spot::Reposition,
             Some(i) if desk.items[i].drop_target => Spot::Item(desk.items[i].key.clone()),
             Some(_) | None if own => Spot::Reposition,
-            _ => Spot::Desktop,
+            _ => Spot::Folder(deskitems::user_desktop()?),
         })
     }
 
@@ -279,25 +320,6 @@ impl Shell {
     pub fn desk_begin_drag(&mut self, start: Point) {
         let Some(hwnd) = self.desktop.as_ref().map(|d| d.hwnd) else { return };
         let keys = self.desk.as_ref().map(|d| d.selected_keys()).unwrap_or_default();
-        if keys.is_empty() {
-            return;
-        }
-        // The drag loop pumps messages for as long as the drag lasts: run it
-        // after this message, with the state free.
-        window::defer(move || {
-            let data = match data_object(&keys) {
-                Ok(d) => d,
-                Err(e) => {
-                    log::warn(&format!("cannot drag {} items: {e}", keys.len()));
-                    return;
-                }
-            };
-            DRAG_STATS.with(|s| s.borrow_mut().drags += 1);
-            OWN_DRAG.with(|o| o.set(Some((start.x, start.y))));
-            let r = unsafe { SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK) };
-            OWN_DRAG.with(|o| o.set(None));
-            log::info(&format!("drag of {} items ended: {r:?}", keys.len()));
-            with_shell(|sh| sh.desk_rescan());
-        });
+        begin_drag(hwnd, keys, start, |sh| sh.desk_rescan());
     }
 }

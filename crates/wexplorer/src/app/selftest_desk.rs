@@ -125,7 +125,7 @@ thread_local! {
 }
 
 /// Minimize other programs' top-level windows; `restore_windows` puts them back.
-fn uncover_desktop() -> usize {
+fn uncover_desktop() {
     unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
         let out = unsafe { &mut *(lp.0 as *mut Vec<isize>) };
         unsafe {
@@ -149,12 +149,12 @@ fn uncover_desktop() -> usize {
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut Vec<isize> as isize));
         for &h in &found {
-            let _ = ShowWindow(HWND(h as *mut _), SW_MINIMIZE);
+            let hwnd = HWND(h as *mut _);
+            log::info(&format!("self-test: minimizing {:?} to reach the desktop", super::tracker::title(hwnd)));
+            let _ = ShowWindow(hwnd, SW_MINIMIZE);
         }
     }
-    let n = found.len();
     MINIMIZED.with(|m| m.borrow_mut().extend(found));
-    n
 }
 
 fn restore_windows() {
@@ -231,14 +231,18 @@ fn ms_since(t: Instant) -> f64 {
 
 pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let s = st.step - DESK;
+    // Windows that pop up on the test machine (it opens dialogs of its own
+    // now and then) would take the clicks and keys meant for the desktop.
+    if (1..29).contains(&s) || (40..44).contains(&s) {
+        uncover_desktop();
+    }
     match s {
         0 => {
             if sh.desk.is_none() || desktop_dir().as_os_str().is_empty() {
                 st.goto(AFTER_DESK);
                 return;
             }
-            let n = uncover_desktop();
-            log::info(&format!("self-test: minimized {n} windows to reach the desktop"));
+            uncover_desktop();
             remove_test_items();
             let dir = desktop_dir();
             let _ = std::fs::write(dir.join(A), "wexplorer self-test file A\r\n");

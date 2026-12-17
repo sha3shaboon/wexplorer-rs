@@ -952,7 +952,7 @@ impl Shell {
     pub fn desk_fileop(&mut self, op: FileOp) {
         let Some(hwnd) = self.desk_hwnd() else { return };
         log::info(&format!("desktop {}: {op:?}", op.name()));
-        fileops::spawn(op, hwnd, hwnd, self.selftest.is_some());
+        fileops::spawn(op, hwnd, hwnd, if self.selftest.is_some() { fileops::Ui::Quiet } else { fileops::Ui::Normal });
     }
 
     fn desk_fileop_done(&mut self, done: FileOpDone) {
@@ -1148,6 +1148,15 @@ impl Shell {
                 self.show_properties(keys);
             }
             NEW_FOLDER => self.desk_new_folder(),
+            super::fm::cmd::OPEN_NEW_WINDOW | super::fm::cmd::OPEN_NEW_TAB => {
+                if let Purpose::DeskItems(keys) = purpose {
+                    for k in keys.clone() {
+                        if std::path::Path::new(&k).is_dir() || k.starts_with("::") {
+                            self.open_folder_window(&k);
+                        }
+                    }
+                }
+            }
             SIZE_LARGE | SIZE_MEDIUM | SIZE_SMALL => {
                 let size = match id {
                     SIZE_LARGE => IconSize::Large,

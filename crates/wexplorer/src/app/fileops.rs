@@ -54,6 +54,17 @@ impl FileOp {
             FileOp::NewFolder { .. } => "new folder",
         }
     }
+
+    /// What the status bar says while it runs.
+    pub fn progress_label(&self) -> &'static str {
+        match self {
+            FileOp::Rename { .. } => "Renaming…",
+            FileOp::Delete { permanent: true, .. } => "Deleting…",
+            FileOp::Delete { .. } => "Moving to the Recycle Bin…",
+            FileOp::Paste { .. } => "Pasting…",
+            FileOp::NewFolder { .. } => "Creating a folder…",
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -66,10 +77,24 @@ pub struct FileOpDone {
     pub ms: f64,
 }
 
+/// Progress of a running operation: wParam is how far it is in thousandths.
+pub const WM_WEX_FILEOP_PROGRESS: u32 = WM_APP + 20;
+
+/// Which dialogs an operation shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ui {
+    /// Windows' own progress, conflict and error dialogs.
+    Normal,
+    /// No progress dialog: `notify` gets `WM_WEX_FILEOP_PROGRESS` and shows
+    /// it. Conflicts and errors still ask.
+    OwnProgress,
+    /// Nothing at all (self-test).
+    Quiet,
+}
+
 /// Start `op` on a worker thread; `notify` gets `WM_WEX_FILEOP` when done.
 /// Dialogs (conflicts, confirmations, progress) are owned by `owner`.
-/// With `quiet`, no dialog is shown at all (self-test).
-pub fn spawn(op: FileOp, notify: HWND, owner: HWND, quiet: bool) {
+pub fn spawn(op: FileOp, notify: HWND, owner: HWND, ui: Ui) {
     let (notify, owner) = (notify.0 as isize, owner.0 as isize);
     std::thread::spawn(move || {
         let t0 = Instant::now();
@@ -77,7 +102,7 @@ pub fn spawn(op: FileOp, notify: HWND, owner: HWND, quiet: bool) {
             let _ = OleInitialize(None);
         }
         let created = RefCell::new(Vec::new());
-        let result = unsafe { perform(&op, HWND(owner as *mut _), quiet, &created) };
+        let result = unsafe { perform(&op, HWND(owner as *mut _), ui, notify, &created) };
         unsafe { OleUninitialize() };
         let done = FileOpDone {
             op,
@@ -99,6 +124,9 @@ pub fn spawn(op: FileOp, notify: HWND, owner: HWND, quiet: bool) {
 #[implement(IFileOperationProgressSink)]
 struct Sink {
     created: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// Where progress goes (0: nowhere), and when it last went there.
+    notify: isize,
+    last: std::sync::Mutex<Option<Instant>>,
 }
 
 impl Sink {
@@ -187,7 +215,19 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         }
         Ok(())
     }
-    fn UpdateProgress(&self, _total: u32, _done: u32) -> Result<()> {
+    fn UpdateProgress(&self, total: u32, done: u32) -> Result<()> {
+        if self.notify == 0 || total == 0 {
+            return Ok(());
+        }
+        let mut last = self.last.lock().unwrap();
+        if last.is_some_and(|t| t.elapsed().as_millis() < 100) && done < total {
+            return Ok(());
+        }
+        *last = Some(Instant::now());
+        let permille = (done as u64 * 1000 / total as u64).min(1000) as usize;
+        unsafe {
+            let _ = PostMessageW(Some(HWND(self.notify as *mut _)), WM_WEX_FILEOP_PROGRESS, WPARAM(permille), LPARAM(0));
+        }
         Ok(())
     }
     fn ResetTimer(&self) -> Result<()> {
@@ -201,11 +241,15 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     }
 }
 
-unsafe fn perform(op: &FileOp, owner: HWND, quiet: bool, created: &RefCell<Vec<String>>) -> Result<()> {
+unsafe fn perform(op: &FileOp, owner: HWND, ui: Ui, notify: isize, created: &RefCell<Vec<String>>) -> Result<()> {
     unsafe {
         let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
         let _ = fo.SetOwnerWindow(owner);
-        let quiet_flags = if quiet { FOF_SILENT.0 | FOF_NOCONFIRMATION.0 | FOF_NOERRORUI.0 } else { 0 };
+        let quiet_flags = match ui {
+            Ui::Quiet => FOF_SILENT.0 | FOF_NOCONFIRMATION.0 | FOF_NOERRORUI.0,
+            Ui::OwnProgress => FOF_SILENT.0,
+            Ui::Normal => 0,
+        };
         let mut flags = FOF_ALLOWUNDO.0 | FOF_NOCONFIRMMKDIR.0 | FOFX_ADDUNDORECORD.0 | quiet_flags;
         let mut move_paste = false;
         match op {
@@ -244,7 +288,9 @@ unsafe fn perform(op: &FileOp, owner: HWND, quiet: bool, created: &RefCell<Vec<S
         }
         fo.SetOperationFlags(FILEOPERATION_FLAGS(flags))?;
         let list = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink: IFileOperationProgressSink = Sink { created: list.clone() }.into();
+        let sink: IFileOperationProgressSink =
+            Sink { created: list.clone(), notify: if ui == Ui::OwnProgress { notify } else { 0 }, last: std::sync::Mutex::new(None) }
+                .into();
         let cookie = fo.Advise(&sink).ok();
         let result = fo.PerformOperations();
         if let Some(c) = cookie {

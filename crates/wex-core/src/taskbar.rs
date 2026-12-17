@@ -26,8 +26,12 @@ const IGNORED_CLASSES: &[&str] = &["Progman", "WorkerW", "Shell_TrayWnd", "Shell
 
 /// The same rules the Windows taskbar uses to decide whether a window has a button.
 pub fn wants_button(t: &WindowTraits) -> bool {
-    if !t.visible || t.cloaked || t.own {
+    if !t.visible || t.cloaked {
         return false;
+    }
+    // The shell's own windows: only its app windows (folder windows) get one.
+    if t.own {
+        return t.app_window && !t.tool_window;
     }
     if IGNORED_CLASSES.contains(&t.class_name.as_str()) {
         return false;
@@ -479,7 +483,9 @@ mod tests {
         assert!(!wants_button(&WindowTraits { tool_window: true, ..traits() }));
         assert!(!wants_button(&WindowTraits { has_owner: true, ..traits() }));
         assert!(!wants_button(&WindowTraits { no_activate: true, ..traits() }));
-        assert!(!wants_button(&WindowTraits { own: true, app_window: true, ..traits() }));
+        assert!(!wants_button(&WindowTraits { own: true, ..traits() }));
+        assert!(wants_button(&WindowTraits { own: true, app_window: true, ..traits() }));
+        assert!(!wants_button(&WindowTraits { own: true, app_window: true, tool_window: true, ..traits() }));
         // WS_EX_APPWINDOW wins over owner/toolwindow.
         assert!(wants_button(&WindowTraits { has_owner: true, tool_window: true, app_window: true, ..traits() }));
         assert!(!wants_button(&WindowTraits { class_name: "Progman".into(), ..traits() }));

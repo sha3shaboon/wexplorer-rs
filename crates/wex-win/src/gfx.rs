@@ -366,6 +366,7 @@ unsafe fn create_d3d(driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
 /// A window's drawing surface: a composition swapchain bound to the HWND
 /// through a DirectComposition visual. The window must be created with
 /// `WS_EX_NOREDIRECTIONBITMAP`.
+#[derive(Clone)]
 pub struct Surface {
     pub gfx: Rc<Gfx>,
     swapchain: IDXGISwapChain1,

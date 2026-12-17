@@ -536,7 +536,7 @@ impl Shell {
         ))
     }
 
-    fn glyph_font(&self) -> String {
+    pub(super) fn glyph_font(&self) -> String {
         self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into())
     }
 

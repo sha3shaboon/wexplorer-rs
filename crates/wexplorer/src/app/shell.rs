@@ -87,6 +87,7 @@ pub enum Kind {
     Bubble,
     Flyout,
     Start,
+    Folder,
 }
 
 #[derive(Debug, Default)]
@@ -126,6 +127,8 @@ pub struct Shell {
     pub desktop: Option<Desktop>,
     /// Desktop icons (shell mode).
     pub desk: Option<DeskIcons>,
+    /// Open folder windows (the file manager).
+    pub folders: Vec<super::fm::FolderWindow>,
     /// The context-menu extension host process.
     pub ext: ExtHost,
     /// A context menu waiting for the host's entries.
@@ -174,7 +177,7 @@ pub fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> Option<R> {
 fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let r = SHELL.with(|cell| match cell.try_borrow_mut() {
         Ok(mut g) => g.as_mut().map(|sh| sh.handle(kind, hwnd, msg, wp, lp)),
-        Err(_) => Some(busy(kind, hwnd, msg, lp)),
+        Err(_) => busy(kind, hwnd, msg, wp, lp).map(Some),
     });
     match r.flatten() {
         Some(v) => v,
@@ -185,7 +188,18 @@ fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 /// A message that arrived while the state is borrowed further up the stack
 /// (a Win32 call we made pumped messages). Tray icon updates are copied and
 /// replayed from the message loop instead of being lost.
-fn busy(kind: Kind, hwnd: HWND, msg: u32, lp: LPARAM) -> Option<LRESULT> {
+fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    // A folder window's worker results carry owned data: try again later
+    // rather than drop them.
+    if kind == Kind::Folder
+        && [super::folder::WM_WEX_FOLDER, super::fm::WM_WEX_PREVIEW, super::fileops::WM_WEX_FILEOP, super::fileops::WM_WEX_FILEOP_PROGRESS]
+            .contains(&msg)
+    {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), msg, wp, lp);
+        }
+        return Some(LRESULT(0));
+    }
     if kind != Kind::Taskbar || msg != WM_COPYDATA || lp.0 == 0 {
         return None;
     }
@@ -219,6 +233,7 @@ wndproc!(run_proc, Kind::Run);
 wndproc!(bubble_proc, Kind::Bubble);
 wndproc!(flyout_proc, Kind::Flyout);
 wndproc!(start_proc, Kind::Start);
+wndproc!(folder_proc, Kind::Folder);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -238,9 +253,10 @@ pub const CLASS_BUBBLE: &str = "WexBubble";
 pub const CLASS_FLYOUT: &str = "WexFlyout";
 pub const CLASS_TRAY_NOTIFY: &str = "TrayNotifyWnd";
 pub const CLASS_START: &str = "WexStart";
+pub const CLASS_FOLDER: &str = "WexFolder";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 10] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 11] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -251,6 +267,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_FLYOUT, Some(flyout_proc), CS_DROPSHADOW),
         (CLASS_TRAY_NOTIFY, Some(tray_notify_proc), WNDCLASS_STYLES(0)),
         (CLASS_START, Some(start_proc), CS_DBLCLKS),
+        (CLASS_FOLDER, Some(folder_proc), CS_DBLCLKS),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -384,6 +401,7 @@ pub fn run(opts: Options) -> u32 {
         taskbar,
         desktop,
         desk: None,
+        folders: Vec::new(),
         ext: ExtHost::default(),
         ext_pending: None,
         ext_menu: None,
@@ -532,6 +550,7 @@ impl Shell {
             Kind::Bubble => self.bubble_message(hwnd, msg, wp, lp),
             Kind::Flyout => self.flyout_message(hwnd, msg, wp, lp),
             Kind::Start => self.start_message(hwnd, msg, wp, lp),
+            Kind::Folder => self.folder_message(hwnd, msg, wp, lp),
         }
     }
 

@@ -38,6 +38,10 @@ pub const EXT_BASE: u32 = 10_000;
 
 /// Host verbs the shell does itself (its own clipboard, rename box and file operations).
 const INTERCEPT: &[(&str, u32)] = &[
+    ("open", cmd::OPEN),
+    ("explore", cmd::OPEN),
+    ("opennewwindow", super::fm::cmd::OPEN_NEW_WINDOW),
+    ("opennewtab", super::fm::cmd::OPEN_NEW_TAB),
     ("cut", cmd::CUT),
     ("copy", cmd::COPY),
     ("paste", cmd::PASTE),
@@ -308,7 +312,7 @@ fn has_new_submenu(nodes: &[Node]) -> bool {
 
 /// The menu to show: built-in entries merged with the host's (`None`: the host did not answer).
 pub fn merge(purpose: &Purpose, builtin: Vec<MenuItem>, nodes: Option<&[Node]>) -> Vec<MenuItem> {
-    let background = matches!(purpose, Purpose::DeskBackground);
+    let background = matches!(purpose, Purpose::DeskBackground | Purpose::FolderBackground(..));
     if !background {
         return match nodes {
             Some(n) if !n.is_empty() => host_items(n, false),

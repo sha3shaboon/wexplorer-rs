@@ -78,3 +78,10 @@ fallback_shell = 'C:\Windows\explorer.exe'
 run_startup_apps = true      # Run/RunOnce keys and Startup folders, once per sign-in
 shell_extensions = true      # other apps' entries in right-click menus (run in a separate process)
 extension_timeout_ms = 800   # show the menu without them if they take longer than this
+
+[files]
+view = "details"             # "details", "tiles", "medium", "large", "extra-large"
+sort = "name"                # "name", "modified", "type", "size", "created"
+sort_descending = false
+columns = ""                 # e.g. "name:280,modified:170,type:150,size:100"; empty = default
+preview = false              # show the preview pane

@@ -97,6 +97,10 @@ pub enum Purpose {
     DeskItems(Vec<String>),
     /// Right-click menu of the desktop itself (with icons).
     DeskBackground,
+    /// Right-click menu of items in a folder window: (window, parsing names).
+    FolderItems(isize, Vec<String>),
+    /// A folder window's background or command-bar menu: (window, location).
+    FolderBackground(isize, String),
 }
 
 impl Purpose {
@@ -500,6 +504,14 @@ impl Shell {
             Purpose::StartApp(app) => {
                 let app = app.clone();
                 self.start_app_command(&app, id);
+                return;
+            }
+            Purpose::FolderItems(raw, _) | Purpose::FolderBackground(raw, _) => {
+                if id >= super::exthost::EXT_BASE {
+                    self.ext_command(id);
+                } else {
+                    self.fm_command(HWND(*raw as *mut _), id);
+                }
                 return;
             }
             Purpose::DeskItems(_) | Purpose::DeskBackground => {

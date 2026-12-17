@@ -17,6 +17,7 @@ pub struct Config {
     pub start: StartConfig,
     pub desktop: DesktopConfig,
     pub shell: ShellConfig,
+    pub files: FilesConfig,
 }
 
 /// Where Start opens along the taskbar.
@@ -260,6 +261,28 @@ impl Default for ShellConfig {
             shell_extensions: true,
             extension_timeout_ms: 800,
         }
+    }
+}
+
+/// How folder windows open (the last window's view is remembered here).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FilesConfig {
+    /// details, tiles, medium, large or extra-large.
+    pub view: String,
+    /// name, modified, type, size or created.
+    pub sort: String,
+    pub sort_descending: bool,
+    /// Visible columns and their widths, e.g. "name:280,modified:170,type:150,size:100".
+    /// Empty means the default set.
+    pub columns: String,
+    /// Show the preview pane.
+    pub preview: bool,
+}
+
+impl Default for FilesConfig {
+    fn default() -> Self {
+        Self { view: "details".into(), sort: "name".into(), sort_descending: false, columns: String::new(), preview: false }
     }
 }
 

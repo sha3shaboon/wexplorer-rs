@@ -33,6 +33,8 @@ pub struct Request {
     pub params: String,
     pub elevate: bool,
     pub origin: Origin,
+    /// Working folder (the user's profile when not given).
+    pub dir: Option<String>,
 }
 
 #[derive(Debug)]
@@ -54,7 +56,7 @@ pub fn parse(command: &str, origin: Origin, elevate: bool) -> Option<Request> {
     let expanded = expand_env(command.trim());
     let candidates = candidate_splits(&expanded);
     let (file, params) = candidates.iter().find(|(f, _)| exists(f)).or(candidates.last()).cloned()?;
-    Some(Request { display: command.trim().to_owned(), file, params, elevate, origin })
+    Some(Request { display: command.trim().to_owned(), file, params, elevate, origin, dir: None })
 }
 
 /// Windows Terminal when installed, otherwise the console host.
@@ -69,7 +71,7 @@ pub fn terminal() -> String {
 }
 
 pub fn request(file: &str, params: &str, origin: Origin) -> Request {
-    Request { display: file.to_owned(), file: expand_env(file), params: params.to_owned(), elevate: false, origin }
+    Request { display: file.to_owned(), file: expand_env(file), params: params.to_owned(), elevate: false, origin, dir: None }
 }
 
 /// Launch on a worker thread; the outcome is posted to `notify` as
@@ -97,7 +99,7 @@ fn execute(req: Request) -> Outcome {
     }
     let file = wide(&req.file);
     let params = wide(&req.params);
-    let dir = wide(&super::paths::user_profile().display().to_string());
+    let dir = wide(&req.dir.clone().unwrap_or_else(|| super::paths::user_profile().display().to_string()));
     let verb = wide(if req.elevate { "runas" } else { "" });
     let mut sei = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,

@@ -1,0 +1,2514 @@
+//! The file manager: folder windows with tabs, a breadcrumb address bar,
+//! search, a navigation pane, details and icon views, a preview pane and a
+//! status bar with our own progress. They run on the shell's UI thread and
+//! draw with the same renderer as the rest of the shell.
+//!
+//! Listing, icons and previews happen on worker threads (see `folder`);
+//! the window only ever lays out and draws what is visible, so folders with
+//! 100,000 items scroll as smoothly as small ones.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
+use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::{SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use wex_core::desktop::keep_hidden_extension;
+use wex_core::exthost::Target;
+use wex_core::files::entry::{check_name, unique_name, Visibility};
+use wex_core::files::nav::{self, parse_address, Address, THIS_PC};
+use wex_core::files::select::find_prefix;
+use wex_core::files::view::HeaderHit;
+use wex_core::files::{Column, Columns, Entry, Filter, Layout, NavHistory, NavKey, Remembered, Selection, Sort, Tabs, ViewMode};
+use wex_core::geom::PxRect;
+use wex_core::menu::MenuItem;
+use wex_core::{Point, Rect};
+use wex_win::gfx::{DecodeFit, DecodedImage, Surface, TextStyle};
+use wex_win::textbox::{TextBox, TextInput};
+use wex_win::util::{loword, wide, x_of, y_of, WM_MOUSELEAVE};
+use wex_win::window::{self, CreateSpec};
+
+use super::deskicons::cmd as dcmd;
+use super::dragdrop::{self, Spot};
+use super::fileops::{self, FileOp, FileOpDone, Ui, WM_WEX_FILEOP, WM_WEX_FILEOP_PROGRESS};
+use super::folder::{self, FolderMsg, IconJob, IconWorker, Prefs, WM_WEX_FOLDER};
+use super::launch::{self, Origin};
+use super::log;
+use super::popup::Purpose;
+use super::shell::{self, Shell, CLASS_FOLDER, TIMER_CARET};
+use super::shellitem::{display_name, item_from_parsing_name};
+use super::watch::{self, Watcher};
+
+/// A folder changed on disk (the active tab's).
+pub const WM_WEX_FMCHANGED: u32 = WM_APP + 19;
+/// A `Box<PreviewMsg>` in lParam.
+pub const WM_WEX_PREVIEW: u32 = WM_APP + 21;
+/// Relist after changes settle.
+pub const TIMER_FM_RELIST: usize = 9;
+
+/// Commands of folder windows (menus, the command bar and keys). Item
+/// commands shared with the desktop use the desktop's ids.
+pub mod cmd {
+    pub const VIEW_BASE: u32 = 100; // + index in ViewMode::ALL
+    pub const SORT_BASE: u32 = 110; // + index in Column::ALL
+    pub const SORT_ASC: u32 = 116;
+    pub const SORT_DESC: u32 = 117;
+    pub const PREVIEW: u32 = 118;
+    pub const SHOW_HIDDEN: u32 = 119;
+    pub const SHOW_EXTENSIONS: u32 = 120;
+    pub const OPEN_NEW_TAB: u32 = 121;
+    pub const OPEN_NEW_WINDOW: u32 = 122;
+    pub const COPY_PATH: u32 = 123;
+    pub const NEW_TAB: u32 = 124;
+    pub const SELECT_ALL: u32 = 125;
+    pub const SELECT_NONE: u32 = 126;
+    pub const INVERT: u32 = 127;
+    pub const TERMINAL_HERE: u32 = 128;
+    pub const REFRESH: u32 = 129;
+    pub const CLOSE_TAB: u32 = 130;
+    pub const COLUMN_BASE: u32 = 140; // + index in Column::ALL: show/hide
+}
+
+// ---------------------------------------------------------------- metrics (DIPs)
+
+pub const TAB_H: f32 = 40.0;
+pub const TOOL_H: f32 = 48.0;
+pub const CMD_H: f32 = 46.0;
+pub const STATUS_H: f32 = 28.0;
+pub const HEADER_H: f32 = 32.0;
+pub const SCROLL_W: f32 = 12.0;
+pub const PREVIEW_W: f32 = 320.0;
+pub const NAV_ROW: f32 = 32.0;
+pub const TAB_MIN: f32 = 90.0;
+pub const TAB_MAX: f32 = 240.0;
+const SEARCH_W: f32 = 260.0;
+
+/// The command bar's buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CmdButton {
+    NewFolder,
+    Cut,
+    Copy,
+    Paste,
+    Rename,
+    Delete,
+    Sort,
+    View,
+    Preview,
+}
+
+impl CmdButton {
+    pub const ALL: [CmdButton; 9] = [
+        CmdButton::NewFolder,
+        CmdButton::Cut,
+        CmdButton::Copy,
+        CmdButton::Paste,
+        CmdButton::Rename,
+        CmdButton::Delete,
+        CmdButton::Sort,
+        CmdButton::View,
+        CmdButton::Preview,
+    ];
+
+    /// Glyph in Segoe Fluent Icons / MDL2 Assets, and the label.
+    pub fn look(self) -> (char, &'static str) {
+        match self {
+            CmdButton::NewFolder => ('\u{E8F4}', "New folder"),
+            CmdButton::Cut => ('\u{E8C6}', ""),
+            CmdButton::Copy => ('\u{E8C8}', ""),
+            CmdButton::Paste => ('\u{E77F}', ""),
+            CmdButton::Rename => ('\u{E8AC}', ""),
+            CmdButton::Delete => ('\u{E74D}', ""),
+            CmdButton::Sort => ('\u{E8CB}', "Sort"),
+            CmdButton::View => ('\u{E8FD}', "View"),
+            CmdButton::Preview => ('\u{E8A1}', "Preview"),
+        }
+    }
+
+    pub fn tip(self) -> &'static str {
+        match self {
+            CmdButton::NewFolder => "New folder (Ctrl+Shift+N)",
+            CmdButton::Cut => "Cut (Ctrl+X)",
+            CmdButton::Copy => "Copy (Ctrl+C)",
+            CmdButton::Paste => "Paste (Ctrl+V)",
+            CmdButton::Rename => "Rename (F2)",
+            CmdButton::Delete => "Delete (Delete)",
+            CmdButton::Sort => "Sort",
+            CmdButton::View => "View",
+            CmdButton::Preview => "Preview pane (Alt+P)",
+        }
+    }
+
+    fn width(self) -> f32 {
+        if self.look().1.is_empty() {
+            40.0
+        } else {
+            40.0 + 8.0 * self.look().1.len() as f32
+        }
+    }
+}
+
+/// Where everything is, for the current window size.
+#[derive(Debug, Clone, Default)]
+pub struct Frame {
+    pub w: f32,
+    pub tabs: Rect,
+    pub back: Rect,
+    pub forward: Rect,
+    pub up: Rect,
+    pub refresh: Rect,
+    pub address: Rect,
+    pub search: Rect,
+    pub cmds: Vec<(CmdButton, Rect)>,
+    pub nav: Rect,
+    pub header: Rect,
+    pub items: Rect,
+    pub scrollbar: Rect,
+    pub preview: Rect,
+    pub status: Rect,
+}
+
+pub fn frame(w: f32, h: f32, nav_w: f32, preview: bool, details: bool) -> Frame {
+    let mut f = Frame { w, ..Default::default() };
+    f.tabs = Rect::new(0.0, 0.0, w, TAB_H);
+    let ty = TAB_H;
+    let b = 36.0;
+    let by = ty + (TOOL_H - b) / 2.0;
+    f.back = Rect::new(8.0, by, b, b);
+    f.forward = Rect::new(8.0 + b + 2.0, by, b, b);
+    f.up = Rect::new(8.0 + 2.0 * (b + 2.0), by, b, b);
+    f.refresh = Rect::new(8.0 + 3.0 * (b + 2.0), by, b, b);
+    let ax = f.refresh.right() + 8.0;
+    let sw = SEARCH_W.min((w - ax) * 0.35).max(120.0);
+    f.search = Rect::new(w - 8.0 - sw, by, sw, b);
+    f.address = Rect::new(ax, by, (f.search.x - 8.0 - ax).max(40.0), b);
+    let cy = ty + TOOL_H;
+    let mut x = 8.0;
+    for c in CmdButton::ALL {
+        let bw = c.width();
+        f.cmds.push((c, Rect::new(x, cy + 5.0, bw, CMD_H - 10.0)));
+        x += bw + if matches!(c, CmdButton::NewFolder | CmdButton::Delete | CmdButton::View) { 14.0 } else { 2.0 };
+    }
+    let body_y = cy + CMD_H;
+    let body_h = (h - body_y - STATUS_H).max(0.0);
+    let nav_w = nav_w.min(w * 0.4);
+    f.nav = Rect::new(0.0, body_y, nav_w, body_h);
+    let pw = if preview { PREVIEW_W.min((w - nav_w) * 0.45) } else { 0.0 };
+    f.preview = Rect::new(w - pw, body_y, pw, body_h);
+    let main_x = nav_w + 1.0;
+    let main_w = (w - pw - main_x).max(0.0);
+    let header_h = if details { HEADER_H } else { 0.0 };
+    f.header = Rect::new(main_x, body_y, (main_w - SCROLL_W).max(0.0), header_h);
+    f.items = Rect::new(main_x, body_y + header_h, (main_w - SCROLL_W).max(0.0), (body_h - header_h).max(0.0));
+    f.scrollbar = Rect::new(main_x + main_w - SCROLL_W, body_y + header_h, SCROLL_W, f.items.h);
+    f.status = Rect::new(0.0, h - STATUS_H, w, STATUS_H);
+    f
+}
+
+// ---------------------------------------------------------------- state
+
+/// Where a tab was, for Back and Forward.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Visit {
+    pub loc: String,
+    pub scroll: f32,
+    pub focus: Option<String>,
+}
+
+pub struct Tab {
+    pub loc: String,
+    pub title: String,
+    pub history: NavHistory<Visit>,
+    /// Everything listed, in listing order.
+    pub all: Vec<Entry>,
+    /// What is shown, in display order (indices into `all`).
+    pub shown: Vec<usize>,
+    pub sel: Selection,
+    pub layout: Layout,
+    pub generation: u64,
+    pub loading: bool,
+    /// A refresh collects here and replaces `all` when complete (no flicker).
+    pub incoming: Option<Vec<Entry>>,
+    pub error: Option<String>,
+    /// Restore this selection when the listing comes in.
+    pub restore: Option<Remembered>,
+    pub scroll_to: Option<f32>,
+    pub filter: String,
+    pub started: Instant,
+    pub first_batch_ms: Option<f64>,
+    pub list_ms: Option<f64>,
+    /// The listing is out of date (changed on disk while another tab was active).
+    pub stale: bool,
+}
+
+impl Tab {
+    fn new(loc: &str) -> Tab {
+        Tab {
+            loc: loc.to_owned(),
+            title: String::new(),
+            history: NavHistory::new(100),
+            all: Vec::new(),
+            shown: Vec::new(),
+            sel: Selection::new(0),
+            layout: Layout::new(ViewMode::Details, 0, 1.0, 1.0, 1.0),
+            generation: 0,
+            loading: false,
+            incoming: None,
+            error: None,
+            restore: None,
+            scroll_to: None,
+            filter: String::new(),
+            started: Instant::now(),
+            first_batch_ms: None,
+            list_ms: None,
+            stale: false,
+        }
+    }
+
+    pub fn entry(&self, i: usize) -> Option<&Entry> {
+        self.shown.get(i).and_then(|&k| self.all.get(k))
+    }
+
+    pub fn selected_entries(&self) -> Vec<&Entry> {
+        self.sel.iter().filter_map(|i| self.entry(i)).collect()
+    }
+
+    pub fn selected_keys(&self) -> Vec<String> {
+        self.selected_entries().iter().map(|e| e.key.clone()).collect()
+    }
+
+    fn visit(&self) -> Visit {
+        Visit {
+            loc: self.loc.clone(),
+            scroll: self.layout.scroll_y,
+            focus: self.sel.focus.and_then(|i| self.entry(i)).map(|e| e.key.clone()),
+        }
+    }
+
+    /// A shell location rather than a file system folder.
+    pub fn is_shell(&self) -> bool {
+        nav::is_shell(&self.loc)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Items,
+    Address,
+    Search,
+    Rename,
+}
+
+/// What the mouse is over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Hit {
+    None,
+    Tab(usize),
+    TabClose(usize),
+    NewTab,
+    Back,
+    Forward,
+    Up,
+    Refresh,
+    Address,
+    Crumb(usize),
+    Search,
+    Cmd(CmdButton),
+    Nav(usize),
+    Header(HeaderHit),
+    Item(usize),
+    Items,
+    Scrollbar,
+    Preview,
+    Status,
+}
+
+#[derive(Debug, Clone)]
+pub enum Press {
+    Item { pt: Point, item: usize, select_on_release: bool, ctrl: bool, shift: bool },
+    Band { start: Point, base: Option<Selection> },
+    Scroll { grab: f32 },
+    Column { i: usize, start_x: f32, start_w: f32 },
+    Sort(usize),
+    Button(Hit),
+    Tab { i: usize, start_x: f32 },
+}
+
+pub struct NavEntry {
+    pub label: String,
+    pub loc: String,
+    /// A gap above it (a new group).
+    pub gap: bool,
+    pub glyph: char,
+}
+
+pub struct Rename {
+    pub key: String,
+    pub original: String,
+    pub text: TextBox,
+    pub rect: Rect,
+}
+
+pub enum PreviewContent {
+    Loading,
+    Image(ID2D1Bitmap1, f32, f32),
+    Text(String),
+    Nothing,
+}
+
+pub struct PreviewState {
+    pub key: String,
+    pub content: PreviewContent,
+}
+
+pub struct PreviewMsg {
+    pub key: String,
+    pub image: Option<DecodedImage>,
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct FmStats {
+    pub lists: u32,
+    pub last_first_batch_ms: f64,
+    pub last_list_ms: f64,
+    pub last_count: usize,
+    pub paints: u32,
+    pub last_paint_ms: f64,
+    pub max_paint_ms: f64,
+    pub icons_received: usize,
+    pub fileops: u32,
+    pub last_fileop: Option<(String, bool, f64)>,
+}
+
+pub struct FolderWindow {
+    pub hwnd: HWND,
+    pub surface: Surface,
+    pub tabs: Tabs<Tab>,
+    pub mode: ViewMode,
+    pub sort: Sort,
+    pub columns: Columns,
+    pub prefs: Prefs,
+    pub frame: Frame,
+    pub nav_w: f32,
+    pub nav: Vec<NavEntry>,
+    pub nav_scroll: f32,
+    pub preview_on: bool,
+    pub preview: Option<PreviewState>,
+    /// Icons by `folder::icon_key`; None: there is none (do not ask again).
+    pub icons: HashMap<String, Option<ID2D1Bitmap1>>,
+    worker: IconWorker,
+    last_wanted: Vec<String>,
+    pub focus: Focus,
+    pub focused: bool,
+    pub caret_on: bool,
+    pub address: Option<TextBox>,
+    pub search: TextBox,
+    pub rename: Option<Rename>,
+    /// Rename the folder "New folder" makes once it shows up.
+    rename_new: Option<String>,
+    pub hover: Hit,
+    pub press: Option<Press>,
+    pub band: Option<Rect>,
+    pub typed: (String, Instant),
+    /// Keys cut to the clipboard (drawn faded).
+    pub cut: HashSet<String>,
+    pub status: Option<(String, Instant)>,
+    pub progress: Option<(String, f32)>,
+    pub drive_labels: HashMap<String, String>,
+    pub utc_offset_min: i64,
+    watcher: Option<Watcher>,
+    pub stats: FmStats,
+    next_generation: u64,
+    pub drop_hover: Option<usize>,
+}
+
+impl FolderWindow {
+    pub fn tab(&self) -> &Tab {
+        self.tabs.current()
+    }
+
+    pub fn tab_mut(&mut self) -> &mut Tab {
+        self.tabs.current_mut()
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.surface.scale()
+    }
+
+    pub fn icon_px(&self) -> u32 {
+        (self.mode.icon() * self.scale()).round() as u32
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility { hidden: self.prefs.show_hidden, protected: self.prefs.show_protected }
+    }
+
+    fn row_w(&self) -> f32 {
+        self.columns.total()
+    }
+
+    /// Lay the items out again for the current size, mode and count.
+    pub fn relayout(&mut self) {
+        let (w, h) = self.surface.size_dip();
+        self.frame = frame(w, h, self.nav_w, self.preview_on, self.mode == ViewMode::Details);
+        let (vw, vh, row_w, mode) = (self.frame.items.w, self.frame.items.h, self.row_w(), self.mode);
+        for t in self.tabs.list.iter_mut() {
+            t.layout = if t.layout.mode == mode {
+                t.layout.resized(t.shown.len(), vw, vh, row_w)
+            } else {
+                Layout::new(mode, t.shown.len(), vw, vh, row_w)
+            };
+        }
+    }
+
+    /// Filter, sort and lay out the active tab's entries, keeping the selection.
+    pub fn rebuild(&mut self) {
+        let vis = self.visibility();
+        let sort = self.sort;
+        let (vw, vh, row_w, mode) = (self.frame.items.w, self.frame.items.h, self.row_w(), self.mode);
+        let t = self.tabs.current_mut();
+        let keep =
+            t.restore.take().unwrap_or_else(|| t.sel.remember(|i| t.shown.get(i).map(|&k| t.all[k].key.clone()).unwrap_or_default()));
+        let filter = Filter::new(&t.filter);
+        let mut shown: Vec<usize> = (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && filter.matches(&t.all[i].name)).collect();
+        shown.sort_unstable_by(|&a, &b| wex_core::files::entry::compare(&t.all[a], &t.all[b], sort));
+        t.shown = shown;
+        let all = &t.all;
+        let shown_ref = &t.shown;
+        t.sel = Selection::restore(t.shown.len(), &keep, |i| all[shown_ref[i]].key.clone());
+        let scroll = t.layout.scroll_y;
+        t.layout = Layout::new(mode, t.shown.len(), vw, vh, row_w);
+        t.layout.scroll_y = scroll;
+        if let Some(y) = t.scroll_to.filter(|_| !t.loading) {
+            t.layout.scroll_y = y;
+            t.scroll_to = None;
+        }
+        t.layout.clamp_scroll();
+        // Keep the restored focus in view when the selection came from elsewhere.
+        if !keep.selected.is_empty() && keep.focus.is_some() {
+            if let Some(f) = t.sel.focus {
+                t.layout.ensure_visible(f);
+            }
+        }
+    }
+
+    fn set_status(&mut self, text: impl Into<String>) {
+        self.status = Some((text.into(), Instant::now()));
+    }
+}
+
+/// Minutes local time is ahead of UTC (now).
+fn utc_offset_min() -> i64 {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let ticks = wex_core::files::entry::UNIX_EPOCH_TICKS + now * 10_000_000;
+    let utc = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let mut local = FILETIME::default();
+    unsafe {
+        if FileTimeToLocalFileTime(&utc, &mut local).is_err() {
+            return 0;
+        }
+    }
+    let l = (local.dwHighDateTime as u64) << 32 | local.dwLowDateTime as u64;
+    (l as i64 - ticks as i64) / 600_000_000
+}
+
+/// Places in the navigation pane: the user's folders, This PC and its drives, the Recycle Bin.
+fn nav_entries() -> Vec<NavEntry> {
+    use windows::Win32::UI::Shell::*;
+    let mut out = Vec::new();
+    let known = [
+        (&FOLDERID_Desktop, "Desktop", '\u{E8FC}'),
+        (&FOLDERID_Downloads, "Downloads", '\u{E896}'),
+        (&FOLDERID_Documents, "Documents", '\u{E8A5}'),
+        (&FOLDERID_Pictures, "Pictures", '\u{EB9F}'),
+        (&FOLDERID_Music, "Music", '\u{EC4F}'),
+        (&FOLDERID_Videos, "Videos", '\u{E714}'),
+    ];
+    out.push(NavEntry { label: "Home".into(), loc: super::paths::user_profile().display().to_string(), gap: false, glyph: '\u{E80F}' });
+    for (id, label, glyph) in known {
+        if let Ok(p) = unsafe { SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None) } {
+            let path = unsafe { super::shellitem::take_string(p) };
+            if !path.is_empty() {
+                out.push(NavEntry { label: label.into(), loc: path, gap: false, glyph });
+            }
+        }
+    }
+    out.push(NavEntry { label: "This PC".into(), loc: THIS_PC.into(), gap: true, glyph: '\u{E7F8}' });
+    let mask = unsafe { GetLogicalDrives() };
+    for i in 0..26u32 {
+        if mask & (1 << i) == 0 {
+            continue;
+        }
+        let root = format!("{}:\\", (b'A' + i as u8) as char);
+        let w = wide(&root);
+        let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(w.as_ptr())) };
+        // 2 removable, 3 fixed, 4 network, 5 optical, 6 RAM disk.
+        if !matches!(kind, 2..=6) {
+            continue;
+        }
+        let glyph = match kind {
+            2 => '\u{E88E}',
+            4 => '\u{E8CE}',
+            5 => '\u{E958}',
+            _ => '\u{EDA2}',
+        };
+        out.push(NavEntry { label: root.trim_end_matches('\\').to_owned(), loc: root, gap: false, glyph });
+    }
+    out.push(NavEntry { label: "Recycle Bin".into(), loc: nav::RECYCLE_BIN.into(), gap: true, glyph: '\u{E74D}' });
+    out
+}
+
+/// A drive's label as Explorer shows it ("Local Disk (C:)"); asked once.
+fn drive_label(cache: &mut HashMap<String, String>, root: &str) -> String {
+    if let Some(l) = cache.get(root) {
+        return l.clone();
+    }
+    let label = item_from_parsing_name(root).ok().map(|i| display_name(&i, SIGDN_NORMALDISPLAY)).filter(|s| !s.is_empty());
+    let label = label.unwrap_or_else(|| root.trim_end_matches('\\').to_owned());
+    cache.insert(root.to_owned(), label.clone());
+    label
+}
+
+/// The title of a location (the tab and window caption).
+fn location_title(loc: &str, drives: &mut HashMap<String, String>) -> String {
+    if nav::is_shell(loc) || loc.to_ascii_lowercase().starts_with("shell:") {
+        return item_from_parsing_name(loc).ok().map(|i| display_name(&i, SIGDN_NORMALDISPLAY)).unwrap_or_else(|| loc.to_owned());
+    }
+    let crumbs = nav::crumbs(loc);
+    match crumbs.len() {
+        0 => loc.to_owned(),
+        1 if !loc.starts_with(r"\\") => drive_label(drives, &crumbs[0].target),
+        _ => crumbs.last().map(|c| c.label.clone()).unwrap_or_default(),
+    }
+}
+
+/// The breadcrumbs shown for a location: This PC and the drive's label first.
+pub fn breadcrumbs(loc: &str, drives: &mut HashMap<String, String>, title: &str) -> Vec<nav::Crumb> {
+    if nav::is_shell(loc) {
+        let mut v = Vec::new();
+        if loc != THIS_PC && loc.contains('\\') {
+            v.push(nav::Crumb { label: "This PC".into(), target: THIS_PC.into() });
+        }
+        v.push(nav::Crumb { label: title.to_owned(), target: loc.to_owned() });
+        return v;
+    }
+    let mut c = nav::crumbs(loc);
+    if let Some(first) = c.first_mut() {
+        if !loc.starts_with(r"\\") {
+            first.label = drive_label(drives, &first.target);
+            c.insert(0, nav::Crumb { label: "This PC".into(), target: THIS_PC.into() });
+        }
+    }
+    c
+}
+
+/// A real location for what the address bar or a link names: `shell:`
+/// names and environment variables resolved; None if it does not exist.
+fn resolve(text: &str) -> Option<String> {
+    let t = wex_win::util::expand_env(text);
+    if nav::is_shell(&t) {
+        return Some(t);
+    }
+    let item = item_from_parsing_name(&t).ok()?;
+    let key = display_name(&item, SIGDN_DESKTOPABSOLUTEPARSING);
+    (!key.is_empty()).then_some(key)
+}
+
+const TEXT_PREVIEW: &[&str] = &[
+    "txt",
+    "md",
+    "log",
+    "ini",
+    "cfg",
+    "conf",
+    "toml",
+    "json",
+    "xml",
+    "yaml",
+    "yml",
+    "csv",
+    "tsv",
+    "rs",
+    "c",
+    "h",
+    "cpp",
+    "hpp",
+    "cs",
+    "py",
+    "js",
+    "ts",
+    "tsx",
+    "jsx",
+    "java",
+    "go",
+    "rb",
+    "php",
+    "html",
+    "htm",
+    "css",
+    "scss",
+    "ps1",
+    "psm1",
+    "bat",
+    "cmd",
+    "sh",
+    "sql",
+    "reg",
+    "gitignore",
+    "editorconfig",
+    "lua",
+    "kt",
+    "swift",
+    "vb",
+    "props",
+    "targets",
+    "csproj",
+    "sln",
+    "inf",
+];
+const IMAGE_PREVIEW: &[&str] = &["jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "ico", "heic", "heif", "avif", "jxl", "jfif"];
+
+/// Read a preview of `key` on a worker thread.
+fn spawn_preview(target: HWND, key: String, ext: String, w: u32, h: u32) {
+    let target = target.0 as isize;
+    std::thread::spawn(move || {
+        let mut msg = PreviewMsg { key: key.clone(), image: None, text: None };
+        if IMAGE_PREVIEW.contains(&ext.as_str()) {
+            msg.image = wex_win::gfx::decode_image(&key, DecodeFit::Contain(w.max(1), h.max(1))).ok();
+        } else if TEXT_PREVIEW.contains(&ext.as_str()) {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            if let Ok(f) = std::fs::File::open(&key) {
+                let _ = f.take(64 * 1024).read_to_end(&mut buf);
+            }
+            msg.text = Some(decode_text(&buf).lines().take(200).collect::<Vec<_>>().join("\n"));
+        }
+        let ptr = Box::into_raw(Box::new(msg));
+        unsafe {
+            if PostMessageW(Some(HWND(target as *mut _)), WM_WEX_PREVIEW, WPARAM(0), LPARAM(ptr as isize)).is_err() {
+                drop(Box::from_raw(ptr));
+            }
+        }
+    });
+}
+
+/// Text from bytes: UTF-16 with a BOM, else UTF-8 (lossy).
+fn decode_text(b: &[u8]) -> String {
+    if b.len() >= 2 && b[0] == 0xFF && b[1] == 0xFE {
+        let units: Vec<u16> = b[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return String::from_utf16_lossy(&units);
+    }
+    let b = b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b);
+    String::from_utf8_lossy(b).replace('\t', "    ")
+}
+
+fn key_down(vk: VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(vk.0 as i32) < 0 }
+}
+
+// ---------------------------------------------------------------- the shell's side
+
+impl Shell {
+    fn fm_index(&self, hwnd: HWND) -> Option<usize> {
+        self.folders.iter().position(|f| f.hwnd == hwnd)
+    }
+
+    pub fn fm(&mut self, hwnd: HWND) -> Option<&mut FolderWindow> {
+        self.folders.iter_mut().find(|f| f.hwnd == hwnd)
+    }
+
+    pub fn is_folder_window(&self, hwnd: HWND) -> bool {
+        self.folders.iter().any(|f| f.hwnd == hwnd)
+    }
+
+    /// Open a folder window at `loc` (a path, `::{CLSID}` or `shell:` name).
+    pub fn open_folder_window(&mut self, loc: &str) -> Option<HWND> {
+        let loc = resolve(loc).unwrap_or_else(|| loc.to_owned());
+        let mon = window::monitor_of_window(unsafe { GetForegroundWindow() }).or_else(window::primary_monitor)?;
+        let scale = mon.dpi as f32 / 96.0;
+        let (w, h) = (((1100.0 * scale) as i32).min(mon.work.width() - 40), ((720.0 * scale) as i32).min(mon.work.height() - 40));
+        // Cascade from the last window, like Explorer.
+        let n = self.folders.len() as i32 % 8;
+        let off = (28.0 * scale) as i32 * n;
+        let left = mon.work.left + (mon.work.width() - w) / 2 + off - (28.0 * scale) as i32 * 3;
+        let top = mon.work.top + (mon.work.height() - h) / 2 + off - (28.0 * scale) as i32 * 2;
+        let rect = PxRect::new(left.max(mon.work.left), top.max(mon.work.top), left.max(mon.work.left) + w, top.max(mon.work.top) + h);
+        let hwnd = match window::create_window(&CreateSpec {
+            class: CLASS_FOLDER,
+            title: "File Explorer",
+            style: WS_OVERLAPPEDWINDOW,
+            ex_style: WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+            rect,
+            owner: None,
+        }) {
+            Ok(h) => h,
+            Err(e) => {
+                log::error(&format!("folder window: {e}"));
+                return None;
+            }
+        };
+        let (cw, ch) = window::client_size(hwnd);
+        let surface = match Surface::new(&self.gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)) {
+            Ok(s) => s,
+            Err(e) => {
+                log::error(&format!("folder surface: {e}"));
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                return None;
+            }
+        };
+        wex_win::backdrop::apply(hwnd, wex_core::config::Backdrop::Mica, self.cfg.theme.menu_background);
+        set_window_icon(hwnd);
+        let theme = &self.cfg.theme;
+        let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
+        search.placeholder = "Search".into();
+        let mode = ViewMode::parse(&self.cfg.files.view).unwrap_or_default();
+        let sort = Sort { column: Column::parse(&self.cfg.files.sort).unwrap_or_default(), descending: self.cfg.files.sort_descending };
+        let columns = Columns::parse(&self.cfg.files.columns).unwrap_or_default();
+        let fw = FolderWindow {
+            hwnd,
+            surface,
+            tabs: Tabs::new(Tab::new(&loc)),
+            mode,
+            sort,
+            columns,
+            prefs: folder::explorer_prefs(),
+            frame: Frame::default(),
+            nav_w: 220.0,
+            nav: nav_entries(),
+            nav_scroll: 0.0,
+            preview_on: self.cfg.files.preview,
+            preview: None,
+            icons: HashMap::new(),
+            worker: IconWorker::new(hwnd, 2),
+            last_wanted: Vec::new(),
+            focus: Focus::Items,
+            focused: true,
+            caret_on: true,
+            address: None,
+            search,
+            rename: None,
+            rename_new: None,
+            hover: Hit::None,
+            press: None,
+            band: None,
+            typed: (String::new(), Instant::now()),
+            cut: HashSet::new(),
+            status: None,
+            progress: None,
+            drive_labels: HashMap::new(),
+            utc_offset_min: utc_offset_min(),
+            watcher: None,
+            stats: FmStats::default(),
+            next_generation: 1,
+            drop_hover: None,
+        };
+        self.folders.push(fw);
+        if let Some(fw) = self.fm(hwnd) {
+            fw.relayout();
+        }
+        self.fm_go(hwnd, &loc, None);
+        dragdrop::register(hwnd);
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+            let _ = SetForegroundWindow(hwnd);
+        }
+        self.refresh_window(hwnd);
+        self.fm_paint(hwnd);
+        log::info(&format!("folder window opened at {loc:?}"));
+        Some(hwnd)
+    }
+
+    fn fm_closed(&mut self, hwnd: HWND) {
+        if let Some(i) = self.fm_index(hwnd) {
+            dragdrop::revoke(hwnd);
+            self.folders.remove(i);
+            log::info("folder window closed");
+        }
+        self.refresh_window(hwnd);
+    }
+
+    /// Show `loc` in the active tab. `back`: returning to a visit (no new history entry).
+    pub fn fm_go(&mut self, hwnd: HWND, loc: &str, back: Option<Visit>) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let loc = loc.to_owned();
+        let title = location_title(&loc, &mut fw.drive_labels);
+        let gen = fw.next_generation;
+        fw.next_generation += 1;
+        let first = fw.tab().generation == 0;
+        let t = fw.tabs.current_mut();
+        if !first && back.is_none() && t.loc != loc {
+            let v = t.visit();
+            t.history.visit(v);
+        }
+        t.loc = loc.clone();
+        t.title = title;
+        t.generation = gen;
+        t.all.clear();
+        t.shown.clear();
+        t.sel = Selection::new(0);
+        t.loading = true;
+        t.incoming = None;
+        t.error = None;
+        t.filter.clear();
+        t.started = Instant::now();
+        t.first_batch_ms = None;
+        t.stale = false;
+        t.restore = back.as_ref().and_then(|v| v.focus.clone()).map(|k| Remembered::keys([k]));
+        t.scroll_to = back.map(|v| v.scroll);
+        fw.search.edit.set_text("");
+        fw.address = None;
+        fw.rename = None;
+        if fw.focus != Focus::Items {
+            fw.focus = Focus::Items;
+        }
+        fw.preview = None;
+        fw.rebuild();
+        let hide = fw.prefs.hide_extensions;
+        folder::spawn_list(hwnd, gen, loc.clone(), hide);
+        self.fm_watch(hwnd);
+        self.fm_update_title(hwnd);
+        shell::invalidate(hwnd);
+    }
+
+    /// List the active tab again (after a change), keeping the selection and scroll.
+    pub fn fm_refresh(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let gen = fw.next_generation;
+        fw.next_generation += 1;
+        let hide = fw.prefs.hide_extensions;
+        let t = fw.tab_mut();
+        t.generation = gen;
+        t.incoming = Some(Vec::new());
+        t.loading = true;
+        t.started = Instant::now();
+        t.stale = false;
+        let loc = t.loc.clone();
+        folder::spawn_list(hwnd, gen, loc, hide);
+    }
+
+    fn fm_watch(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        fw.watcher = None;
+        let loc = fw.tab().loc.clone();
+        if !nav::is_shell(&loc) && !loc.starts_with(r"\\") {
+            fw.watcher = watch::start_dirs(vec![PathBuf::from(&loc)], hwnd, WM_WEX_FMCHANGED, false);
+        }
+    }
+
+    fn fm_update_title(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let title = fw.tab().title.clone();
+        let w = wide(&title);
+        unsafe {
+            let _ = SetWindowTextW(hwnd, windows::core::PCWSTR(w.as_ptr()));
+        }
+        self.refresh_window(hwnd);
+    }
+
+    fn fm_listed(&mut self, hwnd: HWND, msg: FolderMsg) {
+        let gfx = self.gfx.clone();
+        let Some(fw) = self.fm(hwnd) else { return };
+        match msg {
+            FolderMsg::Entries { generation, entries, done, ms, error } => {
+                // A listing for a tab that has moved on is dropped.
+                let Some(ti) = fw.tabs.list.iter().position(|t| t.generation == generation) else { return };
+                let active = ti == fw.tabs.active;
+                let t = &mut fw.tabs.list[ti];
+                if t.first_batch_ms.is_none() {
+                    t.first_batch_ms = Some(ms);
+                }
+                match &mut t.incoming {
+                    Some(buf) => buf.extend(entries),
+                    None => t.all.extend(entries),
+                }
+                if done {
+                    if let Some(buf) = t.incoming.take() {
+                        t.all = buf;
+                    }
+                    t.loading = false;
+                    t.error = error;
+                    t.list_ms = Some(ms);
+                    let (count, first) = (t.all.len(), t.first_batch_ms.unwrap_or(ms));
+                    fw.stats.lists += 1;
+                    fw.stats.last_list_ms = ms;
+                    fw.stats.last_first_batch_ms = first;
+                    fw.stats.last_count = count;
+                    log::info(&format!("folder {:?}: {count} items in {ms:.1} ms (first batch {first:.1} ms)", fw.tabs.list[ti].loc));
+                }
+                if active && (done || fw.tabs.list[ti].incoming.is_none()) {
+                    fw.rebuild();
+                    if done {
+                        // A new folder waits to be renamed.
+                        if let Some(k) = fw.rename_new.clone() {
+                            let t = fw.tab();
+                            if let Some(i) = (0..t.shown.len()).find(|&i| t.entry(i).is_some_and(|e| e.key.eq_ignore_ascii_case(&k))) {
+                                fw.rename_new = None;
+                                self.fm_start_rename(hwnd, i);
+                            }
+                        }
+                        self.fm_selection_changed(hwnd);
+                    }
+                    shell::invalidate(hwnd);
+                }
+            }
+            FolderMsg::Icons { px, icons } => {
+                fw.stats.icons_received += icons.len();
+                for (key, pixels) in icons {
+                    let bmp = if pixels.is_empty() {
+                        None
+                    } else {
+                        let img = DecodedImage { width: px, height: px, stride: px * 4, pixels, source_size: (px, px) };
+                        gfx.bitmap_from_pixels(&img).ok()
+                    };
+                    fw.last_wanted.retain(|k| *k != key);
+                    fw.icons.insert(key, bmp);
+                }
+                shell::invalidate(hwnd);
+            }
+        }
+    }
+
+    /// Ask for the icons of what is visible (called while painting).
+    pub fn fm_want_icons(fw: &mut FolderWindow) {
+        let px = fw.icon_px();
+        let thumbs = fw.mode.thumbnails();
+        let t = fw.tabs.current();
+        let mut jobs = Vec::new();
+        let mut keys = Vec::new();
+        for i in t.layout.visible() {
+            if let Some(e) = t.entry(i) {
+                let job = IconJob::for_entry(e, px, thumbs);
+                if !fw.icons.contains_key(&job.key) && !keys.contains(&job.key) {
+                    keys.push(job.key.clone());
+                    jobs.push(job);
+                }
+            }
+        }
+        // Navigation pane icons (small).
+        let npx = (16.0 * fw.scale()).round() as u32;
+        for n in &fw.nav {
+            let e = Entry { key: n.loc.clone(), file_name: n.loc.clone(), folder: true, attrs: 0x1, ..Default::default() };
+            let job = IconJob::for_entry(&e, npx, false);
+            if !fw.icons.contains_key(&job.key) && !keys.contains(&job.key) {
+                keys.push(job.key.clone());
+                jobs.push(job);
+            }
+        }
+        if keys != fw.last_wanted {
+            let gen = t.generation;
+            fw.last_wanted = keys;
+            fw.worker.want(gen, jobs);
+        }
+    }
+
+    fn fm_selection_changed(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        if !fw.preview_on {
+            return;
+        }
+        let one = {
+            let t = fw.tab();
+            let sel = t.selected_entries();
+            (sel.len() == 1).then(|| sel[0].clone())
+        };
+        let Some(e) = one else {
+            fw.preview = None;
+            return;
+        };
+        if fw.preview.as_ref().is_some_and(|p| p.key == e.key) {
+            return;
+        }
+        let ext = e.ext();
+        let wants = !e.folder && (IMAGE_PREVIEW.contains(&ext.as_str()) || TEXT_PREVIEW.contains(&ext.as_str()));
+        fw.preview =
+            Some(PreviewState { key: e.key.clone(), content: if wants { PreviewContent::Loading } else { PreviewContent::Nothing } });
+        if wants {
+            let s = fw.scale();
+            let (w, h) = ((fw.frame.preview.w * s) as u32, (fw.frame.preview.h * 0.6 * s) as u32);
+            spawn_preview(hwnd, e.key, ext, w, h);
+        }
+    }
+
+    fn fm_previewed(&mut self, hwnd: HWND, msg: PreviewMsg) {
+        let gfx = self.gfx.clone();
+        let Some(fw) = self.fm(hwnd) else { return };
+        let Some(p) = fw.preview.as_mut().filter(|p| p.key == msg.key) else { return };
+        p.content = if let Some(img) = msg.image {
+            let s = fw.surface.scale();
+            match gfx.bitmap_from_pixels(&img) {
+                Ok(b) => PreviewContent::Image(b, img.width as f32 / s, img.height as f32 / s),
+                Err(_) => PreviewContent::Nothing,
+            }
+        } else if let Some(t) = msg.text {
+            PreviewContent::Text(t)
+        } else {
+            PreviewContent::Nothing
+        };
+        shell::invalidate(hwnd);
+    }
+
+    // ------------------------------------------------------------ opening
+
+    /// Open item `i` of the active tab: folders here (or in a new tab), files with their program.
+    fn fm_open_items(&mut self, hwnd: HWND, items: Vec<usize>, new_tab: bool) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let entries: Vec<Entry> = items.iter().filter_map(|&i| fw.tab().entry(i).cloned()).collect();
+        let folders: Vec<&Entry> = entries.iter().filter(|e| e.folder).collect();
+        for e in entries.iter().filter(|e| !e.folder) {
+            let file = if e.key.starts_with("::") { format!("shell:{}", e.key) } else { e.key.clone() };
+            self.launch_simple(&file, "", Origin::Menu);
+        }
+        match folders.as_slice() {
+            [] => {}
+            [one] if !new_tab => {
+                let k = one.key.clone();
+                self.fm_go(hwnd, &k, None);
+            }
+            many => {
+                let keys: Vec<String> = many.iter().map(|e| e.key.clone()).collect();
+                for k in keys {
+                    self.fm_new_tab(hwnd, &k, false);
+                }
+            }
+        }
+    }
+
+    pub fn fm_new_tab(&mut self, hwnd: HWND, loc: &str, activate: bool) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let prev = fw.tabs.active;
+        let at = fw.tabs.open(Tab::new(loc), true);
+        fw.relayout();
+        self.fm_go(hwnd, loc, None);
+        if !activate {
+            if let Some(fw) = self.fm(hwnd) {
+                fw.tabs.active = if prev >= at { prev + 1 } else { prev };
+                fw.relayout();
+            }
+            self.fm_tab_switched(hwnd);
+        }
+    }
+
+    fn fm_close_tab(&mut self, hwnd: HWND, i: usize) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        if fw.tabs.len() <= 1 {
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            return;
+        }
+        fw.tabs.close(i);
+        self.fm_tab_switched(hwnd);
+    }
+
+    fn fm_tab_switched(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        fw.relayout();
+        fw.rename = None;
+        fw.address = None;
+        fw.focus = Focus::Items;
+        fw.preview = None;
+        let (filter, stale) = (fw.tab().filter.clone(), fw.tab().stale);
+        fw.search.edit.set_text(&filter);
+        fw.rebuild();
+        self.fm_watch(hwnd);
+        if stale {
+            self.fm_refresh(hwnd);
+        }
+        self.fm_update_title(hwnd);
+        self.fm_selection_changed(hwnd);
+        shell::invalidate(hwnd);
+    }
+
+    fn fm_back(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let cur = fw.tab().visit();
+        if let Some(v) = fw.tab_mut().history.back(cur) {
+            let loc = v.loc.clone();
+            self.fm_go(hwnd, &loc, Some(v));
+        }
+    }
+
+    fn fm_forward(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let cur = fw.tab().visit();
+        if let Some(v) = fw.tab_mut().history.forward(cur) {
+            let loc = v.loc.clone();
+            self.fm_go(hwnd, &loc, Some(v));
+        }
+    }
+
+    fn fm_up(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let loc = fw.tab().loc.clone();
+        if let Some(p) = nav::parent(&loc) {
+            // Land on the folder we came out of.
+            let v = Visit { loc: p.clone(), scroll: 0.0, focus: Some(loc.clone()) };
+            let t = fw.tab_mut();
+            let cur = t.visit();
+            t.history.visit(cur);
+            self.fm_go(hwnd, &p, Some(v));
+        }
+    }
+
+    /// The address bar was submitted.
+    fn fm_address_submit(&mut self, hwnd: HWND, text: &str) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let cur = fw.tab().loc.clone();
+        fw.address = None;
+        fw.focus = Focus::Items;
+        match parse_address(text, &cur) {
+            Address::Empty => {}
+            Address::Url(u) => self.launch_simple(&u, "", Origin::Menu),
+            Address::Path(p) => {
+                let path = std::path::Path::new(&p);
+                if path.is_dir() {
+                    self.fm_go(hwnd, &p, None);
+                } else if path.exists() {
+                    self.launch_simple(&p, "", Origin::Menu);
+                } else if let Some(fw) = self.fm(hwnd) {
+                    fw.set_status(format!("Can't find '{p}'."));
+                }
+            }
+            Address::Shell(s) => match resolve(&s) {
+                Some(loc) if std::path::Path::new(&loc).is_file() => self.launch_simple(&loc, "", Origin::Menu),
+                Some(loc) => self.fm_go(hwnd, &loc, None),
+                // Not a place: run it, like the Run box (e.g. "cmd", "notepad").
+                None => self.launch_simple(&s, "", Origin::Menu),
+            },
+        }
+        shell::invalidate(hwnd);
+    }
+
+    // ------------------------------------------------------------ commands
+
+    pub fn fm_command(&mut self, hwnd: HWND, id: u32) -> bool {
+        use cmd::*;
+        let Some(fw) = self.fm(hwnd) else { return false };
+        let loc = fw.tab().loc.clone();
+        let keys = fw.tab().selected_keys();
+        match id {
+            dcmd::OPEN => {
+                let sel: Vec<usize> = fw.tab().sel.iter().collect();
+                self.fm_open_items(hwnd, sel, false);
+            }
+            OPEN_NEW_TAB => {
+                let sel: Vec<usize> = fw.tab().sel.iter().filter(|&i| fw.tab().entry(i).is_some_and(|e| e.folder)).collect();
+                self.fm_open_items(hwnd, sel, true);
+            }
+            OPEN_NEW_WINDOW => {
+                let folders: Vec<String> = fw.tab().selected_entries().iter().filter(|e| e.folder).map(|e| e.key.clone()).collect();
+                for k in folders {
+                    self.open_folder_window(&k);
+                }
+            }
+            dcmd::CUT | dcmd::COPY => {
+                let cut = id == dcmd::CUT;
+                if keys.is_empty() || fw.tab().is_shell() && !keys.iter().all(|k| !k.starts_with("::")) {
+                    return true;
+                }
+                match fileops::set_clipboard(&keys, cut) {
+                    Ok(()) => {
+                        fw.cut = if cut { keys.iter().map(|k| k.to_lowercase()).collect() } else { HashSet::new() };
+                        let n = keys.len();
+                        fw.set_status(format!(
+                            "{} {n} item{} to the clipboard",
+                            if cut { "Cut" } else { "Copied" },
+                            if n == 1 { "" } else { "s" }
+                        ));
+                    }
+                    Err(e) => fw.set_status(format!("Clipboard: {}", e.message())),
+                }
+                shell::invalidate(hwnd);
+            }
+            dcmd::PASTE => {
+                if !nav::is_shell(&loc) {
+                    self.fm_fileop(hwnd, FileOp::Paste { dest: loc });
+                }
+            }
+            dcmd::DELETE => {
+                if !keys.is_empty() {
+                    let permanent = key_down(VK_SHIFT);
+                    self.fm_fileop(hwnd, FileOp::Delete { keys, permanent });
+                }
+            }
+            dcmd::RENAME => {
+                if let Some(i) = fw.tab().sel.focus.filter(|&f| fw.tab().sel.contains(f)).or_else(|| fw.tab().sel.first()) {
+                    self.fm_start_rename(hwnd, i);
+                }
+            }
+            dcmd::PROPERTIES => self.show_properties(if keys.is_empty() { vec![loc] } else { keys }),
+            dcmd::NEW_FOLDER => {
+                if nav::is_shell(&loc) {
+                    return true;
+                }
+                let taken: Vec<&str> = fw.tab().all.iter().map(|e| e.file_name.as_str()).collect();
+                let name = unique_name("New folder", "", &taken);
+                fw.rename_new = Some(format!("{}\\{name}", loc.trim_end_matches('\\')));
+                self.fm_fileop(hwnd, FileOp::NewFolder { dest: loc, name });
+            }
+            SORT_ASC | SORT_DESC => {
+                fw.sort.descending = id == SORT_DESC;
+                fw.rebuild();
+                self.fm_save_view(hwnd);
+            }
+            n if (SORT_BASE..SORT_BASE + Column::ALL.len() as u32).contains(&n) => {
+                fw.sort = Sort { column: Column::ALL[(n - SORT_BASE) as usize], descending: fw.sort.descending };
+                fw.rebuild();
+                self.fm_save_view(hwnd);
+            }
+            n if (VIEW_BASE..VIEW_BASE + ViewMode::ALL.len() as u32).contains(&n) => {
+                self.fm_set_mode(hwnd, ViewMode::ALL[(n - VIEW_BASE) as usize]);
+            }
+            n if (COLUMN_BASE..COLUMN_BASE + Column::ALL.len() as u32).contains(&n) => {
+                fw.columns.toggle(Column::ALL[(n - COLUMN_BASE) as usize]);
+                fw.relayout();
+                self.fm_save_view(hwnd);
+            }
+            PREVIEW => {
+                fw.preview_on = !fw.preview_on;
+                fw.preview = None;
+                fw.relayout();
+                self.fm_selection_changed(hwnd);
+                self.fm_save_view(hwnd);
+            }
+            SHOW_HIDDEN => {
+                fw.prefs.show_hidden = !fw.prefs.show_hidden;
+                fw.rebuild();
+            }
+            SHOW_EXTENSIONS => {
+                fw.prefs.hide_extensions = !fw.prefs.hide_extensions;
+                self.fm_refresh(hwnd);
+            }
+            COPY_PATH => {
+                let text = if keys.is_empty() { loc } else { keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join("\r\n") };
+                wex_win::clipboard::set_text(hwnd, &text);
+                fw.set_status("Copied the path");
+            }
+            NEW_TAB => {
+                let home = super::paths::user_profile().display().to_string();
+                self.fm_new_tab(hwnd, &home, true);
+            }
+            CLOSE_TAB => {
+                let a = fw.tabs.active;
+                self.fm_close_tab(hwnd, a);
+            }
+            SELECT_ALL => fw.tab_mut().sel.select_all(),
+            SELECT_NONE => fw.tab_mut().sel.clear(),
+            INVERT => fw.tab_mut().sel.invert(),
+            TERMINAL_HERE => {
+                if !nav::is_shell(&loc) {
+                    let mut req = launch::request(&launch::terminal(), "", Origin::Menu);
+                    if req.file.eq_ignore_ascii_case("wt.exe") {
+                        req.params = format!("-d \"{loc}\"");
+                    }
+                    req.dir = Some(loc);
+                    launch::spawn(req, self.controller);
+                }
+            }
+            REFRESH | super::popup::ids::REFRESH => {
+                if let Some(fw) = self.fm(hwnd) {
+                    fw.prefs = folder::explorer_prefs();
+                    fw.icons.clear();
+                    fw.last_wanted.clear();
+                }
+                self.fm_refresh(hwnd);
+            }
+            _ => return false,
+        }
+        self.fm_selection_changed(hwnd);
+        shell::invalidate(hwnd);
+        true
+    }
+
+    fn fm_set_mode(&mut self, hwnd: HWND, mode: ViewMode) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        if fw.mode == mode {
+            return;
+        }
+        let focus = fw.tab().sel.focus;
+        fw.mode = mode;
+        fw.last_wanted.clear();
+        fw.relayout();
+        if let Some(f) = focus {
+            fw.tab_mut().layout.ensure_visible(f);
+        }
+        self.fm_save_view(hwnd);
+        shell::invalidate(hwnd);
+    }
+
+    /// New windows open the way the last one was left.
+    fn fm_save_view(&mut self, hwnd: HWND) {
+        let Some(fw) = self.folders.iter().find(|f| f.hwnd == hwnd) else { return };
+        self.cfg.files.view = fw.mode.as_str().into();
+        self.cfg.files.sort = fw.sort.column.as_str().into();
+        self.cfg.files.sort_descending = fw.sort.descending;
+        self.cfg.files.columns = fw.columns.to_text();
+        self.cfg.files.preview = fw.preview_on;
+    }
+
+    fn fm_fileop(&mut self, hwnd: HWND, op: FileOp) {
+        log::info(&format!("folder {}: {op:?}", op.name()));
+        let ui = if self.selftest.is_some() { Ui::Quiet } else { Ui::OwnProgress };
+        if let Some(fw) = self.fm(hwnd) {
+            fw.progress = Some((op.progress_label().to_owned(), 0.0));
+        }
+        fileops::spawn(op, hwnd, hwnd, ui);
+        shell::invalidate(hwnd);
+    }
+
+    fn fm_fileop_done(&mut self, hwnd: HWND, done: FileOpDone) {
+        log::info(&format!(
+            "folder {} {} in {:.1} ms{}",
+            done.op.name(),
+            if done.ok { "done" } else { "failed" },
+            done.ms,
+            done.error.as_deref().map(|e| format!(": {e}")).unwrap_or_default()
+        ));
+        let Some(fw) = self.fm(hwnd) else { return };
+        fw.progress = None;
+        fw.stats.fileops += 1;
+        fw.stats.last_fileop = Some((done.op.name().to_owned(), done.ok, done.ms));
+        if let Some(e) = &done.error {
+            fw.set_status(e.clone());
+            fw.rename_new = None;
+        }
+        if !done.created.is_empty() {
+            fw.tab_mut().restore = Some(Remembered::keys(&done.created));
+        }
+        if matches!(done.op, FileOp::Paste { .. }) {
+            fw.cut.clear();
+        }
+        self.fm_refresh(hwnd);
+        shell::invalidate(hwnd);
+    }
+
+    // ------------------------------------------------------------ rename
+
+    fn fm_start_rename(&mut self, hwnd: HWND, i: usize) {
+        let theme = self.cfg.theme.clone();
+        let Some(fw) = self.fm(hwnd) else { return };
+        let Some(e) = fw.tab().entry(i).cloned() else { return };
+        if e.key.starts_with("::") {
+            return;
+        }
+        fw.tab_mut().sel.only(i);
+        fw.tab_mut().layout.ensure_visible(i);
+        let mut text = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
+        text.edit.set_text(&e.name);
+        let stem = if e.name == e.file_name { wex_core::files::entry::stem_len(&e.name, e.folder) } else { e.name.len() };
+        text.edit.move_to(0, false);
+        text.edit.move_to(stem, true);
+        let rect = fm_rename_rect(fw, i);
+        fw.rename = Some(Rename { key: e.key.clone(), original: e.name.clone(), text, rect });
+        fw.focus = Focus::Rename;
+        fw.caret_on = true;
+        unsafe { SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None) };
+        shell::invalidate(hwnd);
+    }
+
+    fn fm_commit_rename(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        fw.focus = Focus::Items;
+        let Some(rn) = fw.rename.take() else { return };
+        let typed = rn.text.edit.text().to_owned();
+        shell::invalidate(hwnd);
+        if typed.trim() == rn.original || typed.trim().is_empty() {
+            return;
+        }
+        match check_name(&typed) {
+            Ok(name) => {
+                let name = keep_hidden_extension(&rn.key, &rn.original, name);
+                self.fm_fileop(hwnd, FileOp::Rename { key: rn.key, name });
+            }
+            Err(e) => fw.set_status(e.to_string()),
+        }
+    }
+
+    // ------------------------------------------------------------ menus
+
+    fn fm_context_menu(&mut self, hwnd: HWND, at: (i32, i32), on_item: bool) {
+        use cmd::*;
+        let can_paste = fileops::can_paste();
+        let Some(fw) = self.fm(hwnd) else { return };
+        let loc = fw.tab().loc.clone();
+        let shell_loc = nav::is_shell(&loc);
+        if on_item {
+            let sel = fw.tab().selected_entries();
+            let keys: Vec<String> = sel.iter().map(|e| e.key.clone()).collect();
+            let any_folder = sel.iter().any(|e| e.folder);
+            let one = sel.len() == 1;
+            let virt = keys.iter().any(|k| k.starts_with("::"));
+            let mut items = vec![MenuItem::action(dcmd::OPEN, "&Open").hint("Enter")];
+            if any_folder {
+                items.push(MenuItem::action(OPEN_NEW_TAB, "Open in new &tab"));
+                items.push(MenuItem::action(OPEN_NEW_WINDOW, "Open in new &window"));
+            }
+            items.push(MenuItem::Separator);
+            if !virt {
+                items.push(MenuItem::action(dcmd::CUT, "Cu&t").hint("Ctrl+X"));
+                items.push(MenuItem::action(dcmd::COPY, "&Copy").hint("Ctrl+C"));
+                items.push(MenuItem::action(COPY_PATH, "Copy as &path").hint("Ctrl+Shift+C"));
+                items.push(MenuItem::action(dcmd::DELETE, "&Delete").hint("Delete"));
+                if one {
+                    items.push(MenuItem::action(dcmd::RENAME, "Rena&me").hint("F2"));
+                }
+            }
+            items.push(MenuItem::Separator);
+            items.push(MenuItem::action(dcmd::PROPERTIES, "P&roperties").hint("Alt+Enter"));
+            let builtin = wex_core::menu::tidy(items);
+            let raw = hwnd.0 as isize;
+            self.open_context_menu(Purpose::FolderItems(raw, keys.clone()), builtin, Some(Target::Items(keys)), at);
+        } else {
+            let views: Vec<MenuItem> = ViewMode::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, m)| MenuItem::action(VIEW_BASE + i as u32, m.title()).checked(fw.mode == *m))
+                .collect();
+            let mut sort: Vec<MenuItem> = Column::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, c)| MenuItem::action(SORT_BASE + i as u32, c.title()).checked(fw.sort.column == *c))
+                .collect();
+            sort.push(MenuItem::Separator);
+            sort.push(MenuItem::action(SORT_ASC, "&Ascending").checked(!fw.sort.descending));
+            sort.push(MenuItem::action(SORT_DESC, "&Descending").checked(fw.sort.descending));
+            let mut builtin = vec![
+                MenuItem::submenu("&View", views),
+                MenuItem::submenu("&Sort by", sort),
+                MenuItem::action(REFRESH, "R&efresh").hint("F5"),
+                MenuItem::Separator,
+            ];
+            if !shell_loc {
+                builtin.push(MenuItem::action(dcmd::PASTE, "&Paste").hint("Ctrl+V").enabled(can_paste));
+                builtin.push(MenuItem::Separator);
+                builtin.push(MenuItem::action(TERMINAL_HERE, "Open in &Terminal"));
+            }
+            builtin.push(MenuItem::action(SELECT_ALL, "Select &all").hint("Ctrl+A"));
+            builtin.push(MenuItem::Separator);
+            builtin.push(MenuItem::action(dcmd::PROPERTIES, "P&roperties"));
+            let target = (!shell_loc).then(|| Target::Background(loc.clone()));
+            let raw = hwnd.0 as isize;
+            self.open_context_menu(Purpose::FolderBackground(raw, loc), builtin, target, at);
+        }
+    }
+
+    fn fm_button_menu(&mut self, hwnd: HWND, b: CmdButton) {
+        use cmd::*;
+        let Some(fw) = self.fm(hwnd) else { return };
+        let r = fw.frame.cmds.iter().find(|(c, _)| *c == b).map(|(_, r)| *r).unwrap_or_default();
+        let s = fw.scale();
+        let mut pt = POINT { x: (r.x * s) as i32, y: (r.bottom() * s) as i32 };
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt);
+        }
+        let items = match b {
+            CmdButton::View => {
+                let mut v: Vec<MenuItem> = ViewMode::ALL
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| MenuItem::action(VIEW_BASE + i as u32, m.title()).checked(fw.mode == *m))
+                    .collect();
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::action(PREVIEW, "&Preview pane").checked(fw.preview_on).hint("Alt+P"));
+                v.push(MenuItem::action(SHOW_HIDDEN, "&Hidden items").checked(fw.prefs.show_hidden));
+                v.push(MenuItem::action(SHOW_EXTENSIONS, "File name &extensions").checked(!fw.prefs.hide_extensions));
+                let cols: Vec<MenuItem> = Column::ALL
+                    .iter()
+                    .enumerate()
+                    .skip(1)
+                    .map(|(i, c)| MenuItem::action(COLUMN_BASE + i as u32, c.title()).checked(fw.columns.has(*c)))
+                    .collect();
+                v.push(MenuItem::submenu("&Columns", cols));
+                v
+            }
+            _ => {
+                let mut v: Vec<MenuItem> = Column::ALL
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| MenuItem::action(SORT_BASE + i as u32, c.title()).checked(fw.sort.column == *c))
+                    .collect();
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::action(SORT_ASC, "&Ascending").checked(!fw.sort.descending));
+                v.push(MenuItem::action(SORT_DESC, "&Descending").checked(fw.sort.descending));
+                v
+            }
+        };
+        let raw = hwnd.0 as isize;
+        let loc = fw.tab().loc.clone();
+        self.show_menu(Purpose::FolderBackground(raw, loc), items, (pt.x, pt.y), super::popup::AnchorKind::AtPoint);
+    }
+
+    // ------------------------------------------------------------ hit testing
+
+    fn fm_hit(&self, fw: &FolderWindow, p: Point) -> Hit {
+        let f = &fw.frame;
+        if f.tabs.contains(p) {
+            let n = fw.tabs.len();
+            let tw = wex_core::files::tabs::tab_width(n, f.w - 60.0, TAB_MIN, TAB_MAX);
+            if let Some(i) = wex_core::files::tabs::tab_at(p.x - 8.0, n, tw, 0.0) {
+                let close = Rect::new(8.0 + (i as f32 + 1.0) * tw - 30.0, 8.0, 24.0, 24.0);
+                return if close.contains(p) { Hit::TabClose(i) } else { Hit::Tab(i) };
+            }
+            let plus = Rect::new(8.0 + n as f32 * tw + 4.0, 6.0, 32.0, 28.0);
+            return if plus.contains(p) { Hit::NewTab } else { Hit::None };
+        }
+        for (r, h) in [(f.back, Hit::Back), (f.forward, Hit::Forward), (f.up, Hit::Up), (f.refresh, Hit::Refresh), (f.search, Hit::Search)]
+        {
+            if r.contains(p) {
+                return h;
+            }
+        }
+        if f.address.contains(p) {
+            if fw.address.is_none() {
+                if let Some(i) = super::fm_paint::crumb_at(self, fw, p) {
+                    return Hit::Crumb(i);
+                }
+            }
+            return Hit::Address;
+        }
+        for (c, r) in &f.cmds {
+            if r.contains(p) {
+                return Hit::Cmd(*c);
+            }
+        }
+        if f.nav.contains(p) {
+            let mut y = f.nav.y + 8.0 - fw.nav_scroll;
+            for (i, n) in fw.nav.iter().enumerate() {
+                if n.gap {
+                    y += 12.0;
+                }
+                if p.y >= y && p.y < y + NAV_ROW {
+                    return Hit::Nav(i);
+                }
+                y += NAV_ROW;
+            }
+            return Hit::None;
+        }
+        if f.header.contains(p) {
+            let x = p.x - f.header.x + fw.tab().layout.scroll_x - wex_core::files::view::PAD;
+            return fw.columns.hit(x).map(Hit::Header).unwrap_or(Hit::None);
+        }
+        if f.scrollbar.contains(p) {
+            return Hit::Scrollbar;
+        }
+        if f.items.contains(p) {
+            let local = Point::new(p.x - f.items.x, p.y - f.items.y);
+            let t = fw.tab();
+            return match t.layout.hit(local) {
+                // In details view only the name column takes clicks, like Explorer.
+                Some(i) if fw.mode != ViewMode::Details || local.x + t.layout.scroll_x < fw.columns.x(1) + wex_core::files::view::PAD => {
+                    Hit::Item(i)
+                }
+                _ => Hit::Items,
+            };
+        }
+        if f.preview.contains(p) {
+            return Hit::Preview;
+        }
+        if f.status.contains(p) {
+            return Hit::Status;
+        }
+        Hit::None
+    }
+
+    /// What a drag over a folder window is on.
+    pub(super) fn fm_drop_spot(&self, hwnd: HWND, at: (i32, i32), own: bool) -> Option<Spot> {
+        let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
+        let mut pt = POINT { x: at.0, y: at.1 };
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
+        }
+        let s = fw.scale();
+        let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
+        let t = fw.tab();
+        match self.fm_hit(fw, p) {
+            Hit::Item(i) => {
+                let e = t.entry(i)?;
+                if own && t.sel.contains(i) {
+                    return Some(Spot::Nothing);
+                }
+                if e.folder || e.key.starts_with("::") || matches!(e.ext().as_str(), "exe" | "lnk" | "bat" | "cmd") {
+                    return Some(Spot::Item(e.key.clone()));
+                }
+                folder_spot(&t.loc, own)
+            }
+            Hit::Items | Hit::Scrollbar | Hit::Header(_) => folder_spot(&t.loc, own),
+            Hit::Nav(i) => Some(Spot::Item(fw.nav.get(i)?.loc.clone())),
+            Hit::Tab(i) => Some(Spot::Folder(fw.tabs.list.get(i)?.loc.clone())),
+            _ => Some(Spot::Nothing),
+        }
+    }
+
+    // ------------------------------------------------------------ messages
+
+    pub fn folder_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if !self.is_folder_window(hwnd) {
+            return None;
+        }
+        let scale = self.fm(hwnd).map(|f| f.scale()).unwrap_or(1.0);
+        let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
+        match msg {
+            WM_PAINT => self.fm_paint(hwnd),
+            WM_SIZE => {
+                let (w, h) = (loword(WPARAM(lp.0 as usize)), (lp.0 as u32 >> 16) & 0xFFFF);
+                if w > 0 && h > 0 {
+                    let fw = self.fm(hwnd)?;
+                    let dpi = window::dpi_of_window(hwnd);
+                    let _ = fw.surface.resize(w, h, dpi);
+                    fw.relayout();
+                    self.fm_paint(hwnd);
+                }
+                // Minimized or restored: the taskbar button shows it.
+                self.refresh_window(hwnd);
+            }
+            WM_DPICHANGED => {
+                let r = unsafe { &*(lp.0 as *const windows::Win32::Foundation::RECT) };
+                unsafe {
+                    let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                let (w, h) = window::client_size(hwnd);
+                let fw = self.fm(hwnd)?;
+                let _ = fw.surface.resize(w, h, window::dpi_of_window(hwnd));
+                fw.icons.clear();
+                fw.last_wanted.clear();
+                fw.relayout();
+                shell::invalidate(hwnd);
+            }
+            WM_GETMINMAXINFO => {
+                let mmi = unsafe { &mut *(lp.0 as *mut MINMAXINFO) };
+                mmi.ptMinTrackSize = POINT { x: (520.0 * scale) as i32, y: (360.0 * scale) as i32 };
+            }
+            WM_ACTIVATE => {
+                let active = loword(wp) != WA_INACTIVE;
+                if let Some(fw) = self.fm(hwnd) {
+                    fw.focused = active;
+                }
+                if active {
+                    self.on_foreground(hwnd);
+                }
+                shell::invalidate(hwnd);
+                return None;
+            }
+            WM_SETFOCUS | WM_KILLFOCUS => {
+                let on = msg == WM_SETFOCUS;
+                let fw = self.fm(hwnd)?;
+                fw.focused = on;
+                fw.caret_on = true;
+                unsafe {
+                    if on && fw.focus != Focus::Items {
+                        SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None);
+                    } else if !on {
+                        let _ = KillTimer(Some(hwnd), TIMER_CARET);
+                    }
+                }
+                shell::invalidate(hwnd);
+            }
+            WM_TIMER if wp.0 == TIMER_CARET => {
+                let fw = self.fm(hwnd)?;
+                fw.caret_on = !fw.caret_on;
+                shell::invalidate(hwnd);
+            }
+            WM_TIMER if wp.0 == TIMER_FM_RELIST => {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), TIMER_FM_RELIST);
+                }
+                self.fm_refresh(hwnd);
+            }
+            m if m == WM_WEX_FOLDER => {
+                let msg = unsafe { Box::from_raw(lp.0 as *mut FolderMsg) };
+                self.fm_listed(hwnd, *msg);
+            }
+            m if m == WM_WEX_FMCHANGED => unsafe {
+                SetTimer(Some(hwnd), TIMER_FM_RELIST, 250, None);
+            },
+            m if m == WM_WEX_PREVIEW => {
+                let msg = unsafe { Box::from_raw(lp.0 as *mut PreviewMsg) };
+                self.fm_previewed(hwnd, *msg);
+            }
+            m if m == WM_WEX_FILEOP => {
+                let done = unsafe { Box::from_raw(lp.0 as *mut FileOpDone) };
+                self.fm_fileop_done(hwnd, *done);
+            }
+            m if m == WM_WEX_FILEOP_PROGRESS => {
+                let fw = self.fm(hwnd)?;
+                if let Some(p) = &mut fw.progress {
+                    p.1 = wp.0 as f32 / 1000.0;
+                }
+                shell::invalidate(hwnd);
+            }
+            WM_MOUSEMOVE => self.fm_mouse_move(hwnd, pt),
+            WM_MOUSELEAVE => {
+                let fw = self.fm(hwnd)?;
+                fw.hover = Hit::None;
+                shell::invalidate(hwnd);
+            }
+            WM_SETCURSOR => {
+                if loword(WPARAM(lp.0 as usize)) != HTCLIENT {
+                    return None;
+                }
+                let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
+                let ibeam = matches!(fw.hover, Hit::Search) || (matches!(fw.hover, Hit::Address) && fw.address.is_some());
+                let resize = matches!(fw.hover, Hit::Header(HeaderHit::Divider(_))) || matches!(fw.press, Some(Press::Column { .. }));
+                let cursor = if resize {
+                    IDC_SIZEWE
+                } else if ibeam {
+                    IDC_IBEAM
+                } else {
+                    IDC_ARROW
+                };
+                unsafe {
+                    if let Ok(c) = LoadCursorW(None, cursor) {
+                        SetCursor(Some(c));
+                    }
+                }
+                return Some(LRESULT(1));
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.fm_left_down(hwnd, pt, msg == WM_LBUTTONDBLCLK),
+            WM_LBUTTONUP => self.fm_left_up(hwnd, pt),
+            WM_MBUTTONUP => {
+                let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
+                match self.fm_hit(fw, pt) {
+                    Hit::Item(i) => self.fm_open_items(hwnd, vec![i], true),
+                    Hit::Tab(i) => self.fm_close_tab(hwnd, i),
+                    Hit::Nav(i) => {
+                        let loc = fw.nav[i].loc.clone();
+                        self.fm_new_tab(hwnd, &loc, false);
+                    }
+                    _ => {}
+                }
+            }
+            WM_RBUTTONUP => {
+                let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
+                let hit = self.fm_hit(fw, pt);
+                let mut sp = POINT { x: x_of(lp), y: y_of(lp) };
+                unsafe {
+                    let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut sp);
+                }
+                let fw = self.fm(hwnd)?;
+                match hit {
+                    Hit::Item(i) => {
+                        if !fw.tab().sel.contains(i) {
+                            fw.tab_mut().sel.only(i);
+                        }
+                        fw.focus = Focus::Items;
+                        shell::invalidate(hwnd);
+                        self.fm_context_menu(hwnd, (sp.x, sp.y), true);
+                    }
+                    Hit::Items | Hit::Scrollbar => {
+                        fw.tab_mut().sel.clear();
+                        shell::invalidate(hwnd);
+                        self.fm_context_menu(hwnd, (sp.x, sp.y), false);
+                    }
+                    Hit::Header(_) => self.fm_button_menu(hwnd, CmdButton::View),
+                    _ => return None,
+                }
+            }
+            WM_CONTEXTMENU if lp.0 == -1 => {
+                // The menu key or Shift+F10.
+                let fw = self.fm(hwnd)?;
+                let t = fw.tab();
+                let on = t.sel.focus.filter(|&f| t.sel.contains(f)).or_else(|| t.sel.first());
+                let r = match on {
+                    Some(i) => t.layout.rect(i),
+                    None => Rect::new(20.0, 20.0, 0.0, 0.0),
+                };
+                let s = fw.scale();
+                let mut sp =
+                    POINT { x: ((fw.frame.items.x + r.x + 24.0) * s) as i32, y: ((fw.frame.items.y + r.y + r.h / 2.0) * s) as i32 };
+                unsafe {
+                    let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut sp);
+                }
+                self.fm_context_menu(hwnd, (sp.x, sp.y), on.is_some());
+            }
+            WM_MOUSEWHEEL => {
+                let delta = (wp.0 >> 16) as u16 as i16 as f32 / 120.0;
+                let fw = self.fm(hwnd)?;
+                if key_down(VK_CONTROL) {
+                    let m = fw.mode.zoom(delta > 0.0);
+                    self.fm_set_mode(hwnd, m);
+                } else {
+                    let mut screen = POINT { x: x_of(lp), y: y_of(lp) };
+                    unsafe {
+                        let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut screen);
+                    }
+                    let p = Point::new(screen.x as f32 / scale, screen.y as f32 / scale);
+                    if fw.frame.nav.contains(p) {
+                        let max = (fw.nav.len() as f32 * NAV_ROW + 40.0 - fw.frame.nav.h).max(0.0);
+                        fw.nav_scroll = (fw.nav_scroll - delta * 3.0 * NAV_ROW).clamp(0.0, max);
+                    } else {
+                        let step = if fw.mode == ViewMode::Details { 3.0 * wex_core::files::view::ROW_H } else { fw.tab().layout.cell_h };
+                        fw.tab_mut().layout.scroll_by(-delta * step);
+                    }
+                }
+                shell::invalidate(hwnd);
+            }
+            WM_MOUSEHWHEEL => {
+                let delta = (wp.0 >> 16) as u16 as i16 as f32 / 120.0;
+                let fw = self.fm(hwnd)?;
+                let l = &mut fw.tab_mut().layout;
+                l.scroll_x += delta * 40.0;
+                l.clamp_scroll();
+                shell::invalidate(hwnd);
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
+                if !self.fm_key(hwnd, VIRTUAL_KEY(wp.0 as u16), msg == WM_SYSKEYDOWN) {
+                    return None;
+                }
+            }
+            WM_CHAR => self.fm_char(hwnd, wp.0 as u16),
+            WM_XBUTTONUP => {
+                if (wp.0 >> 16) & 0xFFFF == 1 {
+                    self.fm_back(hwnd);
+                } else {
+                    self.fm_forward(hwnd);
+                }
+                return Some(LRESULT(1));
+            }
+            WM_APPCOMMAND => {
+                let c = ((lp.0 as u32 >> 16) & 0x0FFF) as u16;
+                match c {
+                    1 => self.fm_back(hwnd),    // APPCOMMAND_BROWSER_BACKWARD
+                    2 => self.fm_forward(hwnd), // APPCOMMAND_BROWSER_FORWARD
+                    3 => self.fm_refresh(hwnd), // APPCOMMAND_BROWSER_REFRESH
+                    _ => return None,
+                }
+                return Some(LRESULT(1));
+            }
+            WM_CLOSE => unsafe {
+                let _ = DestroyWindow(hwnd);
+            },
+            WM_DESTROY => self.fm_closed(hwnd),
+            _ => return None,
+        }
+        Some(LRESULT(0))
+    }
+
+    fn fm_track_leave(hwnd: HWND) {
+        let mut tme =
+            TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+        unsafe {
+            let _ = TrackMouseEvent(&mut tme);
+        }
+    }
+
+    fn fm_mouse_move(&mut self, hwnd: HWND, pt: Point) {
+        let gfx = self.gfx.clone();
+        let Some(i) = self.fm_index(hwnd) else { return };
+        let hit = self.fm_hit(&self.folders[i], pt);
+        let fw = &mut self.folders[i];
+        if fw.hover != hit {
+            fw.hover = hit;
+            Self::fm_track_leave(hwnd);
+            shell::invalidate(hwnd);
+        }
+        // Text boxes drag-select.
+        match fw.focus {
+            Focus::Search => {
+                if fw.search.mouse_move(&gfx, pt) != TextInput::None {
+                    shell::invalidate(hwnd);
+                }
+            }
+            Focus::Address => {
+                if let Some(a) = &mut fw.address {
+                    if a.mouse_move(&gfx, pt) != TextInput::None {
+                        shell::invalidate(hwnd);
+                    }
+                }
+            }
+            Focus::Rename => {
+                if let Some(r) = &mut fw.rename {
+                    if r.text.mouse_move(&gfx, pt) != TextInput::None {
+                        shell::invalidate(hwnd);
+                    }
+                }
+            }
+            Focus::Items => {}
+        }
+        let items = fw.frame.items;
+        match fw.press.clone() {
+            Some(Press::Item { pt: start, .. }) => {
+                if (pt.x - start.x).abs() > 4.0 || (pt.y - start.y).abs() > 4.0 {
+                    fw.press = None;
+                    let keys = fw.tab().selected_keys();
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
+                    dragdrop::begin_drag(hwnd, keys, start, move |sh| {
+                        if let Some(fw) = sh.fm(hwnd) {
+                            fw.drop_hover = None;
+                        }
+                        shell::invalidate(hwnd);
+                    });
+                }
+            }
+            Some(Press::Band { start, base }) => {
+                let t = fw.tab_mut();
+                // Scroll when the band reaches past the top or bottom.
+                if pt.y > items.bottom() {
+                    t.layout.scroll_by((pt.y - items.bottom()).min(40.0));
+                } else if pt.y < items.y {
+                    t.layout.scroll_by(-(items.y - pt.y).min(40.0));
+                }
+                let cur = Point::new(pt.x - items.x + t.layout.scroll_x, pt.y - items.y + t.layout.scroll_y);
+                let band = wex_core::desktop::band(start, cur);
+                let hits = t.layout.in_band(band);
+                t.sel.band(&hits, base.as_ref());
+                fw.band = Some(band);
+                shell::invalidate(hwnd);
+            }
+            Some(Press::Scroll { grab }) => {
+                let l = &mut fw.tab_mut().layout;
+                let track = items.h;
+                let thumb = (track * l.view_h / l.content_h().max(1.0)).clamp(24.0, track);
+                let frac = ((pt.y - items.y - grab) / (track - thumb).max(1.0)).clamp(0.0, 1.0);
+                l.scroll_y = frac * l.max_scroll_y();
+                shell::invalidate(hwnd);
+            }
+            Some(Press::Column { i, start_x, start_w }) => {
+                fw.columns.resize(i, start_w + pt.x - start_x);
+                fw.relayout();
+                shell::invalidate(hwnd);
+            }
+            _ => {}
+        }
+    }
+
+    fn fm_left_down(&mut self, hwnd: HWND, pt: Point, double: bool) {
+        let gfx = self.gfx.clone();
+        let Some(idx) = self.fm_index(hwnd) else { return };
+        let hit = self.fm_hit(&self.folders[idx], pt);
+        let (ctrl, shift) = (key_down(VK_CONTROL), key_down(VK_SHIFT));
+        let fw = &mut self.folders[idx];
+        unsafe {
+            let _ = SetFocus(Some(hwnd));
+        }
+        // A click anywhere else ends a rename (keeping it) or address editing.
+        if fw.focus == Focus::Rename && !fw.rename.as_ref().is_some_and(|r| r.rect.contains(pt)) {
+            self.fm_commit_rename(hwnd);
+        }
+        let fw = &mut self.folders[idx];
+        if fw.focus == Focus::Address && hit != Hit::Address {
+            fw.address = None;
+            fw.focus = Focus::Items;
+        }
+        let set_focus = |fw: &mut FolderWindow, f: Focus| {
+            fw.focus = f;
+            fw.caret_on = true;
+            unsafe {
+                if f == Focus::Items {
+                    let _ = KillTimer(Some(hwnd), TIMER_CARET);
+                } else {
+                    SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None);
+                }
+            }
+        };
+        match hit {
+            Hit::Item(i) => {
+                set_focus(fw, Focus::Items);
+                if double {
+                    fw.press = None;
+                    self.fm_open_items(hwnd, vec![i], ctrl);
+                    return;
+                }
+                let t = fw.tab_mut();
+                let keep = t.sel.press_keeps(i, ctrl, shift);
+                if !keep {
+                    t.sel.click(i, ctrl, shift);
+                }
+                fw.press = Some(Press::Item { pt, item: i, select_on_release: keep, ctrl, shift });
+                unsafe { SetCapture(hwnd) };
+                self.fm_selection_changed(hwnd);
+            }
+            Hit::Items => {
+                set_focus(fw, Focus::Items);
+                let items = fw.frame.items;
+                let t = fw.tab_mut();
+                let base = ctrl.then(|| t.sel.clone());
+                if !ctrl {
+                    t.sel.clear();
+                }
+                let start = Point::new(pt.x - items.x + t.layout.scroll_x, pt.y - items.y + t.layout.scroll_y);
+                fw.press = Some(Press::Band { start, base });
+                unsafe { SetCapture(hwnd) };
+                self.fm_selection_changed(hwnd);
+            }
+            Hit::Scrollbar => {
+                let items = fw.frame.items;
+                let l = &mut fw.tab_mut().layout;
+                let track = items.h;
+                let thumb = (track * l.view_h / l.content_h().max(1.0)).clamp(24.0, track);
+                let top = items.y + (track - thumb) * if l.max_scroll_y() > 0.0 { l.scroll_y / l.max_scroll_y() } else { 0.0 };
+                let grab = if pt.y >= top && pt.y < top + thumb {
+                    pt.y - top
+                } else {
+                    // A click on the track pages toward it.
+                    let page = l.view_h - wex_core::files::view::ROW_H;
+                    l.scroll_by(if pt.y < top { -page } else { page });
+                    thumb / 2.0
+                };
+                fw.press = Some(Press::Scroll { grab });
+                unsafe { SetCapture(hwnd) };
+            }
+            Hit::Header(HeaderHit::Divider(i)) => {
+                if double {
+                    return;
+                }
+                let w = fw.columns.list[i].width;
+                fw.press = Some(Press::Column { i, start_x: pt.x, start_w: w });
+                unsafe { SetCapture(hwnd) };
+            }
+            Hit::Header(HeaderHit::Column(i)) => fw.press = Some(Press::Sort(i)),
+            Hit::Search => {
+                set_focus(fw, Focus::Search);
+                fw.search.mouse_down(&gfx, pt, shift, double);
+                unsafe { SetCapture(hwnd) };
+            }
+            Hit::Address => {
+                if fw.address.is_none() {
+                    let loc = fw.tab().loc.clone();
+                    let theme = &self.cfg.theme;
+                    let mut tb = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
+                    let shown = if nav::is_shell(&loc) { fw.tab().title.clone() } else { loc };
+                    tb.edit.set_text_selected(&shown, true);
+                    let fw = &mut self.folders[idx];
+                    fw.address = Some(tb);
+                    set_focus(fw, Focus::Address);
+                } else if let Some(a) = &mut fw.address {
+                    a.mouse_down(&gfx, pt, shift, double);
+                    unsafe { SetCapture(hwnd) };
+                }
+            }
+            Hit::Tab(i) => {
+                if double {
+                    return;
+                }
+                fw.press = Some(Press::Tab { i, start_x: pt.x });
+                if fw.tabs.active != i {
+                    fw.tabs.active = i;
+                    self.fm_tab_switched(hwnd);
+                }
+            }
+            Hit::None if double && fw.frame.tabs.contains(pt) => {
+                let home = super::paths::user_profile().display().to_string();
+                self.fm_new_tab(hwnd, &home, true);
+            }
+            h @ (Hit::TabClose(_)
+            | Hit::NewTab
+            | Hit::Back
+            | Hit::Forward
+            | Hit::Up
+            | Hit::Refresh
+            | Hit::Crumb(_)
+            | Hit::Cmd(_)
+            | Hit::Nav(_)) => fw.press = Some(Press::Button(h)),
+            _ => {}
+        }
+        shell::invalidate(hwnd);
+    }
+
+    fn fm_left_up(&mut self, hwnd: HWND, pt: Point) {
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+        let Some(idx) = self.fm_index(hwnd) else { return };
+        let hit = self.fm_hit(&self.folders[idx], pt);
+        let fw = &mut self.folders[idx];
+        fw.search.mouse_up();
+        if let Some(a) = &mut fw.address {
+            a.mouse_up();
+        }
+        if let Some(r) = &mut fw.rename {
+            r.text.mouse_up();
+        }
+        fw.band = None;
+        let press = fw.press.take();
+        shell::invalidate(hwnd);
+        match press {
+            Some(Press::Item { item, select_on_release: true, ctrl, shift, .. }) => {
+                fw.tab_mut().sel.click(item, ctrl, shift);
+                self.fm_selection_changed(hwnd);
+            }
+            Some(Press::Sort(i)) if hit == Hit::Header(HeaderHit::Column(i)) => {
+                let c = fw.columns.list[i].column;
+                fw.sort = fw.sort.clicked(c);
+                fw.rebuild();
+                self.fm_save_view(hwnd);
+            }
+            Some(Press::Column { .. }) => self.fm_save_view(hwnd),
+            Some(Press::Tab { i, start_x }) => {
+                // Dropped somewhere else in the strip: move it there.
+                let n = fw.tabs.len();
+                let tw = wex_core::files::tabs::tab_width(n, fw.frame.w - 60.0, TAB_MIN, TAB_MAX);
+                if (pt.x - start_x).abs() > tw / 2.0 {
+                    let center = 8.0 + i as f32 * tw + tw / 2.0 + (pt.x - start_x);
+                    let to = wex_core::files::tabs::drop_slot(center - 8.0, n, tw, 0.0);
+                    fw.tabs.move_tab(i, to);
+                }
+            }
+            Some(Press::Button(h)) if h == hit => match h {
+                Hit::TabClose(i) => self.fm_close_tab(hwnd, i),
+                Hit::NewTab => {
+                    let home = super::paths::user_profile().display().to_string();
+                    self.fm_new_tab(hwnd, &home, true);
+                }
+                Hit::Back => self.fm_back(hwnd),
+                Hit::Forward => self.fm_forward(hwnd),
+                Hit::Up => self.fm_up(hwnd),
+                Hit::Refresh => {
+                    self.fm_command(hwnd, cmd::REFRESH);
+                }
+                Hit::Crumb(i) => {
+                    let target = {
+                        let fw = &mut self.folders[idx];
+                        let title = fw.tab().title.clone();
+                        let loc = fw.tab().loc.clone();
+                        breadcrumbs(&loc, &mut fw.drive_labels, &title).get(i).map(|c| c.target.clone())
+                    };
+                    if let Some(t) = target {
+                        if t != self.folders[idx].tab().loc {
+                            self.fm_go(hwnd, &t, None);
+                        }
+                    }
+                }
+                Hit::Nav(i) => {
+                    let loc = self.folders[idx].nav[i].loc.clone();
+                    self.fm_go(hwnd, &loc, None);
+                }
+                Hit::Cmd(c) => self.fm_cmd_button(hwnd, c),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn fm_cmd_button(&mut self, hwnd: HWND, c: CmdButton) {
+        let id = match c {
+            CmdButton::NewFolder => dcmd::NEW_FOLDER,
+            CmdButton::Cut => dcmd::CUT,
+            CmdButton::Copy => dcmd::COPY,
+            CmdButton::Paste => dcmd::PASTE,
+            CmdButton::Rename => dcmd::RENAME,
+            CmdButton::Delete => dcmd::DELETE,
+            CmdButton::Preview => cmd::PREVIEW,
+            CmdButton::Sort | CmdButton::View => return self.fm_button_menu(hwnd, c),
+        };
+        self.fm_command(hwnd, id);
+    }
+
+    /// A text box took a key or a character.
+    fn fm_text_input(&mut self, hwnd: HWND, input: TextInput) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        fw.caret_on = true;
+        shell::invalidate(hwnd);
+        match (fw.focus, input) {
+            (Focus::Search, TextInput::Changed) => {
+                let q = fw.search.edit.text().to_owned();
+                fw.tab_mut().filter = q;
+                fw.tab_mut().layout.scroll_y = 0.0;
+                fw.rebuild();
+            }
+            (Focus::Search, TextInput::Cancel) => {
+                fw.search.edit.set_text("");
+                fw.tab_mut().filter.clear();
+                fw.focus = Focus::Items;
+                fw.rebuild();
+            }
+            (Focus::Search, TextInput::Submit) | (Focus::Search, TextInput::HistoryNewer) => {
+                fw.focus = Focus::Items;
+                if fw.tab().sel.is_empty() && !fw.tab().shown.is_empty() {
+                    fw.tab_mut().sel.only(0);
+                }
+            }
+            (Focus::Address, TextInput::Submit) => {
+                let text = fw.address.as_ref().map(|a| a.edit.text().to_owned()).unwrap_or_default();
+                self.fm_address_submit(hwnd, &text);
+            }
+            (Focus::Address, TextInput::Cancel) => {
+                fw.address = None;
+                fw.focus = Focus::Items;
+            }
+            (Focus::Rename, TextInput::Submit) => self.fm_commit_rename(hwnd),
+            (Focus::Rename, TextInput::Cancel) => {
+                fw.rename = None;
+                fw.focus = Focus::Items;
+            }
+            _ => {}
+        }
+    }
+
+    /// Keys. Returns false to let Windows handle it (Alt+F4, Alt+Space...).
+    fn fm_key(&mut self, hwnd: HWND, vk: VIRTUAL_KEY, sys: bool) -> bool {
+        let (ctrl, shift, alt) = (key_down(VK_CONTROL), key_down(VK_SHIFT), sys || key_down(VK_MENU));
+        let Some(fw) = self.fm(hwnd) else { return false };
+        // Window-wide keys first.
+        match (vk, ctrl, shift, alt) {
+            (VK_LEFT, false, false, true) | (VK_BROWSER_BACK, ..) => {
+                self.fm_back(hwnd);
+                return true;
+            }
+            (VK_RIGHT, false, false, true) | (VK_BROWSER_FORWARD, ..) => {
+                self.fm_forward(hwnd);
+                return true;
+            }
+            (VK_UP, false, false, true) => {
+                self.fm_up(hwnd);
+                return true;
+            }
+            (VK_D, false, false, true) | (VK_L, true, false, false) | (VK_F4, false, false, false) => {
+                let loc = fw.tab().loc.clone();
+                let shown = if nav::is_shell(&loc) { fw.tab().title.clone() } else { loc };
+                let theme = &self.cfg.theme;
+                let mut tb = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
+                tb.edit.set_text_selected(&shown, true);
+                let fw = self.fm(hwnd).unwrap();
+                fw.address = Some(tb);
+                fw.focus = Focus::Address;
+                fw.caret_on = true;
+                unsafe { SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None) };
+                shell::invalidate(hwnd);
+                return true;
+            }
+            (VK_E, true, false, false) | (VK_F, true, false, false) | (VK_F3, false, false, false) => {
+                fw.focus = Focus::Search;
+                fw.search.edit.select_all();
+                fw.caret_on = true;
+                unsafe { SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None) };
+                shell::invalidate(hwnd);
+                return true;
+            }
+            (VK_T, true, false, false) => {
+                self.fm_command(hwnd, cmd::NEW_TAB);
+                return true;
+            }
+            (VK_W, true, false, false) | (VK_F4, true, false, false) => {
+                self.fm_command(hwnd, cmd::CLOSE_TAB);
+                return true;
+            }
+            (VK_TAB, true, s, false) => {
+                fw.tabs.cycle(!s);
+                self.fm_tab_switched(hwnd);
+                return true;
+            }
+            (VK_N, true, false, false) => {
+                let loc = fw.tab().loc.clone();
+                self.open_folder_window(&loc);
+                return true;
+            }
+            (VK_P, false, false, true) => {
+                self.fm_command(hwnd, cmd::PREVIEW);
+                return true;
+            }
+            (VK_F5, ..) | (VK_R, true, false, false) => {
+                self.fm_command(hwnd, cmd::REFRESH);
+                return true;
+            }
+            (k, true, false, false) if (0x31..=0x39).contains(&k.0) => {
+                fw.tabs.pick(k.0 as u32 - 0x30);
+                self.fm_tab_switched(hwnd);
+                return true;
+            }
+            _ => {}
+        }
+        if alt {
+            if vk == VK_RETURN {
+                self.fm_command(hwnd, dcmd::PROPERTIES);
+                return true;
+            }
+            return false;
+        }
+        // Text boxes take the rest while they have the focus.
+        let focus = fw.focus;
+        let input = match focus {
+            Focus::Search => Some(fw.search.key(hwnd, vk)),
+            Focus::Address => fw.address.as_mut().map(|a| a.key(hwnd, vk)),
+            Focus::Rename => fw.rename.as_mut().map(|r| r.text.key(hwnd, vk)),
+            Focus::Items => None,
+        };
+        if let Some(input) = input {
+            // Down from the search box goes to the items.
+            if focus == Focus::Search && vk == VK_DOWN {
+                self.fm_text_input(hwnd, TextInput::HistoryNewer);
+            } else {
+                self.fm_text_input(hwnd, input);
+            }
+            return true;
+        }
+        let nav_key = match vk {
+            VK_UP => Some(NavKey::Up),
+            VK_DOWN => Some(NavKey::Down),
+            VK_LEFT => Some(NavKey::Left),
+            VK_RIGHT => Some(NavKey::Right),
+            VK_PRIOR => Some(NavKey::PageUp),
+            VK_NEXT => Some(NavKey::PageDown),
+            VK_HOME => Some(NavKey::Home),
+            VK_END => Some(NavKey::End),
+            _ => None,
+        };
+        if let Some(k) = nav_key {
+            let t = fw.tab_mut();
+            if let Some(to) = t.layout.step(t.sel.focus, k) {
+                t.sel.key_move(to, ctrl, shift);
+                t.layout.ensure_visible(to);
+            }
+            self.fm_selection_changed(hwnd);
+            shell::invalidate(hwnd);
+            return true;
+        }
+        match (vk, ctrl, shift) {
+            (VK_RETURN, ..) => {
+                let sel: Vec<usize> = fw.tab().sel.iter().collect();
+                self.fm_open_items(hwnd, sel, ctrl);
+            }
+            (VK_BACK, ..) => self.fm_back(hwnd),
+            (VK_F2, ..) => {
+                self.fm_command(hwnd, dcmd::RENAME);
+            }
+            (VK_DELETE, ..) => {
+                self.fm_command(hwnd, dcmd::DELETE);
+            }
+            (VK_SPACE, true, _) => {
+                fw.tab_mut().sel.toggle_focus();
+                shell::invalidate(hwnd);
+            }
+            (VK_A, true, false) => {
+                self.fm_command(hwnd, cmd::SELECT_ALL);
+            }
+            (VK_C, true, false) => {
+                self.fm_command(hwnd, dcmd::COPY);
+            }
+            (VK_C, true, true) => {
+                self.fm_command(hwnd, cmd::COPY_PATH);
+            }
+            (VK_X, true, false) => {
+                self.fm_command(hwnd, dcmd::CUT);
+            }
+            (VK_V, true, false) => {
+                self.fm_command(hwnd, dcmd::PASTE);
+            }
+            (VK_N, true, true) => {
+                self.fm_command(hwnd, dcmd::NEW_FOLDER);
+            }
+            (VK_ESCAPE, ..) => {
+                if !fw.tab().filter.is_empty() {
+                    fw.search.edit.set_text("");
+                    fw.tab_mut().filter.clear();
+                    fw.rebuild();
+                } else {
+                    fw.tab_mut().sel.clear();
+                }
+                shell::invalidate(hwnd);
+            }
+            (VK_APPS, ..) => return false,
+            _ => return false,
+        }
+        true
+    }
+
+    fn fm_char(&mut self, hwnd: HWND, unit: u16) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let input = match fw.focus {
+            Focus::Search => Some(fw.search.char(unit)),
+            Focus::Address => fw.address.as_mut().map(|a| a.char(unit)),
+            Focus::Rename => fw.rename.as_mut().map(|r| r.text.char(unit)),
+            Focus::Items => None,
+        };
+        if let Some(input) = input {
+            self.fm_text_input(hwnd, input);
+            return;
+        }
+        // Type-to-find.
+        let Some(c) = char::from_u32(unit as u32).filter(|c| !c.is_control()) else { return };
+        if key_down(VK_CONTROL) {
+            return;
+        }
+        let (typed, at) = &mut fw.typed;
+        if at.elapsed().as_millis() > 1000 {
+            typed.clear();
+        }
+        typed.push(c);
+        *at = Instant::now();
+        let prefix = typed.clone();
+        let t = fw.tab_mut();
+        let all = &t.all;
+        let shown = &t.shown;
+        if let Some(i) = find_prefix(|i| all[shown[i]].name.as_str(), shown.len(), &prefix, t.sel.focus) {
+            t.sel.only(i);
+            t.layout.ensure_visible(i);
+            self.fm_selection_changed(hwnd);
+        }
+        shell::invalidate(hwnd);
+    }
+
+    // ------------------------------------------------------------ self-test hooks
+
+    #[allow(dead_code)] // for the self-test
+    /// Screen centre of item `i` of the active tab (its icon, or its name in details).
+    pub fn fm_item_screen_point(&self, hwnd: HWND, i: usize) -> Option<(i32, i32)> {
+        let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
+        let r = fw.tab().layout.rect(i);
+        let x = if fw.mode == ViewMode::Details { fw.frame.items.x + r.x + 40.0 } else { fw.frame.items.x + r.x + r.w / 2.0 };
+        let y = fw.frame.items.y + r.y + if fw.mode == ViewMode::Details { r.h / 2.0 } else { r.h * 0.35 };
+        Some(client_to_screen(hwnd, fw.scale(), Point::new(x, y)))
+    }
+
+    #[allow(dead_code)] // for the self-test
+    /// A screen point in the window (window DIPs).
+    pub fn fm_screen_point(&self, hwnd: HWND, p: Point) -> Option<(i32, i32)> {
+        let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
+        Some(client_to_screen(hwnd, fw.scale(), p))
+    }
+}
+
+pub fn client_to_screen(hwnd: HWND, scale: f32, p: Point) -> (i32, i32) {
+    let mut pt = POINT { x: (p.x * scale) as i32, y: (p.y * scale) as i32 };
+    unsafe {
+        let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt);
+    }
+    (pt.x, pt.y)
+}
+
+/// Dropping on a folder's background: into the folder, unless the drag came from it.
+fn folder_spot(loc: &str, own: bool) -> Option<Spot> {
+    if own || nav::is_shell(loc) && loc != nav::RECYCLE_BIN {
+        return Some(Spot::Nothing);
+    }
+    Some(Spot::Folder(loc.to_owned()))
+}
+
+/// Where the rename box goes for item `i` (window DIPs).
+pub(super) fn fm_rename_rect(fw: &FolderWindow, i: usize) -> Rect {
+    let r = fw.tab().layout.rect(i);
+    let (x, y) = (fw.frame.items.x + r.x, fw.frame.items.y + r.y);
+    if fw.mode == ViewMode::Details {
+        let w = fw.columns.list.first().map(|c| c.width).unwrap_or(200.0) - 30.0;
+        Rect::new(x + 28.0, y + 1.0, w.max(80.0), r.h - 2.0)
+    } else if fw.mode == ViewMode::Tiles {
+        Rect::new(x + r.h, y + 8.0, r.w - r.h - 8.0, 26.0)
+    } else {
+        let icon = fw.mode.icon();
+        Rect::new(x + 2.0, y + 8.0 + icon + 4.0, r.w - 4.0, 26.0)
+    }
+}
+
+/// The folder icon on the window and its taskbar button.
+fn set_window_icon(hwnd: HWND) {
+    use windows::Win32::UI::Shell::{SHGetStockIconInfo, SHGSI_ICON, SHGSI_LARGEICON, SHGSI_SMALLICON, SHSTOCKICONINFO, SIID_FOLDER};
+    for (flag, which) in [(SHGSI_LARGEICON, ICON_BIG), (SHGSI_SMALLICON, ICON_SMALL)] {
+        let mut info = SHSTOCKICONINFO { cbSize: std::mem::size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
+        if unsafe { SHGetStockIconInfo(SIID_FOLDER, SHGSI_ICON | flag, &mut info) }.is_ok() {
+            unsafe {
+                SendMessageW(hwnd, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(info.hIcon.0 as isize)));
+            }
+        }
+    }
+}
