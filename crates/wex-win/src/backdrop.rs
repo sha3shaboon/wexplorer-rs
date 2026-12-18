@@ -84,15 +84,26 @@ fn system_backdrop(hwnd: HWND, kind: u32) -> bool {
 /// A backdrop for an ordinary (movable, resizable) window: DWM's own
 /// materials only, which keep up while the window moves (the blur-behind
 /// accent of [`apply`] lags behind a dragged window).
+///
+/// `Blur` is plain blur-behind: glass that stays glass while the window is
+/// inactive (DWM's own acrylic and Mica turn solid then) and keeps up with
+/// a dragged window (acrylic blur-behind does not).
 pub fn apply_window(hwnd: HWND, kind: Backdrop, dark: bool) -> bool {
     set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32);
+    let blur = kind == Backdrop::Blur;
+    let accent_ok = set_accent(hwnd, if blur { ACCENT_ENABLE_BLURBEHIND } else { ACCENT_DISABLED }, Color::TRANSPARENT);
     let sbt = match kind {
-        Backdrop::None => 1,                     // DWMSBT_NONE
-        Backdrop::Blur | Backdrop::Acrylic => 3, // DWMSBT_TRANSIENTWINDOW
+        Backdrop::None | Backdrop::Blur => 1, // DWMSBT_NONE
+        Backdrop::Acrylic => 3,               // DWMSBT_TRANSIENTWINDOW
         Backdrop::Mica => 2,
         Backdrop::MicaAlt => 4,
     };
-    system_backdrop(hwnd, sbt)
+    let sbt_ok = system_backdrop(hwnd, sbt);
+    if blur {
+        accent_ok
+    } else {
+        sbt_ok
+    }
 }
 
 /// Ask DWM to round the window's corners (Windows 11; ignored elsewhere).

@@ -668,8 +668,7 @@ impl Shell {
 
         let result = st.surface.draw(|p| {
             let bounds = Rect::new(0.0, 0.0, l.width, l.height);
-            p.fill_round(bounds, radius + 2.0, theme.menu_background);
-            p.stroke_round(bounds, radius + 2.0, theme.menu_border, 1.0);
+            p.glass(bounds, radius + 2.0, theme.menu_background, theme.tokens.rim, theme.menu_border, theme.tokens.sheen);
             tb.paint(p, l.search, theme, focused, caret_on);
 
             // "All apps >", "< Back" and "More >": small pills at a header's right.

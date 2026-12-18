@@ -168,8 +168,7 @@ impl Shell {
         let (w, h) = b.surface.size_dip();
         let (title, text, flags, icon, is_tip) = (&b.title, &b.text, b.flags, b.icon.clone(), b.kind == BubbleKind::Tip);
         let r = b.surface.draw(|p| {
-            p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.menu_background);
-            p.stroke_round(Rect::new(0.0, 0.0, w, h), 6.0, theme.menu_border, 1.0);
+            p.glass_surface(Rect::new(0.0, 0.0, w, h), theme);
             if is_tip {
                 p.text(text, Rect::new(10.0, 6.0, w - 20.0, h - 12.0), &body, theme.foreground);
                 return;

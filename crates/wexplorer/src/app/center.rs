@@ -366,7 +366,7 @@ impl Shell {
         let order = calendar::weekday_order(c.first_weekday);
         let empty = c.list.is_empty();
         let r = c.surface.draw(|p| {
-            p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.menu_background);
+            p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
             let g = |size: f32| TextStyle::new(&glyph_font, size).align(Align::Center);
             let text = TextStyle::new(&theme.font_family, theme.font_size);
             let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);

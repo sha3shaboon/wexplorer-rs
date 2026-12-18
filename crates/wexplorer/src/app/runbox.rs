@@ -171,8 +171,7 @@ impl Shell {
         let result = r.surface.draw(|p| {
             let bounds = Rect::new(0.0, 0.0, W, H);
             let radius = theme.corner_radius + 2.0;
-            p.fill_round(bounds, radius, theme.menu_background);
-            p.stroke_round(bounds, radius, theme.menu_border, 1.0);
+            p.glass(bounds, radius, theme.menu_background, theme.tokens.rim, theme.menu_border, theme.tokens.sheen);
             p.text("Run", Rect::new(MARGIN, 12.0, W - 2.0 * MARGIN, 28.0), &title, theme.foreground);
             p.text(
                 "Type the name of a program, folder, document or website.",

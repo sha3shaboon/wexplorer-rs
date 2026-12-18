@@ -130,6 +130,10 @@ pub struct Tokens {
     pub divider: Color,
     pub focus: Color,
     pub shadow: Color,
+    /// The lit top edge of a glass surface (its rim fades to `stroke`).
+    pub rim: Color,
+    /// How strongly light catches a glass surface's top (white, 0 to 1).
+    pub sheen: f32,
 
     // States.
     pub critical: Color,
@@ -186,6 +190,8 @@ impl Tokens {
                 divider: white(0.08),
                 focus: Color::WHITE,
                 shadow: black(0.35),
+                rim: white(0.26),
+                sheen: 0.07,
                 critical: hex("#FF99A4"),
                 caution: hex("#FCE100"),
                 success: hex("#6CCB5F"),
@@ -222,6 +228,8 @@ impl Tokens {
                 divider: black(0.08),
                 focus: black(0.894),
                 shadow: black(0.14),
+                rim: white(0.85),
+                sheen: 0.30,
                 critical: hex("#C42B1C"),
                 caution: hex("#9D5D00"),
                 success: hex("#0F7B0F"),
@@ -262,6 +270,8 @@ impl Tokens {
             divider: p.window_text,
             focus: p.window_text,
             shadow: Color::TRANSPARENT,
+            rim: p.window_text,
+            sheen: 0.0,
             critical: p.hotlight,
             caution: p.hotlight,
             success: p.highlight,
@@ -274,6 +284,24 @@ impl Tokens {
         for c in [&mut self.base, &mut self.flyout, &mut self.chrome, &mut self.toolbar, &mut self.pane] {
             *c = c.over(back);
         }
+        self.sheen = 0.0;
+        self
+    }
+
+    /// Glass: the surfaces' tints thinned by `amount` (0 keeps them as
+    /// they are, 1 is the most see-through that keeps text readable over a
+    /// blurred backdrop), so the blur behind them shows.
+    pub fn glassy(mut self, amount: f32) -> Tokens {
+        if self.high_contrast {
+            return self;
+        }
+        let g = amount.clamp(0.0, 1.0);
+        let thin = |c: &mut Color, drop: f32| *c = c.with_alpha((c.a - drop * g).max(0.0));
+        thin(&mut self.base, 0.42);
+        thin(&mut self.flyout, if self.dark { 0.50 } else { 0.47 });
+        thin(&mut self.content, 0.30);
+        thin(&mut self.toolbar, 0.30);
+        thin(&mut self.chrome, 0.25);
         self
     }
 
@@ -348,6 +376,24 @@ mod tests {
         assert_eq!(t.text, p.window_text);
         assert_eq!(t.base.a, 1.0);
         assert!(t.high_contrast && t.dark);
+    }
+
+    #[test]
+    fn glass_stays_readable() {
+        for dark in [true, false] {
+            let t = Tokens::new(dark, &AccentPalette::default(), None);
+            let g = t.glassy(1.0);
+            assert!(g.flyout.a < t.flyout.a && g.base.a < t.base.a && g.content.a < 1.0);
+            // Over an average blurred wallpaper (mid grey), text still reads.
+            for surface in [g.flyout, g.base, g.content] {
+                let bg = surface.over(hex("#808080"));
+                assert!(g.text.over(bg).contrast(bg) >= 4.5, "dark {dark}: {}", g.text.over(bg).contrast(bg));
+            }
+            assert_eq!(t.glassy(0.0), t);
+            assert_eq!(t.opaque().sheen, 0.0);
+        }
+        let hc = Tokens::high_contrast(&crate::access::HcPalette::black());
+        assert_eq!(hc.glassy(1.0), hc);
     }
 
     #[test]

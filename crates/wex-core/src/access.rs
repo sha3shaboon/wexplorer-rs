@@ -98,15 +98,21 @@ pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
     };
     let palette = look.accent.unwrap_or_default();
     let accent = raw.explicit.has("theme.accent").then_some(raw.theme.accent);
+    let solid = match raw.theme.transparency {
+        Follow::On => false,
+        Follow::Off => true,
+        Follow::Auto => look.no_transparency,
+    };
     let make = |dark: bool| {
         let t = Tokens::new(dark, &palette, accent);
-        if look.no_transparency {
+        if solid {
             t.opaque()
         } else {
-            t
+            t.glassy(raw.theme.glass)
         }
     };
     let tokens = make(shell_dark);
+    cfg.theme.solid = solid;
     cfg.theme.tokens = tokens;
     cfg.theme.files = make(apps_dark);
 
@@ -123,7 +129,7 @@ pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
     set("taskbar.item_active", &mut b.item_active, tokens.subtle_pressed);
     set("taskbar.item_flash", &mut b.item_flash, tokens.caution.with_alpha(0.65));
     set("taskbar.indicator", &mut b.indicator, tokens.accent);
-    if look.no_transparency && !x.has("taskbar.backdrop") {
+    if solid && !x.has("taskbar.backdrop") {
         b.backdrop = Backdrop::None;
     }
 }
@@ -234,11 +240,22 @@ mod tests {
         let purple = AccentPalette::from_base(Color::parse("#881798").unwrap());
         let sys = SystemAccess { look: SystemLook { accent: Some(purple), ..Default::default() }, ..Default::default() };
         assert_eq!(effective(&raw, &sys).theme.accent, purple.light2);
-        // Transparency effects off: opaque surfaces, no backdrop.
+        // Glass by default, even with Windows' Transparency effects off.
         let solid = SystemAccess { look: SystemLook { no_transparency: true, ..Default::default() }, ..Default::default() };
-        let s = effective(&raw, &solid);
+        let g = effective(&raw, &solid);
+        assert!(g.taskbar.background.a < 0.6 && g.theme.menu_background.a < 0.7, "{:?}", g.taskbar.background);
+        assert_ne!(g.taskbar.backdrop, Backdrop::None);
+        // transparency = "auto" follows that setting: opaque, no backdrop.
+        let auto = Config::from_toml("[theme]\ntransparency = \"auto\"\n").unwrap();
+        let s = effective(&auto, &solid);
         assert_eq!(s.taskbar.background.a, 1.0);
         assert_eq!(s.taskbar.backdrop, Backdrop::None);
+        assert!(effective(&auto, &light).taskbar.background.a < 0.6);
+        // "off" is solid whatever Windows says; glass = 0 keeps the tints.
+        let off = Config::from_toml("[theme]\ntransparency = \"off\"\n").unwrap();
+        assert_eq!(effective(&off, &light).theme.menu_background.a, 1.0);
+        let none = Config::from_toml("[theme]\nglass = 0.0\n").unwrap();
+        assert!(effective(&none, &light).theme.menu_background.a > 0.95);
     }
 
     #[test]

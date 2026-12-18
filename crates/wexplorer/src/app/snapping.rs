@@ -326,7 +326,7 @@ impl Shell {
         let small = TextStyle::new(&theme.font_family, theme.font_size * 0.85).align(Align::Center);
         let r = f.surface.draw(|p| {
             p.clear(Color::TRANSPARENT);
-            p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.menu_background);
+            p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
             p.text("Snap layouts", Rect::new(PAD, PAD - 4.0, w - 2.0 * PAD, HEADER), &header, theme.foreground_dim);
             for (l, zs) in LAYOUTS.iter().enumerate() {
                 let tile = tile_rect(l);

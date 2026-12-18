@@ -70,8 +70,7 @@ impl MenuView {
         let (w, h) = self.size();
         let bounds = Rect::new(0.0, 0.0, w, h);
         let radius = theme.corner_radius + 2.0;
-        p.fill_round(bounds, radius, theme.menu_background);
-        p.stroke_round(bounds, radius, theme.menu_border, 1.0);
+        p.glass(bounds, radius, theme.menu_background, theme.tokens.rim, theme.menu_border, theme.tokens.sheen);
         // Right to left: the check mark at the right, hints and chevrons at the left.
         let m = |r: Rect| if theme.rtl { wex_core::access::mirror(r, w) } else { r };
         for (i, (item, row)) in self.items.iter().zip(&self.layout.rows).enumerate() {

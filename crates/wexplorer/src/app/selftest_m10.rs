@@ -74,6 +74,23 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 origin.y == wr.top && caption.iter().all(|r| r.w > 0.0 && r.y < 40.0),
                 format!("window top {}, client top {}, buttons {caption:?}", wr.top, origin.y),
             );
+            // Glass: thin tints over blurred backdrops everywhere.
+            let t = &sh.cfg.theme;
+            st.check(
+                "glass_surfaces",
+                !t.solid
+                    && t.menu_background.a < 0.8
+                    && sh.cfg.taskbar.background.a < 0.6
+                    && t.files.content.a < 1.0
+                    && t.tokens.sheen > 0.0,
+                format!(
+                    "menus {:.2}, taskbar {:.2}, folder content {:.2}, folder backdrop {:?}",
+                    t.menu_background.a,
+                    sh.cfg.taskbar.background.a,
+                    t.files.content.a,
+                    super::fm::folder_backdrop(&sh.cfg)
+                ),
+            );
             sh.fm_go(h, THIS_PC, None);
             st.next();
         }

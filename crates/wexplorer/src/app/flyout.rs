@@ -490,7 +490,7 @@ impl Shell {
         let topology = f.sys.topology;
         let password = &mut f.password;
         let r = f.surface.draw(|p| {
-            p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.menu_background);
+            p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
             let g = |size: f32| TextStyle::new(&view.glyph_font, size).align(Align::Center);
             let text = TextStyle::new(&theme.font_family, theme.font_size);
             let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);

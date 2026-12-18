@@ -256,7 +256,7 @@ impl Shell {
         let body_h = t.body_h;
         let labels: Vec<String> = t.n.toast.actions.iter().map(|a| a.content.clone()).collect();
         let r = t.surface.draw(|p| {
-            p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.menu_background);
+            p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
             if hover == Some(TPart::Body) {
                 p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.foreground.with_alpha(0.03));
             }

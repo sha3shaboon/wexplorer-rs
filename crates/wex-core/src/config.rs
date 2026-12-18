@@ -169,6 +169,12 @@ pub struct Theme {
     pub foreground_dim: Color,
     pub accent: Color,
     pub corner_radius: f32,
+    /// How see-through surfaces are over their blurred backdrop: 0 solid,
+    /// 1 the most glass that keeps text readable.
+    pub glass: f32,
+    /// See-through surfaces: "on" even with Windows' Transparency effects
+    /// off, "auto" follows that setting, "off" makes every surface solid.
+    pub transparency: Follow,
     pub menu_background: Color,
     pub menu_border: Color,
     pub menu_hover: Color,
@@ -182,6 +188,9 @@ pub struct Theme {
     /// High contrast colors are in use (worked out, not configured).
     #[serde(skip)]
     pub high_contrast: bool,
+    /// Every surface is solid (transparency off; worked out, not configured).
+    #[serde(skip)]
+    pub solid: bool,
     /// The shell's colors by role (worked out from the mode and the accent).
     #[serde(skip)]
     pub tokens: crate::design::Tokens,
@@ -200,6 +209,8 @@ impl Default for Theme {
             foreground_dim: Color::parse("#F3F3F3A0").unwrap(),
             accent: Color::parse("#4CC2FF").unwrap(),
             corner_radius: 6.0,
+            glass: 0.75,
+            transparency: Follow::On,
             menu_background: Color::parse("#2C2C2CF8").unwrap(),
             menu_border: Color::parse("#FFFFFF24").unwrap(),
             menu_hover: Color::parse("#FFFFFF18").unwrap(),
@@ -209,6 +220,7 @@ impl Default for Theme {
             error: Color::parse("#FF99A4").unwrap(),
             rtl: false,
             high_contrast: false,
+            solid: false,
             tokens: Default::default(),
             files: Default::default(),
         }
@@ -537,7 +549,7 @@ impl Default for FilesConfig {
             columns: String::new(),
             preview: false,
             open_folders: true,
-            backdrop: Backdrop::Acrylic,
+            backdrop: Backdrop::Blur,
         }
     }
 }

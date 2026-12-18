@@ -554,12 +554,22 @@ impl Shell {
 
         let dock = tc.style == TaskbarStyle::Dock;
         let result = tb.surface.draw(|p: &mut Painter| {
-            p.fill_rect(Rect::new(0.0, 0.0, w, bar_h), tc.background);
+            let t = &theme.tokens;
             if dock {
-                p.stroke_round(Rect::new(0.5, 0.5, w - 1.0, bar_h - 1.0), 8.0, theme.tokens.stroke, 1.0);
+                p.glass(Rect::new(0.0, 0.0, w, bar_h), 8.0, tc.background, t.rim, t.stroke, t.sheen);
             } else {
-                let edge_y = if tc.position == Edge::Bottom { 0.5 } else { bar_h - 0.5 };
-                p.line(0.0, edge_y, w, edge_y, theme.menu_border, 1.0);
+                // Glass across the screen: lit along the edge that faces the desktop.
+                let bar = Rect::new(0.0, 0.0, w, bar_h);
+                p.fill_rect(bar, tc.background);
+                let bottom = tc.position == Edge::Bottom;
+                let (top, end) = if bottom {
+                    (wex_core::Color::WHITE.with_alpha(t.sheen), wex_core::Color::WHITE.with_alpha(0.0))
+                } else {
+                    (wex_core::Color::WHITE.with_alpha(0.0), wex_core::Color::WHITE.with_alpha(t.sheen))
+                };
+                p.fill_round_gradient(bar, 0.0, 0.0, bar_h, top, end);
+                let edge_y = if bottom { 0.5 } else { bar_h - 0.5 };
+                p.line(0.0, edge_y, w, edge_y, t.rim, 1.0);
             }
 
             // Launcher: four squares.

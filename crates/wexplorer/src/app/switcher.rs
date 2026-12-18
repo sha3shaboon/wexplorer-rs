@@ -404,7 +404,7 @@ impl Shell {
         let has_thumb: Vec<bool> = ui.thumbs.iter().map(|t| t.is_some()).collect();
         let r = ui.surface.draw(|p| {
             p.clear(Color::TRANSPARENT);
-            p.fill_rect(Rect::new(0.0, 0.0, size.0, size.1), theme.menu_background);
+            p.glass_surface(Rect::new(0.0, 0.0, size.0, size.1), &theme);
             for (i, (c, e)) in cards.iter().zip(entries).enumerate() {
                 let look = CardLook {
                     title: &e.title,

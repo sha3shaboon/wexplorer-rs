@@ -577,6 +577,58 @@ impl Painter<'_> {
         unsafe { self.ctx.DrawRoundedRectangle(&rr, self.brush(c), width, None) }
     }
 
+    /// A brush running from `top` at `y0` to `bottom` at `y1`.
+    fn vertical_gradient(&self, y0: f32, y1: f32, top: Color, bottom: Color) -> Option<ID2D1LinearGradientBrush> {
+        let rt: &ID2D1RenderTarget = self.ctx;
+        let stops =
+            [D2D1_GRADIENT_STOP { position: 0.0, color: color_f(top) }, D2D1_GRADIENT_STOP { position: 1.0, color: color_f(bottom) }];
+        unsafe {
+            let coll = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            let props =
+                D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { x: 0.0, y: y0 }, endPoint: Vector2 { x: 0.0, y: y1 } };
+            rt.CreateLinearGradientBrush(&props, None, &coll).ok()
+        }
+    }
+
+    /// Fill a rounded rect with a vertical gradient over `y0..y1`.
+    pub fn fill_round_gradient(&mut self, r: Rect, radius: f32, y0: f32, y1: f32, top: Color, bottom: Color) {
+        if (top.a <= 0.0 && bottom.a <= 0.0) || r.is_empty() {
+            return;
+        }
+        let Some(b) = self.vertical_gradient(y0, y1, top, bottom) else { return };
+        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        unsafe { self.ctx.FillRoundedRectangle(&rr, &b) }
+    }
+
+    /// Outline a rounded rect with a colour running from `top` to `bottom`.
+    pub fn stroke_round_gradient(&mut self, r: Rect, radius: f32, top: Color, bottom: Color, width: f32) {
+        if top.a <= 0.0 && bottom.a <= 0.0 {
+            return;
+        }
+        let r = r.inset(width / 2.0, width / 2.0);
+        let Some(b) = self.vertical_gradient(r.y, r.bottom(), top, bottom) else { return };
+        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        unsafe { self.ctx.DrawRoundedRectangle(&rr, &b, width, None) }
+    }
+
+    /// Frosted glass over the window's blurred backdrop: a thin `tint`, a
+    /// sheen of light fading down from the top, and a rim lit at the top
+    /// (`rim`) that fades into `edge` at the bottom.
+    pub fn glass(&mut self, r: Rect, radius: f32, tint: Color, rim: Color, edge: Color, sheen: f32) {
+        self.fill_round(r, radius, tint);
+        if sheen > 0.0 {
+            let h = (r.h * 0.6).min(160.0);
+            self.fill_round_gradient(r, radius, r.y, r.y + h, Color::WHITE.with_alpha(sheen), Color::WHITE.with_alpha(0.0));
+        }
+        self.stroke_round_gradient(r, radius, rim, edge, 1.0);
+    }
+
+    /// A whole popup, flyout or menu as glass, in the theme's colours.
+    pub fn glass_surface(&mut self, r: Rect, theme: &wex_core::config::Theme) {
+        let radius = theme.corner_radius + 2.0;
+        self.glass(r, radius, theme.menu_background, theme.tokens.rim, theme.menu_border, theme.tokens.sheen);
+    }
+
     pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, c: Color, width: f32) {
         unsafe { self.ctx.DrawLine(Vector2 { x: x0, y: y0 }, Vector2 { x: x1, y: y1 }, self.brush(c), width, None) }
     }

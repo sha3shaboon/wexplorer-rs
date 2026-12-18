@@ -233,7 +233,7 @@ pub fn drive_space(root: &str) -> Option<(u64, u64)> {
 
 /// The material behind a folder window's navigation pane.
 pub fn folder_backdrop(cfg: &wex_core::config::Config) -> wex_core::config::Backdrop {
-    if cfg.theme.high_contrast {
+    if cfg.theme.high_contrast || cfg.theme.solid {
         wex_core::config::Backdrop::None
     } else {
         cfg.files.backdrop

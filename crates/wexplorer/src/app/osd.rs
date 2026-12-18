@@ -198,7 +198,7 @@ impl Shell {
         shell::validate_paint(o.hwnd);
         let kind = o.kind;
         let r = o.surface.draw(|p| {
-            p.fill_rect(Rect::new(0.0, 0.0, W, H), theme.menu_background);
+            p.glass_surface(Rect::new(0.0, 0.0, W, H), &theme);
             let (code, level, active) = match kind {
                 OsdKind::Volume { level, muted } => (if muted { 0xE74F } else { volume_glyph(level) }, level, !muted),
                 OsdKind::Brightness(l) => (0xE706, l, true),
