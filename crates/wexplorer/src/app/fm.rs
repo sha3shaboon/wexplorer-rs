@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -183,19 +183,22 @@ impl CmdButton {
 /// Folder windows draw their own title bar: the client area takes the
 /// caption's place (the side and bottom resize borders stay, invisible).
 pub fn nc_calc_size(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
-    if wp.0 == 0 || lp.0 == 0 {
+    if lp.0 == 0 {
         return None;
     }
     unsafe {
-        let p = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
-        let top = p.rgrc[0].top;
+        // With wParam FALSE (as during creation) lParam is a plain RECT;
+        // otherwise the first rectangle of NCCALCSIZE_PARAMS.
+        let rect = if wp.0 == 0 { &mut *(lp.0 as *mut RECT) } else { &mut (*(lp.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0] };
+        let top = rect.top;
         let r = DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
-        p.rgrc[0].top = top;
+        let rect = if wp.0 == 0 { &mut *(lp.0 as *mut RECT) } else { &mut (*(lp.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0] };
+        rect.top = top;
         if IsZoomed(hwnd).as_bool() {
             // A maximized window hangs over the screen edge by its frame.
-            p.rgrc[0].top += resize_border(hwnd);
+            rect.top += resize_border(hwnd);
         }
-        Some(r)
+        Some(if wp.0 == 0 { LRESULT(0) } else { r })
     }
 }
 
@@ -1043,6 +1046,11 @@ impl Shell {
                 return None;
             }
         };
+        // Have Windows measure the frame again now that the wndproc knows
+        // this is a folder window: the caption becomes client area.
+        unsafe {
+            let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         let (cw, ch) = window::client_size(hwnd);
         let surface = match Surface::new(&self.gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)) {
             Ok(s) => s,
