@@ -660,6 +660,7 @@ impl Shell {
                 task_view: sw.task_view,
                 desktops: sw.virtual_desktops,
                 snap: sw.snap,
+                flyouts: self.cfg.quick.hotkeys,
             };
             self.winkey = winkey::install(self.controller, flags);
         }

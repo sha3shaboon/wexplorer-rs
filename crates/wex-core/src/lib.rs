@@ -5,6 +5,7 @@
 //! system state into these models and render the layouts they produce.
 
 pub mod appbar;
+pub mod calendar;
 pub mod catalog;
 pub mod clock;
 pub mod cmdline;
@@ -18,6 +19,8 @@ pub mod geom;
 pub mod history;
 pub mod keys;
 pub mod menu;
+pub mod nightlight;
+pub mod quick;
 pub mod search;
 pub mod snap;
 pub mod start;
@@ -25,6 +28,7 @@ pub mod startup;
 pub mod switcher;
 pub mod taskbar;
 pub mod textedit;
+pub mod toast;
 pub mod tray;
 pub mod watchdog;
 pub mod wire;

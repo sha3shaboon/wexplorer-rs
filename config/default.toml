@@ -95,3 +95,12 @@ show_delay_ms = 120          # a quicker Alt+Tab just switches back without draw
 task_view = true             # Win+Tab: every window, and your virtual desktops
 virtual_desktops = true      # Win+Ctrl+Left/Right/D/F4
 snap = true                  # Win+arrows and Win+Z (snap layouts)
+
+[quick]                      # quick settings (Win+A, the network/volume/battery icons) and the calendar (the clock)
+tiles = ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility"]
+media = true                 # what's playing, with play/pause, above quick settings
+hotkeys = true               # shell mode: Win+A quick settings, Win+N and Win+Alt+D the calendar
+media_keys = true            # shell mode: volume and media keys (nothing else handles them without explorer)
+osd = true                   # show the level when volume changes
+week_numbers = false         # ISO week numbers in the calendar
+notification_popups = true   # shell mode: pop-ups for new notifications (they always go to the notification center)

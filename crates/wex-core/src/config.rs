@@ -19,6 +19,7 @@ pub struct Config {
     pub shell: ShellConfig,
     pub files: FilesConfig,
     pub switcher: SwitcherConfig,
+    pub quick: QuickConfig,
 }
 
 /// Where Start opens along the taskbar.
@@ -290,6 +291,43 @@ pub struct SwitcherConfig {
 impl Default for SwitcherConfig {
     fn default() -> Self {
         Self { alt_tab: true, show_delay_ms: 120, task_view: true, virtual_desktops: true, snap: true }
+    }
+}
+
+/// Quick settings, the calendar and the volume/media keys.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuickConfig {
+    /// Quick settings tiles, in order (see `quick::TileKind::key`).
+    pub tiles: Vec<String>,
+    /// The media card above quick settings while something plays.
+    pub media: bool,
+    /// Win+A quick settings, Win+N and Win+Alt+D the calendar (shell mode).
+    pub hotkeys: bool,
+    /// Volume and media keys (shell mode: nothing else handles them).
+    pub media_keys: bool,
+    /// The on-screen display for volume and brightness changes.
+    pub osd: bool,
+    /// Week numbers in the calendar.
+    pub week_numbers: bool,
+    /// Pop-ups for new notifications (shell mode; Explorer shows its own otherwise).
+    pub notification_popups: bool,
+}
+
+impl Default for QuickConfig {
+    fn default() -> Self {
+        Self {
+            tiles: ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            media: true,
+            hotkeys: true,
+            media_keys: true,
+            osd: true,
+            week_numbers: false,
+            notification_popups: true,
+        }
     }
 }
 

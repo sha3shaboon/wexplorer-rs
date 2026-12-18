@@ -20,7 +20,9 @@ pub const VK_UP: u32 = 0x26;
 pub const VK_RIGHT: u32 = 0x27;
 pub const VK_DOWN: u32 = 0x28;
 pub const VK_DELETE: u32 = 0x2E;
+pub const VK_A: u32 = 0x41;
 pub const VK_D: u32 = 0x44;
+pub const VK_N: u32 = 0x4E;
 pub const VK_Z: u32 = 0x5A;
 pub const VK_LWIN: u32 = 0x5B;
 pub const VK_RWIN: u32 = 0x5C;
@@ -95,6 +97,10 @@ pub enum Command {
     MoveMonitor(Arrow),
     /// Win+Z.
     SnapLayouts,
+    /// Win+A.
+    QuickSettings,
+    /// Win+N or Win+Alt+D: the calendar (and notifications).
+    Calendar,
 }
 
 impl Command {
@@ -115,6 +121,8 @@ impl Command {
             Command::Snap(a) => 60 + arrow(a),
             Command::MoveMonitor(a) => 70 + arrow(a),
             Command::SnapLayouts => 80,
+            Command::QuickSettings => 90,
+            Command::Calendar => 91,
         }
     }
 
@@ -135,6 +143,8 @@ impl Command {
             60..=63 => Command::Snap(arrow(c - 60)?),
             70..=73 => Command::MoveMonitor(arrow(c - 70)?),
             80 => Command::SnapLayouts,
+            90 => Command::QuickSettings,
+            91 => Command::Calendar,
             _ => return None,
         })
     }
@@ -157,10 +167,12 @@ pub struct KeyFlags {
     pub task_view: bool,
     pub desktops: bool,
     pub snap: bool,
+    /// Win+A, Win+N, Win+Alt+D.
+    pub flyouts: bool,
 }
 
 impl KeyFlags {
-    pub const ALL: KeyFlags = KeyFlags { win_alone: true, alt_tab: true, task_view: true, desktops: true, snap: true };
+    pub const ALL: KeyFlags = KeyFlags { win_alone: true, alt_tab: true, task_view: true, desktops: true, snap: true, flyouts: true };
 }
 
 #[derive(Debug, Clone)]
@@ -255,6 +267,10 @@ impl Router {
             let f = self.flags;
             let arrow = Arrow::from_vk(vk);
             let cmd = match (vk, self.ctrl, self.shift) {
+                (VK_D, false, false) if self.alt && f.flyouts => Some(Command::Calendar),
+                _ if self.alt => None,
+                (VK_A, false, false) if f.flyouts => Some(Command::QuickSettings),
+                (VK_N, false, false) if f.flyouts => Some(Command::Calendar),
                 (VK_TAB, false, _) if f.task_view => Some(Command::TaskView),
                 (VK_LEFT, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::Left)),
                 (VK_RIGHT, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::Right)),
@@ -267,6 +283,9 @@ impl Router {
             };
             if cmd.is_some() {
                 self.mask_win = true;
+                if self.alt {
+                    self.mask_alt = true;
+                }
                 return self.swallow(vk, cmd);
             }
         }
@@ -481,5 +500,30 @@ mod tests {
         }
         assert_eq!(Command::from_code(0), None);
         assert_eq!(Command::from_code(99), None);
+    }
+
+    #[test]
+    fn flyout_shortcuts() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_A, D), (VK_A, U), (VK_LWIN, U)]);
+        assert_eq!(out[1], (Verdict::Swallow, Some(Command::QuickSettings)));
+        assert_eq!(out[2], (Verdict::Swallow, None));
+        assert_eq!(out[3], (Verdict::ReplayMasked, None));
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_N, D), (VK_N, U), (VK_LWIN, U)]);
+        assert_eq!(out[1].1, Some(Command::Calendar));
+        // Win+Alt+D masks both releases.
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LMENU, D), (VK_D, D), (VK_D, U), (VK_LMENU, U), (VK_LWIN, U)]);
+        assert_eq!(out[2], (Verdict::Swallow, Some(Command::Calendar)));
+        assert_eq!(out[4].0, Verdict::ReplayMasked);
+        assert_eq!(out[5].0, Verdict::ReplayMasked);
+        // Win+Alt+other passes.
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LMENU, D), (VK_A, D)]);
+        assert_eq!(out[2], (Verdict::Pass, None));
+        run(&mut r, &[(VK_A, U), (VK_LMENU, U), (VK_LWIN, U)]);
+        let mut off = Router::new(KeyFlags { flyouts: false, ..KeyFlags::ALL });
+        assert_eq!(run(&mut off, &[(VK_LWIN, D), (VK_A, D)])[1], (Verdict::Pass, None));
+        for c in [Command::QuickSettings, Command::Calendar] {
+            assert_eq!(Command::from_code(c.code()), Some(c));
+        }
     }
 }
