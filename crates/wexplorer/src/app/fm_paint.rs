@@ -141,7 +141,12 @@ fn paint(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles, crumbs
     // Glass on the left (the window's backdrop shows through), solid content on the right.
     p.clear(Color::TRANSPARENT);
     p.fill_rect(Rect::new(0.0, 0.0, x0, h), th.tokens.pane);
-    p.fill_rect(Rect::new(x0, 0.0, f.w - x0, h), th.tokens.content);
+    let content = Rect::new(x0, 0.0, f.w - x0, h);
+    p.fill_rect(content, th.tokens.content);
+    // Glass: light catching the content's top, and its lit edge on the pane.
+    let t = &th.tokens;
+    p.fill_round_gradient(content, 0.0, 0.0, 120.0, Color::WHITE.with_alpha(t.sheen * 0.6), Color::WHITE.with_alpha(0.0));
+    p.line(x0 + 0.5, 0.0, x0 + 0.5, h, t.rim.with_alpha(t.rim.a * 0.6), 1.0);
     p.line(x0 + 0.5, 0.0, x0 + 0.5, h, th.tokens.divider, 1.0);
     paint_nav_header(p, fw, th, st);
     paint_caption(p, fw, th, st);
