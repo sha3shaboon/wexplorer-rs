@@ -41,6 +41,8 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
 
 ![The Material shell: Start with its today card over the taskbar islands, from the CI self-test](docs/img/material-start.png)
 
+![Files in the Material look: the rail, filter chips and the Cards view, from the CI self-test](docs/img/material-files.png)
+
 ## What works today
 
 - **Real shell replacement.** Registers as the shell (`SetShellWindow`,

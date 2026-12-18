@@ -536,6 +536,8 @@ existing folder-window checks in the details view. Manual checklist: the
 
 ![A folder in the Cards view: the rail, filter chips and file cards with previews, from the CI self-test](img/material-files.png)
 
+![The selection bar over the chips, with the count and the actions, from the CI self-test](img/material-files-selected.png)
+
 ## M11 — Settings app ⏳
 
 wexplorer's own settings, in a window instead of `config.toml`; the folder
