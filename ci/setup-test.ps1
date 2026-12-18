@@ -17,11 +17,13 @@ $setup = Join-Path $tmp 'wexplorer-setup.exe'
 Copy-Item (Join-Path $repo 'target\release\wexplorer-setup.exe') $setup
 
 function Invoke-Setup([string]$Exe, [string[]]$SetupArgs) {
-    # Captured output: setup writes to the pipe, and PowerShell waits for it.
-    $o = & $Exe @SetupArgs 2>&1
-    $code = $LASTEXITCODE
-    $o | ForEach-Object { Write-Host "    | $_" }
-    $code
+    # A windowed program: PowerShell would not wait for it with &. Its output
+    # goes to the redirected file.
+    $log = Join-Path $tmp 'setup-out.txt'
+    $p = Start-Process -FilePath $Exe -ArgumentList $SetupArgs -Wait -PassThru -RedirectStandardOutput $log
+    Get-Content $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    | $_" }
+    $script:lastOut = (Get-Content $log -Raw -ErrorAction SilentlyContinue)
+    $p.ExitCode
 }
 function Get-Value([string]$Path, [string]$Name) {
     (Get-ItemProperty -LiteralPath $Path -ErrorAction SilentlyContinue).$Name
@@ -60,8 +62,8 @@ Check 'Settings > Apps entry' ((Get-Value $entry 'UninstallString') -eq "`"$pf\w
 $cmd = Get-Value 'HKCU:\Software\Classes\Folder\shell\open\command' '(default)'
 Check 'this account: folder handler' ($cmd -eq "`"$pf\wexplorer.exe`" --open `"%1`"") "$cmd"
 Test-DefaultHive $true
-$out = & $setup --status
-Check 'status' (($LASTEXITCODE -eq 0) -and ("$out" -like '*For everyone*')) "$out"
+$code = Invoke-Setup $setup @('--status')
+Check 'status' (($code -eq 0) -and ("$lastOut" -like '*For everyone*')) "exit $code"
 
 # --- Update while wexplorer runs from the install folder ------------------------------
 # (A dev-mode shell next to explorer.exe, as on a PC where it is in use.)
@@ -102,8 +104,8 @@ Check 'uninstall for me' ($code -eq 0) "exit $code"
 Check 'per-account shell removed' (-not (Get-Value 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' 'Shell'))
 Check 'per-account files removed' (-not (Test-Path "$ud\wexplorer.exe"))
 Check 'per-account entry removed' (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer'))
-$out = & $setup --status
-Check 'status: not installed' ($LASTEXITCODE -eq 3) "$out"
+$code = Invoke-Setup $setup @('--status')
+Check 'status: not installed' ($code -eq 3) "exit $code"
 
 if ($failed) { throw "$failed setup checks failed" }
 Write-Host 'setup: all checks passed'

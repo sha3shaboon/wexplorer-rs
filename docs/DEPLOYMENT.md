@@ -57,9 +57,16 @@ wexplorer-setup --status
 The exit code is 0 when it is done, 1 when it fails, 2 for a usage error
 and 1223 when administrator rights were declined. `--status` returns 3
 when wexplorer is not installed. `wexplorer-setup` is a windowed program,
-so to wait for it and see its output, capture that output:
-`$out = .\wexplorer-setup.exe --install --quiet` in PowerShell, or
-`start /wait` in cmd.
+so a script must wait for it explicitly. Its output goes to wherever
+standard output is redirected:
+
+```powershell
+$p = Start-Process .\wexplorer-setup.exe -ArgumentList '--install','--quiet' -Wait -PassThru -RedirectStandardOutput setup.log
+$p.ExitCode
+```
+
+In cmd, use `start /wait wexplorer-setup.exe --install --quiet` and read
+`%ERRORLEVEL%`.
 
 `wexplorer-setup.exe` without `wexplorer.exe` inside it, as built by a
 plain `cargo build`, installs the `wexplorer.exe` next to it. To build the
