@@ -776,7 +776,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         }
         13 if st.waited(400) => {
             st.check("escape_closes_run_box", sh.run.is_none(), "");
-            let cfg = DEFAULT_CONFIG_TOML.replace("height = 48.0", "height = 36.0").replace("show_labels = true", "show_labels = false");
+            let cfg = test_config().replace("height = 48.0", "height = 36.0").replace("show_labels = true", "show_labels = false");
             let _ = std::fs::write(&sh.cfg_path, cfg);
             st.next();
         }
@@ -788,7 +788,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 if done {
                     st.shot(sh, "07-config-reloaded");
                 }
-                let _ = std::fs::write(&sh.cfg_path, DEFAULT_CONFIG_TOML);
+                let _ = std::fs::write(&sh.cfg_path, test_config());
                 st.goto(HOVER);
             }
         }
@@ -1024,4 +1024,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         n if n >= DESK => super::selftest_desk::step(sh, st),
         _ => {}
     }
+}
+
+/// The shipped config with open animations off, so screenshots and pixel
+/// checks never catch a surface mid-animation (stage 700 turns them on).
+pub fn test_config() -> String {
+    DEFAULT_CONFIG_TOML.replace("animations = \"auto\"", "animations = \"off\"")
 }

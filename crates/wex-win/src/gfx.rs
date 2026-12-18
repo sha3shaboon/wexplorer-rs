@@ -45,6 +45,8 @@ pub struct Gfx {
     /// True when running on the WARP software rasterizer (no GPU, e.g. CI VMs).
     pub software: bool,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
+    /// Text reads right to left (leading alignment is then the right edge).
+    rtl: std::cell::Cell<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -100,6 +102,7 @@ struct FormatKey {
     weight: Weight,
     align: Align,
     wrap: bool,
+    rtl: bool,
 }
 
 pub fn rect_f(r: Rect) -> D2D_RECT_F {
@@ -151,8 +154,18 @@ impl Gfx {
                 res_ctx,
                 software,
                 formats: RefCell::new(HashMap::new()),
+                rtl: std::cell::Cell::new(false),
             }))
         }
+    }
+
+    /// Right-to-left text from now on (formats made after this).
+    pub fn set_rtl(&self, on: bool) {
+        self.rtl.set(on);
+    }
+
+    pub fn rtl(&self) -> bool {
+        self.rtl.get()
     }
 
     /// A cached DirectWrite format for `style`.
@@ -163,6 +176,7 @@ impl Gfx {
             weight: style.weight,
             align: style.align,
             wrap: style.wrap,
+            rtl: self.rtl.get(),
         };
         if let Some(f) = self.formats.borrow().get(&key) {
             return Ok(f.clone());
@@ -196,6 +210,9 @@ impl Gfx {
                 Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
                 Align::Trailing => DWRITE_TEXT_ALIGNMENT_TRAILING,
             })?;
+            if key.rtl {
+                f.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT)?;
+            }
             let sign = self.dwrite.CreateEllipsisTrimmingSign(&f)?;
             let trimming = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
             f.SetTrimming(&trimming, &sign)?;
@@ -418,6 +435,33 @@ impl Surface {
             let s = Surface { gfx: gfx.clone(), swapchain, ctx, brush, _target: target, _visual: visual, width, height, dpi: dpi as f32 };
             s.bind_target()?;
             Ok(s)
+        }
+    }
+
+    /// Play the opening animation: the content slides in from `(dx, dy)`
+    /// pixels away and fades in, over `ms` milliseconds. It runs in the
+    /// compositor, so it costs this thread nothing while it plays.
+    pub fn animate_open(&self, dx: f32, dy: f32, ms: u32) -> Result<()> {
+        let secs = ms as f32 / 1000.0;
+        let dcomp = &self.gfx.dcomp;
+        unsafe {
+            let ease = |from: f32, to: f32| -> Result<IDCompositionAnimation> {
+                let a = dcomp.CreateAnimation()?;
+                let c = wex_core::access::ease_out_cubic(from, to, secs);
+                a.AddCubic(0.0, c[0], c[1], c[2], c[3])?;
+                a.End(secs as f64, to)?;
+                Ok(a)
+            };
+            if dx != 0.0 {
+                self._visual.SetOffsetX(&ease(dx, 0.0)?)?;
+            }
+            if dy != 0.0 {
+                self._visual.SetOffsetY(&ease(dy, 0.0)?)?;
+            }
+            let fx = dcomp.CreateEffectGroup()?;
+            fx.SetOpacity(&ease(0.0, 1.0)?)?;
+            self._visual.SetEffect(&fx)?;
+            dcomp.Commit()
         }
     }
 

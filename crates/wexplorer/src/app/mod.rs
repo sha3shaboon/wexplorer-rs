@@ -25,6 +25,7 @@ mod indicators;
 mod launch;
 mod log;
 mod media;
+mod motion;
 mod notify;
 mod openfolder;
 mod osd;

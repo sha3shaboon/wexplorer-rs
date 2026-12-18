@@ -22,6 +22,7 @@ use wex_win::window::{self, CreateSpec};
 use super::indicators::volume_glyph;
 use super::log;
 use super::media::MediaCmd;
+use super::motion::OpenMotion;
 use super::shell::{self, Mode, Shell, CLASS_OSD};
 
 const W: f32 = 220.0;
@@ -115,6 +116,12 @@ impl Shell {
         let hwnd = o.hwnd;
         self.position_osd();
         self.paint_osd();
+        // Only when it appears: repeated key presses just update it.
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            if let Some(o) = &self.quick.osd {
+                self.motion().open(&o.surface, OpenMotion::Fade);
+            }
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             SetTimer(Some(hwnd), TIMER_HIDE, SHOW_MS, None);

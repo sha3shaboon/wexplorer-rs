@@ -18,15 +18,19 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use windows::core::{implement, Error, Result, BSTR, HRESULT, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::*;
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_NORMAL, WM_APP,
+};
 use windows_core::{IUnknown, IUnknownImpl, BOOL};
 
 use wex_core::a11y::{Action, Node, Role, Tree};
@@ -34,6 +38,16 @@ use wex_core::a11y::{Action, Node, Role, Tree};
 /// Posted to a window when a UIA client asked one of its elements to act:
 /// read the requests with [`take_actions`].
 pub const WM_WEX_UIA: u32 = WM_APP + 26;
+
+/// Sent to a window by UIA's own threads to read its tree on the window's
+/// thread: pass it to [`on_call`] before anything else handles it.
+pub const WM_WEX_UIA_CALL: u32 = WM_APP + 27;
+
+/// How long a client's call waits for a busy window before it fails.
+const CALL_TIMEOUT_MS: u32 = 2000;
+
+type Job = Box<dyn FnOnce() + Send>;
+type Call = Mutex<Option<Job>>;
 
 /// Builds the tree of a window, or None when the window has none (or its
 /// state cannot be read right now).
@@ -93,6 +107,63 @@ fn queue(hwnd: HWND, id: u32, action: Action) {
     ACTIONS.with(|a| a.borrow_mut().push((hwnd, id, action)));
     unsafe {
         let _ = PostMessageW(Some(hwnd), WM_WEX_UIA, WPARAM(0), LPARAM(0));
+    }
+}
+
+/// Run `f` on the thread that owns `hwnd`. UIA calls a provider on its own
+/// worker threads, while the trees (and the state they are built from) live
+/// on the window's thread; this hands the call over with a sent message.
+fn on_ui<R: Send + 'static>(hwnd: HWND, f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+    let owner = unsafe { GetWindowThreadProcessId(hwnd, None) };
+    if owner == 0 {
+        return None;
+    }
+    if owner == unsafe { GetCurrentThreadId() } {
+        return Some(f());
+    }
+    let out: Arc<Mutex<Option<R>>> = Arc::new(Mutex::new(None));
+    let slot = out.clone();
+    let job: Job = Box::new(move || {
+        if let Ok(mut s) = slot.lock() {
+            *s = Some(f());
+        }
+    });
+    let call: Arc<Call> = Arc::new(Mutex::new(Some(job)));
+    // The window's reference: released by `on_call`, or leaked if the
+    // window never gets the message (a window going away).
+    let ptr = Arc::into_raw(call.clone());
+    let mut res = 0usize;
+    unsafe {
+        SendMessageTimeoutW(
+            hwnd,
+            WM_WEX_UIA_CALL,
+            WPARAM(0),
+            LPARAM(ptr as isize),
+            SMTO_NORMAL | SMTO_ABORTIFHUNG,
+            CALL_TIMEOUT_MS,
+            Some(&mut res),
+        );
+    }
+    // Timed out and not started: make sure it never runs late.
+    if let Ok(mut j) = call.lock() {
+        j.take();
+    }
+    out.lock().ok().and_then(|mut o| o.take())
+}
+
+/// Handle [`WM_WEX_UIA_CALL`] (on the window's thread).
+pub fn on_call(lp: LPARAM) -> LRESULT {
+    if lp.0 == 0 {
+        return LRESULT(0);
+    }
+    let call = unsafe { Arc::from_raw(lp.0 as *const Call) };
+    let job = call.lock().ok().and_then(|mut j| j.take());
+    match job {
+        Some(job) => {
+            job();
+            LRESULT(1)
+        }
+        None => LRESULT(0),
     }
 }
 
@@ -227,19 +298,35 @@ impl Element {
     fn window(&self) -> HWND {
         HWND(self.hwnd as *mut _)
     }
-    fn tree(&self) -> Result<Rc<Tree>> {
-        tree(self.window()).ok_or_else(gone)
+    /// Read this element's window tree, on the window's thread.
+    fn read<R: Send + 'static>(&self, f: impl FnOnce(&Tree, u32) -> Option<R> + Send + 'static) -> Result<R> {
+        let (hwnd, id) = (self.hwnd, self.id);
+        on_ui(self.window(), move || tree(HWND(hwnd as *mut _)).and_then(|t| f(&t, id))).flatten().ok_or_else(gone)
     }
     fn node(&self) -> Result<Node> {
-        self.tree()?.find(self.id).cloned().ok_or_else(gone)
+        self.read(|t, id| t.find(id).cloned())
+    }
+    /// The id of a related element (None: there is none).
+    fn related(&self, f: impl FnOnce(&Tree, u32) -> Option<u32> + Send + 'static) -> Result<Option<u32>> {
+        self.read(move |t, id| {
+            t.find(id)?;
+            Some(f(t, id))
+        })
     }
     fn act(&self, action: Action) -> Result<()> {
-        let n = self.node()?;
-        if n.disabled {
-            return Err(hr(UIA_E_ELEMENTNOTENABLED));
+        let hwnd = self.hwnd;
+        let enabled = self.read(move |t, id| {
+            let n = t.find(id)?;
+            if !n.disabled {
+                queue(HWND(hwnd as *mut _), id, action);
+            }
+            Some(!n.disabled)
+        })?;
+        if enabled {
+            Ok(())
+        } else {
+            Err(hr(UIA_E_ELEMENTNOTENABLED))
         }
-        queue(self.window(), self.id, action);
-        Ok(())
     }
 }
 
@@ -297,20 +384,19 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
 #[allow(non_snake_case)]
 impl IRawElementProviderFragment_Impl for Element_Impl {
     fn Navigate(&self, direction: NavigateDirection) -> Result<IRawElementProviderFragment> {
-        let t = self.tree()?;
-        if t.find(self.id).is_none() {
-            return Err(gone());
-        }
-        let to = match direction {
-            NavigateDirection_Parent => t.parent(self.id),
-            NavigateDirection_NextSibling => t.next_sibling(self.id),
-            NavigateDirection_PreviousSibling => t.previous_sibling(self.id),
-            NavigateDirection_FirstChild => t.first_child(self.id),
-            NavigateDirection_LastChild => t.last_child(self.id),
-            _ => None,
-        };
+        let to = self.related(move |t, id| {
+            match direction {
+                NavigateDirection_Parent => t.parent(id),
+                NavigateDirection_NextSibling => t.next_sibling(id),
+                NavigateDirection_PreviousSibling => t.previous_sibling(id),
+                NavigateDirection_FirstChild => t.first_child(id),
+                NavigateDirection_LastChild => t.last_child(id),
+                _ => None,
+            }
+            .map(|n| n.id)
+        })?;
         match to {
-            Some(n) => Ok(fragment(self.hwnd, n.id)),
+            Some(n) => Ok(fragment(self.hwnd, n)),
             None => none(),
         }
     }
@@ -357,17 +443,15 @@ impl IRawElementProviderFragment_Impl for Element_Impl {
 #[allow(non_snake_case)]
 impl IRawElementProviderFragmentRoot_Impl for Element_Impl {
     fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment> {
-        let t = self.tree()?;
-        match t.hit(x as i32, y as i32) {
-            Some(n) => Ok(fragment(self.hwnd, n.id)),
+        match self.related(move |t, _| t.hit(x as i32, y as i32).map(|n| n.id))? {
+            Some(n) => Ok(fragment(self.hwnd, n)),
             None => none(),
         }
     }
 
     fn GetFocus(&self) -> Result<IRawElementProviderFragment> {
-        let t = self.tree()?;
-        match t.focused() {
-            Some(n) => Ok(fragment(self.hwnd, n.id)),
+        match self.related(|t, _| t.focused().map(|n| n.id))? {
+            Some(n) => Ok(fragment(self.hwnd, n)),
             None => none(),
         }
     }
@@ -473,9 +557,8 @@ impl ISelectionItemProvider_Impl for Element_Impl {
         Ok((self.node()?.selected == Some(true)).into())
     }
     fn SelectionContainer(&self) -> Result<IRawElementProviderSimple> {
-        let t = self.tree()?;
-        match t.parent(self.id) {
-            Some(p) => Ok(Element { hwnd: self.hwnd, id: p.id }.into()),
+        match self.related(|t, id| t.parent(id).map(|p| p.id))? {
+            Some(p) => Ok(Element { hwnd: self.hwnd, id: p }.into()),
             None => none(),
         }
     }

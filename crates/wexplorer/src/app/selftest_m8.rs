@@ -7,14 +7,19 @@
 //! through the Value pattern and toggles a quick settings tile through the
 //! Toggle pattern. Then a stand-in second monitor (the top half of the VM's
 //! only one) gets its own taskbar, and a Notepad moved onto it must show on
-//! the right taskbars in each button placement mode.
+//! the right taskbars in each button placement mode. Last, high contrast,
+//! right-to-left and open animations are forced on through the config and
+//! checked against the system palette, a mirrored layout and the compositor
+//! animations that played.
 
 use std::cell::RefCell;
 
 use wex_core::a11y::dump;
+use wex_core::config::{Backdrop, Config, Direction, Follow};
 use wex_core::geom::PxRect;
 use wex_core::quick::TileKind;
 use wex_core::taskbar::{ButtonsOn, WindowId};
+use wex_core::Rect;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOZORDER};
 
@@ -22,6 +27,7 @@ use super::a11y::center_of;
 use super::flyout::Page;
 use super::launch::{self, Origin};
 use super::log;
+use super::motion;
 use super::selftest::{key, SelfTest, M8};
 use super::selftest_desk::uncover_desktop;
 use super::shell::{Kind, Shell};
@@ -32,6 +38,7 @@ const QUICK_UIA: u32 = 10;
 const MENU_UIA: u32 = 20;
 const BARS: u32 = 30;
 const DONE: u32 = 60;
+const ACCESS: u32 = 70;
 
 #[derive(Default)]
 struct Ctx {
@@ -42,6 +49,11 @@ struct Ctx {
     notepad: Option<WindowId>,
     bar: Option<usize>,
     bounds: PxRect,
+    /// The config before the accessibility steps forced settings.
+    raw: Option<Config>,
+    /// The Start button in the left-to-right layout, and the bar's width (DIPs).
+    ltr_launcher: Option<(Rect, f32)>,
+    played: u32,
 }
 
 thread_local! {
@@ -395,6 +407,92 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 "simulated_taskbar_removed",
                 sh.bars.iter().all(|b| b.monitor.is_some_and(|m| !m.simulated)),
                 format!("{} other bars", sh.bars.len()),
+            );
+            st.goto(M8 + ACCESS);
+        }
+        ACCESS => {
+            let raw = sh.cfg_raw.clone();
+            let ltr = sh.taskbar.last_layout.as_ref().map(|l| (l.launcher, sh.taskbar.rect.width() as f32 / sh.taskbar.scale()));
+            ctx(|c| {
+                c.raw = Some(raw.clone());
+                c.ltr_launcher = ltr;
+            });
+            let mut hc = raw;
+            hc.accessibility.high_contrast = Follow::On;
+            sh.set_config(hc);
+            sh.open_quick_settings(None, Page::Main);
+            st.next();
+        }
+        71 if st.waited(900) => {
+            // The system's high contrast colors, or the built-in black theme when it is off.
+            let p = wex_win::access::system().high_contrast.unwrap_or_else(wex_core::access::HcPalette::black);
+            let (t, b) = (&sh.cfg.theme, &sh.cfg.taskbar);
+            st.check(
+                "high_contrast_uses_system_colors",
+                t.high_contrast
+                    && b.backdrop == Backdrop::None
+                    && t.foreground == p.window_text
+                    && t.menu_background == p.window
+                    && b.background == p.button_face,
+                format!("high contrast {}, backdrop {:?}", t.high_contrast, b.backdrop),
+            );
+            st.check("high_contrast_turns_animations_off", !sh.animations, "");
+            st.shot(sh, "72-high-contrast");
+            sh.close_flyout();
+            let mut rtl = ctx(|c| c.raw.clone()).unwrap_or_default();
+            rtl.accessibility.direction = Direction::Rtl;
+            sh.set_config(rtl);
+            st.next();
+        }
+        72 if st.waited(900) => {
+            let l = sh.taskbar.last_layout.as_ref().map(|l| l.launcher);
+            let ltr = ctx(|c| c.ltr_launcher);
+            let mirrored = match (l, ltr) {
+                (Some(now), Some((before, w))) => (now.x - (w - before.x - before.w)).abs() < 1.0 && now.w == before.w,
+                _ => false,
+            };
+            st.check("rtl_mirrors_taskbar", sh.cfg.theme.rtl && mirrored, format!("launcher {l:?}, left-to-right {ltr:?}"));
+            st.shot(sh, "73-right-to-left");
+            let mut anim = ctx(|c| c.raw.clone()).unwrap_or_default();
+            anim.accessibility.animations = Follow::On;
+            sh.set_config(anim);
+            ctx(|c| c.played = motion::played());
+            sh.open_quick_settings(None, Page::Main);
+            st.next();
+        }
+        73 if st.waited(700) => {
+            let before = ctx(|c| c.played);
+            st.check(
+                "open_animation_plays",
+                sh.animations && motion::played() > before && sh.flyout.is_some(),
+                format!("animations {}, played {before} -> {}", sh.animations, motion::played()),
+            );
+            sh.close_flyout();
+            let mut still = ctx(|c| c.raw.clone()).unwrap_or_default();
+            still.accessibility.animations = Follow::Off;
+            sh.set_config(still);
+            ctx(|c| c.played = motion::played());
+            sh.open_quick_settings(None, Page::Main);
+            st.next();
+        }
+        74 if st.waited(700) => {
+            let before = ctx(|c| c.played);
+            st.check(
+                "reduced_motion_skips_animation",
+                !sh.animations && motion::played() == before && sh.flyout.is_some(),
+                format!("animations {}, played {before} -> {}", sh.animations, motion::played()),
+            );
+            sh.close_flyout();
+            if let Some(raw) = ctx(|c| c.raw.take()) {
+                sh.set_config(raw);
+            }
+            st.next();
+        }
+        75 if st.waited(600) => {
+            st.check(
+                "accessibility_settings_restored",
+                !sh.cfg.theme.high_contrast && !sh.cfg.theme.rtl && sh.cfg.taskbar.backdrop != Backdrop::None,
+                "",
             );
             st.goto(AFTER);
         }

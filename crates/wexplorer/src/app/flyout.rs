@@ -33,6 +33,7 @@ use super::indicators::{battery_glyph, volume_glyph, BatteryState};
 use super::launch::Origin;
 use super::log;
 use super::media::{MediaCmd, MediaSnapshot};
+use super::motion::OpenMotion;
 use super::shell::{self, Shell, CLASS_FLYOUT, TIMER_CARET};
 use super::sysset::{self, Topology};
 use super::wlan::WlanSnapshot;
@@ -344,6 +345,9 @@ impl Shell {
         });
         self.refresh_sys_state();
         self.quick_page(page);
+        if let Some(f) = &self.flyout {
+            self.motion().open(&f.surface, OpenMotion::Rise);
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);

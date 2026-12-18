@@ -29,6 +29,7 @@ use wex_win::util::{loword, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
 use super::launch::{self, Origin};
+use super::motion::OpenMotion;
 use super::popup::{AnchorKind, Purpose};
 use super::shell::{self, Shell, CLASS_START, TIMER_CARET};
 use super::{log, paths};
@@ -168,6 +169,8 @@ impl Shell {
         let w = ((self.cfg.start.width * s).round() as i32).min(work.width() - 2 * margin).max(100);
         let h = ((self.cfg.start.height * s).round() as i32).min(work.height() - 2 * margin).max(100);
         let x = match self.cfg.start.align {
+            // "Left" is the reading direction's start: the right edge right to left.
+            StartAlign::Left if self.cfg.theme.rtl => work.right - margin - w,
             StartAlign::Left => work.left + margin,
             StartAlign::Center => work.left + (work.width() - w) / 2,
         };
@@ -307,6 +310,9 @@ impl Shell {
         }
         self.start_home_items();
         self.paint_start();
+        if let Some(s) = &self.start {
+            self.motion().open(&s.surface, OpenMotion::Rise);
+        }
         let painted_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let hwnd = self.start.as_ref().map(|s| s.hwnd).unwrap_or_default();
         unsafe {

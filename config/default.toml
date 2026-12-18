@@ -107,3 +107,8 @@ media_keys = true            # shell mode: volume and media keys (nothing else h
 osd = true                   # show the level when volume changes
 week_numbers = false         # ISO week numbers in the calendar
 notification_popups = true   # shell mode: pop-ups for new notifications (they always go to the notification center)
+
+[accessibility]              # "auto" follows Windows; "on" / "off" force it (directions: "auto", "ltr", "rtl")
+high_contrast = "auto"       # draw with the system's high contrast colors (Settings > Accessibility > Contrast themes)
+animations = "auto"          # open animations in the compositor; off with Settings > Accessibility > Animation effects
+direction = "auto"           # right-to-left mirrors the taskbar, menus and Start for RTL display languages

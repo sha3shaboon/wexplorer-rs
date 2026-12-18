@@ -7,6 +7,7 @@
 #![cfg(windows)]
 #![allow(clippy::missing_safety_doc)]
 
+pub mod access;
 pub mod audio;
 pub mod backdrop;
 pub mod capture;

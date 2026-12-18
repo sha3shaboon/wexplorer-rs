@@ -25,6 +25,7 @@ use wex_win::util::{loword, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 use wex_win::{backdrop, icons};
 
+use super::motion::OpenMotion;
 use super::popup::{AnchorKind, Purpose};
 use super::shell::{self, Shell, CLASS_TASKVIEW};
 use super::startmenu::force_foreground;
@@ -242,6 +243,10 @@ impl Shell {
         });
         self.task_view_reload();
         self.paint_task_view();
+        let motion = self.motion();
+        if let Some(tv) = &self.task_view {
+            motion.open(&tv.surface, OpenMotion::Fade);
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
         }

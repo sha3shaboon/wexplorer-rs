@@ -20,6 +20,58 @@ pub struct Config {
     pub files: FilesConfig,
     pub switcher: SwitcherConfig,
     pub quick: QuickConfig,
+    pub accessibility: AccessibilityConfig,
+}
+
+/// Follow the system setting, or force it on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Follow {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl Follow {
+    pub fn resolve(self, system: bool) -> bool {
+        match self {
+            Follow::Auto => system,
+            Follow::On => true,
+            Follow::Off => false,
+        }
+    }
+}
+
+/// Reading and layout direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    /// From the Windows display language.
+    #[default]
+    Auto,
+    Ltr,
+    Rtl,
+}
+
+impl Direction {
+    pub fn is_rtl(self, system_rtl: bool) -> bool {
+        match self {
+            Direction::Auto => system_rtl,
+            Direction::Ltr => false,
+            Direction::Rtl => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct AccessibilityConfig {
+    /// Draw with the system's high contrast colors.
+    pub high_contrast: Follow,
+    /// Open animations ("auto" follows Settings > Accessibility > Visual effects > Animation effects).
+    pub animations: Follow,
+    pub direction: Direction,
 }
 
 /// Where Start opens along the taskbar.
@@ -70,6 +122,12 @@ pub struct Theme {
     pub input_border: Color,
     pub selection: Color,
     pub error: Color,
+    /// Right-to-left layout (worked out from [`AccessibilityConfig::direction`]).
+    #[serde(skip)]
+    pub rtl: bool,
+    /// High contrast colors are in use (worked out, not configured).
+    #[serde(skip)]
+    pub high_contrast: bool,
 }
 
 impl Default for Theme {
@@ -88,6 +146,8 @@ impl Default for Theme {
             input_border: Color::parse("#FFFFFF30").unwrap(),
             selection: Color::parse("#4CC2FF70").unwrap(),
             error: Color::parse("#FF99A4").unwrap(),
+            rtl: false,
+            high_contrast: false,
         }
     }
 }

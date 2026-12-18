@@ -312,7 +312,7 @@ impl Shell {
 
     fn compute_layout(&self, groups: &[Group], tray: usize, views: &[IndicatorView]) -> Layout {
         let (w, h) = self.taskbar.size_dip();
-        taskbar::layout(&LayoutInput {
+        let l = taskbar::layout(&LayoutInput {
             width: w,
             height: h,
             buttons: groups.iter().map(|g| !g.windows.is_empty()).collect(),
@@ -322,7 +322,13 @@ impl Shell {
             show_labels: self.cfg.taskbar.show_labels,
             button_min_width: self.cfg.taskbar.button_min_width,
             button_max_width: self.cfg.taskbar.button_max_width,
-        })
+        });
+        // Right to left: Start at the right end, the clock at the left.
+        if self.cfg.theme.rtl {
+            l.mirrored(w)
+        } else {
+            l
+        }
     }
 
     /// The current layout (for code that runs between frames).

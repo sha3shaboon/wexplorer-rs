@@ -72,6 +72,8 @@ impl MenuView {
         let radius = theme.corner_radius + 2.0;
         p.fill_round(bounds, radius, theme.menu_background);
         p.stroke_round(bounds, radius, theme.menu_border, 1.0);
+        // Right to left: the check mark at the right, hints and chevrons at the left.
+        let m = |r: Rect| if theme.rtl { wex_core::access::mirror(r, w) } else { r };
         for (i, (item, row)) in self.items.iter().zip(&self.layout.rows).enumerate() {
             match item {
                 MenuItem::Separator => {
@@ -84,13 +86,13 @@ impl MenuView {
                     }
                     let fg = if *enabled { theme.foreground } else { theme.foreground_dim.with_alpha(theme.foreground_dim.a * 0.6) };
                     if *checked {
-                        let c = Rect::new(row.x, row.y, self.gutter, row.h);
+                        let c = m(Rect::new(row.x, row.y, self.gutter, row.h));
                         p.text("\u{2713}", c, &self.label.clone().align(Align::Center), theme.accent);
                     }
-                    let text_r = Rect::new(row.x + self.gutter, row.y, row.w - self.gutter * 1.5, row.h);
+                    let text_r = m(Rect::new(row.x + self.gutter, row.y, row.w - self.gutter * 1.5, row.h));
                     p.text(&item.display_label(), text_r, &self.label, fg);
                     if !hint.is_empty() {
-                        let hr = Rect::new(row.x, row.y, row.w - self.gutter / 2.0, row.h);
+                        let hr = m(Rect::new(row.x, row.y, row.w - self.gutter / 2.0, row.h));
                         p.text(hint, hr, &self.hint, theme.foreground_dim);
                     }
                 }
@@ -100,10 +102,11 @@ impl MenuView {
                     }
                     let fg =
                         if item.is_selectable() { theme.foreground } else { theme.foreground_dim.with_alpha(theme.foreground_dim.a * 0.6) };
-                    let text_r = Rect::new(row.x + self.gutter, row.y, row.w - self.gutter * 1.5, row.h);
+                    let text_r = m(Rect::new(row.x + self.gutter, row.y, row.w - self.gutter * 1.5, row.h));
                     p.text(&item.display_label(), text_r, &self.label, fg);
-                    let ar = Rect::new(row.x, row.y, row.w - self.gutter / 3.0, row.h);
-                    p.text("\u{203A}", ar, &self.label.clone().align(Align::Trailing), fg);
+                    let ar = m(Rect::new(row.x, row.y, row.w - self.gutter / 3.0, row.h));
+                    let chevron = if theme.rtl { "\u{2039}" } else { "\u{203A}" };
+                    p.text(chevron, ar, &self.label.clone().align(Align::Trailing), fg);
                 }
             }
         }

@@ -468,6 +468,22 @@ pub fn layout(input: &LayoutInput) -> Layout {
 }
 
 impl Layout {
+    /// The same layout for right-to-left: Start at the right end, the clock
+    /// and the show-desktop corner at the left.
+    pub fn mirrored(&self, width: f32) -> Layout {
+        let m = |r: Rect| crate::access::mirror(r, width);
+        Layout {
+            launcher: m(self.launcher),
+            buttons: self.buttons.iter().map(|r| m(*r)).collect(),
+            overflow: self.overflow.map(m),
+            tray_chevron: self.tray_chevron.map(m),
+            tray: self.tray.iter().map(|r| m(*r)).collect(),
+            indicators: self.indicators.iter().map(|r| m(*r)).collect(),
+            clock: m(self.clock),
+            show_desktop: m(self.show_desktop),
+        }
+    }
+
     pub fn hit(&self, p: Point) -> Hit {
         let find = |rs: &[Rect]| rs.iter().position(|r| r.contains(p));
         if self.launcher.contains(p) {
@@ -527,6 +543,29 @@ mod tests {
         let none = filter_groups(kept, |_| false);
         assert_eq!(none.len(), 1, "the pinned app stays");
         assert!(none[0].windows.is_empty());
+    }
+
+    #[test]
+    fn mirrored_layout_for_rtl() {
+        let l = layout(&LayoutInput {
+            width: 1000.0,
+            height: 48.0,
+            buttons: vec![true, true],
+            tray_icons: 2,
+            indicators: vec![32.0],
+            clock_width: 80.0,
+            show_labels: false,
+            button_min_width: 44.0,
+            button_max_width: 200.0,
+        });
+        let m = l.mirrored(1000.0);
+        assert!(m.launcher.right() > 990.0 - PAD, "Start at the right end: {:?}", m.launcher);
+        assert!(m.show_desktop.x < 1.0);
+        assert!(m.clock.right() < l.clock.x);
+        assert!(m.buttons[1].x < m.buttons[0].x, "buttons run right to left");
+        let p = Point::new(m.launcher.x + 2.0, 24.0);
+        assert_eq!(m.hit(p), Hit::Launcher);
+        assert_eq!(m.mirrored(1000.0), l);
     }
 
     fn traits() -> WindowTraits {

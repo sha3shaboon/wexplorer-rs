@@ -17,6 +17,7 @@ use wex_win::util::{loword, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
 use super::launch::Origin;
+use super::motion::OpenMotion;
 use super::shell::{self, Shell, CLASS_MENU, TIMER_SUBMENU};
 use super::sysactions::{self, Power};
 use super::{log, tracker};
@@ -180,13 +181,16 @@ impl Shell {
     pub fn show_menu(&mut self, purpose: Purpose, items: Vec<MenuItem>, anchor: (i32, i32), kind: AnchorKind) {
         self.close_menu();
         let view = MenuView::new(&self.gfx, items, &self.cfg.theme);
+        let rtl = self.cfg.theme.rtl;
         let place = move |w: f32, h: f32, work: PxRect, scale: f32| {
             let area = wex_core::Rect::new(work.left as f32, work.top as f32, work.width() as f32, work.height() as f32);
             let gap = (4.0 * scale).round();
+            // Right to left, menus grow leftwards from the anchor.
+            let x = if rtl { anchor.0 as f32 - w } else { anchor.0 as f32 };
             let at = match kind {
-                AnchorKind::Above => Point::new(anchor.0 as f32, (anchor.1 as f32 - h - gap).max(area.y)),
-                AnchorKind::Below => Point::new(anchor.0 as f32, anchor.1 as f32 + gap),
-                AnchorKind::AtPoint => Point::new(anchor.0 as f32, anchor.1 as f32),
+                AnchorKind::Above => Point::new(x, (anchor.1 as f32 - h - gap).max(area.y)),
+                AnchorKind::Below => Point::new(x, anchor.1 as f32 + gap),
+                AnchorKind::AtPoint => Point::new(x, anchor.1 as f32),
             };
             let pos = place_popup(at, w, h, area);
             (pos.x as i32, pos.y as i32)
@@ -196,6 +200,9 @@ impl Shell {
         self.menu = Some(popup);
         // Draw the first frame before showing, so it never flashes empty.
         self.paint_menu(0);
+        if let Some(m) = &self.menu {
+            self.motion().open(&m.surface, OpenMotion::Pop);
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
@@ -263,12 +270,23 @@ impl Shell {
         self.close_submenus_below(level);
         let row_top = prect.top + ((row.y - 4.0) * ps) as i32;
         let anchor = (prect.right, row_top);
+        let rtl = self.cfg.theme.rtl;
         let place = move |w: f32, h: f32, work: PxRect, scale: f32| {
             let overlap = (4.0 * scale) as i32;
-            let mut x = prect.right - overlap;
-            if x + w as i32 > work.right {
-                x = (prect.left - w as i32 + overlap).max(work.left);
-            }
+            let right = prect.right - overlap;
+            let left = prect.left - w as i32 + overlap;
+            // Submenus open towards the reading direction's end, else the other way.
+            let x = if rtl {
+                if left >= work.left {
+                    left
+                } else {
+                    right.min(work.right - w as i32)
+                }
+            } else if right + w as i32 > work.right {
+                left.max(work.left)
+            } else {
+                right
+            };
             let y = row_top.min(work.bottom - h as i32).max(work.top);
             (x, y)
         };

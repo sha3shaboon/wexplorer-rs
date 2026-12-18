@@ -20,6 +20,7 @@ use wex_win::util::{x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
 use super::log;
+use super::motion::OpenMotion;
 use super::notify;
 use super::shell::{self, Mode, Shell, CLASS_TOAST};
 
@@ -178,6 +179,10 @@ impl Shell {
         }
         self.position_toasts();
         self.paint_toast(hwnd);
+        let motion = self.motion();
+        if let Some(t) = self.quick.toasts.iter().find(|t| t.hwnd == hwnd) {
+            motion.open(&t.surface, OpenMotion::Slide);
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }

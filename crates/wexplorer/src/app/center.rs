@@ -27,6 +27,7 @@ use wex_win::window::{self, CreateSpec};
 
 use super::flyout::on_color;
 use super::log;
+use super::motion::OpenMotion;
 use super::notify;
 use super::shell::{self, Shell, CLASS_CENTER};
 
@@ -301,6 +302,9 @@ impl Shell {
         self.close_all_toasts();
         self.taskbar.invalidate();
         self.paint_center();
+        if let Some(c) = &self.quick.center {
+            self.motion().open(&c.surface, OpenMotion::Rise);
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);

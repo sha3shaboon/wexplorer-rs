@@ -108,6 +108,12 @@ pub struct Shell {
     pub opts: Options,
     pub mode: Mode,
     pub cfg: Config,
+    /// The config as loaded, before the accessibility settings were applied.
+    pub cfg_raw: Config,
+    /// What the system's accessibility settings are.
+    pub access: wex_core::access::SystemAccess,
+    /// Play open animations (off: reduce motion).
+    pub animations: bool,
     pub cfg_path: PathBuf,
     pub cfg_error: Option<String>,
     pub gfx: Rc<Gfx>,
@@ -200,6 +206,9 @@ pub fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> Option<R> {
 fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // UI Automation asks for a window's provider; it may ask while the state
     // is borrowed, so this is answered before borrowing it.
+    if msg == wex_win::uia::WM_WEX_UIA_CALL {
+        return wex_win::uia::on_call(lp);
+    }
     if msg == WM_GETOBJECT {
         super::a11y::note_kind(hwnd, kind);
         if let Some(r) = wex_win::uia::on_getobject(hwnd, wp, lp) {
@@ -369,7 +378,7 @@ pub fn run(opts: Options) -> u32 {
         let _ = std::fs::create_dir_all(dir);
         let cfg = dir.join("config.toml");
         if opts.config.is_none() {
-            let _ = std::fs::write(&cfg, DEFAULT_CONFIG_TOML);
+            let _ = std::fs::write(&cfg, super::selftest::test_config());
         }
     }
     let (cfg, cfg_path, cfg_error) = load_config(&opts);
@@ -382,6 +391,17 @@ pub fn run(opts: Options) -> u32 {
         }
     };
     log::info(&format!("graphics ready ({})", if gfx.software { "WARP software renderer" } else { "GPU" }));
+    // High contrast, reduced motion and right-to-left come from the system
+    // unless the config forces them.
+    let access = wex_win::access::system();
+    let cfg_raw = cfg;
+    let cfg = wex_core::access::effective(&cfg_raw, &access);
+    let animations = wex_core::access::animations(&cfg_raw, &access);
+    gfx.set_rtl(cfg.theme.rtl);
+    log::info(&format!(
+        "accessibility: high contrast {}, animations {animations}, right-to-left {}",
+        cfg.theme.high_contrast, cfg.theme.rtl
+    ));
     if let Err(e) = register_classes() {
         log::error(&format!("RegisterClass failed: {e}"));
         return fail_to_fallback(&opts, &cfg);
@@ -440,6 +460,9 @@ pub fn run(opts: Options) -> u32 {
         opts,
         mode,
         cfg,
+        cfg_raw,
+        access,
+        animations,
         cfg_path,
         cfg_error,
         gfx,
@@ -849,8 +872,13 @@ impl Shell {
                 }
                 Some(LRESULT(0))
             }
+            WM_SYSCOLORCHANGE => {
+                self.access_changed();
+                None
+            }
             WM_SETTINGCHANGE => {
                 match wp.0 as u32 {
+                    x if x == SPI_SETHIGHCONTRAST.0 || x == SPI_SETCLIENTAREAANIMATION.0 => self.access_changed(),
                     x if x == SPI_SETDESKWALLPAPER.0 => {
                         if let Some(d) = &mut self.desktop {
                             d.reload_wallpaper(&self.cfg);
@@ -1088,10 +1116,37 @@ impl Shell {
         if self.cfg_error.is_some() {
             return; // keep running with the last good config
         }
-        if cfg == self.cfg {
+        if cfg == self.cfg_raw {
             return;
         }
         log::info("config reloaded");
+        self.set_config(cfg);
+    }
+
+    /// The system's high contrast, animation or color settings changed.
+    pub fn access_changed(&mut self) {
+        let now = wex_win::access::system();
+        if now == self.access {
+            return;
+        }
+        log::info(&format!("accessibility settings changed: high contrast {}, animations {}", now.high_contrast.is_some(), now.animations));
+        self.access = now;
+        let raw = self.cfg_raw.clone();
+        self.set_config(raw);
+    }
+
+    /// Use config `raw` (with the accessibility settings applied) everywhere.
+    pub fn set_config(&mut self, raw: Config) {
+        let cfg = wex_core::access::effective(&raw, &self.access);
+        self.animations = wex_core::access::animations(&raw, &self.access);
+        self.cfg_raw = raw;
+        if cfg == self.cfg {
+            return;
+        }
+        self.gfx.set_rtl(cfg.theme.rtl);
+        self.close_menu();
+        self.close_flyout();
+        self.close_center();
         let tray_was = self.tray_enabled();
         self.cfg = cfg;
         self.pinned_keys = self.cfg.taskbar.pinned.iter().map(apps::pinned_key).collect();
@@ -1110,6 +1165,10 @@ impl Shell {
         if let Some(d) = &mut self.desktop {
             d.reload_wallpaper(&self.cfg);
         }
+        for f in &self.folders {
+            invalidate(f.hwnd);
+        }
+        self.desk_invalidate();
         self.schedule_clock();
     }
 
