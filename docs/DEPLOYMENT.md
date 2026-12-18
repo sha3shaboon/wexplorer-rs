@@ -16,7 +16,7 @@ minute, wexplorer's supervisor starts explorer.exe instead, and Ctrl+Shift+Esc
 
 ## On a running Windows: wexplorer-setup.exe
 
-`wexplorer-setup.exe` is one file: `wexplorer.exe` is built into it. Double-click it and choose:
+`wexplorer-setup.exe` is one 2.9 MB file with `wexplorer.exe` built into it. Double-click it and choose:
 
 - **Install for everyone.** Every account on the PC gets wexplorer. Windows
   asks for administrator rights once.
@@ -240,6 +240,12 @@ the Windows 11 24H2 code base):
   Default user hive.
 
 The *ISO in a VM* workflow (`.github/workflows/iso-vm.yml`, started by
-hand) installs a patched Windows 11 Enterprise evaluation ISO unattended
-in QEMU/KVM. It then checks the first sign-in: the shell, Active Setup,
-Start, a folder, Settings, and an app on the taskbar.
+hand) patches the real Windows 11 Enterprise evaluation ISO (build
+26100.1742) and installs it unattended in QEMU/KVM. It then checks the
+first sign-in: the shell, Active Setup, Start, a folder, Settings, and an
+app on the taskbar. On the runner, without the ADK, patching that ISO
+takes 7.4 minutes:
+- 1 minute copying;
+- 2.5 minutes mounting and adding wexplorer;
+- 3.3 minutes for DISM to save the edition;
+- 33 seconds for IMAPI2 to write the 5.04 GB ISO.

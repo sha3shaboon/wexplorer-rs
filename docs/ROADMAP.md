@@ -375,7 +375,9 @@ CI tests it all on every push:
 - Active Setup runs a planted component and skips ones that are done or
   switched off, in both modes.
 
-The manual *ISO in a VM* workflow installs a patched evaluation ISO in
+The real Windows 11 Enterprise evaluation ISO (26100.1742) is patched in
+**7.4 minutes** on the runner without the ADK. IMAPI2 writes the 5.04 GB
+result in 33 s. The manual *ISO in a VM* workflow then installs it in
 QEMU/KVM.
 
 Manual checklist: [M9-TEST-PLAN.md](M9-TEST-PLAN.md). Guide:
