@@ -280,8 +280,35 @@ fn list_shell(target: isize, generation: u64, loc: &str, t0: Instant) -> windows
             post(target, FolderMsg::Entries { generation, entries: std::mem::take(&mut batch), done: false, ms: ms(t0), error: None });
         }
     }
+    if loc == wex_core::files::nav::THIS_PC && sent == 0 {
+        // Windows 11 hides the user's folders in This PC (listed but
+        // flagged hidden, or not listed): show them again, before the drives.
+        let is_folder = |e: &Entry| wex_core::files::nav::this_pc_group(&e.key) == 0;
+        if !batch.iter().any(|e| is_folder(e) && !e.hidden()) {
+            batch.retain(|e| !is_folder(e));
+            let mut folders: Vec<Entry> = user_folders()
+                .iter()
+                .filter_map(|p| item_from_parsing_name(p).ok())
+                .filter_map(|i| shell_entry(&i))
+                .map(|mut e| {
+                    e.attrs &= !attr::HIDDEN;
+                    e
+                })
+                .collect();
+            folders.append(&mut batch);
+            batch = folders;
+        }
+    }
     post(target, FolderMsg::Entries { generation, entries: batch, done: true, ms: ms(t0), error: None });
     Ok(())
+}
+
+/// Desktop, Documents, Downloads, Music, Pictures and Videos, where they exist.
+fn user_folders() -> Vec<String> {
+    [&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Music, &FOLDERID_Pictures, &FOLDERID_Videos]
+        .into_iter()
+        .filter_map(super::deskitems::known_folder)
+        .collect()
 }
 
 // ---------------------------------------------------------------- icons
