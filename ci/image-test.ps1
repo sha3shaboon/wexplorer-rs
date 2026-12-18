@@ -251,7 +251,7 @@ if (-not $haveBoot) {
             & (Join-Path $repo 'deploy\New-BootableIso.ps1') -Source $big -OutIso $bigIso -Label BIG -BiosBoot "$big\boot\etfsboot.com" -EfiBoot "$big\efi\microsoft\boot\efisys.bin"
         }
         $len = if (Test-Path $bigIso) { (Get-Item $bigIso).Length } else { 0 }
-        Check '5.6 GB ISO from IMAPI2' ($len -gt 5.5GB) ("{0:n2} GB in {1:n0} s" -f ($len / 1GB), $t.TotalSeconds)
+        Check '5.6 GB ISO from IMAPI2' ($len -gt 5600000000) ("{0:n2} GB in {1:n0} s" -f ($len / 1GB), $t.TotalSeconds)
         if ($len) {
             $m = Mount-DiskImage -ImagePath $bigIso -PassThru
             try {
