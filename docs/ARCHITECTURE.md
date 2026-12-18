@@ -200,9 +200,23 @@ freeze the shell.
 
 ## Shell registration (shell mode)
 
+- **Store apps** (Settings, the Store, Calculator, Photos…) need the
+  immersive shell, which explorer.exe normally hosts: without it their
+  activation fails (0x80040900) or they hang on the splash screen. Windows
+  11 24H2+ ships it as its own program, `ShellAppRuntime.exe` (`apphost`).
+  We start it off the UI thread before claiming the shell, and it must own
+  the shell window. It also starts ApplicationFrameHost,
+  StartMenuExperienceHost and friends. It is restarted if it dies (three
+  times a minute at most) and stopped before explorer.exe is started as the
+  fallback. If it is missing or doesn't take the shell window within 10 s,
+  we claim the shell window ourselves, and Store apps can't start.
+- Its Start would open on a lone Win key too. The keyboard hook holds back
+  that release and replays it behind an unassigned key (0xE8), so Windows
+  sees Win + key and only our Start opens.
 - `SetShellWindow` and `SetProgmanWindow` point at our `Progman` desktop
-  window, and `SetTaskmanWindow` at the controller. That gives us shell hook
-  messages and `SC_TASKLIST` (Ctrl+Esc).
+  window (when there is no Store-app host), and `SetTaskmanWindow` at the
+  controller. That gives us shell hook messages and `SC_TASKLIST`
+  (Ctrl+Esc).
 - `SPI_SETMINIMIZEDMETRICS` with `ARW_HIDE` keeps minimized windows from
   being parked as title bars at the bottom-left.
 - `SPI_SETWORKAREA` reserves the taskbar's space, so maximized windows don't

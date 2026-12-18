@@ -24,6 +24,10 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   `SetTaskmanWindow`, a `Progman` desktop, work area, hidden minimized
   windows). A supervisor process restarts the shell if it crashes and falls
   back to `explorer.exe` after repeated crashes.
+- **Store apps without explorer.exe.** Settings, the Store and Store apps
+  start through Windows' own Store-app host (`ShellAppRuntime.exe`), which
+  wexplorer runs in place of explorer.exe. This needs Windows 11 24H2 or
+  later; on older builds those apps can't start without explorer.exe.
 - **Desktop.** Your Windows wallpaper (or one from the config) on every
   monitor, in fill/fit/stretch/center/tile/span modes, with your desktop
   icons: Explorer's icons and thumbnails, selection, rename, copy/paste,
