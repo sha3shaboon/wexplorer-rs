@@ -572,9 +572,14 @@ impl Shell {
     pub fn desk_background_screen_point(&self) -> Option<(i32, i32)> {
         let desk = self.desk.as_ref()?;
         let d = self.desktop.as_ref()?;
-        // A cell far from the icons, in the middle of the work area.
-        let c = (desk.grid.cols * 2 / 3, desk.grid.rows / 2);
-        let r = desk.grid.rect(c);
+        // A free cell far from the icons, near the middle of the work area
+        // (the nearest free one when an icon sits there).
+        let g = &desk.grid;
+        let want = (g.cols * 2 / 3, g.rows / 2);
+        let free = |c: &(u32, u32)| !desk.cells.contains(c);
+        let dist = |c: &(u32, u32)| c.0.abs_diff(want.0) + c.1.abs_diff(want.1);
+        let c = (0..g.cols).flat_map(|x| (0..g.rows).map(move |y| (x, y))).filter(free).min_by_key(dist)?;
+        let r = g.rect(c);
         let (scale, origin) = (d.scale(), d.origin());
         Some((origin.left + ((r.x + r.w / 2.0) * scale) as i32, origin.top + ((r.y + r.h / 2.0) * scale) as i32))
     }

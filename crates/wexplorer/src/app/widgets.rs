@@ -178,8 +178,12 @@ impl Widgets {
                 p.fill_round(Rect::new(r.x + 18.0, y, 3.0, 52.0), 1.5, m.primary.with_alpha(e));
                 p.text(&s(*icon), Rect::new(r.x + 28.0, y, 28.0, 28.0), &mat::sym_filled(20.0), t.tints[0].fill.with_alpha(e));
                 p.text(now_line, Rect::new(r.x + 58.0, y + 2.0, r.w - 74.0, 22.0), &mat::text(family, 14.0, Weight::Medium), on);
-                p.text(outlook, Rect::new(r.x + 30.0, y + 28.0, r.w - 46.0, 18.0), &mat::text(family, 12.5, Weight::Normal), dim);
-                p.text(range, Rect::new(r.x + 30.0, y + 44.0, r.w - 46.0, 18.0), &mat::text(family, 12.5, Weight::Normal), dim);
+                // With no hourly forecast the outlook is the range itself.
+                let lines: &[&String] = if outlook == range { &[range] } else { &[outlook, range] };
+                for (i, line) in lines.iter().enumerate() {
+                    let ly = y + 28.0 + 16.0 * i as f32;
+                    p.text(line, Rect::new(r.x + 30.0, ly, r.w - 46.0, 18.0), &mat::text(family, 12.5, Weight::Normal), dim);
+                }
             }
             None => {
                 p.fill_round(Rect::new(r.x + 18.0, r.y + 84.0, 3.0, 40.0), 1.5, m.tertiary.with_alpha(e));
@@ -291,7 +295,16 @@ impl Shell {
                 px(Rect::new(l.clock.x, l.clock.y, l.clock.w, l.date.bottom() - l.clock.y)),
             ),
         );
-        let weather = v.weather.as_ref().map(|(now, outlook, _, range)| format!("{now}, {range}. {outlook}"));
+        let weather =
+            v.weather.as_ref().map(
+                |(now, outlook, _, range)| {
+                    if outlook == range {
+                        format!("{now}, {range}")
+                    } else {
+                        format!("{now}, {range}. {outlook}")
+                    }
+                },
+            );
         if let Some(w) = &weather {
             t.add(
                 g,
