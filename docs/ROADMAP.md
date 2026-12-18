@@ -320,13 +320,66 @@ start, with 0% idle CPU, and all 201 shell-mode checks pass.
 
 Manual checklist: [M8-TEST-PLAN.md](M8-TEST-PLAN.md).
 
-## M9 — Deployment and ISO ⏳
+## M9 — Deployment and ISO ✅
 
-- Machine-wide install (`HKLM\...\Winlogon\Shell`) and an offline image
-  servicing guide (DISM: mount `install.wim`, copy binaries, load the
-  offline registry hives, set the shell). Also an `autounattend.xml` example.
-- Tools to disable or remove the Explorer-dependent processes we replace.
-- Optional: replacements for other shell-adjacent UI (see below).
+- **`wexplorer-setup.exe` for a Windows that is already running.** It is
+  one file, with `wexplorer.exe` built in. A native task dialog offers to
+  install for everyone (one elevation prompt), install for this account
+  only (no elevation) or uninstall. The same can be done from scripts
+  (`--install [--all-users|--user] --quiet`, `--uninstall`, `--status`).
+  It updates in place while wexplorer is the running shell: files in use
+  are renamed and deleted later. It registers in Settings > Apps, sets the
+  folder handler for you and for new accounts, and gives back the exact
+  shell it replaced.
+- **A patcher for any Windows 11 ISO,** current or future
+  (`deploy\wexplorer-iso.cmd`, or `Build-WexplorerIso.ps1`):
+  - it takes `install.wim`, `install.esd` or split `install.swm`;
+  - editions are chosen by name or index, and each edition's architecture
+    is read from its own `ntdll.dll`;
+  - the new ISO reuses the source ISO's own boot images, found through its
+    El Torito catalog;
+  - an ISO it patched can be patched again;
+  - it writes with oscdimg, or with Windows' own IMAPI2 when the ADK is
+    missing, up to full-size images.
+- **`Add-Wexplorer.ps1`** services any offline Windows: files, the
+  machine config, the Winlogon shell, the Settings > Apps entry and the
+  Default-profile folder handler. It reads every value back before
+  unloading the hives.
+- **Sign-in duties explorer had:** Active Setup (64- and 32-bit
+  components) before the startup apps, the shell-ready events Winlogon
+  waits for, and a machine-wide starting config
+  (`C:\ProgramData\wexplorer\config.toml`) for new accounts.
+- An `autounattend.xml` example that skips the online-account and privacy
+  screens.
+- Not done: removing or disabling Explorer-dependent processes. Nothing
+  needs it: wexplorer runs Windows' own Store-app host and leaves the
+  rest of Windows as it is, so Windows Update keeps working. Also not
+  done: a signed installer (MSI or MSIX).
+
+CI tests it all on every push:
+
+- The patcher runs end to end on ISOs it generates, with real boot files,
+  WIMs captured from a fake Windows tree, and real registry hives:
+  - `install.wim` with an edition chosen by name;
+  - an ISO it already patched;
+  - `install.esd` with a no-prompt boot image, which must carry over;
+  - split `install.swm`, under Windows PowerShell 5.1.
+
+  Each result is mounted, and its editions, boot catalog, files and
+  registry values are checked.
+- IMAPI2 writes a 5.6 GB ISO.
+- `wexplorer-setup.exe` installs for everyone on the runner, updates while
+  wexplorer runs from the install folder, and uninstalls through the copy
+  Settings > Apps runs. Then it does the same for one account. Every file
+  and registry value is checked, including the Default user hive.
+- Active Setup runs a planted component and skips ones that are done or
+  switched off, in both modes.
+
+The manual *ISO in a VM* workflow installs a patched evaluation ISO in
+QEMU/KVM.
+
+Manual checklist: [M9-TEST-PLAN.md](M9-TEST-PLAN.md). Guide:
+[DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Beyond Explorer: other replaceable UI
 

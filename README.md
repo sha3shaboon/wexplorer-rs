@@ -8,10 +8,19 @@ on Direct2D, DirectWrite and DirectComposition. There's no web view, no
 XAML and no UI framework. The goal is a shell that starts instantly, answers
 on the next frame, and uses no CPU while you're not touching it.
 
-**Status: milestones 1 to 8 of 9 done** (shell foundation; grouped
-taskbar, tray and session plumbing; Start and search; desktop icons and
-context menus; the file manager; window switching; quick settings and
-notifications; multiple monitors and accessibility). See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: all 9 milestones done**:
+1. shell foundation;
+2. grouped taskbar, tray and session plumbing;
+3. Start and search;
+4. desktop icons and context menus;
+5. the file manager;
+6. window switching;
+7. quick settings and notifications;
+8. multiple monitors and accessibility;
+9. deployment: a setup for a running Windows, and a patcher for any
+   Windows 11 ISO.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![wexplorer as the real shell on a CI VM: a folder of 20,000 files with the preview pane](docs/img/m5-files.png)
 
@@ -84,17 +93,25 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   search, Win+X power menu, Win+R run, Win+E files, Win+D show desktop,
   Alt+Tab, Win+Tab, Win+Ctrl+arrows/D/F4, Win+arrows, Win+Z.
 - **Session:** lock, sign out, restart and shut down from Start or Win+X.
+- **Install for good:** `wexplorer-setup.exe` installs on a running
+  Windows, for everyone or for one account, updates in place and
+  uninstalls from Settings > Apps. `deploy\wexplorer-iso.cmd` patches any
+  Windows 11 ISO, so new installs start with wexplorer. See
+  [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - **Live config:** `%APPDATA%\wexplorer\config.toml` reloads the moment you
   save it. See [config/default.toml](config/default.toml) for every option.
 - Per-monitor DPI, plus acrylic, blur or Mica backdrops.
 
 ## Try it
 
-Get `wexplorer.exe` from the latest CI run's `wexplorer-windows-x64`
-artifact, or build it yourself (below). Then pick one:
+Get `wexplorer.exe` and `wexplorer-setup.exe` from the latest CI run's
+`wexplorer-windows-x64` artifact, or build them yourself (below). Then
+pick one:
 
 | How | What happens | How to go back |
 |---|---|---|
+| `wexplorer-setup.exe` | Installs it for everyone or just for you, from a dialog; it starts at your next sign-in | Settings > Apps > wexplorer > Uninstall |
+| `deploy\wexplorer-iso.cmd` | Patches a Windows 11 ISO, so the Windows it installs starts with wexplorer | The same, on that Windows |
 | `scripts\try-now.ps1` | Asks explorer.exe to exit and starts wexplorer in this session. Changes no settings. | Right-click the taskbar → *Switch to Windows Explorer*, or sign out |
 | `scripts\install-shell.ps1` | Sets wexplorer as your shell (per user, `-Scope Machine` for everyone). Takes effect at next sign-in. | `scripts\uninstall-shell.ps1`, then sign out |
 | `wexplorer.exe --dev` | Runs next to explorer, docked as an app bar. Good for poking around (no tray icons, startup apps or Win key in this mode). | Right-click the taskbar → *Exit wexplorer* |
@@ -109,7 +126,9 @@ scenario on a fresh Windows VM on every push.
 
 ```powershell
 # On Windows (MSVC toolchain)
-cargo build --release          # target\release\wexplorer.exe
+cargo build --release          # target\release\wexplorer.exe, wexplorer-setup.exe
+# one-file setup, with wexplorer.exe inside:
+$env:WEX_EMBED_EXE = "$PWD\target\release\wexplorer.exe"; cargo build --release -p wexplorer-setup
 cargo test --workspace
 
 # End-to-end self-test on your own machine/VM (writes screenshots + report.json)
@@ -132,6 +151,8 @@ cargo build --release --target x86_64-pc-windows-gnu
 |---|---|
 | `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, the app catalog format, search ranking, Start layout and pins, menus, text editing, history, watchdog policy, desktop icon layout, the file manager's locations, listings, sorting, search and view layout, the shortcut key router, Alt-Tab and Task View layouts, snap zones, the calendar grid, quick settings layout, the night light blob, Wi-Fi profiles and the toast XML parser. Unit-tested on any OS. |
 | `crates/wex-win` | Native Windows layer: the D3D11/D2D/DirectWrite/DirectComposition renderer, windows and DPI, menu and text box widgets, icons, backdrops, Core Audio, clipboard, capture. |
+| `crates/wexplorer-setup` | `wexplorer-setup.exe`: installs, updates and removes wexplorer on a running Windows (task dialog or command line), with `wexplorer.exe` built in. |
+| `deploy/` | The ISO patcher (`wexplorer-iso.cmd`, `Build-WexplorerIso.ps1`), offline image servicing (`Add-Wexplorer.ps1`), the IMAPI2 ISO writer and an answer file example. |
 | `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, keyboard hook, desktop and its icons, drag and drop, file operations, the context-menu host, folder windows, Alt-Tab, Task View, virtual desktops, snapping, quick settings and its system backends, the notification store reader, notification center, toasts and OSD, menus, run box, self-test. |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
@@ -141,8 +162,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M4-TEST-PLAN.md](docs/M4-TEST-PLAN.md),
 [docs/M5-TEST-PLAN.md](docs/M5-TEST-PLAN.md),
 [docs/M6-TEST-PLAN.md](docs/M6-TEST-PLAN.md),
-[docs/M7-TEST-PLAN.md](docs/M7-TEST-PLAN.md) and
-[docs/M8-TEST-PLAN.md](docs/M8-TEST-PLAN.md) for the manual test checklists.
+[docs/M7-TEST-PLAN.md](docs/M7-TEST-PLAN.md),
+[docs/M8-TEST-PLAN.md](docs/M8-TEST-PLAN.md) and
+[docs/M9-TEST-PLAN.md](docs/M9-TEST-PLAN.md) for the manual test checklists,
+and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for installing it for good.
 
 ## License
 

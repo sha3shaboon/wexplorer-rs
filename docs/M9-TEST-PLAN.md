@@ -1,28 +1,43 @@
 # M9 manual test plan
 
-These checks cover installing wexplorer for good: on an existing PC, and
-from a Windows ISO built with `deploy\Build-WexplorerIso.ps1`. The *ISO in
-a VM* workflow automates the starred (★) items: it uses the Windows 11
-Enterprise evaluation ISO, IMAPI2 and a VM with no network. The M1 to M8
-plans still apply.
+These checks cover installing wexplorer for good: on a running PC with
+`wexplorer-setup.exe`, and from a Windows ISO patched with
+`deploy\wexplorer-iso.cmd` / `Build-WexplorerIso.ps1`. CI automates the
+starred (★) items on generated media and on the runner itself (see
+DEPLOYMENT.md, *Tested*). The M1 to M8 plans still apply.
 
-## Building the ISO
-- [ ] ★ `Build-WexplorerIso.ps1 -SourceIso <Windows 11 ISO> -OutIso out.iso` finishes from an elevated PowerShell, and prints the time of each step.
-- [ ] With the Windows ADK's Deployment Tools installed, it uses oscdimg. ★ Without them, it uses IMAPI2 and splits install.wim.
-- [ ] A consumer ISO with several editions: every edition is changed. With `-Index 6 -OnlyIndex` (Pro), only that edition is kept, and the ISO is smaller.
-- [ ] A Media Creation Tool ISO with `install.esd`: the editions are exported to install.wim first.
-- [ ] A run that was stopped half-way (Ctrl+C) leaves no DISM mount behind after the next run (`Get-WindowsImage -Mounted`).
-- [ ] Not elevated: it stops at once with a clear message.
+## wexplorer-setup.exe on a running Windows
+- [ ] Double-clicked: the dialog shows what is installed, with *Install for everyone* (shield icon), *Install for me only* and, once installed, *Uninstall*. Windows does not ask for administrator rights before it opens.
+- [ ] ★ *Install for everyone* asks for administrator rights once. After *Sign out now* and signing back in, wexplorer is the shell. Another account gets it at its next sign-in, and a new account does too, with folders opening in wexplorer.
+- [ ] Declining the administrator prompt changes nothing and says so.
+- [ ] ★ *Install for me only* needs no administrator rights. Only this account gets wexplorer.
+- [ ] ★ Run a newer setup while wexplorer is the shell: it finishes, and the new version is running after the next sign-in (`C:\Program Files\wexplorer\VERSION.txt`).
+- [ ] ★ Settings > Apps lists wexplorer with its version. *Uninstall* there gives the shell back to explorer.exe at the next sign-in, and the folder is gone after a restart.
+- [ ] ★ `wexplorer-setup --status` reports what is installed. `--install --quiet` and `--uninstall --quiet` show no dialog, and their exit codes are 0.
+- [ ] A changed `C:\ProgramData\wexplorer\config.toml` is kept on uninstall; an unchanged one is removed.
 
-## Installing from it
+## Patching an ISO
+- [ ] Double-click `wexplorer-iso.cmd`: it asks for administrator rights, then for the ISO, the editions and the answer file. It writes `<name>-wexplorer.iso` next to the source ISO.
+- [ ] Drop an ISO on `wexplorer-iso.cmd`: the same, without the file dialog.
+- [ ] ★ A consumer ISO with several editions: `-Edition '*Pro' -OnlySelected` keeps only Pro, and the ISO is smaller.
+- [ ] ★ A Media Creation Tool ISO or USB stick (`install.esd`): it is converted to install.wim and patched.
+- [ ] ★ Split `install.swm` media are joined and patched.
+- [ ] ★ An ISO patched before is patched again with a newer wexplorer.
+- [ ] With the Windows ADK's Deployment Tools installed it uses oscdimg. ★ Without them it uses IMAPI2 and splits install.wim (★ a 5.6 GB ISO is written).
+- [ ] ★ The new ISO's boot entries are the source's (for example the 2023-signed `efisys_EX.bin` on recent media). `-NoPrompt` boots without "Press any key".
+- [ ] ★ Windows PowerShell 5.1 (a stock Windows) runs it, as does PowerShell 7.
+- [ ] An ARM64 ISO: the ARM64 editions get `-ExeArm64`, or the x64 build with a warning.
+- [ ] A run stopped half-way (Ctrl+C) leaves no DISM mount behind after the next run (`Get-WindowsImage -Mounted`).
+- [ ] Not elevated: it stops at once with a clear message. Not enough space: it says how much it needs, and where.
+
+## Installing from a patched ISO
 - [ ] The ISO boots on UEFI (Secure Boot on) and on legacy BIOS: written to USB with Rufus, and in Hyper-V (generation 1 and 2), VirtualBox or VMware.
-- [ ] ★ With `deploy\autounattend.xml`, Setup asks only for the disk and the account, and no online-account screens appear.
-- [ ] ★ The first sign-in comes up in wexplorer. There is no long Welcome screen and no "Hi" animation, and explorer.exe never starts.
-- [ ] ★ Start opens with the Windows key. ★ Settings opens. ★ Apps show on the taskbar. Store apps open (24H2).
-- [ ] ★ Opening a folder from any app (a browser's "Show in folder", `start C:\`) opens wexplorer's file manager.
-- [ ] ★ The new account got `%APPDATA%\wexplorer\config.toml`, copied from `C:\ProgramData\wexplorer\config.toml`.
-- [ ] With `-Config my.toml`, every new account starts with that config.
-- [ ] A second account made later gets the same: wexplorer, the config and the folder handler.
+- [ ] With `deploy\autounattend.xml`, Setup asks only for the disk and the account, and no online-account screens appear.
+- [ ] The first sign-in comes up in wexplorer. There is no long Welcome screen and no "Hi" animation, and explorer.exe never starts.
+- [ ] Start opens with the Windows key. Settings opens. Apps show on the taskbar. Store apps open (24H2).
+- [ ] Opening a folder from any app (a browser's "Show in folder", `start C:\`) opens wexplorer's file manager.
+- [ ] The new account got `%APPDATA%\wexplorer\config.toml`, copied from `C:\ProgramData\wexplorer\config.toml`. With `-Config my.toml`, every new account starts with that config.
+- [ ] Settings > Apps lists wexplorer, and uninstalling it works as above.
 
 ## Sign-in plumbing (any install)
 - [ ] ★ Active Setup: install something that registers a component (for example Microsoft Edge, or Office), then sign in with a new account. Its per-user setup ran: the component is under `HKCU\Software\Microsoft\Active Setup\Installed Components`, and the log says `active setup: N components ran`.
@@ -31,6 +46,5 @@ plans still apply.
 - [ ] Startup apps still start after Active Setup, as before.
 
 ## Going back
-- [ ] `C:\Program Files\wexplorer\uninstall-shell.ps1 -Scope Machine` (elevated), then sign out and back in: explorer.exe is the shell again.
-- [ ] `wexplorer --unregister-folders` gives folders back to explorer for that user.
 - [ ] If wexplorer keeps crashing (three times in a minute), its supervisor starts explorer.exe.
+- [ ] `wexplorer --unregister-folders` gives folders back to explorer for that user.
