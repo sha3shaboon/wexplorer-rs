@@ -1178,7 +1178,8 @@ impl Shell {
 
     /// The system's high contrast, animation or color settings changed.
     pub fn access_changed(&mut self) {
-        let now = wex_win::access::system();
+        let mut now = wex_win::access::system();
+        now.look.wallpaper_color = self.access.look.wallpaper_color;
         if now == self.access {
             return;
         }
@@ -1203,7 +1204,7 @@ impl Shell {
 
     /// `keep_open`: restyle the open flyout and notification center rather
     /// than closing them.
-    fn apply_config(&mut self, raw: Config, keep_open: bool) {
+    pub(super) fn apply_config(&mut self, raw: Config, keep_open: bool) {
         let cfg = wex_core::access::effective(&raw, &self.access);
         self.animations = wex_core::access::animations(&raw, &self.access);
         self.cfg_raw = raw;

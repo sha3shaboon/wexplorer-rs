@@ -179,6 +179,11 @@ pub struct Theme {
     /// wallpaper behind every surface (works whatever Windows' settings
     /// are), "system" leaves the blur to Windows (DWM).
     pub glass_source: GlassSource,
+    /// Where the colour scheme comes from: "wallpaper" (Material You) or
+    /// "accent" (Windows' accent colour). An `accent` set here wins.
+    pub color_source: ColorSource,
+    /// How colourful the scheme is.
+    pub scheme: crate::material::SchemeStyle,
     pub menu_background: Color,
     pub menu_border: Color,
     pub menu_hover: Color,
@@ -210,15 +215,17 @@ impl Default for Theme {
     fn default() -> Self {
         Self {
             mode: ThemeMode::Auto,
-            font_family: "Segoe UI".into(),
-            font_size: 12.0,
+            font_family: "Google Sans Flex".into(),
+            font_size: 13.0,
             foreground: Color::parse("#F3F3F3").unwrap(),
             foreground_dim: Color::parse("#F3F3F3A0").unwrap(),
             accent: Color::parse("#4CC2FF").unwrap(),
-            corner_radius: 6.0,
+            corner_radius: 12.0,
             glass: 0.75,
             transparency: Follow::On,
             glass_source: GlassSource::Wallpaper,
+            color_source: ColorSource::Wallpaper,
+            scheme: Default::default(),
             menu_background: Color::parse("#2C2C2CF8").unwrap(),
             menu_border: Color::parse("#FFFFFF24").unwrap(),
             menu_hover: Color::parse("#FFFFFF18").unwrap(),
@@ -241,6 +248,17 @@ impl Default for Theme {
 pub enum Edge {
     Bottom,
     Top,
+}
+
+/// Where the colour scheme comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorSource {
+    /// The wallpaper's main colour (Material You's dynamic colour).
+    #[default]
+    Wallpaper,
+    /// Windows' accent colour.
+    Accent,
 }
 
 /// What glass surfaces show through them.

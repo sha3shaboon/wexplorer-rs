@@ -1,7 +1,7 @@
 //! Accessibility settings applied to the configuration: high contrast
 //! colors, right-to-left layout and open animations.
 
-use crate::config::{Backdrop, Config, Explicit, Follow, GlassSource, Theme, ThemeMode};
+use crate::config::{Backdrop, ColorSource, Config, Explicit, Follow, GlassSource, Theme, ThemeMode};
 use crate::design::{AccentPalette, Tokens};
 use crate::geom::Rect;
 use crate::Color;
@@ -60,6 +60,8 @@ pub struct SystemLook {
     pub accent: Option<AccentPalette>,
     /// "Transparency effects" is off.
     pub no_transparency: bool,
+    /// The colour Material picks from the wallpaper (None until it is read).
+    pub wallpaper_color: Option<crate::Color>,
 }
 
 /// The configuration to draw with: `raw` as loaded, with the system's (or
@@ -97,14 +99,23 @@ pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
         ThemeMode::Dark => (true, true),
     };
     let palette = look.accent.unwrap_or_default();
-    let accent = raw.explicit.has("theme.accent").then_some(raw.theme.accent);
+    // The scheme's source: the accent the file sets, else the wallpaper's
+    // colour (or Windows' accent colour, as configured).
+    let source = if raw.explicit.has("theme.accent") {
+        raw.theme.accent
+    } else {
+        match (raw.theme.color_source, look.wallpaper_color) {
+            (ColorSource::Wallpaper, Some(c)) => c,
+            _ => palette.base,
+        }
+    };
     let solid = match raw.theme.transparency {
         Follow::On => false,
         Follow::Off => true,
         Follow::Auto => look.no_transparency,
     };
     let make = |dark: bool| {
-        let t = Tokens::new(dark, &palette, accent);
+        let t = Tokens::material(dark, source, raw.theme.scheme);
         if solid {
             t.opaque()
         } else {
@@ -238,16 +249,29 @@ mod tests {
         let own = Config::from_toml("[theme]\naccent = \"#E81123\"\nforeground = \"#123456\"\n").unwrap();
         let o = effective(&own, &light);
         assert_eq!(o.theme.foreground, Color::parse("#123456").unwrap());
-        assert_eq!(o.theme.tokens.accent, Color::parse("#E81123").unwrap());
-        assert_eq!(o.taskbar.indicator, Color::parse("#E81123").unwrap());
+        // A red source: the scheme's primary is red too.
+        let a = o.theme.tokens.accent;
+        assert!(a.r > a.g && a.r > a.b, "{a:?}");
+        assert_eq!(o.taskbar.indicator, a);
         // The Windows accent when the file sets none.
         let purple = AccentPalette::from_base(Color::parse("#881798").unwrap());
         let sys = SystemAccess { look: SystemLook { accent: Some(purple), ..Default::default() }, ..Default::default() };
-        assert_eq!(effective(&raw, &sys).theme.accent, purple.light2);
+        let p = effective(&raw, &sys).theme.accent;
+        assert!(p.r > p.g && p.b > p.g, "a purple scheme: {p:?}");
+        // Material You: the wallpaper's colour wins over the accent, unless configured.
+        let wall = SystemAccess {
+            look: SystemLook { accent: Some(purple), wallpaper_color: Some(Color::parse("#2E7D32").unwrap()), ..Default::default() },
+            ..Default::default()
+        };
+        let g = effective(&raw, &wall).theme.accent;
+        assert!(g.g > g.r && g.g > g.b, "a green wallpaper: {g:?}");
+        let acc = Config::from_toml("[theme]\ncolor_source = \"accent\"\n").unwrap();
+        let a = effective(&acc, &wall).theme.accent;
+        assert!(a.r > a.g && a.b > a.g, "the accent when asked: {a:?}");
         // Glass by default, even with Windows' Transparency effects off.
         let solid = SystemAccess { look: SystemLook { no_transparency: true, ..Default::default() }, ..Default::default() };
         let g = effective(&raw, &solid);
-        assert!(g.taskbar.background.a < 0.6 && g.theme.menu_background.a < 0.7, "{:?}", g.taskbar.background);
+        assert!(g.taskbar.background.a < 0.8 && g.theme.menu_background.a < 0.8, "{:?}", g.taskbar.background);
         assert!(g.theme.wallpaper_glass);
         assert_eq!(g.taskbar.backdrop, Backdrop::None, "the shell draws the blur itself");
         // glass_source = "system" leaves the blur to Windows.
@@ -261,7 +285,7 @@ mod tests {
         assert_eq!(s.taskbar.background.a, 1.0);
         assert_eq!(s.taskbar.backdrop, Backdrop::None);
         assert!(!s.theme.wallpaper_glass);
-        assert!(effective(&auto, &light).taskbar.background.a < 0.6);
+        assert!(effective(&auto, &light).taskbar.background.a < 0.8);
         // "off" is solid whatever Windows says; glass = 0 keeps the tints.
         let off = Config::from_toml("[theme]\ntransparency = \"off\"\n").unwrap();
         assert_eq!(effective(&off, &light).theme.menu_background.a, 1.0);

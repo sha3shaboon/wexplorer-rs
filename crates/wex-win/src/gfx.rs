@@ -48,6 +48,8 @@ pub struct Gfx {
     /// [`Painter::backdrop`]); None leaves glass to Windows' blur.
     pub glass: RefCell<Option<GlassPicture>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
+    /// The built-in fonts' collection, and the loader that serves them.
+    embedded: std::cell::OnceCell<Option<(IDWriteFontCollection, IDWriteInMemoryFontFileLoader)>>,
     /// Text reads right to left (leading alignment is then the right edge).
     rtl: std::cell::Cell<bool>,
 }
@@ -65,6 +67,7 @@ pub enum Weight {
     Light,
     #[default]
     Normal,
+    Medium,
     SemiBold,
     Bold,
 }
@@ -97,6 +100,53 @@ impl TextStyle {
         self.align = a;
         self
     }
+}
+
+/// Font families built into wexplorer.
+pub const EMBEDDED_FAMILIES: [&str; 3] = ["Google Sans Flex", wex_core::symbols::FONT, wex_core::symbols::FONT_FILLED];
+
+static EMBEDDED_FONTS: [&[u8]; 6] = [
+    include_bytes!("../../../assets/fonts/GoogleSansFlex-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/GoogleSansFlex-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/GoogleSansFlex-SemiBold.ttf"),
+    include_bytes!("../../../assets/fonts/GoogleSansFlex-Bold.ttf"),
+    include_bytes!("../../../assets/fonts/MaterialSymbolsRounded.ttf"),
+    include_bytes!("../../../assets/fonts/MaterialSymbolsRoundedFilled.ttf"),
+];
+
+/// A collection of the built-in fonts, served from memory.
+unsafe fn load_embedded(dwrite: &IDWriteFactory) -> Result<(IDWriteFontCollection, IDWriteInMemoryFontFileLoader)> {
+    unsafe {
+        let f5: IDWriteFactory5 = dwrite.cast()?;
+        let loader = f5.CreateInMemoryFontFileLoader()?;
+        dwrite.RegisterFontFileLoader(&loader)?;
+        let builder = f5.CreateFontSetBuilder()?;
+        for data in EMBEDDED_FONTS {
+            let file = loader.CreateInMemoryFontFileReference(
+                dwrite,
+                data.as_ptr() as *const _,
+                data.len() as u32,
+                None::<&windows::core::IUnknown>,
+            )?;
+            builder.AddFontFile(&file)?;
+        }
+        let set = builder.CreateFontSet()?;
+        let coll = f5.CreateFontCollectionFromFontSet(&set)?;
+        Ok((coll.cast()?, loader))
+    }
+}
+
+/// Icons named in Segoe Fluent Icons / MDL2 Assets codes are drawn with
+/// their Material Symbols counterparts.
+fn fluent_as_material(style: &TextStyle, text: &str) -> Option<(TextStyle, String)> {
+    let fluent = style.family.eq_ignore_ascii_case("Segoe Fluent Icons") || style.family.eq_ignore_ascii_case("Segoe MDL2 Assets");
+    fluent.then(|| {
+        let mut s = style.clone();
+        s.family = wex_core::symbols::FONT.to_owned();
+        // Material symbols sit in a 24-unit box with a margin: a touch larger matches.
+        s.size = (style.size * 1.15).round();
+        (s, wex_core::symbols::translate_fluent(text))
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -158,6 +208,7 @@ impl Gfx {
                 res_ctx,
                 software,
                 formats: RefCell::new(HashMap::new()),
+                embedded: std::cell::OnceCell::new(),
                 glass: RefCell::new(None),
                 rtl: std::cell::Cell::new(false),
             }))
@@ -190,14 +241,17 @@ impl Gfx {
             let weight = match style.weight {
                 Weight::Light => DWRITE_FONT_WEIGHT_LIGHT,
                 Weight::Normal => DWRITE_FONT_WEIGHT_NORMAL,
+                Weight::Medium => DWRITE_FONT_WEIGHT_MEDIUM,
                 Weight::SemiBold => DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 Weight::Bold => DWRITE_FONT_WEIGHT_BOLD,
             };
             let family = wide(&style.family);
             let locale = wide("");
+            let embedded =
+                if EMBEDDED_FAMILIES.iter().any(|f| f.eq_ignore_ascii_case(&style.family)) { self.embedded_fonts() } else { None };
             let f = self.dwrite.CreateTextFormat(
                 PCWSTR(family.as_ptr()),
-                None,
+                embedded.as_ref(),
                 weight,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
@@ -252,8 +306,26 @@ impl Gfx {
             .unwrap_or((max_w, style.size * 1.33))
     }
 
+    /// The fonts built into wexplorer (Google Sans Flex, Material Symbols),
+    /// loaded on first use. None if this Windows cannot load them.
+    fn embedded_fonts(&self) -> Option<IDWriteFontCollection> {
+        self.embedded
+            .get_or_init(|| match unsafe { load_embedded(&self.dwrite) } {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    eprintln!("embedded fonts: {e}");
+                    None
+                }
+            })
+            .as_ref()
+            .map(|(c, _)| c.clone())
+    }
+
     /// Whether a font family is installed (icon fonts differ between Windows versions).
     pub fn font_exists(&self, family: &str) -> bool {
+        if EMBEDDED_FAMILIES.iter().any(|f| f.eq_ignore_ascii_case(family)) {
+            return self.embedded_fonts().is_some();
+        }
         unsafe {
             let mut coll = None;
             if self.dwrite.GetSystemFontCollection(&mut coll, false).is_err() {
@@ -268,6 +340,9 @@ impl Gfx {
     }
 
     pub fn layout(&self, text: &str, style: &TextStyle, max_w: f32, max_h: f32) -> Result<IDWriteTextLayout> {
+        if let Some((style, text)) = fluent_as_material(style, text) {
+            return self.layout(&text, &style, max_w, max_h);
+        }
         let fmt = self.format(style)?;
         let utf16: Vec<u16> = text.encode_utf16().collect();
         unsafe { self.dwrite.CreateTextLayout(&utf16, &fmt, max_w, max_h) }
@@ -720,6 +795,9 @@ impl Painter<'_> {
     pub fn text(&mut self, s: &str, r: Rect, style: &TextStyle, c: Color) {
         if s.is_empty() || r.is_empty() {
             return;
+        }
+        if let Some((style, s)) = fluent_as_material(style, s) {
+            return self.text(&s, r, &style, c);
         }
         let Ok(fmt) = self.gfx.format(style) else { return };
         let utf16: Vec<u16> = s.encode_utf16().collect();

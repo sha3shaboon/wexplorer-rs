@@ -119,6 +119,8 @@ pub fn look() -> SystemLook {
         light_apps: hkcu_dword(PERSONALIZE, "AppsUseLightTheme").unwrap_or(1) != 0,
         accent: hkcu_binary(ACCENT, "AccentPalette").and_then(|b| AccentPalette::from_registry(&b)),
         no_transparency: hkcu_dword(PERSONALIZE, "EnableTransparency").unwrap_or(1) == 0,
+        // The shell reads the wallpaper itself (see its glass picture).
+        wallpaper_color: None,
     }
 }
 

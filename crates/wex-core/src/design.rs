@@ -5,18 +5,11 @@
 //! high contrast all come out consistent.
 
 use crate::access::HcPalette;
+use crate::material::{Scheme, SchemeStyle, Tint};
 use crate::Color;
 
 fn hex(s: &str) -> Color {
     Color::parse(s).expect("design token color")
-}
-
-fn white(a: f32) -> Color {
-    Color::WHITE.with_alpha(a)
-}
-
-fn black(a: f32) -> Color {
-    Color::BLACK.with_alpha(a)
 }
 
 /// The accent color and its lighter and darker shades, as Windows keeps
@@ -139,6 +132,11 @@ pub struct Tokens {
     pub critical: Color,
     pub caution: Color,
     pub success: Color,
+
+    /// The Material colour roles everything above comes from.
+    pub m: Scheme,
+    /// Colour families for apps, folders and widgets ([`crate::material::TINT_NAMES`]).
+    pub tints: [Tint; 6],
 }
 
 impl Default for Tokens {
@@ -147,93 +145,70 @@ impl Default for Tokens {
     }
 }
 
+/// Corner radii (DIPs), after Material's shape scale.
+pub mod shape {
+    /// Large surfaces: Start, quick settings, windows.
+    pub const SURFACE: f32 = 28.0;
+    /// Cards and tiles inside a surface.
+    pub const CARD: f32 = 20.0;
+    /// Small containers: icon squares, chips' inner parts.
+    pub const SMALL: f32 = 12.0;
+    /// Fully round ends (pills, buttons): half the height.
+    pub fn pill(h: f32) -> f32 {
+        h / 2.0
+    }
+}
+
 impl Tokens {
-    /// Tokens for `dark` or light mode with the accent `palette`; `accent`
-    /// (from the config) replaces the palette's fill color exactly.
+    /// Tokens for `dark` or light mode made from the accent `palette` (or
+    /// `accent`, from the config) as Material's source colour.
     pub fn new(dark: bool, palette: &AccentPalette, accent: Option<Color>) -> Tokens {
-        let fill = accent.unwrap_or(if dark { palette.light2 } else { palette.dark1 });
-        let on_accent = if fill.contrast(Color::BLACK) >= fill.contrast(Color::WHITE) { Color::BLACK } else { Color::WHITE };
-        let text_accent = match accent {
-            Some(a) => readable_against(a, if dark { hex("#2C2C2C") } else { hex("#FAFAFA") }),
-            None if dark => palette.light3,
-            None => palette.dark2,
-        };
-        if dark {
-            Tokens {
-                dark,
-                high_contrast: false,
-                text: Color::WHITE,
-                text_secondary: white(0.786),
-                text_tertiary: white(0.545),
-                text_disabled: white(0.363),
-                text_accent,
-                text_on_accent: on_accent,
-                accent: fill,
-                accent_hover: fill.with_alpha(0.9),
-                accent_pressed: fill.with_alpha(0.8),
-                base: hex("#1C1C1CD0"),
-                flyout: hex("#2C2C2CF8"),
-                content: hex("#1C1C1C"),
-                chrome: Color::rgba(0.10, 0.10, 0.10, 0.55),
-                toolbar: Color::rgba(0.17, 0.17, 0.17, 0.92),
-                pane: white(0.035),
-                card: white(0.05),
-                card_hover: white(0.08),
-                smoke: black(0.30),
-                subtle_hover: white(0.08),
-                subtle_pressed: white(0.15),
-                subtle_selected: white(0.09),
-                control: white(0.06),
-                control_hover: white(0.09),
-                control_stroke: white(0.19),
-                stroke: white(0.14),
-                divider: white(0.08),
-                focus: Color::WHITE,
-                shadow: black(0.35),
-                rim: white(0.26),
-                sheen: 0.07,
-                critical: hex("#FF99A4"),
-                caution: hex("#FCE100"),
-                success: hex("#6CCB5F"),
-            }
-        } else {
-            Tokens {
-                dark,
-                high_contrast: false,
-                text: black(0.894),
-                text_secondary: black(0.62),
-                text_tertiary: black(0.45),
-                text_disabled: black(0.36),
-                text_accent,
-                text_on_accent: on_accent,
-                accent: fill,
-                accent_hover: fill.with_alpha(0.9),
-                accent_pressed: fill.with_alpha(0.8),
-                base: hex("#F3F3F3D8"),
-                flyout: hex("#FAFAFAF8"),
-                content: hex("#FFFFFF"),
-                chrome: Color::rgba(0.93, 0.93, 0.93, 0.60),
-                toolbar: Color::rgba(0.98, 0.98, 0.98, 0.92),
-                pane: white(0.40),
-                card: white(0.70),
-                card_hover: white(0.90),
-                smoke: black(0.30),
-                subtle_hover: black(0.06),
-                subtle_pressed: black(0.10),
-                subtle_selected: black(0.07),
-                control: white(0.70),
-                control_hover: white(0.50),
-                control_stroke: black(0.15),
-                stroke: black(0.10),
-                divider: black(0.08),
-                focus: black(0.894),
-                shadow: black(0.14),
-                rim: white(0.85),
-                sheen: 0.30,
-                critical: hex("#C42B1C"),
-                caution: hex("#9D5D00"),
-                success: hex("#0F7B0F"),
-            }
+        Tokens::material(dark, accent.unwrap_or(palette.base), SchemeStyle::TonalSpot)
+    }
+
+    /// Material You tokens: a whole scheme made from `source`.
+    pub fn material(dark: bool, source: Color, style: SchemeStyle) -> Tokens {
+        let m = Scheme::new(source, dark, style);
+        let tints = Scheme::tints(source, dark);
+        let state = |c: Color, a: f32| c.mix(m.on_surface, a);
+        Tokens {
+            dark,
+            high_contrast: false,
+            text: m.on_surface,
+            text_secondary: m.on_surface_variant,
+            text_tertiary: m.on_surface_variant.with_alpha(0.78),
+            text_disabled: m.on_surface.with_alpha(0.38),
+            text_accent: m.primary,
+            text_on_accent: m.on_primary,
+            accent: m.primary,
+            accent_hover: m.primary.mix(m.on_primary, 0.08),
+            accent_pressed: m.primary.mix(m.on_primary, 0.12),
+            base: m.surface_container,
+            flyout: m.surface_container,
+            content: m.surface,
+            chrome: m.surface_container,
+            toolbar: m.surface_container_high,
+            pane: m.surface_container,
+            card: m.surface_container_high,
+            card_hover: state(m.surface_container_high, 0.08),
+            smoke: m.scrim.with_alpha(0.32),
+            subtle_hover: m.on_surface.with_alpha(0.08),
+            subtle_pressed: m.on_surface.with_alpha(0.12),
+            subtle_selected: m.secondary_container,
+            control: m.surface_container_highest,
+            control_hover: state(m.surface_container_highest, 0.08),
+            control_stroke: m.outline,
+            stroke: m.outline_variant,
+            divider: m.outline_variant.with_alpha(0.7),
+            focus: m.on_surface,
+            shadow: m.shadow.with_alpha(if dark { 0.35 } else { 0.16 }),
+            rim: m.outline_variant.with_alpha(0.5),
+            sheen: 0.0,
+            critical: m.error,
+            caution: tints[0].fill,
+            success: tints[3].fill,
+            m,
+            tints,
         }
     }
 
@@ -275,6 +250,43 @@ impl Tokens {
             critical: p.hotlight,
             caution: p.hotlight,
             success: p.highlight,
+            m: Scheme {
+                dark: p.window.luminance() < 0.5,
+                primary: p.highlight,
+                on_primary: p.highlight_text,
+                primary_container: p.highlight,
+                on_primary_container: p.highlight_text,
+                secondary: p.highlight,
+                on_secondary: p.highlight_text,
+                secondary_container: p.highlight,
+                on_secondary_container: p.highlight_text,
+                tertiary: p.hotlight,
+                on_tertiary: p.window,
+                tertiary_container: p.button_face,
+                on_tertiary_container: p.window_text,
+                error: p.hotlight,
+                on_error: p.window,
+                error_container: p.button_face,
+                on_error_container: p.window_text,
+                surface: p.window,
+                surface_dim: p.window,
+                surface_bright: p.window,
+                surface_container_lowest: p.window,
+                surface_container_low: p.window,
+                surface_container: p.window,
+                surface_container_high: p.button_face,
+                surface_container_highest: p.button_face,
+                on_surface: p.window_text,
+                on_surface_variant: p.window_text,
+                outline: p.window_text,
+                outline_variant: p.window_text,
+                inverse_surface: p.window_text,
+                inverse_on_surface: p.window,
+                inverse_primary: p.highlight,
+                scrim: p.window,
+                shadow: Color::TRANSPARENT,
+            },
+            tints: [Tint { fill: p.highlight, on_fill: p.highlight_text, container: p.button_face, on_container: p.window_text }; 6],
         }
     }
 
@@ -297,11 +309,13 @@ impl Tokens {
         }
         let g = amount.clamp(0.0, 1.0);
         let thin = |c: &mut Color, drop: f32| *c = c.with_alpha((c.a - drop * g).max(0.0));
+        // The outer surfaces turn to tinted glass; cards on them stay solid.
         thin(&mut self.base, 0.42);
-        thin(&mut self.flyout, if self.dark { 0.50 } else { 0.47 });
-        thin(&mut self.content, 0.30);
-        thin(&mut self.toolbar, 0.30);
-        thin(&mut self.chrome, 0.25);
+        thin(&mut self.flyout, if self.dark { 0.42 } else { 0.40 });
+        thin(&mut self.pane, 0.45);
+        thin(&mut self.chrome, 0.40);
+        thin(&mut self.content, 0.15);
+        thin(&mut self.toolbar, 0.10);
         self
     }
 
@@ -310,13 +324,6 @@ impl Tokens {
     pub fn solid(&self, surface: Color) -> Color {
         surface.over(if self.dark { hex("#202020") } else { hex("#E8E8E8") })
     }
-}
-
-/// `color`, or a shade of it that reads as text on `background` (WCAG AA).
-fn readable_against(color: Color, background: Color) -> Color {
-    let dark_bg = background.luminance() < 0.5;
-    let target = if dark_bg { Color::WHITE } else { Color::BLACK };
-    (0..=10).map(|i| color.mix(target, i as f32 / 10.0)).find(|c| c.contrast(background) >= 4.5).unwrap_or(target)
 }
 
 #[cfg(test)]
@@ -349,9 +356,8 @@ mod tests {
             for dark in [true, false] {
                 let t = Tokens::new(dark, &p, None);
                 assert!(t.text_on_accent.contrast(t.accent) >= 4.5, "{base} dark={dark}");
-                // A configured accent is used exactly, and its text still reads.
+                // A configured accent is the scheme's source, and its text still reads.
                 let c = Tokens::new(dark, &p, Some(Color::parse(base).unwrap()));
-                assert_eq!(c.accent, Color::parse(base).unwrap());
                 let bg = c.solid(c.flyout);
                 assert!(c.text_accent.over(bg).contrast(bg) >= 4.5, "{base} dark={dark} accent text");
             }
@@ -390,7 +396,7 @@ mod tests {
                 assert!(g.text.over(bg).contrast(bg) >= 4.5, "dark {dark}: {}", g.text.over(bg).contrast(bg));
             }
             assert_eq!(t.glassy(0.0), t);
-            assert_eq!(t.opaque().sheen, 0.0);
+            assert_eq!(g.card, t.card, "cards stay solid on glass");
         }
         let hc = Tokens::high_contrast(&crate::access::HcPalette::black());
         assert_eq!(hc.glassy(1.0), hc);

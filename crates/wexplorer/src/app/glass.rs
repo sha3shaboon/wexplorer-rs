@@ -25,6 +25,8 @@ pub const WM_WEX_GLASS: u32 = WM_APP + 28;
 /// A glass picture made on a worker thread.
 pub struct Made {
     generation: u64,
+    /// The colour Material picks from the wallpaper (for the colour scheme).
+    color: Option<Color>,
     image: DecodedImage,
     background: Color,
     pieces: Vec<Piece>,
@@ -39,22 +41,40 @@ fn flat(c: Color) -> DecodedImage {
 }
 
 /// Decode, blur and brighten the wallpaper at `path` for glass.
-fn make(path: &str, background: Color, monitors: &[PxRect], screen: PxRect, mode: WallpaperMode) -> (DecodedImage, Vec<Piece>, String) {
+fn make(
+    path: &str,
+    background: Color,
+    monitors: &[PxRect],
+    screen: PxRect,
+    mode: WallpaperMode,
+) -> (DecodedImage, Vec<Piece>, String, Option<Color>) {
     let t0 = Instant::now();
     if path.is_empty() {
-        return (flat(background), core_glass::pieces(monitors, screen, mode, (1, 1)), "no wallpaper".into());
+        return (flat(background), core_glass::pieces(monitors, screen, mode, (1, 1)), "no wallpaper".into(), Some(background));
     }
     let (w, h) = core_glass::decode_size(monitors, screen, mode);
     match decode_image(path, DecodeFit::Cover(w, h)) {
         Ok(mut img) => {
             let (iw, ih, stride) = (img.width as usize, img.height as usize, img.stride as usize);
+            let color = wex_core::material::source_color(&img.pixels, iw, ih, stride);
             core_glass::blur(&mut img.pixels, iw, ih, stride, core_glass::RADIUS, core_glass::PASSES);
             core_glass::saturate(&mut img.pixels, iw, ih, stride, core_glass::SATURATION);
             let pieces = core_glass::pieces(monitors, screen, mode, img.source_size);
-            let note = format!("{}x{} in {:.1} ms", img.width, img.height, t0.elapsed().as_secs_f64() * 1000.0);
-            (img, pieces, note)
+            let note = format!(
+                "{}x{} in {:.1} ms, colour {:?}",
+                img.width,
+                img.height,
+                t0.elapsed().as_secs_f64() * 1000.0,
+                color.map(|c| c.to_hex())
+            );
+            (img, pieces, note, color)
         }
-        Err(e) => (flat(background), core_glass::pieces(monitors, screen, mode, (1, 1)), format!("wallpaper failed to load: {e}")),
+        Err(e) => (
+            flat(background),
+            core_glass::pieces(monitors, screen, mode, (1, 1)),
+            format!("wallpaper failed to load: {e}"),
+            Some(background),
+        ),
     }
 }
 
@@ -63,10 +83,13 @@ impl Shell {
     /// or drop it when glass is left to Windows or surfaces are solid.
     pub fn reload_glass(&mut self) {
         self.glass_generation += 1;
-        if !self.cfg.theme.wallpaper_glass {
-            if self.gfx.glass.borrow_mut().take().is_some() {
-                repaint_all();
-            }
+        let glass = self.cfg.theme.wallpaper_glass;
+        if !glass && self.gfx.glass.borrow_mut().take().is_some() {
+            repaint_all();
+        }
+        // The picture is still made without glass: the colour scheme
+        // follows the wallpaper's colour.
+        if !glass && self.cfg_raw.theme.color_source != wex_core::config::ColorSource::Wallpaper {
             return;
         }
         let path = super::desktop::wallpaper_file(&self.cfg);
@@ -76,15 +99,15 @@ impl Shell {
         let screen = window::virtual_screen();
         let mode = cfg.desktop.mode;
         // Until the wallpaper is ready, glass shows the desktop colour.
-        if self.gfx.glass.borrow().is_none() {
+        if glass && self.gfx.glass.borrow().is_none() {
             self.set_glass(flat(background), background, core_glass::pieces(&monitors, screen, mode, (1, 1)));
         }
         let generation = self.glass_generation;
         let to = self.controller.0 as isize;
         std::thread::spawn(move || {
-            let (image, pieces, note) = make(&path, background, &monitors, screen, mode);
+            let (image, pieces, note, color) = make(&path, background, &monitors, screen, mode);
             log::info(&format!("glass picture {generation} made: {note}"));
-            let msg = Box::into_raw(Box::new(Made { generation, image, background, pieces, note }));
+            let msg = Box::into_raw(Box::new(Made { generation, color, image, background, pieces, note }));
             unsafe {
                 if PostMessageW(Some(HWND(to as *mut _)), WM_WEX_GLASS, WPARAM(0), LPARAM(msg as isize)).is_err() {
                     drop(Box::from_raw(msg));
@@ -95,13 +118,30 @@ impl Shell {
 
     /// A glass picture is ready: every surface draws over it from now on.
     pub fn glass_made(&mut self, made: Made) {
-        if made.generation != self.glass_generation || !self.cfg.theme.wallpaper_glass {
+        if made.generation != self.glass_generation {
             log::info(&format!("glass picture {} is outdated (now {})", made.generation, self.glass_generation));
+            return;
+        }
+        if !self.cfg.theme.wallpaper_glass {
+            self.wallpaper_color_found(made.color);
             return;
         }
         log::info(&format!("glass picture {} in use ({})", made.generation, made.note));
         self.set_glass(made.image, made.background, made.pieces);
         self.glass_ready = true;
+        self.wallpaper_color_found(made.color);
+    }
+
+    /// The wallpaper's colour is known: with Material You on, the whole
+    /// colour scheme follows it.
+    pub fn wallpaper_color_found(&mut self, color: Option<Color>) {
+        if color.is_none() || color == self.access.look.wallpaper_color {
+            return;
+        }
+        log::info(&format!("wallpaper colour {:?}", color.map(|c| c.to_hex())));
+        self.access.look.wallpaper_color = color;
+        let raw = self.cfg_raw.clone();
+        self.apply_config(raw, true);
     }
 
     fn set_glass(&mut self, image: DecodedImage, background: Color, pieces: Vec<Piece>) {

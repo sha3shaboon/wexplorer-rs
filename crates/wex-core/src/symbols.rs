@@ -1,0 +1,321 @@
+//! Material Symbols (Rounded), the icon font wexplorer embeds, by name.
+//!
+//! Generated from `assets/fonts/MaterialSymbolsRounded.codepoints` for the
+//! symbols wexplorer uses; [`from_fluent`] maps the Segoe Fluent Icons codes
+//! older surfaces still name to their Material counterparts.
+
+/// The outlined icon font (embedded).
+pub const FONT: &str = "Material Symbols Rounded";
+/// The filled icon font (embedded).
+pub const FONT_FILLED: &str = "Material Symbols Rounded Filled";
+
+pub const MENU: char = '\u{E5D2}';
+pub const WIFI: char = '\u{E63E}';
+pub const WIFI_1_BAR: char = '\u{E4CA}';
+pub const WIFI_2_BAR: char = '\u{E4D9}';
+pub const WIFI_OFF: char = '\u{E648}';
+pub const NETWORK_WIFI_1_BAR: char = '\u{EBE4}';
+pub const NETWORK_WIFI_2_BAR: char = '\u{EBD6}';
+pub const NETWORK_WIFI_3_BAR: char = '\u{EBE1}';
+pub const BLUETOOTH: char = '\u{E1A7}';
+pub const BRIGHTNESS_6: char = '\u{E3AB}';
+pub const LIGHT_MODE: char = '\u{E518}';
+pub const DARK_MODE: char = '\u{E51C}';
+pub const BEDTIME: char = '\u{F159}';
+pub const FLIGHT: char = '\u{E539}';
+pub const EXPAND_MORE: char = '\u{E5CF}';
+pub const EXPAND_LESS: char = '\u{E5CE}';
+pub const ADD: char = '\u{E145}';
+pub const CLOSE: char = '\u{E5CD}';
+pub const MORE_HORIZ: char = '\u{E5D3}';
+pub const MORE_VERT: char = '\u{E5D4}';
+pub const SETTINGS: char = '\u{E8B8}';
+pub const VIDEOCAM: char = '\u{E04B}';
+pub const MOVIE: char = '\u{E404}';
+pub const SEARCH: char = '\u{EF7A}';
+pub const ARROW_FORWARD: char = '\u{E5C8}';
+pub const ARROW_BACK: char = '\u{E5C4}';
+pub const REFRESH: char = '\u{E5D5}';
+pub const LOCK: char = '\u{E899}';
+pub const STAR: char = '\u{F09A}';
+pub const DELETE: char = '\u{E92E}';
+pub const VOLUME_OFF: char = '\u{E04F}';
+pub const VOLUME_MUTE: char = '\u{E04E}';
+pub const VOLUME_DOWN: char = '\u{E04D}';
+pub const VOLUME_UP: char = '\u{E050}';
+pub const CLOUD: char = '\u{F15C}';
+pub const TERMINAL: char = '\u{EB8E}';
+pub const SELECT_ALL: char = '\u{E162}';
+pub const PLAY_ARROW: char = '\u{E037}';
+pub const PAUSE: char = '\u{E034}';
+pub const CHEVRON_LEFT: char = '\u{E5CB}';
+pub const CHEVRON_RIGHT: char = '\u{E5CC}';
+pub const LANGUAGE: char = '\u{EA07}';
+pub const PUBLIC: char = '\u{E80B}';
+pub const ACCESSIBILITY_NEW: char = '\u{E92C}';
+pub const CONTENT_PASTE: char = '\u{E14F}';
+pub const DESCRIPTION: char = '\u{E873}';
+pub const DRAFT: char = '\u{E66D}';
+pub const POWER_SETTINGS_NEW: char = '\u{F8C7}';
+pub const NOTIFICATIONS: char = '\u{E7F5}';
+pub const NOTIFICATIONS_OFF: char = '\u{E7F6}';
+pub const NOTIFICATIONS_ACTIVE: char = '\u{E7F7}';
+pub const DO_NOT_DISTURB_ON: char = '\u{F08F}';
+pub const DESKTOP_WINDOWS: char = '\u{E30C}';
+pub const COMPUTER: char = '\u{E31E}';
+pub const LAPTOP: char = '\u{E31E}';
+pub const SPEAKER: char = '\u{E32D}';
+pub const MUSIC_NOTE: char = '\u{E405}';
+pub const BATTERY_FULL: char = '\u{E1A5}';
+pub const BATTERY_0_BAR: char = '\u{EBDC}';
+pub const BATTERY_1_BAR: char = '\u{F09C}';
+pub const BATTERY_2_BAR: char = '\u{F09D}';
+pub const BATTERY_3_BAR: char = '\u{F09E}';
+pub const BATTERY_4_BAR: char = '\u{F09F}';
+pub const BATTERY_5_BAR: char = '\u{F0A0}';
+pub const BATTERY_6_BAR: char = '\u{F0A1}';
+pub const BATTERY_CHARGING_FULL: char = '\u{E1A3}';
+pub const BATTERY_CHARGING_20: char = '\u{F0A2}';
+pub const BATTERY_CHARGING_30: char = '\u{F0A3}';
+pub const BATTERY_CHARGING_50: char = '\u{F0A4}';
+pub const BATTERY_CHARGING_60: char = '\u{F0A5}';
+pub const BATTERY_CHARGING_80: char = '\u{F0A6}';
+pub const BATTERY_CHARGING_90: char = '\u{F0A7}';
+pub const BATTERY_UNKNOWN: char = '\u{E1A6}';
+pub const BATTERY_ALERT: char = '\u{E19C}';
+pub const LAN: char = '\u{EB2F}';
+pub const SKIP_PREVIOUS: char = '\u{E045}';
+pub const SKIP_NEXT: char = '\u{E044}';
+pub const SYNC: char = '\u{E627}';
+pub const DOWNLOAD: char = '\u{F090}';
+pub const FOLDER: char = '\u{E2C7}';
+pub const FOLDER_OPEN: char = '\u{E2C8}';
+pub const EDIT: char = '\u{F097}';
+pub const DRIVE_FILE_RENAME_OUTLINE: char = '\u{E9A2}';
+pub const CONTENT_CUT: char = '\u{E14E}';
+pub const CONTENT_COPY: char = '\u{E14D}';
+pub const SORT: char = '\u{E164}';
+pub const SORT_BY_ALPHA: char = '\u{E053}';
+pub const TEXT_FIELDS: char = '\u{E262}';
+pub const FORMAT_LIST_BULLETED: char = '\u{E241}';
+pub const VIEW_LIST: char = '\u{E8EF}';
+pub const GRID_VIEW: char = '\u{E9B0}';
+pub const MINIMIZE: char = '\u{E931}';
+pub const CROP_SQUARE: char = '\u{E3C6}';
+pub const FILTER_NONE: char = '\u{E3E0}';
+pub const CHECK: char = '\u{E668}';
+pub const CHECK_CIRCLE: char = '\u{F0BE}';
+pub const HARD_DRIVE: char = '\u{F80E}';
+pub const STORAGE: char = '\u{E1DB}';
+pub const SAVE: char = '\u{E161}';
+pub const IMAGE: char = '\u{E3F4}';
+pub const PHOTO_LIBRARY: char = '\u{E413}';
+pub const ECO: char = '\u{EA35}';
+pub const ENERGY_SAVINGS_LEAF: char = '\u{EC1A}';
+pub const CAST: char = '\u{E307}';
+pub const CAST_CONNECTED: char = '\u{E308}';
+pub const SCREEN_SHARE: char = '\u{E0E2}';
+pub const DEVICES: char = '\u{E326}';
+pub const MONITOR: char = '\u{EF5B}';
+pub const TV: char = '\u{E63B}';
+pub const HOME: char = '\u{E9B2}';
+pub const APPS: char = '\u{E5C3}';
+pub const WIDGETS: char = '\u{E1BD}';
+pub const RESTART_ALT: char = '\u{F053}';
+pub const MIC: char = '\u{E31D}';
+pub const OPEN_IN_NEW: char = '\u{E89E}';
+pub const ARROW_OUTWARD: char = '\u{F8CE}';
+pub const NORTH_EAST: char = '\u{F1E1}';
+pub const SCHEDULE: char = '\u{EFD6}';
+pub const CALENDAR_TODAY: char = '\u{E935}';
+pub const EVENT: char = '\u{E878}';
+pub const TIMER: char = '\u{E425}';
+pub const HOURGLASS_TOP: char = '\u{EA5B}';
+pub const PARTLY_CLOUDY_DAY: char = '\u{F172}';
+pub const SUNNY: char = '\u{E81A}';
+pub const WB_SUNNY: char = '\u{E430}';
+pub const CLOUD_QUEUE: char = '\u{F15C}';
+pub const RAINY: char = '\u{F176}';
+pub const WEATHER_SNOWY: char = '\u{E2CD}';
+pub const THUNDERSTORM: char = '\u{EBDB}';
+pub const FOGGY: char = '\u{E818}';
+pub const CLEAR_NIGHT: char = '\u{F159}';
+pub const NIGHTS_STAY: char = '\u{F174}';
+pub const MODE_NIGHT: char = '\u{F036}';
+pub const SHUFFLE: char = '\u{E043}';
+pub const REPEAT: char = '\u{E040}';
+pub const FAVORITE: char = '\u{E87E}';
+pub const HEADPHONES: char = '\u{F01F}';
+pub const DEVICES_OTHER: char = '\u{E337}';
+pub const UPLOAD: char = '\u{F09B}';
+pub const SWAP_VERT: char = '\u{E8D5}';
+pub const KEYBOARD_ARROW_UP: char = '\u{E316}';
+pub const KEYBOARD_ARROW_DOWN: char = '\u{E313}';
+pub const OPEN_IN_FULL: char = '\u{F1CE}';
+pub const ARROW_UPWARD: char = '\u{E5D8}';
+pub const PERSON: char = '\u{F0D3}';
+pub const ACCOUNT_CIRCLE: char = '\u{F20B}';
+pub const LOGOUT: char = '\u{E9BA}';
+pub const LOGIN: char = '\u{EA77}';
+pub const PHOTO_CAMERA: char = '\u{E412}';
+pub const CALCULATE: char = '\u{EA5F}';
+pub const PALETTE: char = '\u{E40A}';
+pub const CODE: char = '\u{E86F}';
+pub const MAIL: char = '\u{E159}';
+pub const SMART_DISPLAY: char = '\u{F06A}';
+pub const SHOPPING_BAG: char = '\u{F1CC}';
+pub const STORE: char = '\u{E8D1}';
+pub const AUTO_AWESOME: char = '\u{E65F}';
+pub const TUNE: char = '\u{E429}';
+pub const GRAPHIC_EQ: char = '\u{E1B8}';
+pub const REPLAY: char = '\u{E042}';
+pub const PLAY_CIRCLE: char = '\u{E1C4}';
+pub const STOP: char = '\u{E047}';
+pub const SENTIMENT_SATISFIED: char = '\u{E813}';
+pub const HISTORY: char = '\u{E8B3}';
+pub const PIN: char = '\u{F045}';
+pub const PUSH_PIN: char = '\u{F10D}';
+pub const KEEP: char = '\u{F027}';
+pub const VISIBILITY: char = '\u{E8F4}';
+pub const INFO: char = '\u{E88E}';
+pub const WARNING: char = '\u{F083}';
+pub const ERROR: char = '\u{F8B6}';
+pub const HELP: char = '\u{E8FD}';
+pub const UNDO: char = '\u{E166}';
+pub const REDO: char = '\u{E15A}';
+pub const LINK: char = '\u{E250}';
+pub const SHARE: char = '\u{E80D}';
+pub const COMPUTER_ARROW_UP: char = '\u{F2F7}';
+pub const USB: char = '\u{E1E0}';
+pub const SD_CARD: char = '\u{E623}';
+pub const ALBUM: char = '\u{E019}';
+pub const NETWORK_CHECK: char = '\u{E640}';
+pub const SIGNAL_WIFI_OFF: char = '\u{E1DA}';
+
+/// The Material symbol for a Segoe Fluent Icons / MDL2 Assets code, if wexplorer uses it.
+pub fn from_fluent(c: char) -> Option<char> {
+    Some(match c as u32 {
+        0xE700 => MENU,
+        0xE701 => WIFI,
+        0xE702 => BLUETOOTH,
+        0xE706 => LIGHT_MODE,
+        0xE708 => DARK_MODE,
+        0xE709 => FLIGHT,
+        0xE70D => EXPAND_MORE,
+        0xE70E => EXPAND_LESS,
+        0xE710 => ADD,
+        0xE711 => CLOSE,
+        0xE712 => MORE_HORIZ,
+        0xE713 => SETTINGS,
+        0xE714 => MOVIE,
+        0xE721 => SEARCH,
+        0xE72A => ARROW_FORWARD,
+        0xE72B => ARROW_BACK,
+        0xE72C => REFRESH,
+        0xE72E => LOCK,
+        0xE734 => STAR,
+        0xE74A => ARROW_UPWARD,
+        0xE74D => DELETE,
+        0xE74F => VOLUME_OFF,
+        0xE753 => CLOUD,
+        0xE756 => TERMINAL,
+        0xE762 => SELECT_ALL,
+        0xE768 => PLAY_ARROW,
+        0xE769 => PAUSE,
+        0xE76B => CHEVRON_LEFT,
+        0xE76C => CHEVRON_RIGHT,
+        0xE774 => LANGUAGE,
+        0xE776 => ACCESSIBILITY_NEW,
+        0xE77F => CONTENT_PASTE,
+        0xE7C3 => DRAFT,
+        0xE7E8 => POWER_SETTINGS_NEW,
+        0xE7ED => DO_NOT_DISTURB_ON,
+        0xE7EF => CALENDAR_TODAY,
+        0xE7F4 => MONITOR,
+        0xE7F5 => SPEAKER,
+        0xE7F8 => LAPTOP,
+        0xE7F9 => FILTER_NONE,
+        0xE7FA => TV,
+        0xE7FB => SCREEN_SHARE,
+        0xE839 => LAN,
+        0xE83E => BATTERY_CHARGING_FULL,
+        0xE83F => BATTERY_FULL,
+        0xE850 => BATTERY_0_BAR,
+        0xE851 => BATTERY_1_BAR,
+        0xE852 => BATTERY_1_BAR,
+        0xE853 => BATTERY_2_BAR,
+        0xE854 => BATTERY_3_BAR,
+        0xE855 => BATTERY_3_BAR,
+        0xE856 => BATTERY_4_BAR,
+        0xE857 => BATTERY_5_BAR,
+        0xE858 => BATTERY_5_BAR,
+        0xE859 => BATTERY_6_BAR,
+        0xE85A => BATTERY_CHARGING_20,
+        0xE85B => BATTERY_CHARGING_20,
+        0xE85C => BATTERY_CHARGING_30,
+        0xE85D => BATTERY_CHARGING_30,
+        0xE85E => BATTERY_CHARGING_50,
+        0xE85F => BATTERY_CHARGING_60,
+        0xE860 => BATTERY_CHARGING_60,
+        0xE861 => BATTERY_CHARGING_80,
+        0xE862 => BATTERY_CHARGING_80,
+        0xE863 => BATTERY_CHARGING_90,
+        0xE871 => NETWORK_WIFI_1_BAR,
+        0xE872 => NETWORK_WIFI_2_BAR,
+        0xE873 => NETWORK_WIFI_3_BAR,
+        0xE874 => WIFI,
+        0xE88E => STORAGE,
+        0xE892 => SKIP_PREVIOUS,
+        0xE893 => SKIP_NEXT,
+        0xE895 => SYNC,
+        0xE896 => DOWNLOAD,
+        0xE8A5 => DESCRIPTION,
+        0xE8AC => DRIVE_FILE_RENAME_OUTLINE,
+        0xE8B7 => FOLDER,
+        0xE8BB => CLOSE,
+        0xE8C6 => CONTENT_CUT,
+        0xE8C8 => CONTENT_COPY,
+        0xE8CB => SORT,
+        0xE8CE => SD_CARD,
+        0xE8FC => DESKTOP_WINDOWS,
+        0xE8FD => VIEW_LIST,
+        0xE921 => MINIMIZE,
+        0xE922 => CROP_SQUARE,
+        0xE923 => FILTER_NONE,
+        0xE958 => ALBUM,
+        0xE992 => VOLUME_MUTE,
+        0xE993 => VOLUME_DOWN,
+        0xE994 => VOLUME_DOWN,
+        0xE995 => VOLUME_UP,
+        0xE996 => BATTERY_UNKNOWN,
+        0xEA8F => NOTIFICATIONS,
+        0xEB9F => IMAGE,
+        0xEBAA => ECO,
+        0xEBC6 => CAST,
+        0xEC4F => MUSIC_NOTE,
+        0xEC50 => FOLDER_OPEN,
+        0xEDA2 => HARD_DRIVE,
+        _ => return None,
+    })
+}
+
+/// `s` with every Fluent code replaced by its Material symbol (others kept).
+pub fn translate_fluent(s: &str) -> String {
+    s.chars().map(|c| from_fluent(c).unwrap_or(c)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fluent_codes_map_to_material() {
+        assert_eq!(from_fluent('\u{E701}'), Some(WIFI));
+        assert_eq!(from_fluent('\u{E8B7}'), Some(FOLDER));
+        assert_eq!(from_fluent('A'), None);
+        assert_eq!(translate_fluent("\u{E713}x"), format!("{SETTINGS}x"));
+        // Every battery and volume level has a symbol.
+        assert!((0xE850..=0xE863).all(|c| from_fluent(char::from_u32(c).unwrap()).is_some()));
+        assert!((0xE992..=0xE996).all(|c| from_fluent(char::from_u32(c).unwrap()).is_some()));
+    }
+}

@@ -9,16 +9,18 @@
 
 [theme]
 mode = "auto"                # "auto" (follow Windows), "light" or "dark"
-font_family = "Segoe UI"
-font_size = 12.0
-corner_radius = 6.0
+font_family = "Google Sans Flex" # built into wexplorer; any installed font works too
+font_size = 13.0
+corner_radius = 12.0
+color_source = "wallpaper"   # Material You: colours from the wallpaper; "accent": from Windows' accent colour
+scheme = "tonal_spot"        # how colourful: "tonal_spot", "vibrant", "expressive", "fidelity" or "neutral"
 glass = 0.75                 # how see-through surfaces are over their blur: 0 solid, 1 the most
 transparency = "on"          # "on" (glass even with Windows' Transparency effects off), "auto" (follow it), "off"
 glass_source = "wallpaper"   # "wallpaper": glass over a blurred copy of the wallpaper, drawn by wexplorer (works
                              # on any PC); "system": Windows blurs what is behind (needs Transparency effects,
                              # uses the backdrop settings below)
-# Colors follow light/dark mode and the Windows accent color. Uncomment a
-# line to fix that color whatever the mode:
+# Colors follow light/dark mode and the wallpaper (or the accent). Uncomment
+# a line to fix that color whatever the mode (accent sets the scheme's colour):
 # accent = "#4CC2FF"
 # foreground = "#F3F3F3"
 # foreground_dim = "#F3F3F3A0"

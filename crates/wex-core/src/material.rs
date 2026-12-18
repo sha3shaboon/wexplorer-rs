@@ -1,0 +1,241 @@
+//! Material You colour: a whole light or dark scheme made from one source
+//! colour (the wallpaper's, or the accent), using Google's Material colour
+//! utilities. Every surface draws with these roles (see `design.rs`).
+
+use material_colors::color::Rgb;
+use material_colors::dynamic_color::{DynamicScheme, Variant};
+use material_colors::hct::Hct;
+use material_colors::palette::TonalPalette;
+use material_colors::quantize::{Quantizer, QuantizerCelebi};
+use material_colors::score::Score;
+use serde::{Deserialize, Serialize};
+
+use crate::Color;
+
+/// How colourful the scheme is (Material's scheme variants).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SchemeStyle {
+    /// Calm, the source colour's hue with little chroma (Android's default).
+    #[default]
+    TonalSpot,
+    /// Colourful.
+    Vibrant,
+    /// Playful, hues shifted away from the source.
+    Expressive,
+    /// Close to the source colour itself.
+    Fidelity,
+    /// Greys only.
+    Neutral,
+}
+
+impl SchemeStyle {
+    fn variant(self) -> Variant {
+        match self {
+            SchemeStyle::TonalSpot => Variant::TonalSpot,
+            SchemeStyle::Vibrant => Variant::Vibrant,
+            SchemeStyle::Expressive => Variant::Expressive,
+            SchemeStyle::Fidelity => Variant::Fidelity,
+            SchemeStyle::Neutral => Variant::Neutral,
+        }
+    }
+}
+
+/// The Material colour roles.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Scheme {
+    pub dark: bool,
+    pub primary: Color,
+    pub on_primary: Color,
+    pub primary_container: Color,
+    pub on_primary_container: Color,
+    pub secondary: Color,
+    pub on_secondary: Color,
+    pub secondary_container: Color,
+    pub on_secondary_container: Color,
+    pub tertiary: Color,
+    pub on_tertiary: Color,
+    pub tertiary_container: Color,
+    pub on_tertiary_container: Color,
+    pub error: Color,
+    pub on_error: Color,
+    pub error_container: Color,
+    pub on_error_container: Color,
+    pub surface: Color,
+    pub surface_dim: Color,
+    pub surface_bright: Color,
+    pub surface_container_lowest: Color,
+    pub surface_container_low: Color,
+    pub surface_container: Color,
+    pub surface_container_high: Color,
+    pub surface_container_highest: Color,
+    pub on_surface: Color,
+    pub on_surface_variant: Color,
+    pub outline: Color,
+    pub outline_variant: Color,
+    pub inverse_surface: Color,
+    pub inverse_on_surface: Color,
+    pub inverse_primary: Color,
+    pub scrim: Color,
+    pub shadow: Color,
+}
+
+/// A colour family for one kind of thing (an app, a folder, a widget): a
+/// strong fill with its content colour, and a soft container with its own.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Tint {
+    pub fill: Color,
+    pub on_fill: Color,
+    pub container: Color,
+    pub on_container: Color,
+}
+
+/// The tint families, in the order [`Scheme::tints`] gives them.
+pub const TINT_NAMES: [&str; 6] = ["yellow", "blue", "red", "green", "teal", "orange"];
+const TINT_HUES: [f64; 6] = [95.0, 275.0, 10.0, 145.0, 200.0, 55.0];
+
+fn to_rgb(c: Color) -> Rgb {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Rgb::new(b(c.r), b(c.g), b(c.b))
+}
+
+fn from_rgb(c: Rgb) -> Color {
+    Color::rgba(c.red as f32 / 255.0, c.green as f32 / 255.0, c.blue as f32 / 255.0, 1.0)
+}
+
+impl Scheme {
+    /// The scheme made from `source` for `dark` or light mode.
+    pub fn new(source: Color, dark: bool, style: SchemeStyle) -> Scheme {
+        let s = DynamicScheme::by_variant(to_rgb(source), &style.variant(), dark, None);
+        let c = from_rgb;
+        Scheme {
+            dark,
+            primary: c(s.primary()),
+            on_primary: c(s.on_primary()),
+            primary_container: c(s.primary_container()),
+            on_primary_container: c(s.on_primary_container()),
+            secondary: c(s.secondary()),
+            on_secondary: c(s.on_secondary()),
+            secondary_container: c(s.secondary_container()),
+            on_secondary_container: c(s.on_secondary_container()),
+            tertiary: c(s.tertiary()),
+            on_tertiary: c(s.on_tertiary()),
+            tertiary_container: c(s.tertiary_container()),
+            on_tertiary_container: c(s.on_tertiary_container()),
+            error: c(s.error()),
+            on_error: c(s.on_error()),
+            error_container: c(s.error_container()),
+            on_error_container: c(s.on_error_container()),
+            surface: c(s.surface()),
+            surface_dim: c(s.surface_dim()),
+            surface_bright: c(s.surface_bright()),
+            surface_container_lowest: c(s.surface_container_lowest()),
+            surface_container_low: c(s.surface_container_low()),
+            surface_container: c(s.surface_container()),
+            surface_container_high: c(s.surface_container_high()),
+            surface_container_highest: c(s.surface_container_highest()),
+            on_surface: c(s.on_surface()),
+            on_surface_variant: c(s.on_surface_variant()),
+            outline: c(s.outline()),
+            outline_variant: c(s.outline_variant()),
+            inverse_surface: c(s.inverse_surface()),
+            inverse_on_surface: c(s.inverse_on_surface()),
+            inverse_primary: c(s.inverse_primary()),
+            scrim: c(s.scrim()),
+            shadow: c(s.shadow()),
+        }
+    }
+
+    /// The tint families (yellow, blue, red, green, teal, orange), each
+    /// nudged towards `source` so they sit well with the scheme.
+    pub fn tints(source: Color, dark: bool) -> [Tint; 6] {
+        let src = Hct::new(to_rgb(source));
+        TINT_HUES.map(|hue| {
+            // Move a little towards the source hue (Material's harmonize, gentler).
+            let diff = ((src.get_hue() - hue + 540.0) % 360.0) - 180.0;
+            let h = (hue + diff.clamp(-15.0, 15.0) * 0.5 + 360.0) % 360.0;
+            let p = TonalPalette::from_hue_and_chroma(h, if (60.0..=110.0).contains(&hue) { 60.0 } else { 48.0 });
+            let t = |tone: i32| from_rgb(p.tone(tone));
+            if dark {
+                Tint { fill: t(80), on_fill: t(20), container: t(30), on_container: t(90) }
+            } else {
+                Tint { fill: t(40), on_fill: t(100), container: t(90), on_container: t(10) }
+            }
+        })
+    }
+}
+
+/// The colour a wallpaper's scheme should be made from: Material's pick of
+/// the most suitable colour of the picture (premultiplied BGRA, `stride`
+/// bytes per row). None for an empty or fully transparent picture.
+pub fn source_color(px: &[u8], w: usize, h: usize, stride: usize) -> Option<Color> {
+    // A few thousand pixels are plenty.
+    let step = ((w * h) as f64 / 4096.0).sqrt().max(1.0) as usize;
+    let mut pixels = Vec::new();
+    for y in (0..h).step_by(step) {
+        for x in (0..w).step_by(step) {
+            let p = &px[y * stride + x * 4..y * stride + x * 4 + 4];
+            if p[3] < 255 {
+                continue;
+            }
+            pixels.push(Rgb::new(p[2], p[1], p[0]));
+        }
+    }
+    if pixels.is_empty() {
+        return None;
+    }
+    let result = QuantizerCelebi::quantize(&pixels, 128);
+    let ranked = Score::score(&result.color_to_count, Some(1), None, None);
+    ranked.first().map(|&c| from_rgb(c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schemes_follow_the_source_and_mode() {
+        let blue = Color::parse("#3F51B5").unwrap();
+        let light = Scheme::new(blue, false, SchemeStyle::TonalSpot);
+        let dark = Scheme::new(blue, true, SchemeStyle::TonalSpot);
+        assert!(light.surface.luminance() > 0.8 && dark.surface.luminance() < 0.05);
+        assert!(light.primary.b > light.primary.r, "a blue source gives a blue primary: {:?}", light.primary);
+        // Content colours read on their containers.
+        for s in [light, dark] {
+            assert!(s.on_primary.contrast(s.primary) >= 4.5);
+            assert!(s.on_surface.contrast(s.surface_container) >= 7.0);
+            assert!(s.on_secondary_container.contrast(s.secondary_container) >= 4.5);
+        }
+        // Containers step up from the surface.
+        assert!(light.surface_container_highest.luminance() < light.surface_container_low.luminance());
+        assert!(dark.surface_container_highest.luminance() > dark.surface_container_low.luminance());
+    }
+
+    #[test]
+    fn tints_are_readable_families() {
+        let src = Color::parse("#3F51B5").unwrap();
+        for dark in [false, true] {
+            let t = Scheme::tints(src, dark);
+            for x in t {
+                assert!(x.on_container.contrast(x.container) >= 4.5, "{x:?}");
+                assert!(x.on_fill.contrast(x.fill) >= 3.0, "{x:?}");
+            }
+            // Yellow is yellow, blue is blue.
+            assert!(t[0].container.r > t[0].container.b && t[1].container.b > t[1].container.r);
+        }
+    }
+
+    #[test]
+    fn source_from_a_picture() {
+        // Mostly teal with a little grey: teal wins.
+        let (w, h) = (40, 30);
+        let mut px = vec![0u8; w * h * 4];
+        for (i, p) in px.chunks_exact_mut(4).enumerate() {
+            let c = if i % 10 == 0 { [128, 128, 128, 255] } else { [150, 140, 20, 255] };
+            p.copy_from_slice(&c);
+        }
+        let c = source_color(&px, w, h, w * 4).unwrap();
+        assert!(c.g > c.r && c.b > c.r, "{c:?}");
+        assert_eq!(source_color(&[0; 16], 2, 2, 8), None);
+    }
+}
