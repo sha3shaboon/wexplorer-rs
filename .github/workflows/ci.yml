@@ -44,6 +44,7 @@ jobs:
 
       # 1) Next to explorer.exe: dev mode (AppBar negotiation, no shell claim).
       - name: Self-test in dev mode (explorer running)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'selftest-dev'
@@ -63,6 +64,7 @@ jobs:
           if ($left) { "explorer.exe is still running: $($left.Id)"; exit 1 } else { "explorer.exe stopped" }
 
       - name: Self-test in shell mode (explorer stopped)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'selftest-shell'

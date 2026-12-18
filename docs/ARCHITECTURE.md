@@ -198,6 +198,44 @@ other processes' windows without sending messages. Icons come from
 `WM_GETICON` with `SMTO_ABORTIFHUNG` and a 100 ms cap. A hung app cannot
 freeze the shell.
 
+## Window switching
+
+- **Keys.** In shell mode one low-level keyboard hook, on its own thread,
+  feeds every key to `wex_core::keys::Router`. The router decides whether
+  to pass the key, swallow it, or swallow it and replay it behind the
+  unassigned VK 0xE8. The replay is for releasing Win or Alt after a
+  shortcut, so Windows doesn't see Win alone (its Start) or Alt alone (the
+  app's menu bar). Commands go to the controller as `WM_WEX_KEYCMD`. The
+  hook does no other work, so it never comes near the hook timeout.
+- **Alt+Tab.** The order is most recently used first
+  (`wex_core::switcher::Mru`, fed by foreground events), then z-order for
+  windows never activated. Releasing Alt before `show_delay_ms` switches
+  without drawing anything. Otherwise a `WS_EX_NOACTIVATE` window shows
+  cards laid out by `switcher_layout`.
+- **Live previews.** Previews are DWM thumbnails (`DwmRegisterThumbnail`),
+  composed by DWM over our DirectComposition surface. That surface is
+  created behind the thumbnails (`CreateTargetForHwnd(topmost = false)`),
+  so the cards' frames and titles are ours and the moving pictures are
+  DWM's, and we never copy a pixel.
+- **Task View.** Task View is a full-work-area window with the same cards
+  in a grid (`grid_layout`) and a desktop strip. Dragging a card moves its
+  thumbnail with the mouse; dropping it on a desktop moves the window.
+- **Virtual desktops.** The public `IVirtualDesktopManager` can only tell
+  where a window is and move our own windows. Switching, creating,
+  removing, moving other apps' windows and pinning go through
+  `IVirtualDesktopManagerInternal`, from the immersive shell's service
+  provider. Its vtable differs between Windows builds while the IID stays
+  the same: 24H2 adds `SwitchDesktopAndMoveForegroundView`. The layout is
+  therefore picked by build number (22621–22631, 26100–26999). It is
+  probed by checking that the current desktop is in the list, and turned
+  off with a logged reason anywhere else.
+- **Snapping.** `wex_core::snap::detect` works out which zone a window is
+  in from its visible frame (DWM extended bounds), and `next` applies
+  Windows' Win+arrow rules. `place_visible` sets the window rect so that
+  the visible frame, not the invisible resize border, lands on the zone.
+  Rects from before snapping are kept, so restoring gives back the old
+  size. Win+Z opens a flyout with the six layouts in `snap::LAYOUTS`.
+
 ## Shell registration (shell mode)
 
 - **Store apps** (Settings, the Store, Calculator, Photos…) need the

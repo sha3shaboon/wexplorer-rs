@@ -197,7 +197,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     format!("switcher state {:?} after 4 s", sh.switch.as_ref().map(|w| (w.entries.len(), w.visible()))),
                 );
                 events(sh, &[(VK_LMENU, true)], &[Command::SwitcherCancel]);
-                st.goto(TASK_VIEW);
+                st.goto(SWITCH + TASK_VIEW);
             }
         }
         8 if st.waited(700) => {
@@ -223,7 +223,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let now = fg();
             st.check("alt_tab_escape_cancels", now == want && sh.switch.is_none(), format!("front {:?}", title(now)));
             st.check("alt_tab_escape_no_menu_mode", !in_menu_mode(now), "");
-            st.goto(TASK_VIEW);
+            st.goto(SWITCH + TASK_VIEW);
         }
         TASK_VIEW if st.waited(300) => {
             sh.cancel_switcher();
@@ -257,12 +257,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     _ => {
                         st.check("task_view_click_activates", false, "no card for a Notepad window");
                         sh.close_task_view();
-                        st.goto(DESKTOPS);
+                        st.goto(SWITCH + DESKTOPS);
                     }
                 }
             } else if st.waited(5000) {
                 st.check("task_view_opens", false, "no Task View after 5 s");
-                st.goto(DESKTOPS);
+                st.goto(SWITCH + DESKTOPS);
             }
         }
         13 if st.waited(800) => {
@@ -274,7 +274,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 format!("front {:?}, expected {:?}", title(now), title(want)),
             );
             sh.close_task_view();
-            st.goto(DESKTOPS);
+            st.goto(SWITCH + DESKTOPS);
         }
         DESKTOPS => {
             let state = sh.vdesks().map(|v| (v.count(), v.current_index()));
@@ -292,7 +292,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     // Only builds with a known layout are expected to work.
                     let known = matches!(super::vdesk::windows_build(), 22621..=22631 | 26100..=26999);
                     st.check("virtual_desktops", !known, format!("skipped: {why}"));
-                    st.goto(SNAP);
+                    st.goto(SWITCH + SNAP);
                 }
             }
         }
@@ -342,7 +342,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     }
                 }
             }
-            st.goto(SNAP);
+            st.goto(SWITCH + SNAP);
         }
         SNAP if st.waited(500) => {
             let w = ctx(|c| c.wins[1]);
@@ -413,7 +413,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             } else if st.waited(4000) {
                 st.check("snap_layouts_opens", false, "no flyout after 4 s");
-                st.goto(CLEANUP);
+                st.goto(SWITCH + CLEANUP);
             }
         }
         27 if st.waited(700) => {
@@ -422,7 +422,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let seen = backdrop::visible_bounds(w);
             let ok = matches!((want, seen), (Some(a), Some(b)) if near(a, b, 10));
             st.check("snap_layouts_places", ok && !sh.snap_flyout_open(), format!("window {seen:?}, zone {want:?}"));
-            st.goto(CLEANUP);
+            st.goto(SWITCH + CLEANUP);
         }
         CLEANUP => {
             sh.close_snap_flyout();
