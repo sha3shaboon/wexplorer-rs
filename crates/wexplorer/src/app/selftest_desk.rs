@@ -30,6 +30,7 @@ use super::log;
 use super::popup::Purpose;
 use super::selftest::{click_at, key, key_event, right_click_at, send, type_text, SelfTest, AFTER_DESK, DESK};
 use super::shell::Shell;
+use super::widgets::WPart;
 
 const A: &str = "wex-test-a.txt";
 const B: &str = "wex-test-b.txt";
@@ -231,6 +232,31 @@ fn ms_since(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
+/// The clock, chips and cards sit on the desktop, the icons keep clear of
+/// them, and the focus circle starts and stops the timer.
+fn desktop_widgets(sh: &mut Shell, st: &mut SelfTest) {
+    let Some(w) = sh.widget_layout() else {
+        st.check("desktop_widgets", false, "no widget layout (screen narrower than 800 DIPs?)");
+        return;
+    };
+    let clear = sh.desk.as_ref().is_some_and(|d| {
+        let g = &d.grid;
+        g.origin.y >= w.chips.bottom() && g.origin.x + g.cols as f32 * g.cell_w <= w.today.x + 0.5
+    });
+    let was = sh.focus_timer.running();
+    sh.widget_click(WPart::Focus);
+    let started = sh.focus_timer.running() != was;
+    sh.widget_click(WPart::Focus);
+    let stopped = sh.focus_timer.running() == was;
+    let painted = sh.widget_view().is_some();
+    st.check(
+        "desktop_widgets",
+        clear && started && stopped && painted,
+        format!("icons clear {clear}, focus toggles {started}/{stopped}, view {painted}; clock {:?} today {:?}", w.clock, w.today),
+    );
+    st.shot(sh, "10b-desktop-widgets");
+}
+
 pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let s = st.step - DESK;
     // Windows that pop up on the test machine (it opens dialogs of its own
@@ -274,6 +300,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 );
                 st.check("desktop_scan_fast", d.stats.last_scan_ms < 500.0, format!("listed in {:.1} ms", d.stats.last_scan_ms));
                 st.shot(sh, "10-desktop-icons");
+                desktop_widgets(sh, st);
                 if let Some(p) = center(sh, A) {
                     click_at(p.0, p.1);
                 }
