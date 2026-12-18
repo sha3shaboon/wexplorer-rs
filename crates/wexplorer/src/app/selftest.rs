@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use windows::core::w;
 use windows::Win32::Foundation::{FILETIME, LPARAM, WPARAM};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_READ};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN,
@@ -49,6 +49,8 @@ pub struct SelfTest {
     step_started: Instant,
     checks: Vec<Check>,
     launch_errors: Vec<String>,
+    /// The self-test's Active Setup components are registered (HKLM was writable).
+    active_setup_planted: bool,
     notepads: Vec<WindowId>,
     cpu_mark: Option<(Instant, u64)>,
     screenshots: Vec<String>,
@@ -114,6 +116,7 @@ impl SelfTest {
             step_started: Instant::now(),
             checks: Vec::new(),
             launch_errors: Vec::new(),
+            active_setup_planted: false,
             notepads: Vec::new(),
             cpu_mark: None,
             screenshots: Vec::new(),
@@ -252,10 +255,11 @@ impl SelfTest {
             .collect();
         let shots: Vec<String> = self.screenshots.iter().map(|s| json_str(s)).collect();
         let report = format!(
-            "{{\n  \"passed\": {passed},\n  \"mode\": {},\n  \"shell_claimed\": {},\n  \"renderer\": {},\n  \"checks\": [\n{}\n  ],\n  \"perf\": {{\n    \"first_frame_ms\": {:.1},\n    \"paints\": {},\n    \"paint_avg_ms\": {:.2},\n    \"paint_max_ms\": {:.2},\n    \"idle_cpu_percent\": {:.3},\n    \"working_set_mb\": {:.1}\n  }},\n  \"launch_errors\": [{}],\n  \"screenshots\": [{}]\n}}\n",
+            "{{\n  \"passed\": {passed},\n  \"mode\": {},\n  \"shell_claimed\": {},\n  \"renderer\": {},\n  \"shell_ready_events\": [{}],\n  \"checks\": [\n{}\n  ],\n  \"perf\": {{\n    \"first_frame_ms\": {:.1},\n    \"paints\": {},\n    \"paint_avg_ms\": {:.2},\n    \"paint_max_ms\": {:.2},\n    \"idle_cpu_percent\": {:.3},\n    \"working_set_mb\": {:.1}\n  }},\n  \"launch_errors\": [{}],\n  \"screenshots\": [{}]\n}}\n",
             json_str(if sh.mode == Mode::Shell { "shell" } else { "dev" }),
             sh.claimed,
             json_str(if sh.gfx.software { "warp" } else { "gpu" }),
+            sh.stats.shell_ready.iter().map(|e| json_str(e)).collect::<Vec<_>>().join(", "),
             checks.join(",\n"),
             sh.stats.first_paint_ms.unwrap_or(-1.0),
             sh.stats.paints,
@@ -392,6 +396,40 @@ fn plant_startup_entries(dir: &std::path::Path) {
     }
     if let Some(f) = startup_folder_file() {
         let _ = std::fs::write(f, format!("@type nul > \"{}\"\r\n", dir.join("startup-folder.txt").display()));
+    }
+}
+
+const SETUP_KEY: &str = super::activesetup::COMPONENTS;
+
+/// Active Setup components: one to run, one this user already ran at its
+/// version, one switched off. False when HKLM is not writable (not elevated).
+fn plant_active_setup(dir: &std::path::Path) -> bool {
+    let marker = |name: &str| format!("cmd.exe /d /c type nul > \"{}\"", dir.join(name).display());
+    let mut ok = true;
+    for (id, file, version, installed) in [
+        ("WexSelftestSetup", "activesetup.txt", "1,0,0,1", 1),
+        ("WexSelftestSetupDone", "activesetup-done.txt", "2,0", 1),
+        ("WexSelftestSetupOff", "activesetup-off.txt", "1", 0),
+    ] {
+        match reg::create(HKEY_LOCAL_MACHINE, &format!(r"{SETUP_KEY}\{id}"), false) {
+            Some((k, _)) => {
+                k.set_string("StubPath", &marker(file));
+                k.set_string("Version", version);
+                k.set_dword("IsInstalled", installed);
+            }
+            None => ok = false,
+        }
+    }
+    if let Some((k, _)) = reg::create(HKEY_CURRENT_USER, &format!(r"{SETUP_KEY}\WexSelftestSetupDone"), false) {
+        k.set_string("Version", "2,0");
+    }
+    ok
+}
+
+fn remove_active_setup() {
+    for id in ["WexSelftestSetup", "WexSelftestSetupDone", "WexSelftestSetupOff"] {
+        reg::delete_tree(HKEY_LOCAL_MACHINE, &format!(r"{SETUP_KEY}\{id}"));
+        reg::delete_tree(HKEY_CURRENT_USER, &format!(r"{SETUP_KEY}\{id}"));
     }
 }
 
@@ -925,8 +963,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         }
         STARTUP => {
             remove_startup_entries();
+            remove_active_setup();
             plant_startup_entries(&st.dir);
-            startup::spawn(Some("WexSelftest".into()));
+            st.active_setup_planted = plant_active_setup(&st.dir);
+            startup::spawn(Some("WexSelftest".into()), true, true);
             st.next();
         }
         29 => {
@@ -939,6 +979,19 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 st.check("startup_disabled_skipped", !exists("startup-disabled.txt"), "StartupApproved");
                 let once_left = reg::open(HKEY_CURRENT_USER, RUN_ONCE_KEY, KEY_READ).and_then(|k| k.get("WexSelftestOnce"));
                 st.check("startup_run_once", exists("startup-once.txt") && once_left.is_none(), "ran, and the value is deleted");
+                if st.active_setup_planted {
+                    let rec =
+                        reg::open(HKEY_CURRENT_USER, &format!(r"{SETUP_KEY}\WexSelftestSetup"), KEY_READ).and_then(|k| k.string("Version"));
+                    st.check(
+                        "active_setup_runs_new_component",
+                        exists("activesetup.txt") && rec.as_deref() == Some("1,0,0,1"),
+                        format!("ran {}, user record {rec:?}", exists("activesetup.txt")),
+                    );
+                    st.check("active_setup_skips_done_and_off", !exists("activesetup-done.txt") && !exists("activesetup-off.txt"), "");
+                } else {
+                    log::info("active setup checks skipped: HKLM is not writable here");
+                }
+                remove_active_setup();
                 remove_startup_entries();
                 st.goto(ENV);
             }

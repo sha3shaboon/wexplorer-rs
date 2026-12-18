@@ -1,6 +1,7 @@
 //! The Windows shell application.
 
 mod a11y;
+mod activesetup;
 mod appbarhost;
 mod apphost;
 mod apps;

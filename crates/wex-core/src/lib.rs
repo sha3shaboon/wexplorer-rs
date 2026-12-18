@@ -6,6 +6,7 @@
 
 pub mod a11y;
 pub mod access;
+pub mod activesetup;
 pub mod appbar;
 pub mod calendar;
 pub mod catalog;

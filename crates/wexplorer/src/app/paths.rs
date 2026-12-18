@@ -15,6 +15,16 @@ pub fn default_config_file() -> PathBuf {
     config_dir().join("config.toml")
 }
 
+/// `%ProgramData%\wexplorer\config.toml`: the starting config for users who
+/// have none yet (an image or an administrator puts it there).
+pub fn machine_config_file() -> PathBuf {
+    std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+        .join("wexplorer")
+        .join("config.toml")
+}
+
 /// `%LOCALAPPDATA%\wexplorer` (machine-local state and logs).
 pub fn state_dir() -> PathBuf {
     env_dir("LOCALAPPDATA").join("wexplorer")

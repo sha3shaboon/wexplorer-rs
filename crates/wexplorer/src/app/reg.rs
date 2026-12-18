@@ -41,6 +41,12 @@ pub fn open(root: HKEY, path: &str, access: REG_SAM_FLAGS) -> Option<Key> {
     (r == ERROR_SUCCESS).then_some(Key(h))
 }
 
+/// Delete a key and everything under it.
+pub fn delete_tree(root: HKEY, path: &str) -> bool {
+    let p = wide(path);
+    unsafe { RegDeleteTreeW(root, PCWSTR(p.as_ptr())) == ERROR_SUCCESS }
+}
+
 /// Create (or open) a key. Returns the key and whether it was newly created.
 pub fn create(root: HKEY, path: &str, volatile: bool) -> Option<(Key, bool)> {
     let p = wide(path);
@@ -81,6 +87,29 @@ impl Key {
             out.push(Value { name: String::from_utf16_lossy(&name[..name_len as usize]), kind: REG_VALUE_TYPE(kind), data });
         }
         out
+    }
+
+    /// The names of the subkeys.
+    pub fn subkeys(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for index in 0.. {
+            let mut name = vec![0u16; 256];
+            let mut name_len = name.len() as u32;
+            let r = unsafe { RegEnumKeyExW(self.0, index, Some(PWSTR(name.as_mut_ptr())), &mut name_len, None, None, None, None) };
+            if r != ERROR_SUCCESS {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&name[..name_len as usize]));
+        }
+        out
+    }
+
+    /// A string value (REG_SZ or REG_EXPAND_SZ, not expanded). `""` names the default value.
+    pub fn string(&self, name: &str) -> Option<String> {
+        let d = self.get(name)?;
+        let w: Vec<u16> = d.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let end = w.iter().position(|&c| c == 0).unwrap_or(w.len());
+        Some(String::from_utf16_lossy(&w[..end]))
     }
 
     pub fn get(&self, name: &str) -> Option<Vec<u8>> {

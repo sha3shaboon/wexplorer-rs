@@ -1,7 +1,9 @@
 //! Startup apps (Run/RunOnce keys and Startup folders), started once per
-//! sign-in on a background thread after the shell is on screen.
+//! sign-in on a background thread after the shell is on screen, after
+//! Active Setup.
 
 use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
@@ -9,8 +11,8 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, KEY_WRITE,
 };
 use windows::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, OpenProcessToken, CREATE_DEFAULT_ERROR_MODE, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION,
-    STARTUPINFOW,
+    CreateProcessW, GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject, CREATE_DEFAULT_ERROR_MODE,
+    CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_CommonStartup, FOLDERID_Startup, SHGetKnownFolderPath, ShellExecuteExW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI,
@@ -36,12 +38,19 @@ pub fn first_run_this_session() -> bool {
     }
 }
 
-/// Start the apps on a worker thread. `name_filter` limits the run to
-/// entries whose name has that prefix (used by the self-test).
-pub fn spawn(name_filter: Option<String>) {
+/// Run Active Setup (if `active_setup`), then start the apps (if `apps`), on
+/// a worker thread, as explorer does at sign-in. `name_filter` limits the
+/// run to entries whose name has that prefix (used by the self-test).
+pub fn spawn(name_filter: Option<String>, active_setup: bool, apps: bool) {
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        }
+        if active_setup {
+            super::activesetup::run(name_filter.as_deref());
+        }
+        if !apps {
+            return;
         }
         let entries = read_entries();
         let launches = plan(entries, is_elevated(), name_filter.as_deref());
@@ -160,7 +169,7 @@ fn run(l: &Launch) {
     if l.delete == Delete::BeforeRun {
         delete_run_once(l);
     }
-    let ok = if l.source.is_folder() { open_file(&l.command) } else { create_process(&l.command) };
+    let ok = if l.source.is_folder() { open_file(&l.command) } else { create_process(&l.command, None).map(|_| ()) };
     match &ok {
         Ok(()) => log::info(&format!("startup: started {:?} ({:?})", l.name, l.source)),
         Err(e) => log::warn(&format!("startup: {:?} ({:?}) failed: {e}", l.name, l.source)),
@@ -171,8 +180,9 @@ fn run(l: &Launch) {
 }
 
 /// Run a registry command line as-is, like Explorer: CreateProcess handles
-/// unquoted paths with spaces by trying each split.
-fn create_process(cmdline: &str) -> Result<(), String> {
+/// unquoted paths with spaces by trying each split. With `wait_ms`, wait for
+/// it to end (Some(exit code)), up to that long (None: still running).
+pub(super) fn create_process(cmdline: &str, wait_ms: Option<u32>) -> Result<Option<u32>, String> {
     let mut cmd = wide(cmdline);
     let dir = wide(&paths::user_profile().display().to_string());
     let si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
@@ -192,9 +202,18 @@ fn create_process(cmdline: &str) -> Result<(), String> {
         )
         .map_err(|e| e.message())?;
         let _ = CloseHandle(pi.hThread);
+        let mut code = None;
+        if let Some(ms) = wait_ms {
+            if WaitForSingleObject(pi.hProcess, ms) == WAIT_OBJECT_0 {
+                let mut c = 0u32;
+                if GetExitCodeProcess(pi.hProcess, &mut c).is_ok() {
+                    code = Some(c);
+                }
+            }
+        }
         let _ = CloseHandle(pi.hProcess);
+        Ok(code)
     }
-    Ok(())
 }
 
 fn open_file(path: &str) -> Result<(), String> {

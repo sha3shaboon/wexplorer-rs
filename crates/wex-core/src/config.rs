@@ -314,6 +314,8 @@ pub struct ShellConfig {
     pub fallback_shell: String,
     /// Start the Run/RunOnce keys and Startup folders once per sign-in (shell mode only).
     pub run_startup_apps: bool,
+    /// Run Active Setup's per-user steps at sign-in, as explorer does (shell mode only).
+    pub active_setup: bool,
     /// Add other apps' entries (shell extensions) to right-click menus. They
     /// run in a separate process, so they can never hang or crash the shell.
     pub shell_extensions: bool,
@@ -333,6 +335,7 @@ impl Default for ShellConfig {
             watchdog_window_secs: 60,
             fallback_shell: r"C:\Windows\explorer.exe".into(),
             run_startup_apps: true,
+            active_setup: true,
             shell_extensions: true,
             extension_timeout_ms: 800,
             app_host: true,

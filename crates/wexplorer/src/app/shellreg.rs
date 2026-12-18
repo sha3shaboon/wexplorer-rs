@@ -205,3 +205,35 @@ impl Drop for AppBar {
         unsafe { SHAppBarMessage(ABM_REMOVE, &mut abd) };
     }
 }
+
+/// The named events through which explorer tells the sign-in that the shell
+/// is up. Winlogon keeps the Welcome screen (and the first sign-in's
+/// animation) until one is set, or until its timeout runs out.
+const SHELL_READY_EVENTS: &[&str] = &[
+    "ShellDesktopSwitchEvent",
+    "Global\\ShellDesktopSwitchEvent",
+    "msgina: ShellReadyEvent",
+    "Global\\msgina: ShellReadyEvent",
+    "ShellReadyEvent",
+];
+
+/// Tell the sign-in that the shell is on screen (shell mode, after the first
+/// frame). Returns the events that were there to set.
+pub fn signal_shell_ready() -> Vec<&'static str> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+    let mut set = Vec::new();
+    for &name in SHELL_READY_EVENTS {
+        let w = wex_win::util::wide(name);
+        if let Ok(h) = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(w.as_ptr())) } {
+            if unsafe { SetEvent(h) }.is_ok() {
+                set.push(name);
+            }
+            unsafe {
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+    log::info(&format!("shell ready signalled: {set:?}"));
+    set
+}

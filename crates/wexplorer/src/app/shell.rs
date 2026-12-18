@@ -102,6 +102,8 @@ pub struct Stats {
     pub paints: u32,
     pub paint_total_ms: f64,
     pub paint_max_ms: f64,
+    /// The sign-in's shell-ready events that were set (shell mode).
+    pub shell_ready: Vec<&'static str>,
 }
 
 pub struct Shell {
@@ -347,7 +349,15 @@ fn register_classes() -> windows::core::Result<()> {
 pub fn load_config(opts: &Options) -> (Config, PathBuf, Option<String>) {
     let path =
         opts.config.clone().or_else(|| opts.selftest.as_ref().map(|d| d.join("config.toml"))).unwrap_or_else(paths::default_config_file);
-    match std::fs::read_to_string(&path) {
+    // A user without a config of their own starts from the machine's.
+    let read = std::fs::read_to_string(&path).or_else(|e| {
+        if opts.config.is_none() && opts.selftest.is_none() {
+            std::fs::read_to_string(paths::machine_config_file())
+        } else {
+            Err(e)
+        }
+    });
+    match read {
         Ok(text) => match Config::from_toml(&text) {
             Ok(c) => (c, path, None),
             Err(e) => {
@@ -359,13 +369,15 @@ pub fn load_config(opts: &Options) -> (Config, PathBuf, Option<String>) {
     }
 }
 
-/// Make sure the config file exists (with the documented defaults) and return its path.
+/// Make sure the config file exists: a copy of the machine's config if
+/// there is one, else the documented defaults.
 pub fn ensure_config_file(path: &std::path::Path) {
     if !path.exists() {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(path, DEFAULT_CONFIG_TOML);
+        let text = std::fs::read_to_string(paths::machine_config_file()).unwrap_or_else(|_| DEFAULT_CONFIG_TOML.to_owned());
+        let _ = std::fs::write(path, text);
     }
 }
 
@@ -694,6 +706,9 @@ impl Shell {
             let since_start = self.started.elapsed().as_secs_f64() * 1000.0;
             self.stats.first_paint_ms = Some(since_start);
             log::info(&format!("first frame on screen {since_start:.1} ms after start"));
+            if self.mode == Mode::Shell {
+                self.stats.shell_ready = super::shellreg::signal_shell_ready();
+            }
             unsafe {
                 let _ = PostMessageW(Some(self.controller), WM_WEX_LATE_INIT, WPARAM(0), LPARAM(0));
             }
@@ -741,8 +756,9 @@ impl Shell {
         }
         let state_dir = if self.selftest.is_some() { self.opts.selftest.clone() } else { Some(paths::state_dir()) };
         self.quick.start_notifications(self.controller, state_dir.as_deref());
-        if self.mode == Mode::Shell && self.cfg.shell.run_startup_apps && self.selftest.is_none() && startup::first_run_this_session() {
-            startup::spawn(None);
+        let (setup, apps) = (self.cfg.shell.active_setup, self.cfg.shell.run_startup_apps);
+        if self.mode == Mode::Shell && (setup || apps) && self.selftest.is_none() && startup::first_run_this_session() {
+            startup::spawn(None, setup, apps);
         }
         log::info(&format!("late init took {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
     }
