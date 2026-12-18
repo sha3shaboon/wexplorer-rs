@@ -209,6 +209,30 @@ pub const PICTURE_AS_PDF: char = '\u{E415}';
 pub const TABLE: char = '\u{F191}';
 pub const SLIDESHOW: char = '\u{E41B}';
 pub const FOLDER_ZIP: char = '\u{EB2C}';
+pub const SHIELD: char = '\u{E9E0}';
+pub const DOCK_TO_BOTTOM: char = '\u{F7E6}';
+pub const SPACE_DASHBOARD: char = '\u{E66B}';
+pub const WALLPAPER: char = '\u{E1BC}';
+pub const CONTRAST: char = '\u{EB37}';
+pub const ANIMATION: char = '\u{E71C}';
+pub const SECURITY: char = '\u{E32A}';
+pub const UPDATE: char = '\u{E923}';
+pub const SYSTEM_UPDATE: char = '\u{F2CD}';
+pub const ROCKET_LAUNCH: char = '\u{EB9B}';
+pub const VIEW_CAROUSEL: char = '\u{E8EB}';
+pub const ADMIN_PANEL_SETTINGS: char = '\u{EF3D}';
+pub const TRANSLATE: char = '\u{E8E2}';
+pub const BRUSH: char = '\u{E3AE}';
+pub const DISPLAY_SETTINGS: char = '\u{EB97}';
+pub const LOCATION_ON: char = '\u{F1DB}';
+pub const SWAP_HORIZ: char = '\u{E8D4}';
+pub const KEYBOARD: char = '\u{E312}';
+pub const TAB: char = '\u{E8D8}';
+pub const TOUCH_APP: char = '\u{E913}';
+pub const FORMAT_PAINT: char = '\u{E243}';
+pub const RADIO_BUTTON_CHECKED: char = '\u{E837}';
+pub const ROUTINE: char = '\u{E20C}';
+pub const TEXT_FIELDS_ALT: char = '\u{E9F1}';
 
 /// A symbol for a file, from its extension (empty: a folder).
 pub fn for_file(ext: &str) -> char {

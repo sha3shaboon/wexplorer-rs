@@ -29,6 +29,7 @@ pub mod motion;
 pub mod nightlight;
 pub mod quick;
 pub mod search;
+pub mod settings;
 pub mod shape;
 pub mod snap;
 pub mod start;

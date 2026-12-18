@@ -677,11 +677,18 @@ fn clamp_or(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
 /// `text` (a config file) with `key` in `[section]` set to `value` (TOML,
 /// already quoted where needed): the line is replaced, keeping its comment,
 /// or added at the end of the section (which is added when missing).
+/// Whether line `l` opens table `[section]` (a trailing comment allowed).
+fn is_section(l: &str, section: &str) -> bool {
+    let t = l.trim();
+    let t = t.split_once('#').map_or(t, |(a, _)| a).trim_end();
+    t.strip_prefix('[').and_then(|r| r.strip_suffix(']')).is_some_and(|name| !name.starts_with('[') && name.trim() == section)
+}
+
 pub fn set_value(text: &str, section: &str, key: &str, value: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let header = format!("[{section}]");
     let is_header = |l: &str| l.trim_start().starts_with('[');
-    let Some(start) = lines.iter().position(|l| l.trim() == header) else {
+    let Some(start) = lines.iter().position(|l| is_section(l, section)) else {
         let mut out = text.trim_end().to_owned();
         if !out.is_empty() {
             out.push_str("\n\n");
@@ -718,6 +725,29 @@ pub fn set_value(text: &str, section: &str, key: &str, value: &str) -> String {
         out.push('\n');
     }
     out
+}
+
+/// `text` with `key` in `[section]` commented out (so the default applies
+/// again); unchanged when it is not set.
+pub fn unset_value(text: &str, section: &str, key: &str) -> String {
+    let mut inside = false;
+    let mut out: Vec<String> = Vec::new();
+    for l in text.lines() {
+        let t = l.trim_start();
+        if t.starts_with('[') {
+            inside = is_section(t, section);
+        }
+        if inside && t.strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('=')) {
+            out.push(format!("# {t}"));
+        } else {
+            out.push(l.to_owned());
+        }
+    }
+    let mut s = out.join("\n");
+    if text.ends_with('\n') {
+        s.push('\n');
+    }
+    s
 }
 
 #[cfg(test)]
@@ -785,6 +815,18 @@ mod tests {
     }
 
     #[test]
+    fn unset_value_comments_the_line_out() {
+        let text = "[theme]\naccent = \"#FF0000\"\nmode = \"dark\"\n[taskbar]\naccent = 1\n";
+        let out = super::unset_value(text, "theme", "accent");
+        assert_eq!(out, "[theme]\n# accent = \"#FF0000\"\nmode = \"dark\"\n[taskbar]\naccent = 1\n");
+        assert!(!Config::from_toml(&out).unwrap().explicit.has("theme.accent"));
+        assert_eq!(super::unset_value(&out, "theme", "accent"), out);
+        // Set again afterwards: a new line, the commented one stays.
+        let again = super::set_value(&out, "theme", "accent", "\"#00FF00\"");
+        assert!(Config::from_toml(&again).unwrap().explicit.has("theme.accent"), "{again}");
+    }
+
+    #[test]
     fn set_value_edits_one_line() {
         let text = "[theme]\nscheme = \"tonal_spot\"        # how colourful\nmode = \"dark\"\n\n[start]\nwidth = 1.0\n";
         let out = super::set_value(text, "theme", "scheme", "\"vibrant\"");
@@ -797,6 +839,9 @@ mod tests {
         assert!(out.contains("width = 1.0\ncolumns = 5\n"), "{out}");
         let out = super::set_value(text, "weather", "city", "\"Lisbon\"");
         assert!(out.ends_with("[weather]\ncity = \"Lisbon\"\n"), "{out}");
+        // A header with a comment after it is still the section.
+        let out = super::set_value("[quick]   # the flyout\nmedia = true\n", "quick", "osd", "false");
+        assert_eq!(out, "[quick]   # the flyout\nmedia = true\nosd = false\n");
         let out = super::set_value("[theme]\nmode = \"dark\"\n\n[start]\n", "theme", "scheme", "\"neutral\"");
         assert!(out.starts_with("[theme]\nmode = \"dark\"\nscheme = \"neutral\"\n\n[start]"), "{out}");
         assert_eq!(crate::material::SchemeStyle::Neutral.next(), crate::material::SchemeStyle::TonalSpot);

@@ -1,0 +1,1137 @@
+//! The Settings app's model: its pages, the settings on each and where they
+//! live in `config.toml`, their values in a [`Config`], search, and where
+//! everything goes on the page.
+//!
+//! The app edits the config file one line at a time (see
+//! [`crate::config::set_value`]), so comments and the user's own lines stay.
+
+use crate::config::{self, Config};
+use crate::geom::Rect;
+use crate::symbols;
+
+/// How a setting is changed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Control {
+    /// On or off.
+    Toggle,
+    /// One of these values (TOML strings), each with its label.
+    Choice(&'static [(&'static str, &'static str)]),
+    /// A number from `min` to `max` in steps of `step` (`int`: a whole
+    /// number in the file).
+    Slider { min: f32, max: f32, step: f32, int: bool },
+    /// Free text.
+    Text { placeholder: &'static str },
+}
+
+/// One setting: a key of `[section]` in the config file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Setting {
+    pub section: &'static str,
+    pub key: &'static str,
+    pub title: &'static str,
+    pub help: &'static str,
+    pub control: Control,
+    /// More words search finds it by.
+    pub keywords: &'static str,
+}
+
+/// Settings shown together on a card.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Group {
+    pub title: &'static str,
+    pub settings: &'static [Setting],
+}
+
+/// The pages in the navigation rail, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PageId {
+    #[default]
+    Home,
+    Personalization,
+    Taskbar,
+    Start,
+    Files,
+    Multitasking,
+    Notifications,
+    Weather,
+    Accessibility,
+    Shell,
+    Windows,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Page {
+    pub id: PageId,
+    pub title: &'static str,
+    /// Under the title.
+    pub subtitle: &'static str,
+    pub icon: char,
+    /// Which of the tonal tints (see [`crate::material::TINT_NAMES`]).
+    pub tint: usize,
+    pub groups: &'static [Group],
+}
+
+/// A page of Windows' own Settings app.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Link {
+    pub title: &'static str,
+    pub help: &'static str,
+    pub uri: &'static str,
+    pub icon: char,
+    pub tint: usize,
+    pub keywords: &'static str,
+}
+
+/// The tints by name.
+pub mod tint {
+    pub const YELLOW: usize = 0;
+    pub const BLUE: usize = 1;
+    pub const RED: usize = 2;
+    pub const GREEN: usize = 3;
+    pub const TEAL: usize = 4;
+    pub const ORANGE: usize = 5;
+}
+
+const fn toggle(section: &'static str, key: &'static str, title: &'static str, help: &'static str, keywords: &'static str) -> Setting {
+    Setting { section, key, title, help, control: Control::Toggle, keywords }
+}
+
+const fn choice(
+    section: &'static str,
+    key: &'static str,
+    title: &'static str,
+    help: &'static str,
+    options: &'static [(&'static str, &'static str)],
+    keywords: &'static str,
+) -> Setting {
+    Setting { section, key, title, help, control: Control::Choice(options), keywords }
+}
+
+pub const MODE: Setting = choice(
+    "theme",
+    "mode",
+    "Mode",
+    "Light or dark, or follow Windows",
+    &[("light", "Light"), ("dark", "Dark"), ("auto", "Auto")],
+    "theme dark light colour color appearance",
+);
+
+const PERSONALIZATION: &[Group] = &[
+    Group {
+        title: "Colour",
+        settings: &[
+            MODE,
+            choice(
+                "theme",
+                "color_source",
+                "Colours from",
+                "Your wallpaper, or Windows' accent colour",
+                &[("wallpaper", "Wallpaper"), ("accent", "Accent colour")],
+                "material you dynamic color colour accent",
+            ),
+            choice(
+                "theme",
+                "scheme",
+                "Colour style",
+                "How colourful the shell is",
+                &[
+                    ("tonal_spot", "Tonal spot"),
+                    ("vibrant", "Vibrant"),
+                    ("expressive", "Expressive"),
+                    ("fidelity", "Fidelity"),
+                    ("neutral", "Neutral"),
+                ],
+                "palette scheme colorful",
+            ),
+            choice(
+                "theme",
+                "app_icons",
+                "App icons",
+                "Well-known apps as symbols in tonal shapes, or each app's own picture",
+                &[("symbols", "Symbols"), ("pictures", "Pictures")],
+                "icons shapes",
+            ),
+        ],
+    },
+    Group {
+        title: "Glass",
+        settings: &[
+            choice(
+                "theme",
+                "transparency",
+                "Transparency",
+                "See-through surfaces; Auto follows Windows' Transparency effects",
+                &[("on", "On"), ("auto", "Auto"), ("off", "Off")],
+                "glass blur acrylic transparent",
+            ),
+            Setting {
+                section: "theme",
+                key: "glass",
+                title: "How see-through",
+                help: "From solid to the most glass that keeps text readable",
+                control: Control::Slider { min: 0.0, max: 1.0, step: 0.05, int: false },
+                keywords: "glass opacity blur",
+            },
+            choice(
+                "theme",
+                "glass_source",
+                "Behind the glass",
+                "A blurred copy of the wallpaper (any PC), or Windows' own blur",
+                &[("wallpaper", "Wallpaper"), ("system", "Windows")],
+                "blur backdrop dwm",
+            ),
+        ],
+    },
+    Group {
+        title: "Desktop",
+        settings: &[
+            toggle(
+                "desktop",
+                "widgets",
+                "Desktop widgets",
+                "A big clock, the date, the weather and a focus timer",
+                "clock widgets focus today",
+            ),
+            choice(
+                "desktop",
+                "mode",
+                "Wallpaper fit",
+                "How the picture fills the screen",
+                &[("fill", "Fill"), ("fit", "Fit"), ("stretch", "Stretch"), ("center", "Centre"), ("tile", "Tile"), ("span", "Span")],
+                "background wallpaper picture",
+            ),
+        ],
+    },
+];
+
+const TASKBAR: &[Group] = &[
+    Group {
+        title: "Look",
+        settings: &[
+            choice(
+                "taskbar",
+                "style",
+                "Style",
+                "Islands float apart; a bar spans the screen; a dock floats in one piece",
+                &[("islands", "Islands"), ("bar", "Bar"), ("dock", "Dock")],
+                "dock islands bar taskbar look",
+            ),
+            choice(
+                "taskbar",
+                "alignment",
+                "Alignment",
+                "Where Start and the apps sit",
+                &[("center", "Centre"), ("left", "Left")],
+                "center left align",
+            ),
+            choice(
+                "taskbar",
+                "position",
+                "Position",
+                "Which edge of the screen",
+                &[("bottom", "Bottom"), ("top", "Top")],
+                "edge top bottom",
+            ),
+            choice(
+                "taskbar",
+                "indicator_style",
+                "Running apps",
+                "The mark under an open app",
+                &[("dot", "Dot"), ("line", "Line")],
+                "indicator dot line",
+            ),
+        ],
+    },
+    Group {
+        title: "Buttons",
+        settings: &[
+            toggle("taskbar", "search_button", "Search button", "A search button next to Start", "search"),
+            toggle("taskbar", "show_labels", "Window titles", "Names next to the icons (bar style)", "labels titles names"),
+            choice(
+                "taskbar",
+                "combine",
+                "Combine buttons",
+                "One button per app, or one per window",
+                &[("always", "Always"), ("never", "Never")],
+                "group combine windows",
+            ),
+            choice(
+                "taskbar",
+                "middle_click",
+                "Middle click",
+                "What the middle mouse button does on an app",
+                &[("close", "Close"), ("new", "New window"), ("none", "Nothing")],
+                "mouse wheel click",
+            ),
+            toggle("taskbar", "show_date", "Date", "The date under the clock", "clock date time"),
+        ],
+    },
+    Group {
+        title: "Monitors",
+        settings: &[
+            toggle("taskbar", "all_monitors", "Every monitor", "A taskbar on each screen", "multiple monitors screens displays"),
+            toggle("taskbar", "clock_on_all", "Clock everywhere", "The clock on every taskbar", "clock monitors"),
+        ],
+    },
+];
+
+const START: &[Group] = &[Group {
+    title: "Start",
+    settings: &[
+        Setting {
+            section: "start",
+            key: "columns",
+            title: "Apps per row",
+            help: "How many pinned apps fit across Start",
+            control: Control::Slider { min: 3.0, max: 10.0, step: 1.0, int: true },
+            keywords: "pinned grid columns",
+        },
+        choice(
+            "start",
+            "align",
+            "Opens",
+            "Above the Start button, or in the middle",
+            &[("left", "By the button"), ("center", "Centred")],
+            "position align",
+        ),
+        toggle("start", "show_recent", "Recent files", "\"Jump back in\" with the files you opened last", "recent jump back files"),
+        toggle("start", "win_key", "Windows key", "The Windows key alone opens Start", "keyboard win key"),
+    ],
+}];
+
+const FILES: &[Group] = &[
+    Group {
+        title: "Folders",
+        settings: &[
+            choice(
+                "files",
+                "view",
+                "View",
+                "How folders open",
+                &[
+                    ("cards", "Cards"),
+                    ("details", "Details"),
+                    ("tiles", "Tiles"),
+                    ("medium", "Medium"),
+                    ("large", "Large"),
+                    ("extra-large", "Extra large"),
+                ],
+                "icons list details cards view",
+            ),
+            choice(
+                "files",
+                "sort",
+                "Sort by",
+                "The order of a new window",
+                &[("name", "Name"), ("modified", "Date"), ("type", "Type"), ("size", "Size")],
+                "order sort",
+            ),
+            toggle("files", "sort_descending", "Reverse order", "Z to A, newest or biggest first", "descending"),
+            toggle("files", "preview", "Preview pane", "Show what a file holds beside the list", "preview pane"),
+        ],
+    },
+    Group {
+        title: "Opening",
+        settings: &[toggle(
+            "files",
+            "open_folders",
+            "Open folders here",
+            "Win+E, desktop folders and \"explorer.exe PATH\" open wexplorer's windows",
+            "explorer win+e default file manager",
+        )],
+    },
+];
+
+const MULTITASKING: &[Group] = &[Group {
+    title: "Windows",
+    settings: &[
+        toggle("switcher", "alt_tab", "Alt+Tab", "The switcher with live previews", "alt tab switch windows"),
+        toggle("switcher", "task_view", "Task View", "Win+Tab: every window and your desktops", "win tab overview"),
+        toggle("switcher", "virtual_desktops", "Virtual desktops", "Win+Ctrl+Left, Right, D and F4", "desktops workspaces"),
+        toggle("switcher", "snap", "Snap", "Win+arrows and Win+Z snap layouts", "snap layouts tile windows"),
+    ],
+}];
+
+const NOTIFICATIONS: &[Group] = &[
+    Group {
+        title: "Notifications",
+        settings: &[
+            toggle(
+                "quick",
+                "notification_popups",
+                "Pop-ups",
+                "Show new notifications as they come (they always go to the list)",
+                "toast banners",
+            ),
+            toggle("quick", "week_numbers", "Week numbers", "ISO week numbers in the calendar", "calendar weeks"),
+        ],
+    },
+    Group {
+        title: "Quick settings",
+        settings: &[
+            toggle("quick", "media", "Media", "What's playing, with play and pause", "music player now playing"),
+            toggle("quick", "osd", "Volume pop-up", "Show the level when the volume changes", "osd volume"),
+            toggle(
+                "quick",
+                "media_keys",
+                "Media keys",
+                "Volume and media keys (nothing else handles them without explorer)",
+                "keyboard keys volume",
+            ),
+        ],
+    },
+];
+
+const WEATHER: &[Group] = &[Group {
+    title: "Weather",
+    settings: &[
+        toggle("weather", "enabled", "Weather", "On the taskbar and the desktop, from api.open-meteo.com", "forecast temperature"),
+        Setting {
+            section: "weather",
+            key: "city",
+            title: "City",
+            help: "Empty: Windows' location, if location services allow it",
+            control: Control::Text { placeholder: "e.g. Lisbon or Paris, France" },
+            keywords: "location place town",
+        },
+        choice(
+            "weather",
+            "units",
+            "Units",
+            "Temperatures in",
+            &[("celsius", "Celsius"), ("fahrenheit", "Fahrenheit")],
+            "temperature degrees",
+        ),
+    ],
+}];
+
+const ACCESSIBILITY: &[Group] = &[Group {
+    title: "Seeing",
+    settings: &[
+        choice(
+            "accessibility",
+            "animations",
+            "Animations",
+            "Auto follows Windows' Animation effects",
+            &[("auto", "Auto"), ("on", "On"), ("off", "Off")],
+            "motion reduce movement",
+        ),
+        choice(
+            "accessibility",
+            "high_contrast",
+            "High contrast",
+            "Draw with the contrast theme's colours",
+            &[("auto", "Auto"), ("on", "On"), ("off", "Off")],
+            "contrast colours",
+        ),
+        choice(
+            "accessibility",
+            "direction",
+            "Direction",
+            "Right to left mirrors the taskbar, menus and Start",
+            &[("auto", "Auto"), ("ltr", "Left to right"), ("rtl", "Right to left")],
+            "rtl arabic hebrew",
+        ),
+    ],
+}];
+
+const SHELL: &[Group] = &[
+    Group {
+        title: "Shell",
+        settings: &[
+            toggle("shell", "hotkeys", "Shortcuts", "Win+R, Win+E and the others, when explorer is not running", "hotkeys keyboard"),
+            toggle(
+                "shell",
+                "run_startup_apps",
+                "Startup apps",
+                "Run the apps that start with Windows, once per sign-in",
+                "autorun startup",
+            ),
+            toggle("shell", "active_setup", "Per-user setup", "The setup steps installed apps register for each user", "active setup"),
+            toggle(
+                "shell",
+                "app_host",
+                "Store apps",
+                "Start Windows' Store-app host so Settings and Store apps open without explorer",
+                "uwp store host",
+            ),
+        ],
+    },
+    Group {
+        title: "Menus",
+        settings: &[toggle(
+            "shell",
+            "shell_extensions",
+            "Other apps' menu entries",
+            "Entries apps add to right-click menus (they run in a separate process)",
+            "context menu extensions",
+        )],
+    },
+];
+
+pub const PAGES: &[Page] = &[
+    Page { id: PageId::Home, title: "Home", subtitle: "Your PC at a glance", icon: symbols::HOME, tint: tint::BLUE, groups: &[] },
+    Page {
+        id: PageId::Personalization,
+        title: "Personalization",
+        subtitle: "Colours, glass and the desktop",
+        icon: symbols::PALETTE,
+        tint: tint::RED,
+        groups: PERSONALIZATION,
+    },
+    Page {
+        id: PageId::Taskbar,
+        title: "Taskbar",
+        subtitle: "Style, buttons and monitors",
+        icon: symbols::DOCK_TO_BOTTOM,
+        tint: tint::TEAL,
+        groups: TASKBAR,
+    },
+    Page {
+        id: PageId::Start,
+        title: "Start",
+        subtitle: "Pinned apps and recent files",
+        icon: symbols::APPS,
+        tint: tint::ORANGE,
+        groups: START,
+    },
+    Page { id: PageId::Files, title: "Files", subtitle: "How folders open", icon: symbols::FOLDER, tint: tint::YELLOW, groups: FILES },
+    Page {
+        id: PageId::Multitasking,
+        title: "Multitasking",
+        subtitle: "Switching, desktops and snapping",
+        icon: symbols::VIEW_CAROUSEL,
+        tint: tint::BLUE,
+        groups: MULTITASKING,
+    },
+    Page {
+        id: PageId::Notifications,
+        title: "Notifications",
+        subtitle: "Pop-ups, the calendar and quick settings",
+        icon: symbols::NOTIFICATIONS,
+        tint: tint::RED,
+        groups: NOTIFICATIONS,
+    },
+    Page {
+        id: PageId::Weather,
+        title: "Weather",
+        subtitle: "Where and in what units",
+        icon: symbols::PARTLY_CLOUDY_DAY,
+        tint: tint::YELLOW,
+        groups: WEATHER,
+    },
+    Page {
+        id: PageId::Accessibility,
+        title: "Accessibility",
+        subtitle: "Motion, contrast and direction",
+        icon: symbols::ACCESSIBILITY_NEW,
+        tint: tint::GREEN,
+        groups: ACCESSIBILITY,
+    },
+    Page {
+        id: PageId::Shell,
+        title: "Shell",
+        subtitle: "What wexplorer takes over from explorer",
+        icon: symbols::TERMINAL,
+        tint: tint::TEAL,
+        groups: SHELL,
+    },
+    Page {
+        id: PageId::Windows,
+        title: "Windows settings",
+        subtitle: "Pages of Windows' own Settings app",
+        icon: symbols::OPEN_IN_NEW,
+        tint: tint::ORANGE,
+        groups: &[],
+    },
+];
+
+pub const LINKS: &[Link] = &[
+    Link {
+        title: "Bluetooth & devices",
+        help: "Pair, printers, mouse",
+        uri: "ms-settings:bluetooth",
+        icon: symbols::BLUETOOTH,
+        tint: tint::BLUE,
+        keywords: "pair printer mouse keyboard",
+    },
+    Link {
+        title: "Network & internet",
+        help: "Wi-Fi, Ethernet, VPN",
+        uri: "ms-settings:network",
+        icon: symbols::WIFI,
+        tint: tint::GREEN,
+        keywords: "wifi ethernet vpn proxy",
+    },
+    Link {
+        title: "Display",
+        help: "Resolution, scale, HDR",
+        uri: "ms-settings:display",
+        icon: symbols::MONITOR,
+        tint: tint::YELLOW,
+        keywords: "screen resolution scale",
+    },
+    Link {
+        title: "Sound",
+        help: "Output, input, volume",
+        uri: "ms-settings:sound",
+        icon: symbols::VOLUME_UP,
+        tint: tint::RED,
+        keywords: "speakers microphone audio",
+    },
+    Link {
+        title: "Power & battery",
+        help: "Sleep, power mode",
+        uri: "ms-settings:powersleep",
+        icon: symbols::BATTERY_FULL,
+        tint: tint::TEAL,
+        keywords: "sleep energy battery saver",
+    },
+    Link {
+        title: "Storage",
+        help: "Space, cleanup",
+        uri: "ms-settings:storagesense",
+        icon: symbols::STORAGE,
+        tint: tint::ORANGE,
+        keywords: "disk space cleanup",
+    },
+    Link {
+        title: "Apps",
+        help: "Installed apps, defaults",
+        uri: "ms-settings:appsfeatures",
+        icon: symbols::APPS,
+        tint: tint::ORANGE,
+        keywords: "uninstall default programs",
+    },
+    Link {
+        title: "Accounts",
+        help: "Your info, sign-in",
+        uri: "ms-settings:yourinfo",
+        icon: symbols::ACCOUNT_CIRCLE,
+        tint: tint::YELLOW,
+        keywords: "user password sign in",
+    },
+    Link {
+        title: "Time & language",
+        help: "Date, region, typing",
+        uri: "ms-settings:dateandtime",
+        icon: symbols::SCHEDULE,
+        tint: tint::BLUE,
+        keywords: "clock region keyboard language",
+    },
+    Link {
+        title: "Gaming",
+        help: "Game Bar, captures",
+        uri: "ms-settings:gaming-gamebar",
+        icon: symbols::SPORTS_ESPORTS,
+        tint: tint::BLUE,
+        keywords: "game bar xbox",
+    },
+    Link {
+        title: "Privacy & security",
+        help: "Permissions, Defender",
+        uri: "ms-settings:privacy",
+        icon: symbols::SHIELD,
+        tint: tint::GREEN,
+        keywords: "location camera microphone defender",
+    },
+    Link {
+        title: "Windows Update",
+        help: "Updates, history",
+        uri: "ms-settings:windowsupdate",
+        icon: symbols::SYNC,
+        tint: tint::RED,
+        keywords: "update upgrade patch",
+    },
+];
+
+/// Fixed colours the home page offers besides the wallpaper's.
+pub const SEEDS: [(&str, &str); 4] = [("Raspberry", "#9C4A5A"), ("Forest", "#3C6E3A"), ("Sunflower", "#E3B53B"), ("Indigo", "#4F5BD5")];
+
+pub fn page(id: PageId) -> &'static Page {
+    PAGES.iter().find(|p| p.id == id).unwrap_or(&PAGES[0])
+}
+
+/// Every setting, with its page.
+pub fn all() -> impl Iterator<Item = (&'static Page, &'static Setting)> {
+    PAGES.iter().flat_map(|p| p.groups.iter().flat_map(move |g| g.settings.iter().map(move |s| (p, s))))
+}
+
+/// A setting by `"section.key"`.
+pub fn find(path: &str) -> Option<&'static Setting> {
+    all().map(|(_, s)| s).find(|s| s.path() == path)
+}
+
+impl Setting {
+    /// `"section.key"`.
+    pub fn path(&self) -> String {
+        format!("{}.{}", self.section, self.key)
+    }
+}
+
+/// A setting's value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Bool(bool),
+    Str(String),
+    Num(f64),
+}
+
+impl Value {
+    pub fn as_bool(&self) -> bool {
+        matches!(self, Value::Bool(true))
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Value::Str(s) => s,
+            _ => "",
+        }
+    }
+
+    pub fn as_f64(&self) -> f64 {
+        match self {
+            Value::Num(n) => *n,
+            _ => 0.0,
+        }
+    }
+}
+
+/// The config as a TOML table (to read settings from by name).
+pub fn table(cfg: &Config) -> toml::Table {
+    toml::Table::try_from(cfg).unwrap_or_default()
+}
+
+/// The value of `s` in `t` (from [`table`]).
+pub fn value(t: &toml::Table, s: &Setting) -> Option<Value> {
+    let v = t.get(s.section)?.get(s.key)?;
+    Some(match v {
+        toml::Value::Boolean(b) => Value::Bool(*b),
+        toml::Value::String(x) => Value::Str(x.clone()),
+        toml::Value::Integer(i) => Value::Num(*i as f64),
+        toml::Value::Float(f) => Value::Num(*f),
+        _ => return None,
+    })
+}
+
+/// `v` as it is written in the file.
+pub fn literal(s: &Setting, v: &Value) -> String {
+    match v {
+        Value::Bool(b) => b.to_string(),
+        Value::Str(x) => toml::Value::String(x.clone()).to_string(),
+        Value::Num(n) => match s.control {
+            Control::Slider { int: true, .. } => format!("{}", n.round() as i64),
+            _ => {
+                let r = (n * 100.0).round() / 100.0;
+                if r.fract() == 0.0 {
+                    format!("{r:.1}")
+                } else {
+                    format!("{r}")
+                }
+            }
+        },
+    }
+}
+
+/// The config file `text` with `s` set to `v`.
+pub fn edit(text: &str, s: &Setting, v: &Value) -> String {
+    config::set_value(text, s.section, s.key, &literal(s, v))
+}
+
+/// A slider's value snapped to its steps and range.
+pub fn snap(c: Control, v: f64) -> f64 {
+    match c {
+        Control::Slider { min, max, step, .. } => {
+            let (min, max, step) = (min as f64, max as f64, step.max(1e-6) as f64);
+            let k = ((v.clamp(min, max) - min) / step).round();
+            // Steps given as f32 (0.05) are not exact in f64: keep six places.
+            (((min + k * step) * 1e6).round() / 1e6).clamp(min, max)
+        }
+        _ => v,
+    }
+}
+
+/// Where a slider's value sits along it, 0..1.
+pub fn fraction(c: Control, v: f64) -> f32 {
+    match c {
+        Control::Slider { min, max, .. } if max > min => ((v as f32 - min) / (max - min)).clamp(0.0, 1.0),
+        _ => 0.0,
+    }
+}
+
+/// How a value reads ("Vibrant", "On", "0.75", "5").
+pub fn shown(s: &Setting, v: &Value) -> String {
+    match (s.control, v) {
+        (Control::Toggle, Value::Bool(b)) => if *b { "On" } else { "Off" }.into(),
+        (Control::Choice(opts), Value::Str(x)) => opts.iter().find(|o| o.0 == x).map_or(x.clone(), |o| o.1.into()),
+        (Control::Slider { int: true, .. }, Value::Num(n)) => format!("{}", n.round() as i64),
+        (Control::Slider { .. }, Value::Num(n)) => format!("{}%", (n * 100.0).round() as i64),
+        (_, Value::Str(x)) => x.clone(),
+        _ => String::new(),
+    }
+}
+
+/// What search found.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Found {
+    Setting(&'static Page, &'static Setting),
+    Link(&'static Link),
+}
+
+/// Settings and Windows pages matching every word of `query`.
+pub fn search(query: &str) -> Vec<Found> {
+    let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let matches = |hay: String| {
+        let hay = hay.to_lowercase();
+        words.iter().all(|w| hay.contains(w.as_str()))
+    };
+    let mut out: Vec<Found> = all()
+        .filter(|(p, s)| {
+            let opts = match s.control {
+                Control::Choice(o) => o.iter().map(|o| o.1).collect::<Vec<_>>().join(" "),
+                _ => String::new(),
+            };
+            matches(format!("{} {} {} {} {} {}", p.title, s.title, s.help, s.keywords, s.key, opts))
+        })
+        .map(|(p, s)| Found::Setting(p, s))
+        .collect();
+    out.extend(LINKS.iter().filter(|l| matches(format!("{} {} {} windows", l.title, l.help, l.keywords))).map(Found::Link));
+    out
+}
+
+// ---- Layout ----
+
+/// A row's height without stacked controls.
+pub const ROW_H: f32 = 64.0;
+/// A choice chip's height.
+pub const CHIP_H: f32 = 36.0;
+pub const CHIP_GAP: f32 = 8.0;
+/// A group card's padding and heading.
+pub const CARD_PAD: f32 = 20.0;
+pub const CARD_HEAD: f32 = 40.0;
+pub const CARD_GAP: f32 = 16.0;
+pub const TOGGLE_W: f32 = 52.0;
+pub const TOGGLE_H: f32 = 32.0;
+pub const SLIDER_W: f32 = 240.0;
+pub const FIELD_W: f32 = 280.0;
+
+/// A choice chip's width for its label (room for a check when chosen).
+pub fn chip_w(label: &str) -> f32 {
+    (40.0 + 18.0 + 7.4 * label.chars().count() as f32).round()
+}
+
+/// A group of settings to lay out (a page's group, or search results).
+#[derive(Debug, Clone)]
+pub struct GroupRef {
+    pub title: String,
+    pub settings: Vec<&'static Setting>,
+}
+
+impl GroupRef {
+    pub fn of(page: &Page) -> Vec<GroupRef> {
+        page.groups.iter().map(|g| GroupRef { title: g.title.into(), settings: g.settings.iter().collect() }).collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowLayout {
+    pub group: usize,
+    pub setting: &'static Setting,
+    pub rect: Rect,
+    /// Title and help.
+    pub text: Rect,
+    /// The toggle, slider or field; for a choice, the span of its chips.
+    pub control: Rect,
+    /// A choice's chips.
+    pub chips: Vec<Rect>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupLayout {
+    pub rect: Rect,
+    pub title: Rect,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PageLayout {
+    pub groups: Vec<GroupLayout>,
+    pub rows: Vec<RowLayout>,
+    pub height: f32,
+}
+
+/// Cards of rows from y 0 in a column `width` wide. A control goes at the
+/// right of its row while it fits beside the text, else under it (chips
+/// wrap).
+pub fn layout(groups: &[GroupRef], width: f32) -> PageLayout {
+    let mut out = PageLayout::default();
+    let mut y = 0.0;
+    let inner_w = (width - 2.0 * CARD_PAD).max(80.0);
+    let text_min = (inner_w * 0.42).clamp(160.0, 320.0);
+    for (gi, g) in groups.iter().enumerate() {
+        let top = y;
+        let title = Rect::new(CARD_PAD, y + 16.0, inner_w, 24.0);
+        y += CARD_HEAD + 8.0;
+        for s in &g.settings {
+            let x = CARD_PAD;
+            let room = inner_w - text_min - 16.0;
+            let (control, chips, h) = match s.control {
+                Control::Toggle => (Rect::new(x + inner_w - TOGGLE_W, y + (ROW_H - TOGGLE_H) / 2.0, TOGGLE_W, TOGGLE_H), Vec::new(), ROW_H),
+                Control::Slider { .. } if room >= SLIDER_W => {
+                    (Rect::new(x + inner_w - SLIDER_W, y + (ROW_H - 32.0) / 2.0, SLIDER_W, 32.0), Vec::new(), ROW_H)
+                }
+                Control::Slider { .. } => (Rect::new(x, y + ROW_H - 6.0, inner_w, 32.0), Vec::new(), ROW_H + 34.0),
+                Control::Text { .. } if room >= FIELD_W => {
+                    (Rect::new(x + inner_w - FIELD_W, y + (ROW_H - 40.0) / 2.0, FIELD_W, 40.0), Vec::new(), ROW_H)
+                }
+                Control::Text { .. } => (Rect::new(x, y + ROW_H - 6.0, inner_w, 40.0), Vec::new(), ROW_H + 42.0),
+                Control::Choice(opts) => {
+                    let widths: Vec<f32> = opts.iter().map(|o| chip_w(o.1)).collect();
+                    let total = widths.iter().sum::<f32>() + CHIP_GAP * (widths.len().saturating_sub(1)) as f32;
+                    if total <= room {
+                        let mut cx = x + inner_w - total;
+                        let cy = y + (ROW_H - CHIP_H) / 2.0;
+                        let chips: Vec<Rect> = widths
+                            .iter()
+                            .map(|w| {
+                                let r = Rect::new(cx, cy, *w, CHIP_H);
+                                cx += w + CHIP_GAP;
+                                r
+                            })
+                            .collect();
+                        (Rect::new(x + inner_w - total, cy, total, CHIP_H), chips, ROW_H)
+                    } else {
+                        // Under the text, wrapping.
+                        let (mut cx, mut cy) = (x, y + ROW_H - 8.0);
+                        let mut chips = Vec::new();
+                        for w in widths {
+                            if cx > x && cx + w > x + inner_w {
+                                cx = x;
+                                cy += CHIP_H + CHIP_GAP;
+                            }
+                            chips.push(Rect::new(cx, cy, w, CHIP_H));
+                            cx += w + CHIP_GAP;
+                        }
+                        let bottom = cy + CHIP_H;
+                        let span = chips.iter().copied().reduce(|a, b| a.union(b)).unwrap_or_default();
+                        (span, chips, bottom - y + 12.0)
+                    }
+                }
+            };
+            let beside = control.y < y + ROW_H - 10.0;
+            let text_w = if beside { (control.x - x - 16.0).max(80.0) } else { inner_w };
+            out.rows.push(RowLayout {
+                group: gi,
+                setting: s,
+                rect: Rect::new(x - 8.0, y, inner_w + 16.0, h),
+                text: Rect::new(x, y, text_w, ROW_H),
+                control,
+                chips,
+            });
+            y += h;
+        }
+        y += CARD_PAD - 8.0;
+        out.groups.push(GroupLayout { rect: Rect::new(0.0, top, width, y - top), title });
+        y += CARD_GAP;
+    }
+    out.height = (y - CARD_GAP).max(0.0);
+    out
+}
+
+/// Where the home page's cards go, from y 0 in a column `width` wide.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HomeLayout {
+    /// This device.
+    pub device: Rect,
+    /// Windows Update.
+    pub update: Rect,
+    /// Display, sound, battery and storage.
+    pub tiles: [Rect; 4],
+    /// Dynamic colour.
+    pub color: Rect,
+    /// Wi-Fi.
+    pub wifi: Rect,
+    pub height: f32,
+}
+
+pub const HOME_GAP: f32 = 14.0;
+
+pub fn home_layout(width: f32) -> HomeLayout {
+    let g = HOME_GAP;
+    let wide = width >= 560.0;
+    let side = if wide { ((width - g) * 0.3).round() } else { width };
+    let main = if wide { width - g - side } else { width };
+    let mut y = 0.0;
+    let device = Rect::new(0.0, y, main, 144.0);
+    let update = if wide { Rect::new(main + g, y, side, 144.0) } else { Rect::new(0.0, device.bottom() + g, width, 120.0) };
+    y = update.bottom().max(device.bottom()) + g;
+    let cols = if width >= 640.0 { 4 } else { 2 };
+    let tw = (width - g * (cols - 1) as f32) / cols as f32;
+    let th = 116.0;
+    let mut tiles = [Rect::default(); 4];
+    for (i, t) in tiles.iter_mut().enumerate() {
+        let (c, r) = (i % cols, i / cols);
+        *t = Rect::new(c as f32 * (tw + g), y + r as f32 * (th + g), tw, th);
+    }
+    y = tiles[3].bottom() + g;
+    let color = Rect::new(0.0, y, main, 76.0);
+    let wifi = if wide { Rect::new(main + g, y, side, 76.0) } else { Rect::new(0.0, color.bottom() + g, width, 76.0) };
+    let height = wifi.bottom().max(color.bottom());
+    HomeLayout { device, update, tiles, color, wifi, height }
+}
+
+/// `n` cells in columns at least `min_w` wide, `h` high.
+pub fn grid(n: usize, width: f32, min_w: f32, h: f32) -> Vec<Rect> {
+    let g = HOME_GAP;
+    let cols = (((width + g) / (min_w + g)).floor() as usize).max(1);
+    let w = (width - g * (cols - 1) as f32) / cols as f32;
+    (0..n).map(|i| Rect::new((i % cols) as f32 * (w + g), (i / cols) as f32 * (h + g), w, h)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::DEFAULT_CONFIG_TOML;
+
+    fn default_table() -> toml::Table {
+        table(&Config::default())
+    }
+
+    #[test]
+    fn every_setting_is_in_the_config() {
+        let t = default_table();
+        for (p, s) in all() {
+            let v = value(&t, s).unwrap_or_else(|| panic!("{} ({}) is not in the config", s.path(), p.title));
+            match (s.control, &v) {
+                (Control::Toggle, Value::Bool(_)) | (Control::Slider { .. }, Value::Num(_)) | (Control::Text { .. }, Value::Str(_)) => {}
+                (Control::Choice(opts), Value::Str(x)) => {
+                    assert!(opts.iter().any(|o| o.0 == x), "{}: default {x} is not a choice", s.path())
+                }
+                _ => panic!("{}: {v:?} does not suit {:?}", s.path(), s.control),
+            }
+        }
+        // Paths are unique.
+        let mut paths: Vec<String> = all().map(|(_, s)| s.path()).collect();
+        let n = paths.len();
+        paths.sort();
+        paths.dedup();
+        assert_eq!(paths.len(), n);
+    }
+
+    #[test]
+    fn every_value_can_be_written() {
+        for (_, s) in all() {
+            let values: Vec<Value> = match s.control {
+                Control::Toggle => vec![Value::Bool(false), Value::Bool(true)],
+                Control::Choice(opts) => opts.iter().map(|o| Value::Str(o.0.into())).collect(),
+                Control::Slider { min, max, .. } => vec![Value::Num(min as f64), Value::Num(max as f64)],
+                Control::Text { .. } => vec![Value::Str("Paris, \"France\"".into()), Value::Str(String::new())],
+            };
+            for v in values {
+                let text = edit(DEFAULT_CONFIG_TOML, s, &v);
+                let cfg = Config::from_toml(&text).unwrap_or_else(|e| panic!("{} = {}: {e}", s.path(), literal(s, &v)));
+                assert_eq!(value(&table(&cfg), s), Some(v.clone()), "{} = {}", s.path(), literal(s, &v));
+            }
+        }
+    }
+
+    #[test]
+    fn literals() {
+        let glass = find("theme.glass").unwrap();
+        assert_eq!(literal(glass, &Value::Num(0.75)), "0.75");
+        assert_eq!(literal(glass, &Value::Num(1.0)), "1.0");
+        let cols = find("start.columns").unwrap();
+        assert_eq!(literal(cols, &Value::Num(6.4)), "6");
+        assert_eq!(snap(cols.control, 6.6), 7.0);
+        assert_eq!(snap(glass.control, 0.33), 0.35);
+        assert_eq!(snap(glass.control, 9.0), 1.0);
+        assert!((fraction(cols.control, 3.0)).abs() < 1e-6 && (fraction(cols.control, 10.0) - 1.0).abs() < 1e-6);
+        assert_eq!(shown(glass, &Value::Num(0.75)), "75%");
+        assert_eq!(shown(&MODE, &Value::Str("dark".into())), "Dark");
+        let quoted = literal(find("weather.city").unwrap(), &Value::Str("a\"b".into()));
+        assert_eq!(format!("v = {quoted}").parse::<toml::Table>().unwrap()["v"].as_str(), Some("a\"b"));
+    }
+
+    #[test]
+    fn search_finds_settings_and_windows_pages() {
+        let paths = |q: &str| {
+            search(q)
+                .into_iter()
+                .map(|f| match f {
+                    Found::Setting(_, s) => s.path(),
+                    Found::Link(l) => l.uri.into(),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(paths("taskbar style").contains(&"taskbar.style".into()));
+        assert!(paths("DARK").contains(&"theme.mode".into()));
+        assert!(paths("vibrant").contains(&"theme.scheme".into()));
+        assert!(paths("bluetooth").contains(&"ms-settings:bluetooth".into()));
+        assert!(paths("alt tab").contains(&"switcher.alt_tab".into()));
+        assert!(paths("").is_empty());
+        assert!(paths("zzzz nothing").is_empty());
+    }
+
+    #[test]
+    fn rows_fit_their_cards() {
+        for w in [360.0, 520.0, 760.0, 1100.0] {
+            for p in PAGES {
+                let l = layout(&GroupRef::of(p), w);
+                assert_eq!(l.rows.len(), p.groups.iter().map(|g| g.settings.len()).sum::<usize>());
+                for r in &l.rows {
+                    let card = &l.groups[r.group].rect;
+                    assert!(r.rect.y >= card.y && r.rect.bottom() <= card.bottom() + 0.5, "{} at {w}", r.setting.path());
+                    assert!(r.control.right() <= w - CARD_PAD + 0.5, "{} at {w}: {:?}", r.setting.path(), r.control);
+                    for c in &r.chips {
+                        assert!(c.x >= CARD_PAD - 0.5 && c.right() <= w - CARD_PAD + 0.5 && c.bottom() <= r.rect.bottom());
+                    }
+                    // Chips never overlap.
+                    for (i, a) in r.chips.iter().enumerate() {
+                        assert!(r.chips[i + 1..].iter().all(|b| !a.intersects(b)), "{} at {w}", r.setting.path());
+                    }
+                }
+                // Cards do not overlap and the height covers them.
+                for (i, a) in l.groups.iter().enumerate() {
+                    assert!(l.groups[i + 1..].iter().all(|b| b.rect.y >= a.rect.bottom()));
+                }
+                assert!(l.groups.last().is_none_or(|g| (g.rect.bottom() - l.height).abs() < 0.5));
+            }
+        }
+        // Narrow: the five colour styles wrap under the text.
+        let l = layout(&GroupRef::of(page(PageId::Personalization)), 360.0);
+        let scheme = l.rows.iter().find(|r| r.setting.key == "scheme").unwrap();
+        assert!(scheme.chips[0].y > scheme.rect.y + 40.0);
+        assert!(scheme.chips.iter().any(|c| c.y > scheme.chips[0].y));
+        // Wide: beside it.
+        let l = layout(&GroupRef::of(page(PageId::Personalization)), 1100.0);
+        let mode = l.rows.iter().find(|r| r.setting.key == "mode").unwrap();
+        assert_eq!(mode.rect.h, ROW_H);
+    }
+
+    #[test]
+    fn home_cards_do_not_overlap() {
+        for w in [400.0, 620.0, 900.0] {
+            let h = home_layout(w);
+            let mut all = vec![h.device, h.update, h.color, h.wifi];
+            all.extend(h.tiles);
+            for (i, a) in all.iter().enumerate() {
+                assert!(a.right() <= w + 0.5, "{a:?} at {w}");
+                assert!(all[i + 1..].iter().all(|b| !a.intersects(b)), "{a:?} at {w}");
+            }
+            assert!(all.iter().all(|r| r.bottom() <= h.height + 0.5));
+        }
+        let g = grid(12, 700.0, 200.0, 90.0);
+        assert_eq!(g.len(), 12);
+        assert!((g[1].x - g[0].right() - HOME_GAP).abs() < 0.5 && g[3].y > g[0].y);
+    }
+
+    #[test]
+    fn pages_are_complete() {
+        assert_eq!(PAGES[0].id, PageId::Home);
+        assert!(PAGES.iter().all(|p| p.tint < 6));
+        assert!(LINKS.iter().all(|l| l.uri.starts_with("ms-settings:")));
+        assert_eq!(page(PageId::Weather).title, "Weather");
+    }
+}
