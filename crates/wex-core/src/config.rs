@@ -22,6 +22,7 @@ pub struct Config {
     pub switcher: SwitcherConfig,
     pub quick: QuickConfig,
     pub accessibility: AccessibilityConfig,
+    pub weather: crate::weather::WeatherConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
     #[serde(skip)]
@@ -184,6 +185,9 @@ pub struct Theme {
     pub color_source: ColorSource,
     /// How colourful the scheme is.
     pub scheme: crate::material::SchemeStyle,
+    /// Well-known apps as Material symbols in tonal shapes, or every app
+    /// with its own picture.
+    pub app_icons: AppIcons,
     pub menu_background: Color,
     pub menu_border: Color,
     pub menu_hover: Color,
@@ -225,6 +229,7 @@ impl Default for Theme {
             transparency: Follow::On,
             glass_source: GlassSource::Wallpaper,
             color_source: ColorSource::Wallpaper,
+            app_icons: AppIcons::Symbols,
             scheme: Default::default(),
             menu_background: Color::parse("#2C2C2CF8").unwrap(),
             menu_border: Color::parse("#FFFFFF24").unwrap(),
@@ -248,6 +253,18 @@ impl Default for Theme {
 pub enum Edge {
     Bottom,
     Top,
+}
+
+/// How apps are drawn on the taskbar, in Start and on the desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AppIcons {
+    /// Material symbols in tonal shapes (the app's own picture when there
+    /// is no symbol for it).
+    #[default]
+    Symbols,
+    /// Each app's own picture.
+    Pictures,
 }
 
 /// Where the colour scheme comes from.
@@ -301,6 +318,8 @@ pub enum MiddleClick {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TaskbarStyle {
+    /// Floating islands: weather, the dock in the middle, status and clock.
+    Islands,
     Bar,
     Dock,
 }
@@ -396,7 +415,7 @@ impl Default for TaskbarConfig {
     fn default() -> Self {
         Self {
             position: Edge::Bottom,
-            style: TaskbarStyle::Bar,
+            style: TaskbarStyle::Islands,
             alignment: TaskbarAlign::Center,
             dock_margin: 8.0,
             indicator_style: IndicatorStyle::Dot,

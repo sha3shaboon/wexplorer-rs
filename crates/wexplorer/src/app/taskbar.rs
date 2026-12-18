@@ -19,6 +19,7 @@ use wex_core::clock::ms_until_next_minute;
 use wex_core::config::{Config, Edge, Indicator, IndicatorStyle, MiddleClick, TaskbarAlign, TaskbarStyle};
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
+use wex_core::motion::{Easing, Tweens};
 use wex_core::taskbar::{self, build_groups, group_click, ClickAction, Group, GroupAction, Hit, Layout, LayoutInput, WindowId};
 use wex_core::tray::TrayMouse;
 use wex_core::{Point, Rect};
@@ -30,6 +31,7 @@ use wex_win::{backdrop, icons};
 use super::a11y::{center_of, first_line};
 use super::indicators::{Content, IndicatorView};
 use super::launch::Origin;
+use super::mat::{self, Mark};
 use super::popup::{AnchorKind, Purpose};
 use super::shell::{self, Mode, Shell, CLASS_TASKBAR_DEV, CLASS_TASKBAR_SHELL, CLASS_TRAY_NOTIFY, TIMER_CLOCK};
 use super::shellreg::AppBar;
@@ -72,6 +74,10 @@ pub struct Taskbar {
     pub last_groups: Vec<Group>,
     pub last_tray: Vec<usize>,
     pub last_indicators: Vec<IndicatorView>,
+    /// Hover, press and Start-open animations of the islands style.
+    tweens: Tweens,
+    shown_hover: Hit,
+    shown_pressed: Option<Hit>,
 }
 
 const BTN_LEFT: u32 = 0;
@@ -146,6 +152,9 @@ impl Taskbar {
             last_groups: Vec::new(),
             last_tray: Vec::new(),
             last_indicators: Vec::new(),
+            tweens: Tweens::default(),
+            shown_hover: Hit::Empty,
+            shown_pressed: None,
         };
         t.update_clock(gfx, cfg);
         Ok(t)
@@ -317,6 +326,16 @@ impl Shell {
     fn layout_input(&self, groups: &[Group], tray: usize, views: &[IndicatorView], w: f32, h: f32) -> LayoutInput {
         let tc = &self.cfg.taskbar;
         let dock = tc.style == TaskbarStyle::Dock;
+        let islands = tc.style == TaskbarStyle::Islands;
+        let weather_width = match (islands, self.taskbar.monitor.is_none(), self.weather_lines()) {
+            (true, true, Some((a, b, _))) => {
+                let f = &self.cfg.theme.font_family;
+                let (wa, _) = self.gfx.measure(&a, &mat::text(f, 13.0, Weight::Medium));
+                let (wb, _) = self.gfx.measure(&b, &mat::text(f, 11.0, Weight::Normal));
+                wa.max(wb).ceil() + 2.0
+            }
+            _ => 0.0,
+        };
         LayoutInput {
             width: w,
             height: h,
@@ -330,6 +349,10 @@ impl Shell {
             center: tc.alignment == TaskbarAlign::Center && !dock,
             search: tc.search_button,
             dock,
+            islands,
+            weather_width,
+            margin: tc.dock_margin.max(0.0),
+            top: tc.position == Edge::Top,
         }
     }
 
@@ -398,7 +421,8 @@ impl Shell {
         self.taskbar.dpi = mon.dpi;
         let s = self.taskbar.scale();
         let thickness = (self.cfg.taskbar.height * s).round() as i32;
-        let margin = if dock { (self.cfg.taskbar.dock_margin.max(0.0) * s).round() as i32 } else { 0 };
+        let islands = self.cfg.taskbar.style == TaskbarStyle::Islands;
+        let margin = if dock || islands { (self.cfg.taskbar.dock_margin.max(0.0) * s).round() as i32 } else { 0 };
         let b = mon.bounds;
         let band = match &self.taskbar.appbar {
             Some(ab) => ab.place(edge, b, thickness + margin),
@@ -525,6 +549,25 @@ impl Shell {
             })
             .collect();
         let glyph_font = self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into());
+        let islands = self.cfg.taskbar.style == TaskbarStyle::Islands;
+        let (marks, keys): (Vec<Mark>, Vec<String>) = if islands {
+            let symbols_on = self.cfg.theme.app_icons == wex_core::config::AppIcons::Symbols;
+            shown
+                .iter()
+                .enumerate()
+                .map(|(i, g)| {
+                    let name = self.group_name(g);
+                    let target =
+                        g.pinned.and_then(|p| self.cfg.taskbar.pinned.get(p)).map(|a| a.command.clone()).unwrap_or_else(|| g.app.clone());
+                    (mat::mark(symbols_on, &name, &target, button_icons.get(i).cloned().flatten()), g.app.clone())
+                })
+                .unzip()
+        } else {
+            Default::default()
+        };
+        let weather = if islands && self.taskbar.monitor.is_none() { self.weather_lines() } else { None };
+        let center_open = self.center_is_open();
+        let animations = self.animations;
 
         let cfg = &self.cfg;
         let model = &self.model;
@@ -553,175 +596,226 @@ impl Shell {
         };
 
         let dock = tc.style == TaskbarStyle::Dock;
-        let result = tb.surface.draw(|p: &mut Painter| {
-            let t = &theme.tokens;
-            if dock {
-                p.glass(Rect::new(0.0, 0.0, w, bar_h), 8.0, tc.background, t.rim, t.stroke, t.sheen);
-            } else {
-                // Glass across the screen: lit along the edge that faces the desktop.
-                let bar = Rect::new(0.0, 0.0, w, bar_h);
-                p.backdrop(bar, 0.0);
-                p.fill_rect(bar, tc.background);
-                let bottom = tc.position == Edge::Bottom;
-                let (top, end) = if bottom {
-                    (wex_core::Color::WHITE.with_alpha(t.sheen), wex_core::Color::WHITE.with_alpha(0.0))
+        let mut moving = false;
+        let result = if islands {
+            let now = mat::now();
+            // Hover lifts and presses squeeze, with springs.
+            let (secs, ease) = if animations { (0.2, Easing::SPRING_FAST) } else { (0.0, Easing::Linear) };
+            if tb.shown_hover != hover {
+                tb.tweens.toward(hit_key(tb.shown_hover), now, 1.0, 0.0, secs, if animations { Easing::Standard } else { ease });
+                tb.tweens.toward(hit_key(hover), now, 0.0, 1.0, secs, ease);
+                tb.shown_hover = hover;
+            }
+            if tb.shown_pressed != pressed {
+                if let Some(h) = tb.shown_pressed {
+                    tb.tweens.toward(PRESS + hit_key(h), now, 1.0, 0.0, secs, ease);
+                }
+                if let Some(h) = pressed {
+                    tb.tweens.toward(PRESS + hit_key(h), now, 0.0, 1.0, secs * 0.6, if animations { Easing::Standard } else { ease });
+                }
+                tb.shown_pressed = pressed;
+            }
+            tb.tweens.toward(START_OPEN, now, 0.0, if start_open { 1.0 } else { 0.0 }, 0.3, if animations { Easing::SPRING } else { ease });
+            let lift = |h: Hit| tb.tweens.get(hit_key(h), now, 0.0).max(0.0);
+            let squeeze = |h: Hit| tb.tweens.get(PRESS + hit_key(h), now, 0.0).clamp(0.0, 1.0);
+            let view = Islands {
+                layout: &layout,
+                groups: shown,
+                marks: &marks,
+                keys: &keys,
+                model,
+                cfg,
+                tray_icons: &tray_icons,
+                views: &views,
+                glyph_font: &glyph_font,
+                clock: &clock,
+                unread,
+                focus,
+                weather: weather.as_ref(),
+                start_open: tb.tweens.get(START_OPEN, now, 0.0),
+                center_open,
+                overflow_count,
+                lift: &lift,
+                squeeze: &squeeze,
+            };
+            let r = tb.surface.draw(|p| paint_islands(p, &view));
+            moving = tb.tweens.running(now);
+            r
+        } else {
+            tb.surface.draw(|p: &mut Painter| {
+                let t = &theme.tokens;
+                if dock {
+                    p.glass(Rect::new(0.0, 0.0, w, bar_h), 8.0, tc.background, t.rim, t.stroke, t.sheen);
                 } else {
-                    (wex_core::Color::WHITE.with_alpha(0.0), wex_core::Color::WHITE.with_alpha(t.sheen))
-                };
-                p.fill_round_gradient(bar, 0.0, 0.0, bar_h, top, end);
-                let edge_y = if bottom { 0.5 } else { bar_h - 0.5 };
-                p.line(0.0, edge_y, w, edge_y, t.rim, 1.0);
-            }
-
-            // Launcher: four squares.
-            let l = layout.launcher;
-            if let Some(bg) = state_bg(Hit::Launcher).or(start_open.then_some(tc.item_hover)) {
-                p.fill_round(l, radius, bg);
-            }
-            let sq = (icon * 0.44).round();
-            let gap = (icon * 0.12).round().max(1.0);
-            let ox = l.x + (l.w - 2.0 * sq - gap) / 2.0;
-            let oy = l.y + (l.h - 2.0 * sq - gap) / 2.0;
-            for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                p.fill_round(Rect::new(ox + dx * (sq + gap), oy + dy * (sq + gap), sq, sq), 1.5, theme.accent);
-            }
-
-            if let Some(sr) = layout.search {
-                if let Some(bg) = state_bg(Hit::Search) {
-                    p.fill_round(sr, radius, bg);
-                }
-                let st = TextStyle::new(&glyph_font, (icon * 0.7).round()).align(Align::Center);
-                p.text("\u{E721}", sr, &st, theme.foreground);
-            }
-
-            for (i, (g, r)) in shown.iter().zip(&layout.buttons).enumerate() {
-                let active = g.is_active(model);
-                let bg = if g.is_flashing(model) {
-                    Some(tc.item_flash)
-                } else if active {
-                    Some(if pressed == Some(Hit::Button(i)) { tc.item_hover } else { tc.item_active })
-                } else {
-                    state_bg(Hit::Button(i))
-                };
-                if let Some(bg) = bg {
-                    p.fill_round(*r, radius, bg);
-                }
-                let running = !g.windows.is_empty();
-                let labelled = running && tc.show_labels && r.w >= h * 1.6;
-                let ix = if labelled { r.x + 10.0 } else { r.x + (r.w - icon) / 2.0 };
-                let ir = Rect::new(ix.round(), (r.y + (r.h - icon) / 2.0).round(), icon, icon);
-                let dim = g.all_minimized(model);
-                match button_icons.get(i).cloned().flatten() {
-                    Some(bmp) => p.bitmap(&bmp, ir, if dim { 0.75 } else { 1.0 }),
-                    None => letter_icon(p, ir, &labels[i], cfg),
-                }
-                if g.windows.len() > 1 {
-                    // Window count badge on the icon's corner.
-                    let (bx, by) = (ir.right() - 1.0, ir.bottom() - 1.0);
-                    p.fill_circle(bx, by, 7.0, tc.background.with_alpha(1.0));
-                    p.fill_circle(bx, by, 6.0, theme.accent);
-                    let st = TextStyle::new(&theme.font_family, 8.5).align(Align::Center).weight(Weight::Bold);
-                    let n = g.windows.len().min(99).to_string();
-                    p.text(&n, Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, super::flyout::on_color(theme.accent));
-                }
-                if labelled {
-                    let tr = Rect::new(ir.right() + 8.0, r.y, r.right() - ir.right() - 16.0, r.h);
-                    p.text(&labels[i], tr, &label, if dim { theme.foreground_dim } else { theme.foreground });
-                }
-                if running {
-                    // Running indicator: a dot (a short accent pill when active), or a dash.
-                    let (iw, ih, color) = match (tc.indicator_style, active) {
-                        (IndicatorStyle::Dot, true) => (12.0, 4.0, tc.indicator),
-                        (IndicatorStyle::Dot, false) => (4.0, 4.0, theme.foreground_dim),
-                        (IndicatorStyle::Line, true) => (16.0, 3.0, tc.indicator),
-                        (IndicatorStyle::Line, false) => (6.0, 3.0, theme.foreground_dim),
+                    // Glass across the screen: lit along the edge that faces the desktop.
+                    let bar = Rect::new(0.0, 0.0, w, bar_h);
+                    p.backdrop(bar, 0.0);
+                    p.fill_rect(bar, tc.background);
+                    let bottom = tc.position == Edge::Bottom;
+                    let (top, end) = if bottom {
+                        (wex_core::Color::WHITE.with_alpha(t.sheen), wex_core::Color::WHITE.with_alpha(0.0))
+                    } else {
+                        (wex_core::Color::WHITE.with_alpha(0.0), wex_core::Color::WHITE.with_alpha(t.sheen))
                     };
-                    let iy = if tc.position == Edge::Bottom { r.bottom() - ih - 0.5 } else { r.y + 0.5 };
-                    p.fill_round(Rect::new((r.x + (r.w - iw) / 2.0).round(), iy, iw, ih), ih / 2.0, color);
+                    p.fill_round_gradient(bar, 0.0, 0.0, bar_h, top, end);
+                    let edge_y = if bottom { 0.5 } else { bar_h - 0.5 };
+                    p.line(0.0, edge_y, w, edge_y, t.rim, 1.0);
                 }
-            }
 
-            if let Some(o) = layout.overflow {
-                if let Some(bg) = state_bg(Hit::Overflow) {
-                    p.fill_round(o, radius, bg);
+                // Launcher: four squares.
+                let l = layout.launcher;
+                if let Some(bg) = state_bg(Hit::Launcher).or(start_open.then_some(tc.item_hover)) {
+                    p.fill_round(l, radius, bg);
                 }
-                let st = label.clone().align(Align::Center).weight(Weight::SemiBold);
-                p.text(&format!("+{overflow_count}"), o, &st, theme.foreground);
-            }
+                let sq = (icon * 0.44).round();
+                let gap = (icon * 0.12).round().max(1.0);
+                let ox = l.x + (l.w - 2.0 * sq - gap) / 2.0;
+                let oy = l.y + (l.h - 2.0 * sq - gap) / 2.0;
+                for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                    p.fill_round(Rect::new(ox + dx * (sq + gap), oy + dy * (sq + gap), sq, sq), 1.5, theme.accent);
+                }
 
-            let glyph = TextStyle::new(&glyph_font, 15.0).align(Align::Center);
-            if let Some(c) = layout.tray_chevron {
-                if let Some(bg) = state_bg(Hit::TrayChevron) {
-                    p.fill_round(c, radius, bg);
+                if let Some(sr) = layout.search {
+                    if let Some(bg) = state_bg(Hit::Search) {
+                        p.fill_round(sr, radius, bg);
+                    }
+                    let st = TextStyle::new(&glyph_font, (icon * 0.7).round()).align(Align::Center);
+                    p.text("\u{E721}", sr, &st, theme.foreground);
                 }
-                p.text("\u{E70E}", c, &TextStyle::new(&glyph_font, 11.0).align(Align::Center), theme.foreground);
-            }
-            for (slot, r) in layout.tray.iter().enumerate() {
-                if let Some(bg) = state_bg(Hit::Tray(slot)) {
-                    p.fill_round(*r, radius, bg);
-                }
-                let ir = Rect::new((r.x + (r.w - 16.0) / 2.0).round(), (r.y + (r.h - 16.0) / 2.0).round(), 16.0, 16.0);
-                match tray_icons.get(slot) {
-                    Some((Some(bmp), _)) => p.bitmap(bmp, ir, 1.0),
-                    Some((None, tip)) => letter_icon(p, ir, tip, cfg),
-                    None => {}
-                }
-            }
-            for (i, (v, r)) in views.iter().zip(&layout.indicators).enumerate() {
-                if let Some(bg) = state_bg(Hit::Indicator(i)) {
-                    p.fill_round(*r, radius, bg);
-                }
-                let fg = if v.dim { theme.foreground_dim } else { theme.foreground };
-                match &v.content {
-                    Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
-                    Content::Lines(a, b) => {
-                        let st = TextStyle::new(&theme.font_family, theme.font_size - 1.0).align(Align::Center);
-                        let half = r.h / 2.0;
-                        p.text(a, Rect::new(r.x, r.y + 3.0, r.w, half - 3.0), &st, fg);
-                        p.text(b, Rect::new(r.x, r.y + half, r.w, half - 3.0), &st, fg);
+
+                for (i, (g, r)) in shown.iter().zip(&layout.buttons).enumerate() {
+                    let active = g.is_active(model);
+                    let bg = if g.is_flashing(model) {
+                        Some(tc.item_flash)
+                    } else if active {
+                        Some(if pressed == Some(Hit::Button(i)) { tc.item_hover } else { tc.item_active })
+                    } else {
+                        state_bg(Hit::Button(i))
+                    };
+                    if let Some(bg) = bg {
+                        p.fill_round(*r, radius, bg);
+                    }
+                    let running = !g.windows.is_empty();
+                    let labelled = running && tc.show_labels && r.w >= h * 1.6;
+                    let ix = if labelled { r.x + 10.0 } else { r.x + (r.w - icon) / 2.0 };
+                    let ir = Rect::new(ix.round(), (r.y + (r.h - icon) / 2.0).round(), icon, icon);
+                    let dim = g.all_minimized(model);
+                    match button_icons.get(i).cloned().flatten() {
+                        Some(bmp) => p.bitmap(&bmp, ir, if dim { 0.75 } else { 1.0 }),
+                        None => letter_icon(p, ir, &labels[i], cfg),
+                    }
+                    if g.windows.len() > 1 {
+                        // Window count badge on the icon's corner.
+                        let (bx, by) = (ir.right() - 1.0, ir.bottom() - 1.0);
+                        p.fill_circle(bx, by, 7.0, tc.background.with_alpha(1.0));
+                        p.fill_circle(bx, by, 6.0, theme.accent);
+                        let st = TextStyle::new(&theme.font_family, 8.5).align(Align::Center).weight(Weight::Bold);
+                        let n = g.windows.len().min(99).to_string();
+                        p.text(&n, Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, super::flyout::on_color(theme.accent));
+                    }
+                    if labelled {
+                        let tr = Rect::new(ir.right() + 8.0, r.y, r.right() - ir.right() - 16.0, r.h);
+                        p.text(&labels[i], tr, &label, if dim { theme.foreground_dim } else { theme.foreground });
+                    }
+                    if running {
+                        // Running indicator: a dot (a short accent pill when active), or a dash.
+                        let (iw, ih, color) = match (tc.indicator_style, active) {
+                            (IndicatorStyle::Dot, true) => (12.0, 4.0, tc.indicator),
+                            (IndicatorStyle::Dot, false) => (4.0, 4.0, theme.foreground_dim),
+                            (IndicatorStyle::Line, true) => (16.0, 3.0, tc.indicator),
+                            (IndicatorStyle::Line, false) => (6.0, 3.0, theme.foreground_dim),
+                        };
+                        let iy = if tc.position == Edge::Bottom { r.bottom() - ih - 0.5 } else { r.y + 0.5 };
+                        p.fill_round(Rect::new((r.x + (r.w - iw) / 2.0).round(), iy, iw, ih), ih / 2.0, color);
                     }
                 }
-            }
 
-            let c = layout.clock;
-            if let Some(bg) = state_bg(Hit::Clock) {
-                p.fill_round(c, radius, bg);
-            }
-            let cs = clock_style(cfg);
-            if clock.1.is_empty() {
-                p.text(&clock.0, c, &cs, theme.foreground);
-            } else {
-                let half = c.h / 2.0;
-                p.text(&clock.0, Rect::new(c.x, c.y + 2.0, c.w, half - 2.0), &cs, theme.foreground);
-                p.text(&clock.1, Rect::new(c.x, c.y + half, c.w, half - 2.0), &cs, theme.foreground);
-            }
-            // Unread notifications: a count in the clock's corner (a moon with focus on).
-            if unread > 0 || focus {
-                let (bx, by) = (c.right() - 10.0, c.y + 9.0);
-                if focus {
-                    p.text(
-                        "\u{E708}",
-                        Rect::new(bx - 7.0, by - 7.0, 14.0, 14.0),
-                        &TextStyle::new(&glyph.family, 9.0).align(Align::Center),
-                        theme.foreground_dim,
-                    );
+                if let Some(o) = layout.overflow {
+                    if let Some(bg) = state_bg(Hit::Overflow) {
+                        p.fill_round(o, radius, bg);
+                    }
+                    let st = label.clone().align(Align::Center).weight(Weight::SemiBold);
+                    p.text(&format!("+{overflow_count}"), o, &st, theme.foreground);
+                }
+
+                let glyph = TextStyle::new(&glyph_font, 15.0).align(Align::Center);
+                if let Some(c) = layout.tray_chevron {
+                    if let Some(bg) = state_bg(Hit::TrayChevron) {
+                        p.fill_round(c, radius, bg);
+                    }
+                    p.text("\u{E70E}", c, &TextStyle::new(&glyph_font, 11.0).align(Align::Center), theme.foreground);
+                }
+                for (slot, r) in layout.tray.iter().enumerate() {
+                    if let Some(bg) = state_bg(Hit::Tray(slot)) {
+                        p.fill_round(*r, radius, bg);
+                    }
+                    let ir = Rect::new((r.x + (r.w - 16.0) / 2.0).round(), (r.y + (r.h - 16.0) / 2.0).round(), 16.0, 16.0);
+                    match tray_icons.get(slot) {
+                        Some((Some(bmp), _)) => p.bitmap(bmp, ir, 1.0),
+                        Some((None, tip)) => letter_icon(p, ir, tip, cfg),
+                        None => {}
+                    }
+                }
+                for (i, (v, r)) in views.iter().zip(&layout.indicators).enumerate() {
+                    if let Some(bg) = state_bg(Hit::Indicator(i)) {
+                        p.fill_round(*r, radius, bg);
+                    }
+                    let fg = if v.dim { theme.foreground_dim } else { theme.foreground };
+                    match &v.content {
+                        Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
+                        Content::Lines(a, b) => {
+                            let st = TextStyle::new(&theme.font_family, theme.font_size - 1.0).align(Align::Center);
+                            let half = r.h / 2.0;
+                            p.text(a, Rect::new(r.x, r.y + 3.0, r.w, half - 3.0), &st, fg);
+                            p.text(b, Rect::new(r.x, r.y + half, r.w, half - 3.0), &st, fg);
+                        }
+                    }
+                }
+
+                let c = layout.clock;
+                if let Some(bg) = state_bg(Hit::Clock) {
+                    p.fill_round(c, radius, bg);
+                }
+                let cs = clock_style(cfg);
+                if clock.1.is_empty() {
+                    p.text(&clock.0, c, &cs, theme.foreground);
                 } else {
-                    let label = if unread > 9 { "9+".to_owned() } else { unread.to_string() };
-                    let rw = if unread > 9 { 18.0 } else { 14.0 };
-                    p.fill_round(Rect::new(bx - rw / 2.0, by - 7.0, rw, 14.0), 7.0, theme.accent);
-                    let st = TextStyle::new(&theme.font_family, 9.0).align(Align::Center);
-                    p.text(&label, Rect::new(bx - rw / 2.0, by - 7.0, rw, 14.0), &st, super::flyout::on_color(theme.accent));
+                    let half = c.h / 2.0;
+                    p.text(&clock.0, Rect::new(c.x, c.y + 2.0, c.w, half - 2.0), &cs, theme.foreground);
+                    p.text(&clock.1, Rect::new(c.x, c.y + half, c.w, half - 2.0), &cs, theme.foreground);
                 }
-            }
+                // Unread notifications: a count in the clock's corner (a moon with focus on).
+                if unread > 0 || focus {
+                    let (bx, by) = (c.right() - 10.0, c.y + 9.0);
+                    if focus {
+                        p.text(
+                            "\u{E708}",
+                            Rect::new(bx - 7.0, by - 7.0, 14.0, 14.0),
+                            &TextStyle::new(&glyph.family, 9.0).align(Align::Center),
+                            theme.foreground_dim,
+                        );
+                    } else {
+                        let label = if unread > 9 { "9+".to_owned() } else { unread.to_string() };
+                        let rw = if unread > 9 { 18.0 } else { 14.0 };
+                        p.fill_round(Rect::new(bx - rw / 2.0, by - 7.0, rw, 14.0), 7.0, theme.accent);
+                        let st = TextStyle::new(&theme.font_family, 9.0).align(Align::Center);
+                        p.text(&label, Rect::new(bx - rw / 2.0, by - 7.0, rw, 14.0), &st, super::flyout::on_color(theme.accent));
+                    }
+                }
 
-            let sd = layout.show_desktop;
-            if sd.w > 0.0 {
-                if let Some(bg) = state_bg(Hit::ShowDesktop) {
-                    p.fill_rect(sd, bg);
+                let sd = layout.show_desktop;
+                if sd.w > 0.0 {
+                    if let Some(bg) = state_bg(Hit::ShowDesktop) {
+                        p.fill_rect(sd, bg);
+                    }
+                    p.line(sd.x + 0.5, bar_h * 0.3, sd.x + 0.5, bar_h * 0.7, theme.menu_border, 1.0);
                 }
-                p.line(sd.x + 0.5, bar_h * 0.3, sd.x + 0.5, bar_h * 0.7, theme.menu_border, 1.0);
-            }
-        });
+            })
+        };
+        if moving {
+            // Keep drawing frames (each waits for the display) until it settles.
+            shell::invalidate(self.taskbar.hwnd);
+        }
         self.taskbar.place_tray_notify(&layout);
         self.taskbar.last_layout = Some(layout);
         self.taskbar.last_groups = groups;
@@ -952,6 +1046,9 @@ impl Shell {
             Hit::Launcher => ("Start".into(), Some(rect_of(layout.launcher))),
             Hit::Search => ("Search".into(), layout.search.map(rect_of)),
             Hit::Overflow => ("More windows".into(), layout.overflow.map(rect_of)),
+            Hit::Weather => (self.weather_tip(), layout.weather.map(rect_of)),
+            Hit::Bell => ("Notifications".into(), layout.bell.map(rect_of)),
+            Hit::Status => ("Quick settings".into(), layout.status.map(rect_of)),
             Hit::Empty => return,
         };
         if let Some(a) = anchor {
@@ -996,7 +1093,12 @@ impl Shell {
                 }
             }
             (Hit::TrayChevron, BTN_LEFT) => self.open_tray_overflow_menu(),
-            (Hit::Clock, BTN_LEFT) => self.open_center(),
+            (Hit::Clock, BTN_LEFT) | (Hit::Bell, BTN_LEFT) => self.open_center(),
+            (Hit::Status, BTN_LEFT) => {
+                let anchor = self.taskbar.last_layout.as_ref().and_then(|l| l.status).map(|r| self.taskbar.to_screen(r));
+                self.open_quick_settings(anchor, super::flyout::Page::Main);
+            }
+            (Hit::Weather, BTN_LEFT) => self.open_weather_menu(),
             (Hit::Indicator(i), BTN_LEFT) => self.click_indicator(i),
             (Hit::Indicator(i), BTN_RIGHT) if self.indicator_kind(i) == Some(Indicator::Volume) => self.open_volume_menu(screen),
             (Hit::Overflow, BTN_LEFT) => self.open_overflow_menu(),
@@ -1414,10 +1516,229 @@ impl Shell {
                 Hit::Indicator(i) => l.indicators.get(i).copied(),
                 Hit::Clock => Some(l.clock),
                 Hit::ShowDesktop => Some(l.show_desktop),
+                Hit::Weather => l.weather,
+                Hit::Bell => l.bell,
+                Hit::Status => l.status,
                 Hit::Empty => None,
             })
             .map(|r| center_of(self.taskbar.to_screen(r)))
             .unwrap_or_else(cursor_pos);
         self.taskbar_click(hit, BTN_LEFT, at);
+    }
+}
+
+const PRESS: u32 = 1000;
+const START_OPEN: u32 = 5000;
+
+/// A tween key for each part of the taskbar.
+fn hit_key(h: Hit) -> u32 {
+    match h {
+        Hit::Launcher => 1,
+        Hit::Search => 2,
+        Hit::Overflow => 3,
+        Hit::TrayChevron => 4,
+        Hit::Clock => 5,
+        Hit::ShowDesktop => 6,
+        Hit::Weather => 7,
+        Hit::Bell => 8,
+        Hit::Status => 9,
+        Hit::Empty => 10,
+        Hit::Button(i) => 100 + i as u32,
+        Hit::Tray(i) => 400 + i as u32,
+        Hit::Indicator(i) => 700 + i as u32,
+    }
+}
+
+/// What the islands style draws, gathered before drawing.
+struct Islands<'a> {
+    layout: &'a Layout,
+    groups: &'a [Group],
+    marks: &'a [Mark],
+    keys: &'a [String],
+    model: &'a taskbar::TaskbarModel,
+    cfg: &'a Config,
+    tray_icons: &'a [(Option<ID2D1Bitmap1>, String)],
+    views: &'a [IndicatorView],
+    glyph_font: &'a str,
+    clock: &'a (String, String),
+    unread: usize,
+    focus: bool,
+    weather: Option<&'a (String, String, char)>,
+    /// 0..1: Start opening (the Start button turns round).
+    start_open: f32,
+    center_open: bool,
+    overflow_count: usize,
+    lift: &'a dyn Fn(Hit) -> f32,
+    squeeze: &'a dyn Fn(Hit) -> f32,
+}
+
+/// The islands taskbar: weather, the dock and the status island, each a
+/// rounded tonal island over glass, with the desktop showing between.
+fn paint_islands(p: &mut Painter, v: &Islands) {
+    let theme = &v.cfg.theme;
+    let t = &theme.tokens;
+    let m = &t.m;
+    let family = theme.font_family.as_str();
+    let l = v.layout;
+    let ink = m.on_surface;
+    let ink2 = m.on_surface_variant;
+    // How a part reacts: grown a little on hover, squeezed on press.
+    let grow = |h: Hit| 1.0 + 0.06 * (v.lift)(h) - 0.08 * (v.squeeze)(h);
+    let layer = |p: &mut Painter, r: Rect, radius: f32, h: Hit, on: wex_core::Color| {
+        let a = 0.08 * (v.lift)(h) + 0.04 * (v.squeeze)(h);
+        if a > 0.0 {
+            p.fill_round(r, radius, on.with_alpha(a));
+        }
+    };
+
+    for r in &l.islands {
+        mat::island(p, *r, r.h / 2.0, t.base, t);
+    }
+
+    // The weather.
+    if let (Some(r), Some((top, bottom, glyph))) = (l.weather, v.weather) {
+        layer(p, r, r.h / 2.0, Hit::Weather, ink);
+        let s = r.h - 2.0 * taskbar::ISLAND_PAD;
+        let icon = Rect::new(r.x + taskbar::ISLAND_PAD, r.y + taskbar::ISLAND_PAD, s, s);
+        let sun = t.tints[0];
+        p.fill_shape(mat::scaled(icon, grow(Hit::Weather)), wex_core::shape::Shape::SoftBurst, sun.container, 0.0);
+        p.text(&glyph.to_string(), icon, &mat::sym_filled((s * 0.56).round()), sun.on_container);
+        let tx = icon.right() + 8.0;
+        let tw = r.right() - tx - taskbar::ISLAND_PAD;
+        let mid = r.y + r.h / 2.0;
+        p.text(top, Rect::new(tx, mid - 17.0, tw, 18.0), &mat::text(family, 13.0, Weight::Medium), ink);
+        p.text(bottom, Rect::new(tx, mid + 0.5, tw, 15.0), &mat::text(family, 11.0, Weight::Normal), ink2);
+    }
+
+    // Start: a primary square that turns round while Start is open.
+    let lr = mat::scaled(l.launcher, grow(Hit::Launcher));
+    let radius = mat::lerp(10.0, lr.h / 2.0, v.start_open.clamp(0.0, 1.2));
+    p.fill_round(lr, radius, m.primary);
+    layer(p, lr, radius, Hit::Launcher, m.on_primary);
+    mat::start_glyph(p, lr, m.on_primary);
+
+    if let Some(sr) = l.search {
+        let sr2 = mat::scaled(sr, 1.0 + 0.02 * (v.lift)(Hit::Search) - 0.03 * (v.squeeze)(Hit::Search));
+        p.fill_round(sr2, sr2.h / 2.0, m.surface_container_highest.with_alpha(0.85));
+        layer(p, sr2, sr2.h / 2.0, Hit::Search, ink);
+        let icon = Rect::new(sr2.x + 6.0, sr2.y, sr2.h - 4.0, sr2.h);
+        p.text(&wex_core::symbols::SEARCH.to_string(), icon, &mat::sym(18.0), ink2);
+        p.text(
+            "Search",
+            Rect::new(icon.right() + 2.0, sr2.y, sr2.right() - icon.right() - 8.0, sr2.h),
+            &mat::text(family, 13.0, Weight::Normal),
+            ink2,
+        );
+    }
+
+    let dock = l.islands.iter().copied().find(|r| r.contains(wex_core::Point::new(l.launcher.x, l.launcher.y + 1.0)));
+    for (i, (g, r)) in v.groups.iter().zip(&l.buttons).enumerate() {
+        let h = Hit::Button(i);
+        let rr = mat::scaled(*r, grow(h));
+        let dim = g.all_minimized(v.model);
+        if let (Some(mk), Some(key)) = (v.marks.get(i), v.keys.get(i)) {
+            mat::app(p, rr, key, mk, t, family, (v.lift)(h), dim);
+        }
+        if g.is_flashing(v.model) {
+            p.stroke_round(rr.inset(-2.0, -2.0), rr.h / 2.0 + 2.0, t.tints[5].fill, 2.0);
+        }
+        if g.windows.len() > 1 {
+            let (bx, by) = (rr.right() - 2.0, rr.y + 3.0);
+            p.fill_circle(bx, by, 7.0, m.surface_container);
+            p.fill_circle(bx, by, 6.0, m.primary);
+            let st = TextStyle::new(family, 8.5).align(Align::Center).weight(Weight::Bold);
+            p.text(&g.windows.len().min(99).to_string(), Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, m.on_primary);
+        }
+        if !g.windows.is_empty() {
+            // Running: a dot under it; the active app: a primary dash.
+            let active = g.is_active(v.model);
+            let (w, c) = if active { (14.0, m.primary) } else { (4.0, ink2.with_alpha(0.8)) };
+            let base =
+                dock.map(|d| if v.cfg.taskbar.position == Edge::Top { d.y + 2.5 } else { d.bottom() - 5.5 }).unwrap_or(r.bottom() + 1.0);
+            p.fill_round(Rect::new((r.x + (r.w - w) / 2.0).round(), base, w, 3.0), 1.5, c);
+        }
+    }
+    if let Some(o) = l.overflow {
+        let oo = mat::scaled(o, grow(Hit::Overflow));
+        p.fill_round(oo, oo.h / 2.0, m.surface_container_highest);
+        layer(p, oo, oo.h / 2.0, Hit::Overflow, ink);
+        p.text(&format!("+{}", v.overflow_count), oo, &TextStyle::new(family, 12.0).align(Align::Center).weight(Weight::SemiBold), ink);
+    }
+
+    // Status: tray icons and indicators in one pill.
+    if let Some(sr) = l.status {
+        p.fill_round(sr, sr.h / 2.0, m.surface_container_highest.with_alpha(0.85));
+        layer(p, sr, sr.h / 2.0, Hit::Status, ink);
+        if let Some(c) = l.tray_chevron {
+            layer(p, c.inset(1.0, 3.0), 10.0, Hit::TrayChevron, ink);
+            p.text(&wex_core::symbols::EXPAND_LESS.to_string(), c, &mat::sym(18.0), ink);
+        }
+        for (slot, r) in l.tray.iter().enumerate() {
+            layer(p, r.inset(1.0, 3.0), 10.0, Hit::Tray(slot), ink);
+            let ir = Rect::new((r.x + (r.w - 16.0) / 2.0).round(), (r.y + (r.h - 16.0) / 2.0).round(), 16.0, 16.0);
+            match v.tray_icons.get(slot) {
+                Some((Some(bmp), _)) => p.bitmap(bmp, ir, 1.0),
+                Some((None, tip)) => {
+                    let st = TextStyle::new(family, 10.0).align(Align::Center).weight(Weight::SemiBold);
+                    p.fill_circle(ir.x + 8.0, ir.y + 8.0, 8.0, m.secondary_container);
+                    p.text(
+                        &tip.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(),
+                        ir,
+                        &st,
+                        m.on_secondary_container,
+                    );
+                }
+                None => {}
+            }
+        }
+        let glyph = TextStyle::new(v.glyph_font, 15.0).align(Align::Center);
+        for (i, (iv, r)) in v.views.iter().zip(&l.indicators).enumerate() {
+            layer(p, r.inset(1.0, 3.0), 10.0, Hit::Indicator(i), ink);
+            let fg = if iv.dim { ink2 } else { ink };
+            match &iv.content {
+                Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
+                Content::Lines(a, b) => {
+                    let st = TextStyle::new(family, 10.0).align(Align::Center);
+                    let half = r.h / 2.0;
+                    p.text(a, Rect::new(r.x, r.y + 1.0, r.w, half - 1.0), &st, fg);
+                    p.text(b, Rect::new(r.x, r.y + half, r.w, half - 1.0), &st, fg);
+                }
+            }
+        }
+    }
+
+    // The clock: the time over the date.
+    let c = l.clock;
+    layer(p, c.inset(0.0, 4.0), 12.0, Hit::Clock, ink);
+    let mid = c.y + c.h / 2.0;
+    if v.clock.1.is_empty() {
+        p.text(&v.clock.0, c, &mat::text(family, 13.0, Weight::SemiBold).align(Align::Center), ink);
+    } else {
+        p.text(&v.clock.0, Rect::new(c.x, mid - 17.0, c.w, 18.0), &mat::text(family, 13.0, Weight::SemiBold).align(Align::Center), ink);
+        p.text(&v.clock.1, Rect::new(c.x, mid + 0.5, c.w, 15.0), &mat::text(family, 11.0, Weight::Normal).align(Align::Center), ink2);
+    }
+
+    // Notifications: a round primary button with the count.
+    if let Some(b) = l.bell {
+        let bb = mat::scaled(b, grow(Hit::Bell));
+        let (fill, on) = if v.center_open { (m.primary, m.on_primary) } else { (m.primary_container, m.on_primary_container) };
+        p.fill_circle(bb.x + bb.w / 2.0, bb.y + bb.h / 2.0, bb.w / 2.0, fill);
+        layer(p, bb, bb.h / 2.0, Hit::Bell, on);
+        let glyph = if v.focus {
+            wex_core::symbols::DO_NOT_DISTURB_ON
+        } else if v.unread > 0 {
+            wex_core::symbols::NOTIFICATIONS_ACTIVE
+        } else {
+            wex_core::symbols::NOTIFICATIONS
+        };
+        p.text(&glyph.to_string(), bb, &mat::sym_filled(18.0), on);
+        if v.unread > 0 && !v.focus {
+            let label = if v.unread > 9 { "9+".to_owned() } else { v.unread.to_string() };
+            let w = if v.unread > 9 { 18.0 } else { 14.0 };
+            let br = Rect::new(bb.right() - w + 4.0, bb.y - 3.0, w, 14.0);
+            p.fill_round(br.inset(-1.5, -1.5), 8.5, t.base.with_alpha(1.0));
+            p.fill_round(br, 7.0, m.error);
+            p.text(&label, br, &TextStyle::new(family, 9.0).align(Align::Center).weight(Weight::Bold), m.on_error);
+        }
     }
 }

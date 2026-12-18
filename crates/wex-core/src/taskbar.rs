@@ -350,6 +350,15 @@ pub struct LayoutInput {
     pub search: bool,
     /// A floating dock: sized to its content, no show-desktop corner.
     pub dock: bool,
+    /// Islands: weather at the start, the dock in the middle, status and
+    /// the clock at the end, each its own rounded island (see [`islands`]).
+    pub islands: bool,
+    /// Width the weather's text needs (0: no weather island).
+    pub weather_width: f32,
+    /// Gap between the islands and the screen edge.
+    pub margin: f32,
+    /// The taskbar is at the top of the screen.
+    pub top: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -367,6 +376,12 @@ pub struct Layout {
     pub clock: Rect,
     /// The sliver at the far end (Fitts' corner) that shows the desktop.
     pub show_desktop: Rect,
+    /// Islands style: the weather pill, the round notifications button,
+    /// the pill around the status icons and each island's outline.
+    pub weather: Option<Rect>,
+    pub bell: Option<Rect>,
+    pub status: Option<Rect>,
+    pub islands: Vec<Rect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -380,6 +395,10 @@ pub enum Hit {
     Indicator(usize),
     Clock,
     ShowDesktop,
+    Weather,
+    Bell,
+    /// The status pill around the indicators (quick settings).
+    Status,
     Empty,
 }
 
@@ -393,6 +412,9 @@ pub const SHOW_DESKTOP_W: f32 = 8.0;
 const TRAY_MAX_SHARE: f32 = 0.3;
 
 pub fn layout(input: &LayoutInput) -> Layout {
+    if input.islands {
+        return islands(input);
+    }
     let h = (input.height - 2.0 * PAD).max(1.0);
     let y = PAD;
     let mut out = Layout { launcher: Rect::new(PAD, y, h, h), ..Default::default() };
@@ -486,6 +508,100 @@ pub fn layout(input: &LayoutInput) -> Layout {
     out
 }
 
+/// Inner padding of an island and the gap between its items.
+pub const ISLAND_PAD: f32 = 6.0;
+const ISLAND_GAP: f32 = 6.0;
+/// The search pill's width in the dock island.
+pub const SEARCH_PILL_W: f32 = 116.0;
+
+/// The islands layout: a weather pill at the start, the dock (Start,
+/// search, the apps) centred, and the status pill, the clock and the
+/// notifications button at the end. Islands float `margin` off the screen
+/// edge; between them the desktop shows.
+fn islands(input: &LayoutInput) -> Layout {
+    let margin = input.margin.max(0.0);
+    let ih = (input.height - margin - 4.0).max(24.0);
+    let y0 = if input.top { margin } else { input.height - margin - ih };
+    let s = ih - 2.0 * ISLAND_PAD;
+    let y = y0 + ISLAND_PAD;
+    let mut out = Layout::default();
+
+    // End island: [status pill][clock][bell].
+    let n_tray = input.tray_icons;
+    let ind: f32 = input.indicators.iter().map(|w| w.max(0.0)).sum();
+    let tray_shown = n_tray.min(6);
+    let tray_chevron = n_tray > tray_shown;
+    let status_inner = ind + (tray_shown + tray_chevron as usize) as f32 * TRAY_SLOT;
+    let status_w = if status_inner > 0.0 { status_inner + 2.0 * ISLAND_PAD } else { 0.0 };
+    let clock_w = input.clock_width + 2.0 * ISLAND_PAD;
+    let end_w = ISLAND_PAD + status_w + if status_w > 0.0 { ISLAND_GAP } else { 0.0 } + clock_w + ISLAND_GAP + s + ISLAND_PAD;
+    let end = Rect::new(input.width - margin - end_w, y0, end_w, ih);
+    let mut x = end.x + ISLAND_PAD;
+    if status_w > 0.0 {
+        let pill = Rect::new(x, y, status_w, s);
+        out.status = Some(pill);
+        let mut ix = x + ISLAND_PAD;
+        if tray_chevron {
+            out.tray_chevron = Some(Rect::new(ix, y, TRAY_SLOT, s));
+            ix += TRAY_SLOT;
+        }
+        for _ in 0..tray_shown {
+            out.tray.push(Rect::new(ix, y, TRAY_SLOT, s));
+            ix += TRAY_SLOT;
+        }
+        for w in &input.indicators {
+            let w = w.max(0.0);
+            out.indicators.push(Rect::new(ix, y, w, s));
+            ix += w;
+        }
+        x += status_w + ISLAND_GAP;
+    }
+    out.clock = Rect::new(x, y0, clock_w, ih);
+    x += clock_w + ISLAND_GAP;
+    out.bell = Some(Rect::new(x, y, s, s));
+    out.show_desktop = Rect::new(input.width, 0.0, 0.0, 0.0);
+
+    // Start island: the weather.
+    let mut start_end = margin;
+    if input.weather_width > 0.0 {
+        let w = ISLAND_PAD + s + 8.0 + input.weather_width + 2.0 * ISLAND_PAD;
+        let r = Rect::new(margin, y0, w, ih);
+        out.weather = Some(r);
+        start_end = r.right();
+    }
+
+    // The dock, centred between them if it can be.
+    let avail_l = start_end + ISLAND_GAP * 2.0;
+    let avail_r = end.x - ISLAND_GAP * 2.0;
+    let fixed = ISLAND_PAD + s + if input.search { ISLAND_GAP + SEARCH_PILL_W } else { 0.0 } + ISLAND_PAD;
+    let n = input.buttons.len();
+    let per = s + ISLAND_GAP;
+    let room = (avail_r - avail_l - fixed).max(0.0);
+    let fits = ((room + 0.01) / per).floor() as usize;
+    let (shown, overflow) = if n <= fits { (n, false) } else { (fits.saturating_sub(1), true) };
+    let dock_w = fixed + (shown + overflow as usize) as f32 * per;
+    let dx = ((input.width - dock_w) / 2.0).clamp(avail_l, (avail_r - dock_w).max(avail_l)).floor();
+    let dock = Rect::new(dx, y0, dock_w, ih);
+    let mut x = dock.x + ISLAND_PAD;
+    out.launcher = Rect::new(x, y, s, s);
+    x += s;
+    if input.search {
+        x += ISLAND_GAP;
+        out.search = Some(Rect::new(x, y, SEARCH_PILL_W, s));
+        x += SEARCH_PILL_W;
+    }
+    for _ in 0..shown {
+        x += ISLAND_GAP;
+        out.buttons.push(Rect::new(x, y, s, s));
+        x += s;
+    }
+    if overflow {
+        out.overflow = Some(Rect::new(x + ISLAND_GAP, y, s, s));
+    }
+    out.islands = out.weather.into_iter().chain([dock, end]).collect();
+    out
+}
+
 /// Move Start, search and the buttons to the middle of the bar, as far as
 /// they can go without running into the tray (which ends at `limit`).
 fn center_group(out: &mut Layout, width: f32, limit: f32) {
@@ -540,6 +656,10 @@ impl Layout {
             indicators: self.indicators.iter().map(|r| m(*r)).collect(),
             clock: m(self.clock),
             show_desktop: m(self.show_desktop),
+            weather: self.weather.map(m),
+            bell: self.bell.map(m),
+            status: self.status.map(m),
+            islands: self.islands.iter().map(|r| m(*r)).collect(),
         }
     }
 
@@ -563,6 +683,12 @@ impl Layout {
             Hit::Clock
         } else if self.show_desktop.contains(p) {
             Hit::ShowDesktop
+        } else if self.weather.is_some_and(|r| r.contains(p)) {
+            Hit::Weather
+        } else if self.bell.is_some_and(|r| r.contains(p)) {
+            Hit::Bell
+        } else if self.status.is_some_and(|r| r.contains(p)) {
+            Hit::Status
         } else {
             Hit::Empty
         }
@@ -621,6 +747,10 @@ mod tests {
             center: false,
             search: false,
             dock: false,
+            islands: false,
+            weather_width: 0.0,
+            margin: 0.0,
+            top: false,
         });
         let m = l.mirrored(1000.0);
         assert!(m.launcher.right() > 990.0 - PAD, "Start at the right end: {:?}", m.launcher);
@@ -813,6 +943,10 @@ mod tests {
             center: false,
             search: false,
             dock: false,
+            islands: false,
+            weather_width: 0.0,
+            margin: 0.0,
+            top: false,
         }
     }
 
@@ -924,6 +1058,47 @@ mod tests {
             assert!(l.tray[0].x - last.right() < 3.0 * SECTION_GAP, "no hole in the middle: {last:?} {:?}", l.tray[0]);
             assert_ordered(&l, w);
         }
+    }
+
+    #[test]
+    fn islands_float_apart() {
+        let i = LayoutInput {
+            width: 1280.0,
+            height: 56.0,
+            islands: true,
+            weather_width: 100.0,
+            margin: 8.0,
+            search: true,
+            show_labels: false,
+            ..input(vec![true; 6])
+        };
+        let l = layout(&i);
+        assert_eq!(l.islands.len(), 3, "weather, dock, status");
+        let (w, dock, end) = (l.islands[0], l.islands[1], l.islands[2]);
+        assert_eq!(l.weather, Some(w));
+        assert!((w.x - 8.0).abs() < 0.01 && (end.right() - 1272.0).abs() < 0.01, "8 off the edges");
+        assert!((dock.bottom() - 48.0).abs() < 0.01, "8 off the bottom");
+        assert!(w.right() < dock.x && dock.right() < end.x, "apart: {w:?} {dock:?} {end:?}");
+        assert!((dock.x + dock.w / 2.0 - 640.0).abs() <= 1.0, "dock centred");
+        assert_eq!(l.buttons.len(), 6);
+        assert!(l.launcher.right() < l.search.unwrap().x && l.search.unwrap().right() < l.buttons[0].x);
+        let (st, bell) = (l.status.unwrap(), l.bell.unwrap());
+        assert!(st.right() < l.clock.x && l.clock.right() < bell.x && bell.right() <= end.right());
+        assert!(l.indicators.iter().all(|r| st.contains(Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0))));
+        assert_eq!(l.hit(Point::new(w.x + 10.0, w.y + 20.0)), Hit::Weather);
+        assert_eq!(l.hit(Point::new(bell.x + 5.0, bell.y + 5.0)), Hit::Bell);
+        assert_eq!(l.hit(Point::new(st.x + 2.0, st.y + 5.0)), Hit::Status);
+        assert_eq!(l.hit(Point::new(dock.right() + 4.0, 30.0)), Hit::Empty);
+        // Top edge: 8 off the top.
+        let t = layout(&LayoutInput { top: true, ..i.clone() });
+        assert!((t.islands[1].y - 8.0).abs() < 0.01);
+        // Too many apps: the dock stops before the end island and overflows.
+        let l = layout(&LayoutInput { buttons: vec![true; 80], ..i.clone() });
+        assert!(l.overflow.is_some() && l.islands[1].right() < l.islands[2].x);
+        // No weather: two islands.
+        let l = layout(&LayoutInput { weather_width: 0.0, ..i });
+        assert_eq!(l.islands.len(), 2);
+        assert!(l.weather.is_none());
     }
 
     #[test]

@@ -177,6 +177,26 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let tree = sh.start.as_ref().map(|s| s.hwnd).and_then(|h| sh.a11y_tree(Kind::Start, h));
             let named = tree.as_ref().is_some_and(|t| t.find_by_name("Documents").is_some() && t.find_by_name("Power").is_some());
             st.check("start_footer_has_folder_shortcuts", places >= 1 && named, format!("{places} places"));
+            // The islands taskbar: weather, the dock and status float apart.
+            let l = sh.taskbar.last_layout.clone().unwrap_or_default();
+            let apart = l.islands.windows(2).all(|w| w[0].right() < w[1].x);
+            st.check(
+                "taskbar_islands",
+                sh.cfg.taskbar.style == TaskbarStyle::Islands && l.islands.len() >= 2 && apart && l.bell.is_some(),
+                format!("islands {:?}", l.islands),
+            );
+            // The weather was fetched (or the reason it was not is known).
+            let w = &sh.weather;
+            st.check(
+                "weather_fetched",
+                w.forecast.is_some() || w.error.is_some(),
+                format!(
+                    "{:?} at {:?}, error {:?}",
+                    w.forecast.as_ref().map(|f| format!("{} {}, {}", f.degrees(), f.word(), f.outlook())),
+                    w.place,
+                    w.error
+                ),
+            );
             st.shot(sh, "m10-start");
             sh.hide_start();
             // The floating dock.

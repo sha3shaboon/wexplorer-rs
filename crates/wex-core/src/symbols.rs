@@ -191,6 +191,88 @@ pub const SD_CARD: char = '\u{E623}';
 pub const ALBUM: char = '\u{E019}';
 pub const NETWORK_CHECK: char = '\u{E640}';
 pub const SIGNAL_WIFI_OFF: char = '\u{E1DA}';
+pub const STICKY_NOTE_2: char = '\u{F1FC}';
+pub const MAP: char = '\u{E55B}';
+pub const MONITORING: char = '\u{F190}';
+pub const CHAT: char = '\u{E0C9}';
+pub const SPORTS_ESPORTS: char = '\u{EA28}';
+pub const PHOTO: char = '\u{E693}';
+pub const VIDEO_LIBRARY: char = '\u{E04A}';
+pub const NEWSPAPER: char = '\u{EB81}';
+pub const SCREENSHOT_REGION: char = '\u{F7D2}';
+pub const BOLT: char = '\u{EA0B}';
+pub const WATER_DROP: char = '\u{E798}';
+pub const AIR: char = '\u{EFD8}';
+pub const DASHBOARD: char = '\u{E871}';
+pub const EXPLORE: char = '\u{E87A}';
+
+/// A symbol for a well-known app, from its name and the path or id it
+/// starts from, so it can be drawn as a glyph in a tonal shape (like the
+/// rest of the design) instead of its own picture. None for other apps.
+pub fn for_app(name: &str, target: &str) -> Option<char> {
+    let n = name.to_ascii_lowercase();
+    let t = target.to_ascii_lowercase();
+    let file = t.rsplit(['\\', '/']).next().unwrap_or(&t).to_owned();
+    let has = |k: &str| n.contains(k);
+    let exe = |e: &str| file == e;
+    Some(if exe("explorer.exe") || has("file explorer") || n == "files" {
+        FOLDER
+    } else if has("settings") || t.starts_with("ms-settings") || t.contains("immersivecontrolpanel") {
+        SETTINGS
+    } else if has("edge") || has("chrome") || has("firefox") || has("browser") || has("opera") || has("brave") {
+        PUBLIC
+    } else if has("terminal") || has("powershell") || has("command prompt") || exe("cmd.exe") || exe("wt.exe") {
+        TERMINAL
+    } else if has("notepad") || has("notes") {
+        STICKY_NOTE_2
+    } else if has("calculator") {
+        CALCULATE
+    } else if has("paint") {
+        PALETTE
+    } else if has("snipping") || has("screen sketch") {
+        SCREENSHOT_REGION
+    } else if has("task manager") {
+        MONITORING
+    } else if has("control panel") {
+        TUNE
+    } else if has("store") {
+        SHOPPING_BAG
+    } else if has("outlook") || has("mail") || has("thunderbird") {
+        MAIL
+    } else if has("photos") || has("gallery") {
+        PHOTO
+    } else if has("camera") {
+        PHOTO_CAMERA
+    } else if has("calendar") {
+        CALENDAR_TODAY
+    } else if has("music") || has("media player") || has("spotify") {
+        MUSIC_NOTE
+    } else if has("maps") {
+        MAP
+    } else if has("visual studio") || has("code") {
+        CODE
+    } else if has("teams") || has("chat") || has("whatsapp") || has("discord") || has("slack") {
+        CHAT
+    } else if has("xbox") || has("game") || has("steam") {
+        SPORTS_ESPORTS
+    } else if has("clock") || has("alarm") {
+        SCHEDULE
+    } else if has("weather") {
+        PARTLY_CLOUDY_DAY
+    } else if has("news") {
+        NEWSPAPER
+    } else if has("video") || has("movies") || has("vlc") {
+        VIDEO_LIBRARY
+    } else if has("word") || has("document") {
+        DESCRIPTION
+    } else if has("recycle") {
+        DELETE
+    } else if has("this pc") || has("computer") {
+        COMPUTER
+    } else {
+        return None;
+    })
+}
 
 /// The Material symbol for a Segoe Fluent Icons / MDL2 Assets code, if wexplorer uses it.
 pub fn from_fluent(c: char) -> Option<char> {
@@ -307,6 +389,19 @@ pub fn translate_fluent(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn well_known_apps_get_symbols() {
+        assert_eq!(for_app("File Explorer", "C:\\Windows\\explorer.exe"), Some(FOLDER));
+        assert_eq!(for_app("Notepad", "C:\\Windows\\notepad.exe"), Some(STICKY_NOTE_2));
+        assert_eq!(for_app("Microsoft Edge", "msedge.exe"), Some(PUBLIC));
+        assert_eq!(
+            for_app("Settings", "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"),
+            Some(SETTINGS)
+        );
+        assert_eq!(for_app("Command Prompt", "C:\\Windows\\System32\\cmd.exe"), Some(TERMINAL));
+        assert_eq!(for_app("Some Tool", "C:\\tools\\tool.exe"), None);
+    }
 
     #[test]
     fn fluent_codes_map_to_material() {

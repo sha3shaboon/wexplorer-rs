@@ -196,6 +196,7 @@ pub struct Shell {
     pub glass_ready: bool,
     /// Windows kept on screen while their exit animation plays.
     pub retired: Vec<super::motion::Retired>,
+    pub weather: super::weather::WeatherState,
     pub stats: Stats,
     pub exit_code: Option<u32>,
     _hooks: Hooks,
@@ -255,7 +256,7 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
         }
         // A decoded wallpaper and a glass picture: lost, they would never come again.
         Kind::Desktop => msg == super::desktop::WM_WEX_WALLPAPER,
-        Kind::Controller => msg == super::glass::WM_WEX_GLASS,
+        Kind::Controller => msg == super::glass::WM_WEX_GLASS || msg == super::weather::WM_WEX_WEATHER,
         _ => false,
     };
     if owned {
@@ -550,6 +551,7 @@ pub fn run(opts: Options) -> u32 {
         glass_generation: 0,
         glass_ready: false,
         retired: Vec::new(),
+        weather: Default::default(),
         stats: Stats::default(),
         exit_code: None,
         _hooks: hooks,
@@ -657,6 +659,7 @@ impl Shell {
             d.show(&self.cfg);
         }
         self.reload_glass();
+        self.weather_config_changed();
         self.position_taskbar();
         self.sync_bars();
         self.resync_windows();
@@ -803,6 +806,11 @@ impl Shell {
                 self.glass_made(*made);
                 Some(LRESULT(0))
             }
+            super::weather::WM_WEX_WEATHER => {
+                let got = unsafe { Box::from_raw(lp.0 as *mut super::weather::Fetched) };
+                self.weather_fetched(*got);
+                Some(LRESULT(0))
+            }
             WM_WEX_AUDIO => {
                 if self.indicators.as_mut().is_some_and(|i| i.on_audio(wp.0)) {
                     self.taskbar.invalidate();
@@ -916,6 +924,7 @@ impl Shell {
                     TIMER_SELFTEST => super::selftest::tick(self),
                     TIMER_EXTMENU => self.ext_timer(),
                     super::motion::TIMER_RETIRE => self.retire_timer(),
+                    super::weather::TIMER_WEATHER => self.refresh_weather(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
                     // The host never took the shell window: take it ourselves.
                     super::apphost::TIMER_APPHOST if self.apphost.tick(hwnd) => self.claim_shell_window(),
@@ -1248,6 +1257,7 @@ impl Shell {
             d.reload_wallpaper(&self.cfg);
         }
         self.reload_glass();
+        self.weather_config_changed();
         let (kind, dark) = (super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
         for f in &self.folders {
             // The material and its light/dark variant can change.

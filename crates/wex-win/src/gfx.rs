@@ -26,6 +26,10 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows_numerics::Vector2;
 
 use wex_core::motion::{self, Easing, Pose};
+use wex_core::shape::Shape;
+
+/// The radius shape outlines are made at (they are scaled to fit).
+const SHAPE_UNIT: f32 = 100.0;
 use wex_core::{Color, Rect};
 
 use crate::util::wide;
@@ -49,6 +53,8 @@ pub struct Gfx {
     /// [`Painter::backdrop`]); None leaves glass to Windows' blur.
     pub glass: RefCell<Option<GlassPicture>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
+    /// Material shapes as outlines of radius [`SHAPE_UNIT`] around 0,0.
+    shapes: RefCell<HashMap<Shape, ID2D1PathGeometry1>>,
     /// The built-in fonts' collection, and the loader that serves them.
     embedded: std::cell::OnceCell<Option<(IDWriteFontCollection, IDWriteInMemoryFontFileLoader)>>,
     /// Text reads right to left (leading alignment is then the right edge).
@@ -209,11 +215,33 @@ impl Gfx {
                 res_ctx,
                 software,
                 formats: RefCell::new(HashMap::new()),
+                shapes: RefCell::new(HashMap::new()),
                 embedded: std::cell::OnceCell::new(),
                 glass: RefCell::new(None),
                 rtl: std::cell::Cell::new(false),
             }))
         }
+    }
+
+    /// The outline of `shape`, made once.
+    fn shape_geometry(&self, shape: Shape) -> Option<ID2D1PathGeometry1> {
+        if let Some(g) = self.shapes.borrow().get(&shape) {
+            return Some(g.clone());
+        }
+        let pts = shape.outline(144);
+        let at = |i: usize| Vector2 { x: pts[i].0 * SHAPE_UNIT, y: pts[i].1 * SHAPE_UNIT };
+        let g = unsafe {
+            let g = self.d2d_factory.CreatePathGeometry().ok()?;
+            let sink = g.Open().ok()?;
+            sink.BeginFigure(at(0), D2D1_FIGURE_BEGIN_FILLED);
+            let rest: Vec<Vector2> = (1..pts.len()).map(at).collect();
+            sink.AddLines(&rest);
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.Close().ok()?;
+            g
+        };
+        self.shapes.borrow_mut().insert(shape, g.clone());
+        Some(g)
     }
 
     /// Right-to-left text from now on (formats made after this).
@@ -850,6 +878,30 @@ impl Painter<'_> {
 
     pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, c: Color, width: f32) {
         unsafe { self.ctx.DrawLine(Vector2 { x: x0, y: y0 }, Vector2 { x: x1, y: y1 }, self.brush(c), width, None) }
+    }
+
+    /// Fill `shape` inside the square `r` (centred if `r` is not square),
+    /// turned by `turn` degrees.
+    pub fn fill_shape(&mut self, r: Rect, shape: Shape, c: Color, turn: f32) {
+        if c.a <= 0.0 || r.is_empty() {
+            return;
+        }
+        let size = r.w.min(r.h) / 2.0;
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        if shape == Shape::Circle {
+            return self.fill_circle(cx, cy, size, c);
+        }
+        let Some(g) = self.gfx.shape_geometry(shape) else { return };
+        let k = size / SHAPE_UNIT;
+        let (sn, cs) = turn.to_radians().sin_cos();
+        let m = windows_numerics::Matrix3x2 { m11: k * cs, m12: k * sn, m21: -k * sn, m22: k * cs, m31: cx, m32: cy };
+        unsafe {
+            let mut before = windows_numerics::Matrix3x2::default();
+            self.ctx.GetTransform(&mut before);
+            self.ctx.SetTransform(&(m * before));
+            self.ctx.FillGeometry(&g, self.brush(c), None);
+            self.ctx.SetTransform(&before);
+        }
     }
 
     pub fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, c: Color) {

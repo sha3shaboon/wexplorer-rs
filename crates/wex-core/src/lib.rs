@@ -29,6 +29,7 @@ pub mod motion;
 pub mod nightlight;
 pub mod quick;
 pub mod search;
+pub mod shape;
 pub mod snap;
 pub mod start;
 pub mod startup;
@@ -39,6 +40,7 @@ pub mod textedit;
 pub mod toast;
 pub mod tray;
 pub mod watchdog;
+pub mod weather;
 pub mod wifi;
 pub mod wire;
 

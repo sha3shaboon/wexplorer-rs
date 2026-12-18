@@ -14,6 +14,7 @@ wex-core = { path = "crates/wex-core" }
 wex-win = { path = "crates/wex-win" }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+serde_json = "1"
 
 [profile.release]
 lto = "fat"

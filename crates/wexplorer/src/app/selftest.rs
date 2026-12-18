@@ -508,7 +508,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             st.shot(sh, "01-startup");
             let tb = &sh.taskbar;
             let visible = unsafe { IsWindowVisible(tb.hwnd).as_bool() };
-            let expected_h = (sh.cfg.taskbar.height * tb.scale()).round() as i32;
+            // Islands float off the screen edge: their window takes the gap too.
+            let margin =
+                if sh.cfg.taskbar.style == wex_core::config::TaskbarStyle::Islands { sh.cfg.taskbar.dock_margin.max(0.0) } else { 0.0 };
+            let expected_h = (sh.cfg.taskbar.height * tb.scale()).round() as i32 + (margin * tb.scale()).round() as i32;
             st.check("taskbar_visible", visible, format!("rect {:?}", tb.rect));
             st.check("taskbar_height", tb.rect.height() == expected_h, format!("{} px, expected {expected_h}", tb.rect.height()));
             st.check("first_frame", sh.stats.first_paint_ms.is_some(), format!("{:?} ms", sh.stats.first_paint_ms));
@@ -830,7 +833,9 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         14 => {
-            let expected = (36.0 * sh.taskbar.scale()).round() as i32;
+            let margin =
+                if sh.cfg.taskbar.style == wex_core::config::TaskbarStyle::Islands { sh.cfg.taskbar.dock_margin.max(0.0) } else { 0.0 };
+            let expected = (36.0 * sh.taskbar.scale()).round() as i32 + (margin * sh.taskbar.scale()).round() as i32;
             let done = sh.taskbar.rect.height() == expected;
             if done || st.waited(5000) {
                 st.check("config_hot_reload", done, format!("taskbar {} px, expected {expected}", sh.taskbar.rect.height()));
@@ -1097,6 +1102,8 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
 
 /// The shipped config with open animations off, so screenshots and pixel
 /// checks never catch a surface mid-animation (stage 700 turns them on).
+/// The weather comes from a fixed city (the VM has no location), found
+/// through the geocoder like a user's would be.
 pub fn test_config() -> String {
-    DEFAULT_CONFIG_TOML.replace("animations = \"auto\"", "animations = \"off\"")
+    DEFAULT_CONFIG_TOML.replace("animations = \"auto\"", "animations = \"off\"").replace("city = \"\"", "city = \"Lisbon, Portugal\"")
 }

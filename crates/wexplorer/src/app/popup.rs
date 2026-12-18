@@ -25,6 +25,7 @@ use super::{log, tracker};
 /// Menu command ids.
 pub mod ids {
     pub const RUN: u32 = 1;
+    pub const WEATHER_REFRESH: u32 = 95;
     pub const FILE_EXPLORER: u32 = 2;
     pub const TASK_MANAGER: u32 = 3;
     pub const SETTINGS: u32 = 4;
@@ -568,6 +569,7 @@ impl Shell {
             TERMINAL => self.launch_simple(&super::launch::terminal(), "", Origin::Menu),
             EDIT_CONFIG => self.edit_config(),
             RELOAD_CONFIG => self.reload_config(),
+            WEATHER_REFRESH => self.refresh_weather(),
             REFRESH => {
                 if let Some(d) = &mut self.desktop {
                     d.reload_wallpaper(&self.cfg);

@@ -27,6 +27,7 @@ mod glass;
 mod indicators;
 mod launch;
 mod log;
+mod mat;
 mod media;
 mod motion;
 mod notify;
@@ -65,6 +66,7 @@ mod trayhost;
 mod uiaclient;
 mod vdesk;
 mod watch;
+mod weather;
 mod winkey;
 mod wlan;
 

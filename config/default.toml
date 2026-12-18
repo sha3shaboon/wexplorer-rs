@@ -14,6 +14,7 @@ font_size = 13.0
 corner_radius = 12.0
 color_source = "wallpaper"   # Material You: colours from the wallpaper; "accent": from Windows' accent colour
 scheme = "tonal_spot"        # how colourful: "tonal_spot", "vibrant", "expressive", "fidelity" or "neutral"
+app_icons = "symbols"        # well-known apps as symbols in tonal shapes; "pictures": every app's own icon
 glass = 0.75                 # how see-through surfaces are over their blur: 0 solid, 1 the most
 transparency = "on"          # "on" (glass even with Windows' Transparency effects off), "auto" (follow it), "off"
 glass_source = "wallpaper"   # "wallpaper": glass over a blurred copy of the wallpaper, drawn by wexplorer (works
@@ -34,9 +35,9 @@ glass_source = "wallpaper"   # "wallpaper": glass over a blurred copy of the wal
 
 [taskbar]
 position = "bottom"          # "bottom" or "top"
-style = "bar"                # "bar" (full width) or "dock" (floating, sized to its content)
+style = "islands"            # "islands" (weather, dock and status float apart), "bar" (full width) or "dock" (one floating dock)
 alignment = "center"         # Start and the buttons: "center" or "left"
-dock_margin = 8.0            # gap between the dock and the screen edge
+dock_margin = 8.0            # gap between the dock (or the islands) and the screen edge
 indicator_style = "dot"      # running windows: "dot" or "line"
 search_button = true         # a search button next to Start
 height = 48.0
@@ -125,6 +126,14 @@ media_keys = true            # shell mode: volume and media keys (nothing else h
 osd = true                   # show the level when volume changes
 week_numbers = false         # ISO week numbers in the calendar
 notification_popups = true   # shell mode: pop-ups for new notifications (they always go to the notification center)
+
+[weather]                    # on the taskbar and the desktop, from api.open-meteo.com (free, no account)
+enabled = true
+city = ""                    # e.g. "Lisbon" or "Paris, France"; empty: Windows' location (if location services allow)
+# latitude = 38.72           # exact coordinates win over the city
+# longitude = -9.14
+units = "celsius"            # or "fahrenheit"
+refresh_minutes = 30
 
 [accessibility]              # "auto" follows Windows; "on" / "off" force it (directions: "auto", "ltr", "rtl")
 high_contrast = "auto"       # draw with the system's high contrast colors (Settings > Accessibility > Contrast themes)
