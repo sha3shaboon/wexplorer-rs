@@ -100,12 +100,12 @@ impl Shell {
             .or_else(|| mons.iter().find(|m| m.primary))
             .map(|m| (m.bounds, m.primary))
             .unwrap_or((rect, true));
-        (mon.0, if mon.1 { self.taskbar_free_area(mon.0) } else { mon.0 })
+        (mon.0, if mon.1 { self.taskbar_free_area(mon.0) } else { self.secondary_free_area(mon.0).unwrap_or(mon.0) })
     }
 
     /// The primary monitor minus the taskbar.
     pub fn taskbar_free_area(&self, b: PxRect) -> PxRect {
-        let tb = self.taskbar.rect;
+        let tb = self.main_bar().rect;
         match self.cfg.taskbar.position {
             Edge::Bottom => PxRect::new(b.left, b.top, b.right, tb.top.max(b.top)),
             Edge::Top => PxRect::new(b.left, tb.bottom.min(b.bottom), b.right, b.bottom),
@@ -120,7 +120,7 @@ impl Shell {
         let alive = |h: u32| unsafe { IsWindow(Some(hwnd_from_u32(h))).as_bool() };
         self.appbars.prune(alive);
         for m in window::all_monitors() {
-            let base = if m.primary { self.taskbar_free_area(m.bounds) } else { m.bounds };
+            let base = if m.primary { self.taskbar_free_area(m.bounds) } else { self.secondary_free_area(m.bounds).unwrap_or(m.bounds) };
             let area = self.appbars.work_area(m.bounds, base, None);
             if m.primary {
                 shellreg::set_work_area(area);

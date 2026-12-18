@@ -4,6 +4,7 @@ mod appbarhost;
 mod apphost;
 mod apps;
 mod args;
+mod bars;
 mod brightness;
 mod bubble;
 mod catalog;

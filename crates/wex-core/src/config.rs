@@ -174,6 +174,12 @@ pub struct TaskbarConfig {
     pub yield_to_fullscreen: bool,
     /// Host notification-area icons (shell mode only; next to explorer they stay in its tray).
     pub show_tray: bool,
+    /// A taskbar on every monitor, not only the main one.
+    pub all_monitors: bool,
+    /// Which taskbars show a window's button (with more than one).
+    pub buttons_on: crate::taskbar::ButtonsOn,
+    /// The clock on the other monitors' taskbars too.
+    pub clock_on_all: bool,
     pub indicators: Vec<Indicator>,
     pub pinned: Vec<PinnedApp>,
 }
@@ -197,6 +203,9 @@ impl Default for TaskbarConfig {
             middle_click: MiddleClick::Close,
             yield_to_fullscreen: true,
             show_tray: true,
+            all_monitors: true,
+            buttons_on: crate::taskbar::ButtonsOn::All,
+            clock_on_all: true,
             indicators: vec![Indicator::Language, Indicator::Network, Indicator::Volume, Indicator::Battery],
             pinned: vec![
                 PinnedApp { name: "Terminal".into(), command: "cmd.exe".into(), args: String::new(), icon: None, app_id: None },

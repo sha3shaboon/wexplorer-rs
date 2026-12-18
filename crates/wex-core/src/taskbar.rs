@@ -74,7 +74,7 @@ pub struct WindowInfo {
 }
 
 /// The ordered set of windows with buttons, and the active window.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct TaskbarModel {
     items: Vec<TaskItem>,
     active: Option<WindowId>,
@@ -178,6 +178,41 @@ pub enum Combine {
     Always,
     /// One button per window.
     Never,
+}
+
+/// Which taskbars show a window's button when there is one per monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonsOn {
+    /// Every taskbar shows every window (Windows' default).
+    #[default]
+    All,
+    /// The main taskbar shows every window; the others, their monitor's.
+    MainAndOwn,
+    /// Each taskbar shows the windows on its own monitor.
+    Own,
+}
+
+/// Whether a taskbar shows a window. `main`: this is the main taskbar;
+/// `here`: the window is on this taskbar's monitor.
+pub fn shows_window(mode: ButtonsOn, main: bool, here: bool) -> bool {
+    match mode {
+        ButtonsOn::All => true,
+        ButtonsOn::MainAndOwn => main || here,
+        ButtonsOn::Own => here,
+    }
+}
+
+/// Keep the windows `keep` accepts; drop groups left with neither windows
+/// nor a pin (pinned apps show on every taskbar).
+pub fn filter_groups(groups: Vec<Group>, mut keep: impl FnMut(WindowId) -> bool) -> Vec<Group> {
+    groups
+        .into_iter()
+        .filter_map(|mut g| {
+            g.windows.retain(|w| keep(*w));
+            (!g.windows.is_empty() || g.pinned.is_some()).then_some(g)
+        })
+        .collect()
 }
 
 /// One taskbar button: a pinned app, an app's windows, or both.
@@ -470,6 +505,29 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buttons_on_monitors() {
+        use ButtonsOn::*;
+        assert!(shows_window(All, false, false));
+        assert!(shows_window(MainAndOwn, true, false));
+        assert!(!shows_window(MainAndOwn, false, false));
+        assert!(shows_window(MainAndOwn, false, true));
+        assert!(!shows_window(Own, true, false));
+        assert!(shows_window(Own, true, true));
+        let groups = vec![
+            Group { app: "a".into(), pinned: Some(0), windows: vec![1, 2] },
+            Group { app: "b".into(), pinned: None, windows: vec![3] },
+            Group { app: "c".into(), pinned: None, windows: vec![4, 5] },
+        ];
+        let kept = filter_groups(groups, |w| w == 2 || w == 5);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].windows, vec![2]);
+        assert_eq!(kept[1].windows, vec![5]);
+        let none = filter_groups(kept, |_| false);
+        assert_eq!(none.len(), 1, "the pinned app stays");
+        assert!(none[0].windows.is_empty());
+    }
 
     fn traits() -> WindowTraits {
         WindowTraits { visible: true, class_name: "Notepad".into(), ..Default::default() }

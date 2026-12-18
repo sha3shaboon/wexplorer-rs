@@ -230,6 +230,9 @@ impl Shell {
                 let _ = ShowWindow(hwnd, SW_MAXIMIZE);
             }
         }
+        // Its button may move to the other monitor's taskbar.
+        self.taskbar.invalidate();
+        self.invalidate_bars();
     }
 
     pub fn snap_flyout_open(&self) -> bool {

@@ -135,6 +135,10 @@ pub struct Shell {
     pub quick: super::quickhost::QuickHost,
     late_init_done: bool,
     pub taskbar: Taskbar,
+    /// Taskbars on the other monitors (see `bars.rs`).
+    pub bars: Vec<Taskbar>,
+    /// The window model the other taskbars last showed.
+    pub bars_model: Option<wex_core::taskbar::TaskbarModel>,
     pub desktop: Option<Desktop>,
     /// Desktop icons (shell mode).
     pub desk: Option<DeskIcons>,
@@ -271,6 +275,8 @@ unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp:
 pub const CLASS_CONTROLLER: &str = "WexShellController";
 pub const CLASS_TASKBAR_SHELL: &str = "Shell_TrayWnd";
 pub const CLASS_TASKBAR_DEV: &str = "WexTaskbar";
+pub const CLASS_TASKBAR_SECONDARY: &str = "Shell_SecondaryTrayWnd";
+pub const CLASS_TASKBAR_DEV_SECONDARY: &str = "WexTaskbar2";
 pub const CLASS_DESKTOP: &str = "Progman";
 pub const CLASS_MENU: &str = "WexMenu";
 pub const CLASS_RUN: &str = "WexRun";
@@ -287,10 +293,12 @@ pub const CLASS_TOAST: &str = "WexToast";
 pub const CLASS_OSD: &str = "WexOsd";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 17] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 19] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
+        (CLASS_TASKBAR_SECONDARY, Some(taskbar_proc), CS_DBLCLKS),
+        (CLASS_TASKBAR_DEV_SECONDARY, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_DESKTOP, Some(desktop_proc), WNDCLASS_STYLES(0)),
         (CLASS_MENU, Some(menu_proc), CS_DROPSHADOW),
         (CLASS_RUN, Some(run_proc), CS_DROPSHADOW),
@@ -404,7 +412,7 @@ pub fn run(opts: Options) -> u32 {
     } else {
         None
     };
-    let taskbar = match Taskbar::create(&gfx, &cfg, mode) {
+    let taskbar = match Taskbar::create(&gfx, &cfg, mode, None) {
         Ok(t) => t,
         Err(e) => {
             log::error(&format!("taskbar window: {e}"));
@@ -444,6 +452,8 @@ pub fn run(opts: Options) -> u32 {
         quick: super::quickhost::QuickHost { focus: super::flyout::load_focus(), ..Default::default() },
         late_init_done: false,
         taskbar,
+        bars: Vec::new(),
+        bars_model: None,
         desktop,
         desk: None,
         folders: Vec::new(),
@@ -577,6 +587,7 @@ impl Shell {
             d.show(&self.cfg);
         }
         self.position_taskbar();
+        self.sync_bars();
         self.resync_windows();
         let fg = unsafe { GetForegroundWindow() };
         self.on_foreground(fg);
@@ -601,7 +612,10 @@ impl Shell {
     fn handle(&mut self, kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match kind {
             Kind::Controller => self.controller_message(hwnd, msg, wp, lp),
-            Kind::Taskbar => self.taskbar_message(hwnd, msg, wp, lp),
+            Kind::Taskbar => match self.bar_index_of(hwnd) {
+                Some(k) if hwnd != self.taskbar.hwnd => self.secondary_bar_message(k, hwnd, msg, wp, lp),
+                _ => self.taskbar_message(hwnd, msg, wp, lp),
+            },
             Kind::Desktop => self.desktop_message(hwnd, msg, wp, lp),
             Kind::Menu => self.menu_message(hwnd, msg, wp, lp),
             Kind::Run => self.run_message(hwnd, msg, wp, lp),
@@ -849,6 +863,7 @@ impl Shell {
                     d.fit_to_screens();
                 }
                 self.position_taskbar();
+                self.sync_bars();
                 self.desk_layout();
                 None
             }
@@ -885,6 +900,13 @@ impl Shell {
                 self.tray_owner_gone(hwnd);
                 if self.appbars.remove(trayhost::hwnd_to_u32(hwnd)) {
                     self.apply_work_areas();
+                }
+            }
+            // A window dragged to another monitor moves to that monitor's taskbar.
+            EVENT_SYSTEM_MOVESIZEEND => {
+                if self.has_secondary_bars() && self.cfg.taskbar.buttons_on != wex_core::taskbar::ButtonsOn::All {
+                    self.taskbar.invalidate();
+                    self.invalidate_bars();
                 }
             }
             EVENT_OBJECT_CREATE
@@ -967,9 +989,12 @@ impl Shell {
         }
         if self.mode == Mode::Shell {
             let fullscreen = !hwnd.is_invalid() && self.is_fullscreen_app(hwnd);
+            let fs_mon = if fullscreen { Shell::monitor_bounds_of(hwnd) } else { None };
+            let on_main = fs_mon.is_none_or(|b| window::primary_monitor().is_none_or(|p| p.bounds == b));
             let was_topmost = self.taskbar.is_topmost();
             if self.cfg.taskbar.yield_to_fullscreen {
-                self.taskbar.set_topmost(!fullscreen);
+                self.taskbar.set_topmost(!(fullscreen && on_main));
+                self.yield_bars_to_fullscreen(fs_mon);
             }
             if was_topmost == fullscreen && !self.appbars.bars().is_empty() {
                 self.notify_appbars(wex_core::appbar::ABN_FULLSCREENAPP, fullscreen as isize, None);
@@ -1059,10 +1084,14 @@ impl Shell {
             self.broadcast_taskbar_created();
         }
         self.taskbar.apply_config(&self.gfx, &self.cfg);
+        for b in &mut self.bars {
+            b.apply_config(&self.gfx, &self.cfg);
+        }
         if self.start.is_some() {
             self.recreate_start();
         }
         self.position_taskbar();
+        self.sync_bars();
         if let Some(d) = &mut self.desktop {
             d.reload_wallpaper(&self.cfg);
         }

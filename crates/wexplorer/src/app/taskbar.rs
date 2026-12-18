@@ -33,8 +33,19 @@ use super::shell::{self, Mode, Shell, CLASS_TASKBAR_DEV, CLASS_TASKBAR_SHELL, CL
 use super::shellreg::AppBar;
 use super::{sysactions, tracker};
 
+/// The monitor of a taskbar other than the main one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarMonitor {
+    pub bounds: PxRect,
+    pub work: PxRect,
+    /// A stand-in region of a real monitor (self-test on a one-monitor VM).
+    pub simulated: bool,
+}
+
 pub struct Taskbar {
     pub hwnd: HWND,
+    /// None for the main taskbar.
+    pub monitor: Option<BarMonitor>,
     /// `TrayNotifyWnd` child over the tray area: some apps look it up to find the tray.
     tray_notify: Option<HWND>,
     surface: Surface,
@@ -63,17 +74,26 @@ const BTN_MIDDLE: u32 = 1;
 const BTN_RIGHT: u32 = 2;
 
 impl Taskbar {
-    pub fn create(gfx: &std::rc::Rc<Gfx>, cfg: &Config, mode: Mode) -> Result<Taskbar> {
-        let mon = window::primary_monitor().map(|m| m.bounds).unwrap_or(PxRect::new(0, 0, 1024, 768));
+    pub fn create(gfx: &std::rc::Rc<Gfx>, cfg: &Config, mode: Mode, monitor: Option<BarMonitor>) -> Result<Taskbar> {
+        let mon = match monitor {
+            Some(m) => m.bounds,
+            None => window::primary_monitor().map(|m| m.bounds).unwrap_or(PxRect::new(0, 0, 1024, 768)),
+        };
+        let class = match (mode, monitor.is_some()) {
+            (Mode::Shell, false) => CLASS_TASKBAR_SHELL,
+            (Mode::Shell, true) => super::shell::CLASS_TASKBAR_SECONDARY,
+            (_, false) => CLASS_TASKBAR_DEV,
+            (_, true) => super::shell::CLASS_TASKBAR_DEV_SECONDARY,
+        };
         let hwnd = window::create_window(&CreateSpec {
-            class: if mode == Mode::Shell { CLASS_TASKBAR_SHELL } else { CLASS_TASKBAR_DEV },
+            class,
             title: "",
             style: WS_POPUP | WS_CLIPCHILDREN,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(mon.left, mon.bottom - 48, mon.right, mon.bottom),
             owner: None,
         })?;
-        let tray_notify = if mode == Mode::Shell {
+        let tray_notify = if mode == Mode::Shell && monitor.is_none() {
             let class = wex_win::util::wide(CLASS_TRAY_NOTIFY);
             unsafe {
                 CreateWindowExW(
@@ -102,6 +122,7 @@ impl Taskbar {
         backdrop::round_corners(hwnd, false);
         let mut t = Taskbar {
             hwnd,
+            monitor,
             tray_notify,
             surface,
             appbar: None,
@@ -178,8 +199,9 @@ impl Taskbar {
 
     /// Refresh the clock text. Returns true when it changed.
     pub fn update_clock(&mut self, gfx: &Gfx, cfg: &Config) -> bool {
-        let time = time_text(TIME_NOSECONDS);
-        let date = if cfg.taskbar.show_date { date_text(DATE_SHORTDATE) } else { String::new() };
+        let hidden = self.monitor.is_some() && !cfg.taskbar.clock_on_all;
+        let time = if hidden { String::new() } else { time_text(TIME_NOSECONDS) };
+        let date = if cfg.taskbar.show_date && !hidden { date_text(DATE_SHORTDATE) } else { String::new() };
         let changed = self.clock != (time.clone(), date.clone());
         if changed || self.clock_w == 0.0 {
             let style = clock_style(cfg);
@@ -261,11 +283,18 @@ fn cursor_pos() -> (i32, i32) {
 impl Shell {
     /// The taskbar's buttons right now.
     pub fn groups(&self) -> Vec<Group> {
-        build_groups(&self.model, &self.pinned_keys, self.cfg.taskbar.combine)
+        let groups = build_groups(&self.model, &self.pinned_keys, self.cfg.taskbar.combine);
+        let mode = self.cfg.taskbar.buttons_on;
+        if mode == taskbar::ButtonsOn::All || !self.has_secondary_bars() {
+            return groups;
+        }
+        let here = self.taskbar.monitor.map(|m| m.bounds);
+        let main = here.is_none();
+        taskbar::filter_groups(groups, |w| taskbar::shows_window(mode, main, self.window_bar_monitor(w) == here))
     }
 
     fn tray_visible(&self) -> Vec<usize> {
-        if self.tray_enabled() {
+        if self.tray_enabled() && self.taskbar.monitor.is_none() {
             self.tray.model.visible()
         } else {
             Vec::new()
@@ -273,6 +302,9 @@ impl Shell {
     }
 
     fn indicator_views(&self) -> Vec<IndicatorView> {
+        if self.taskbar.monitor.is_some() {
+            return Vec::new();
+        }
         self.indicators.as_ref().map(|i| i.views(&self.cfg.taskbar.indicators)).unwrap_or_default()
     }
 
@@ -308,9 +340,24 @@ impl Shell {
         Some(self.taskbar.to_screen(r))
     }
 
-    /// Place the taskbar on the primary monitor and reserve its space.
+    /// Place the taskbar on its monitor (the primary one for the main
+    /// taskbar) and reserve its space.
     pub fn position_taskbar(&mut self) {
-        let Some(mon) = window::primary_monitor() else { return };
+        let mon = match self.taskbar.monitor {
+            Some(bm) => {
+                let dpi = window::all_monitors()
+                    .into_iter()
+                    .find(|m| m.bounds == bm.bounds)
+                    .or_else(window::primary_monitor)
+                    .map(|m| m.dpi)
+                    .unwrap_or(96);
+                window::MonitorInfo { handle: Default::default(), bounds: bm.bounds, work: bm.work, dpi, primary: false }
+            }
+            None => {
+                let Some(m) = window::primary_monitor() else { return };
+                m
+            }
+        };
         let tb = &mut self.taskbar;
         tb.dpi = mon.dpi;
         let thickness = (self.cfg.taskbar.height * tb.scale()).round() as i32;
@@ -586,6 +633,9 @@ impl Shell {
         self.taskbar.last_groups = groups;
         self.taskbar.last_tray = tray_visible;
         self.taskbar.last_indicators = views;
+        if self.taskbar.monitor.is_none() {
+            self.bars_model_changed();
+        }
         match result {
             Ok(()) => self.record_paint(t0),
             Err(e) => self.render_failed("taskbar", &e),

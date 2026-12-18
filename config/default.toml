@@ -39,6 +39,9 @@ show_date = true
 middle_click = "close"       # "close" (single window), "new" (new instance) or "none"
 yield_to_fullscreen = true   # stop being topmost over fullscreen apps
 show_tray = true             # notification-area icons (when wexplorer is the shell)
+all_monitors = true          # a taskbar on every monitor
+buttons_on = "all"           # with several: "all", "main_and_own" or "own" (each shows its monitor's windows)
+clock_on_all = true          # the clock on every taskbar, not only the main one
 # Status icons next to the clock, in this order. Language only shows with
 # more than one keyboard layout, battery only on machines with a battery.
 indicators = ["language", "network", "volume", "battery"]
