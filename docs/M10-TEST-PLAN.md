@@ -14,6 +14,15 @@ items in both dev and shell mode; its screenshots are `m10-*.png` in the
 - [ ] An uncommented colour in `[theme]` (for example `accent`) wins over Windows' colour in both modes.
 - [ ] High contrast still takes over every colour (M8).
 
+## Glass
+- [ ] ★ The taskbar (bar and dock), Start, quick settings, the calendar, notifications, menus, the run box and folder windows show a blurred, slightly more colourful copy of the wallpaper through a thin tint, with a lit top edge and a sheen.
+- [ ] Glass shows with Settings > Personalization > Colors > *Transparency effects* off, and in a VM with no graphics acceleration.
+- [ ] A new wallpaper (Settings > Personalization > Background) shows through glass at once. So does a monitor being added or removed, and *Refresh* on the desktop menu.
+- [ ] Text stays readable over a very bright wallpaper and a very dark one, in both modes.
+- [ ] `theme.transparency = "off"` makes every surface solid; `"auto"` follows *Transparency effects*.
+- [ ] `theme.glass = 0` is almost solid; `1` is the most glass.
+- [ ] `theme.glass_source = "system"` leaves the blur to Windows (it needs *Transparency effects*): `taskbar.backdrop` and `[files] backdrop` then choose acrylic, blur, Mica or none.
+
 ## Taskbar and dock
 - [ ] Start, search and the app buttons are centred; `alignment = "left"` puts them on the left.
 - [ ] The search button opens Start with the search box focused.
@@ -26,7 +35,7 @@ items in both dev and shell mode; its screenshots are `m10-*.png` in the
 - [ ] ★ There is only one title bar: tabs on the left, minimise/maximise/close on the right, and no Windows caption above them.
 - [ ] Dragging the empty part of the tab row moves the window. A double-click maximises it. Hovering maximise shows Windows' snap layouts. Every edge and corner resizes, including the top.
 - [ ] Maximised, nothing is cut off at the top, and the close button reaches the screen's corner.
-- [ ] The navigation pane shows the wallpaper through frosted glass (acrylic). `[files] backdrop = "mica"`, `"mica_alt"` or `"none"` change it.
+- [ ] The navigation pane shows the wallpaper through frosted glass. Moving the window moves the blurred picture with it, as Mica does.
 - [ ] *Quick access* and *This PC* collapse and expand with their chevrons. Narrator reads them as expandable tree items and can expand and collapse them.
 - [ ] *Settings* at the bottom of the pane opens the config. The ⋮ button opens the options menu.
 - [ ] The command bar: *New ▾* (Folder, Text document), Cut/Copy/Paste/Rename/Delete, *Select ▾* (all, none, invert), *View ▾*, *Sort ▾*, *More ▾* (copy path, properties, terminal, preview, hidden items).

@@ -397,6 +397,13 @@ nothing here costs a frame or idle CPU.
   mode, folder windows the apps' mode) and the accent colour, as soon as
   Settings changes them. `theme.mode = "light"` or `"dark"` forces one.
   Open flyouts restyle in place rather than close.
+- **Glass, drawn by wexplorer:** Windows' own blur shows nothing with
+  Transparency effects off (and in many VMs), so wexplorer decodes the
+  wallpaper at an eighth of screen size, blurs it and boosts its colours
+  once on a worker thread, and every glass surface draws the piece that
+  lies under it, under a thin tint with a lit rim and a sheen (like Mica).
+  It costs one bitmap draw per paint. `theme.glass` sets how see-through
+  surfaces are; `theme.glass_source = "system"` goes back to Windows' blur.
 - **Taskbar:** icons centred (or left), a search button, dots under running
   apps (or lines), and a floating **dock** (`taskbar.style = "dock"`): a
   rounded pill sized to its content, centred over a reserved strip.
@@ -404,8 +411,7 @@ nothing here costs a frame or idle CPU.
   - their own title bar: tabs as chips in the caption row, our own
     minimise, maximise and close buttons, and Windows' snap layouts and
     resize edges kept;
-  - a full-height glass navigation pane (acrylic by default, or Mica,
-    Mica Alt, none) with collapsible Quick access and This PC groups,
+  - a full-height glass navigation pane with collapsible Quick access and This PC groups,
     OneDrive, and Settings at the bottom;
   - labelled command dropdowns (New, Select, View, Sort, More);
   - This PC opens as tiles, grouped into *Folders*, *Devices and drives*
@@ -428,6 +434,7 @@ The self-test checks:
 - the progress card showing, and its Cancel working;
 - Start's footer shortcuts;
 - the dock floating centred;
+- glass drawn over the blurred wallpaper;
 - dark and light reaching the shell and folder windows.
 
 Screenshots: `m10-*.png`. Manual checklist: [M10-TEST-PLAN.md](M10-TEST-PLAN.md).

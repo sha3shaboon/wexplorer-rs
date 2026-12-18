@@ -245,12 +245,18 @@ fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 /// (a Win32 call we made pumped messages). Tray icon updates are copied and
 /// replayed from the message loop instead of being lost.
 fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
-    // A folder window's worker results carry owned data: try again later
-    // rather than drop them.
-    if kind == Kind::Folder
-        && [super::folder::WM_WEX_FOLDER, super::fm::WM_WEX_PREVIEW, super::fileops::WM_WEX_FILEOP, super::fileops::WM_WEX_FILEOP_PROGRESS]
-            .contains(&msg)
-    {
+    // Worker results carry owned data: try again later rather than drop them.
+    let owned = match kind {
+        Kind::Folder => {
+            [super::folder::WM_WEX_FOLDER, super::fm::WM_WEX_PREVIEW, super::fileops::WM_WEX_FILEOP, super::fileops::WM_WEX_FILEOP_PROGRESS]
+                .contains(&msg)
+        }
+        // A decoded wallpaper and a glass picture: lost, they would never come again.
+        Kind::Desktop => msg == super::desktop::WM_WEX_WALLPAPER,
+        Kind::Controller => msg == super::glass::WM_WEX_GLASS,
+        _ => false,
+    };
+    if owned {
         unsafe {
             let _ = PostMessageW(Some(hwnd), msg, wp, lp);
         }

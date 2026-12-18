@@ -82,6 +82,7 @@ impl Shell {
         let to = self.controller.0 as isize;
         std::thread::spawn(move || {
             let (image, pieces, note) = make(&path, background, &monitors, screen, mode);
+            log::info(&format!("glass picture {generation} made: {note}"));
             let msg = Box::into_raw(Box::new(Made { generation, image, background, pieces, note }));
             unsafe {
                 if PostMessageW(Some(HWND(to as *mut _)), WM_WEX_GLASS, WPARAM(0), LPARAM(msg as isize)).is_err() {
@@ -94,9 +95,10 @@ impl Shell {
     /// A glass picture is ready: every surface draws over it from now on.
     pub fn glass_made(&mut self, made: Made) {
         if made.generation != self.glass_generation || !self.cfg.theme.wallpaper_glass {
+            log::info(&format!("glass picture {} is outdated (now {})", made.generation, self.glass_generation));
             return;
         }
-        log::info(&format!("glass picture: {}", made.note));
+        log::info(&format!("glass picture {} in use", made.generation));
         self.set_glass(made.image, made.background, made.pieces);
         self.glass_ready = true;
     }

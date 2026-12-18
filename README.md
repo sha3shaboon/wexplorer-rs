@@ -114,7 +114,7 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - **Live config:** `%APPDATA%\wexplorer\config.toml` reloads the moment you
   save it. See [config/default.toml](config/default.toml) for every option.
-- Per-monitor DPI, plus acrylic, blur or Mica backdrops.
+- Per-monitor DPI, and frosted glass over a blurred copy of the wallpaper on every surface (works with Transparency effects off), or Windows' acrylic, blur or Mica.
 
 ## Try it
 
