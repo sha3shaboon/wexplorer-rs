@@ -18,6 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows_core::BOOL;
 
+use wex_core::a11y::Role;
 use wex_core::exthost::Request;
 use wex_core::menu::{strip_mnemonic, MenuItem};
 use wex_win::window;
@@ -249,10 +250,18 @@ fn desktop_widgets(sh: &mut Shell, st: &mut SelfTest) {
     sh.widget_click(WPart::Focus);
     let stopped = sh.focus_timer.running() == was;
     let painted = sh.widget_view().is_some();
+    let names: Vec<String> = sh
+        .desktop_a11y()
+        .map(|t| t.nodes.iter().filter(|n| n.role != Role::ListItem).map(|n| n.name.clone()).collect())
+        .unwrap_or_default();
+    let readable = names.iter().any(|n| n == "Desktop widgets") && names.iter().any(|n| n.starts_with("Start a focus"));
     st.check(
         "desktop_widgets",
-        clear && started && stopped && painted,
-        format!("icons clear {clear}, focus toggles {started}/{stopped}, view {painted}; clock {:?} today {:?}", w.clock, w.today),
+        clear && started && stopped && painted && readable,
+        format!(
+            "icons clear {clear}, focus toggles {started}/{stopped}, view {painted}, UIA {names:?}; clock {:?} today {:?}",
+            w.clock, w.today
+        ),
     );
     st.shot(sh, "10b-desktop-widgets");
 }

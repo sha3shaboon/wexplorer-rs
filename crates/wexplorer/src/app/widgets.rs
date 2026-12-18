@@ -10,7 +10,9 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer, MB_ICONASTERISK};
 
+use wex_core::a11y::{id, Action, Node, Role, Tree};
 use wex_core::config::Theme;
+use wex_core::geom::PxRect;
 use wex_core::motion::{stagger, Easing, Tween, Tweens};
 use wex_core::shape::Shape;
 use wex_core::widgets::WidgetLayout;
@@ -268,7 +270,68 @@ impl Widgets {
     }
 }
 
+/// The widgets' category in the desktop's UI Automation ids.
+pub const A11Y: u32 = 2;
+
 impl Shell {
+    /// The widgets as UI Automation elements: a group in the desktop's
+    /// tree, with the clock as text and the chips and cards as buttons.
+    pub fn widget_a11y(&self, t: &mut Tree, origin: PxRect, scale: f32) {
+        let Some(v) = self.widget_view() else { return };
+        let l = &v.layout;
+        let px = |r: Rect| super::a11y::to_px(origin, scale, r);
+        let all = Rect::new(l.clock.x, l.clock.y, l.today.right() - l.clock.x, l.focus.bottom().max(l.chips.bottom()) - l.clock.y);
+        let g = t.add(0, Node::item(id(A11Y, 0), Role::Group, "Desktop widgets", px(all)));
+        t.add(
+            g,
+            Node::item(
+                id(A11Y, 1),
+                Role::Text,
+                format!("{}, {}", v.time, v.date),
+                px(Rect::new(l.clock.x, l.clock.y, l.clock.w, l.date.bottom() - l.clock.y)),
+            ),
+        );
+        let weather = v.weather.as_ref().map(|(now, outlook, _, range)| format!("{now}, {range}. {outlook}"));
+        if let Some(w) = &weather {
+            t.add(
+                g,
+                Node::item(id(A11Y, 2), Role::SplitButton, format!("Weather: {w}"), px(self.widgets.chips[0]))
+                    .with_help("Opens the week's forecast"),
+            );
+        }
+        let focus = if v.focus_running { format!("Focus: {} left", v.focus_clock) } else { "Start a focus session".to_string() };
+        t.add(g, Node::item(id(A11Y, 3), Role::ToggleButton, focus.clone(), px(self.widgets.chips[1])).with_toggle(v.focus_running));
+        let today = format!("Today, {}{}", v.date, weather.map(|w| format!(". {w}")).unwrap_or_default());
+        t.add(g, Node::item(id(A11Y, 4), Role::Button, today, px(l.today)).with_help("Opens notifications and the calendar"));
+        if let (Some(b), Some(r)) = (v.battery, l.battery) {
+            let pct = b.percent.map(|p| format!("{p}%")).unwrap_or_else(|| "unknown".into());
+            let name = format!("Battery {pct}{}", if b.plugged_in { ", plugged in" } else { "" });
+            t.add(g, Node::item(id(A11Y, 5), Role::Button, name, px(r)).with_help("Opens battery settings"));
+        }
+        t.add(
+            g,
+            Node::item(id(A11Y, 6), Role::ToggleButton, format!("{focus} ({} minutes)", super::focus::MINUTES), px(l.focus))
+                .with_toggle(v.focus_running),
+        );
+    }
+
+    pub fn widget_a11y_act(&mut self, i: usize, action: Action) {
+        let part = match i {
+            2 => WPart::WeatherChip,
+            3 => WPart::FocusChip,
+            4 => WPart::Today,
+            5 => WPart::Battery,
+            6 => WPart::Focus,
+            _ => return,
+        };
+        if matches!(action, Action::Invoke | Action::Toggle) {
+            self.widget_click(part);
+            if let Some(h) = self.desktop.as_ref().map(|d| d.hwnd) {
+                shell::invalidate(h);
+            }
+        }
+    }
+
     /// The widgets' layout in the desktop window, when they show.
     pub fn widget_layout(&self) -> Option<WidgetLayout> {
         if !self.cfg.desktop.widgets || self.mode != super::shell::Mode::Shell {

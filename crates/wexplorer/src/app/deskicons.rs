@@ -953,6 +953,7 @@ impl Shell {
         let d = self.desktop.as_ref()?;
         let (scale, origin) = (d.scale(), d.origin());
         let mut t = Tree::new(Role::List, "Desktop", origin);
+        self.widget_a11y(&mut t, origin, scale);
         let Some(desk) = self.desk.as_ref() else { return Some(t) };
         if !desk.view.show_icons {
             return Some(t);
@@ -972,6 +973,10 @@ impl Shell {
     pub fn desktop_a11y_act(&mut self, node: u32, action: wex_core::a11y::Action) {
         use wex_core::a11y::Action;
         let (cat, i) = wex_core::a11y::split_id(node);
+        if cat == super::widgets::A11Y {
+            self.widget_a11y_act(i, action);
+            return;
+        }
         if cat != 1 || self.desk.as_ref().is_none_or(|d| i >= d.items.len()) {
             return;
         }
