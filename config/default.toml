@@ -27,9 +27,14 @@ corner_radius = 6.0
 
 [taskbar]
 position = "bottom"          # "bottom" or "top"
+style = "bar"                # "bar" (full width) or "dock" (floating, sized to its content)
+alignment = "center"         # Start and the buttons: "center" or "left"
+dock_margin = 8.0            # gap between the dock and the screen edge
+indicator_style = "dot"      # running windows: "dot" or "line"
+search_button = true         # a search button next to Start
 height = 48.0
 backdrop = "acrylic"         # "none", "blur", "acrylic" or "mica" (opaque when Windows' transparency effects are off)
-show_labels = true           # window titles next to icons
+show_labels = false          # window titles next to icons (bar style only)
 combine = "always"           # "always": one button per app; "never": one per window
 button_max_width = 220.0
 button_min_width = 44.0
@@ -38,7 +43,7 @@ button_min_width = 44.0
 # item_hover = "#FFFFFF14"
 # item_active = "#FFFFFF26"
 # item_flash = "#E8A400A0"   # windows asking for attention
-# indicator = "#4CC2FF"      # underline of the active window
+# indicator = "#4CC2FF"      # mark of the active window
 show_date = true
 middle_click = "close"       # "close" (single window), "new" (new instance) or "none"
 yield_to_fullscreen = true   # stop being topmost over fullscreen apps

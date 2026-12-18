@@ -344,11 +344,18 @@ pub struct LayoutInput {
     pub show_labels: bool,
     pub button_min_width: f32,
     pub button_max_width: f32,
+    /// Start and the buttons in the middle (Windows 11), else from the left.
+    pub center: bool,
+    /// A search button next to Start.
+    pub search: bool,
+    /// A floating dock: sized to its content, no show-desktop corner.
+    pub dock: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layout {
     pub launcher: Rect,
+    pub search: Option<Rect>,
     /// Rects for the first `buttons.len()` buttons; the rest overflow.
     pub buttons: Vec<Rect>,
     pub overflow: Option<Rect>,
@@ -365,6 +372,7 @@ pub struct Layout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     Launcher,
+    Search,
     Button(usize),
     Overflow,
     TrayChevron,
@@ -389,10 +397,15 @@ pub fn layout(input: &LayoutInput) -> Layout {
     let y = PAD;
     let mut out = Layout { launcher: Rect::new(PAD, y, h, h), ..Default::default() };
 
+    if input.search {
+        out.search = Some(Rect::new(out.launcher.right() + GAP, y, h, h));
+    }
+    let start_end = out.search.unwrap_or(out.launcher).right();
+
     // Right side, from the corner inwards.
-    let sd_w = SHOW_DESKTOP_W.min(input.width / 4.0).max(0.0);
+    let sd_w = if input.dock { 0.0 } else { SHOW_DESKTOP_W.min(input.width / 4.0).max(0.0) };
     out.show_desktop = Rect::new(input.width - sd_w, 0.0, sd_w, input.height);
-    let mut right = out.show_desktop.x - GAP;
+    let mut right = if input.dock { input.width - PAD } else { out.show_desktop.x - GAP };
     let clock_w = (input.clock_width + 2.0 * 3.0 * PAD).min(input.width / 3.0).max(0.0);
     out.clock = Rect::new(right - clock_w, y, clock_w, h);
     right = out.clock.x - GAP;
@@ -410,7 +423,7 @@ pub fn layout(input: &LayoutInput) -> Layout {
 
     let n_tray = input.tray_icons;
     if n_tray > 0 {
-        let max_w = (input.width * TRAY_MAX_SHARE).max(TRAY_SLOT * 2.0);
+        let max_w = if input.dock { f32::MAX } else { (input.width * TRAY_MAX_SHARE).max(TRAY_SLOT * 2.0) };
         let (shown, chevron) = if n_tray as f32 * TRAY_SLOT <= max_w + 0.01 {
             (n_tray, false)
         } else {
@@ -430,7 +443,7 @@ pub fn layout(input: &LayoutInput) -> Layout {
     }
 
     // Buttons fill the space between the launcher and the tray.
-    let area_start = out.launcher.right() + SECTION_GAP;
+    let area_start = start_end + SECTION_GAP;
     let area_end = (right - SECTION_GAP).max(area_start);
     let avail = area_end - area_start;
     let (min_w, max_w) =
@@ -438,6 +451,9 @@ pub fn layout(input: &LayoutInput) -> Layout {
 
     let n = input.buttons.len();
     if n == 0 {
+        if input.center {
+            center_group(&mut out, input.width, area_end);
+        }
         return out;
     }
     let n_wide = input.buttons.iter().filter(|w| **w).count();
@@ -464,7 +480,49 @@ pub fn layout(input: &LayoutInput) -> Layout {
         }
         out.overflow = Some(Rect::new(x, y, h, h));
     }
+    if input.center {
+        center_group(&mut out, input.width, area_end);
+    }
     out
+}
+
+/// Move Start, search and the buttons to the middle of the bar, as far as
+/// they can go without running into the tray (which ends at `limit`).
+fn center_group(out: &mut Layout, width: f32, limit: f32) {
+    let start = out.launcher.x;
+    let end = out.overflow.or(out.buttons.last().copied()).or(out.search).unwrap_or(out.launcher).right();
+    let dx = ((width - (end - start)) / 2.0 - start).min(limit - end).max(0.0).floor();
+    if dx <= 0.0 {
+        return;
+    }
+    let mv = |r: &mut Rect| r.x += dx;
+    mv(&mut out.launcher);
+    out.search.as_mut().map(mv);
+    out.buttons.iter_mut().for_each(mv);
+    out.overflow.as_mut().map(mv);
+}
+
+/// The width a dock needs to show everything without labels or overflow.
+pub fn natural_width(input: &LayoutInput) -> f32 {
+    let h = (input.height - 2.0 * PAD).max(1.0);
+    let mut w = PAD + h;
+    if input.search {
+        w += GAP + h;
+    }
+    let n = input.buttons.len() as f32;
+    if n > 0.0 {
+        w += n * h + (n - 1.0) * GAP;
+    }
+    w += 2.0 * SECTION_GAP;
+    if input.tray_icons > 0 {
+        w += input.tray_icons as f32 * TRAY_SLOT + GAP;
+    }
+    let ind: f32 = input.indicators.iter().map(|w| w.max(0.0)).sum();
+    if ind > 0.0 {
+        w += ind + GAP;
+    }
+    // Slack for rounding to whole pixels.
+    w + GAP + input.clock_width + 2.0 * 3.0 * PAD + PAD + 1.0
 }
 
 impl Layout {
@@ -474,6 +532,7 @@ impl Layout {
         let m = |r: Rect| crate::access::mirror(r, width);
         Layout {
             launcher: m(self.launcher),
+            search: self.search.map(m),
             buttons: self.buttons.iter().map(|r| m(*r)).collect(),
             overflow: self.overflow.map(m),
             tray_chevron: self.tray_chevron.map(m),
@@ -488,6 +547,8 @@ impl Layout {
         let find = |rs: &[Rect]| rs.iter().position(|r| r.contains(p));
         if self.launcher.contains(p) {
             Hit::Launcher
+        } else if self.search.is_some_and(|r| r.contains(p)) {
+            Hit::Search
         } else if let Some(i) = find(&self.buttons) {
             Hit::Button(i)
         } else if self.overflow.is_some_and(|r| r.contains(p)) {
@@ -557,6 +618,9 @@ mod tests {
             show_labels: false,
             button_min_width: 44.0,
             button_max_width: 200.0,
+            center: false,
+            search: false,
+            dock: false,
         });
         let m = l.mirrored(1000.0);
         assert!(m.launcher.right() > 990.0 - PAD, "Start at the right end: {:?}", m.launcher);
@@ -746,11 +810,15 @@ mod tests {
             show_labels: true,
             button_min_width: 44.0,
             button_max_width: 200.0,
+            center: false,
+            search: false,
+            dock: false,
         }
     }
 
     fn all_rects(l: &Layout) -> Vec<Rect> {
         let mut all = vec![l.launcher];
+        all.extend(l.search);
         all.extend(&l.buttons);
         all.extend(l.overflow);
         all.extend(l.tray_chevron);
@@ -821,6 +889,41 @@ mod tests {
     fn layout_icons_only() {
         let l = layout(&LayoutInput { show_labels: false, ..input(vec![true; 5]) });
         assert!(l.buttons.iter().all(|r| r.w == r.h));
+    }
+
+    #[test]
+    fn layout_centered() {
+        let i = LayoutInput { show_labels: false, center: true, search: true, ..input(vec![false, true, true]) };
+        let l = layout(&i);
+        let s = l.search.expect("search button");
+        assert_eq!(s.x, l.launcher.right() + GAP);
+        let (a, b) = (l.launcher.x, l.buttons[2].right());
+        assert!(((a + b) / 2.0 - 500.0).abs() <= 1.0, "group in the middle: {a}..{b}");
+        assert_eq!(l.hit(Point::new(s.x + 2.0, 24.0)), Hit::Search);
+        assert_ordered(&l, 1000.0);
+        // A crowded bar cannot center; it stays clear of the tray.
+        let l = layout(&LayoutInput { center: true, ..input(vec![true; 100]) });
+        assert!(l.overflow.unwrap().right() <= l.tray[0].x);
+        assert_ordered(&l, 1000.0);
+        // Nothing open: Start alone in the middle.
+        let l = layout(&LayoutInput { center: true, ..input(vec![]) });
+        assert!((l.launcher.x + l.launcher.w / 2.0 - 500.0).abs() <= 1.0);
+    }
+
+    #[test]
+    fn dock_fits_its_content() {
+        for n in [0usize, 1, 4, 9] {
+            let i = LayoutInput { show_labels: false, search: true, dock: true, ..input(vec![true; n]) };
+            let w = natural_width(&i);
+            let l = layout(&LayoutInput { width: w.floor(), ..i.clone() });
+            assert_eq!(l.buttons.len(), n, "{n} buttons fit in {w}");
+            assert!(l.overflow.is_none() && l.tray_chevron.is_none());
+            assert_eq!(l.show_desktop.w, 0.0, "no show-desktop corner on a dock");
+            assert!(l.clock.right() <= w.floor() - PAD + 0.01);
+            let last = l.buttons.last().copied().or(l.search).unwrap();
+            assert!(l.tray[0].x - last.right() < 3.0 * SECTION_GAP, "no hole in the middle: {last:?} {:?}", l.tray[0]);
+            assert_ordered(&l, w);
+        }
     }
 
     #[test]

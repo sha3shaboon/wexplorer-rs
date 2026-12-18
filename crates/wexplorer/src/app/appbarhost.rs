@@ -73,7 +73,7 @@ impl Shell {
             }
             ABM_GETSTATE | ABM_SETSTATE => ABS_ALWAYSONTOP as isize,
             ABM_GETTASKBARPOS => {
-                let rect = self.taskbar.rect;
+                let rect = self.taskbar.band;
                 let edge = match self.cfg.taskbar.position {
                     Edge::Bottom => ABE_BOTTOM,
                     Edge::Top => ABE_TOP,
@@ -105,7 +105,7 @@ impl Shell {
 
     /// The primary monitor minus the taskbar.
     pub fn taskbar_free_area(&self, b: PxRect) -> PxRect {
-        let tb = self.main_bar().rect;
+        let tb = self.main_bar().band;
         match self.cfg.taskbar.position {
             Edge::Bottom => PxRect::new(b.left, b.top, b.right, tb.top.max(b.top)),
             Edge::Top => PxRect::new(b.left, tb.bottom.min(b.bottom), b.right, b.bottom),

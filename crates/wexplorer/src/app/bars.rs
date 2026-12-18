@@ -172,7 +172,7 @@ impl Shell {
             .iter()
             .chain(std::iter::once(&self.taskbar))
             .find(|b| b.monitor.is_some_and(|m| !m.simulated && m.bounds == bounds))?;
-        let r = b.rect;
+        let r = b.band;
         Some(match self.cfg.taskbar.position {
             wex_core::config::Edge::Bottom => PxRect::new(bounds.left, bounds.top, bounds.right, r.top.max(bounds.top)),
             wex_core::config::Edge::Top => PxRect::new(bounds.left, r.bottom.min(bounds.bottom), bounds.right, bounds.bottom),

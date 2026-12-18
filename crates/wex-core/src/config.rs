@@ -246,6 +246,29 @@ pub enum MiddleClick {
     None,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskbarStyle {
+    Bar,
+    Dock,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskbarAlign {
+    Left,
+    Center,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IndicatorStyle {
+    /// A dot under the icon; the active window's is a short accent pill.
+    Dot,
+    /// A line under the button (Windows 10 style).
+    Line,
+}
+
 /// Built-in status icons next to the clock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -278,6 +301,16 @@ pub struct PinnedApp {
 #[serde(default)]
 pub struct TaskbarConfig {
     pub position: Edge,
+    /// A full-width bar or a floating dock.
+    pub style: TaskbarStyle,
+    /// Start and the buttons in the middle or from the start edge.
+    pub alignment: TaskbarAlign,
+    /// Gap between a dock and the screen edge, in DIPs.
+    pub dock_margin: f32,
+    /// How running windows are marked under their buttons.
+    pub indicator_style: IndicatorStyle,
+    /// A search button next to Start (opens Start with its search box).
+    pub search_button: bool,
     /// Height in DIPs.
     pub height: f32,
     pub background: Color,
@@ -311,10 +344,15 @@ impl Default for TaskbarConfig {
     fn default() -> Self {
         Self {
             position: Edge::Bottom,
+            style: TaskbarStyle::Bar,
+            alignment: TaskbarAlign::Center,
+            dock_margin: 8.0,
+            indicator_style: IndicatorStyle::Dot,
+            search_button: true,
             height: 48.0,
             background: Color::parse("#1C1C1CD0").unwrap(),
             backdrop: Backdrop::Acrylic,
-            show_labels: true,
+            show_labels: false,
             combine: crate::taskbar::Combine::Always,
             button_max_width: 220.0,
             button_min_width: 44.0,

@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::a11y::{Action, Tree};
 use wex_core::clock::ms_until_next_minute;
-use wex_core::config::{Config, Edge, Indicator, MiddleClick};
+use wex_core::config::{Config, Edge, Indicator, IndicatorStyle, MiddleClick, TaskbarAlign, TaskbarStyle};
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
 use wex_core::taskbar::{self, build_groups, group_click, ClickAction, Group, GroupAction, Hit, Layout, LayoutInput, WindowId};
@@ -54,6 +54,9 @@ pub struct Taskbar {
     appbar: Option<AppBar>,
     /// Screen rect in physical pixels.
     pub rect: PxRect,
+    /// The edge strip it reserves: the same as `rect` for a bar, the strip
+    /// along the screen edge for a dock (whose window is narrower).
+    pub band: PxRect,
     pub dpi: u32,
     hover: Hit,
     pressed: Option<(Hit, u32)>,
@@ -129,6 +132,7 @@ impl Taskbar {
             surface,
             appbar: None,
             rect: window::window_rect(hwnd),
+            band: window::window_rect(hwnd),
             dpi,
             hover: Hit::Empty,
             pressed: None,
@@ -310,19 +314,36 @@ impl Shell {
         self.indicators.as_ref().map(|i| i.views(&self.cfg.taskbar.indicators)).unwrap_or_default()
     }
 
-    fn compute_layout(&self, groups: &[Group], tray: usize, views: &[IndicatorView]) -> Layout {
-        let (w, h) = self.taskbar.size_dip();
-        let l = taskbar::layout(&LayoutInput {
+    fn layout_input(&self, groups: &[Group], tray: usize, views: &[IndicatorView], w: f32, h: f32) -> LayoutInput {
+        let tc = &self.cfg.taskbar;
+        let dock = tc.style == TaskbarStyle::Dock;
+        LayoutInput {
             width: w,
             height: h,
             buttons: groups.iter().map(|g| !g.windows.is_empty()).collect(),
             tray_icons: tray,
             indicators: views.iter().map(|v| v.width).collect(),
             clock_width: self.taskbar.clock_w,
-            show_labels: self.cfg.taskbar.show_labels,
-            button_min_width: self.cfg.taskbar.button_min_width,
-            button_max_width: self.cfg.taskbar.button_max_width,
-        });
+            show_labels: tc.show_labels && !dock,
+            button_min_width: tc.button_min_width,
+            button_max_width: tc.button_max_width,
+            center: tc.alignment == TaskbarAlign::Center && !dock,
+            search: tc.search_button,
+            dock,
+        }
+    }
+
+    /// The width in pixels a dock needs for what it shows right now.
+    fn dock_width_px(&self) -> i32 {
+        let s = self.taskbar.scale();
+        let h = self.cfg.taskbar.height;
+        let input = self.layout_input(&self.groups(), self.tray_visible().len(), &self.indicator_views(), 0.0, h);
+        (taskbar::natural_width(&input) * s).ceil() as i32
+    }
+
+    fn compute_layout(&self, groups: &[Group], tray: usize, views: &[IndicatorView]) -> Layout {
+        let (w, h) = self.taskbar.size_dip();
+        let l = taskbar::layout(&self.layout_input(groups, tray, views, w, h));
         // Right to left: Start at the right end, the clock at the left.
         if self.cfg.theme.rtl {
             l.mirrored(w)
@@ -351,6 +372,12 @@ impl Shell {
     /// Place the taskbar on its monitor (the primary one for the main
     /// taskbar) and reserve its space.
     pub fn position_taskbar(&mut self) {
+        self.place_taskbar(true);
+    }
+
+    /// `work_areas`: also re-reserve the screen edge (not needed when only a
+    /// dock's width changed: its strip stays the same).
+    fn place_taskbar(&mut self, work_areas: bool) {
         let mon = match self.taskbar.monitor {
             Some(bm) => {
                 let dpi = window::all_monitors()
@@ -366,17 +393,35 @@ impl Shell {
                 m
             }
         };
-        let tb = &mut self.taskbar;
-        tb.dpi = mon.dpi;
-        let thickness = (self.cfg.taskbar.height * tb.scale()).round() as i32;
+        let dock = self.cfg.taskbar.style == TaskbarStyle::Dock;
+        let edge = self.cfg.taskbar.position;
+        self.taskbar.dpi = mon.dpi;
+        let s = self.taskbar.scale();
+        let thickness = (self.cfg.taskbar.height * s).round() as i32;
+        let margin = if dock { (self.cfg.taskbar.dock_margin.max(0.0) * s).round() as i32 } else { 0 };
         let b = mon.bounds;
-        let rect = match &tb.appbar {
-            Some(ab) => ab.place(self.cfg.taskbar.position, b, thickness),
-            None => match self.cfg.taskbar.position {
-                Edge::Bottom => PxRect::new(b.left, b.bottom - thickness, b.right, b.bottom),
-                Edge::Top => PxRect::new(b.left, b.top, b.right, b.top + thickness),
+        let band = match &self.taskbar.appbar {
+            Some(ab) => ab.place(edge, b, thickness + margin),
+            None => match edge {
+                Edge::Bottom => PxRect::new(b.left, b.bottom - thickness - margin, b.right, b.bottom),
+                Edge::Top => PxRect::new(b.left, b.top, b.right, b.top + thickness + margin),
             },
         };
+        // The dock's width depends on the clock's, so measure that first.
+        self.taskbar.clock_w = 0.0;
+        self.taskbar.update_clock(&self.gfx, &self.cfg);
+        let rect = if dock {
+            let w = self.dock_width_px().min(band.width() - 2 * margin).max(thickness);
+            let x = band.left + (band.width() - w) / 2;
+            match edge {
+                Edge::Bottom => PxRect::new(x, band.bottom - margin - thickness, x + w, band.bottom - margin),
+                Edge::Top => PxRect::new(x, band.top + margin, x + w, band.top + margin + thickness),
+            }
+        } else {
+            band
+        };
+        let tb = &mut self.taskbar;
+        tb.band = band;
         tb.rect = rect;
         unsafe {
             let after = if tb.topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
@@ -385,9 +430,9 @@ impl Shell {
         if let Err(e) = tb.surface.resize(rect.width() as u32, rect.height() as u32, tb.dpi) {
             self.render_failed("taskbar resize", &e);
         }
-        self.apply_work_areas();
-        self.taskbar.clock_w = 0.0;
-        self.taskbar.update_clock(&self.gfx, &self.cfg);
+        if work_areas {
+            self.apply_work_areas();
+        }
         self.taskbar.invalidate();
     }
 
@@ -442,6 +487,16 @@ impl Shell {
     pub fn paint_taskbar(&mut self) {
         let t0 = Instant::now();
         shell::validate_paint(self.taskbar.hwnd);
+        // A dock grows and shrinks with what it shows.
+        if self.cfg.taskbar.style == TaskbarStyle::Dock {
+            let margin = (self.cfg.taskbar.dock_margin.max(0.0) * self.taskbar.scale()).round() as i32;
+            let thickness = self.taskbar.rect.height();
+            let want = self.dock_width_px().min(self.taskbar.band.width() - 2 * margin).max(thickness);
+            if (want - self.taskbar.rect.width()).abs() > 1 && want > 0 {
+                self.place_taskbar(false);
+                return;
+            }
+        }
         self.pinned_icons();
         let groups = self.groups();
         let tray_visible = self.tray_visible();
@@ -497,10 +552,15 @@ impl Shell {
             }
         };
 
+        let dock = tc.style == TaskbarStyle::Dock;
         let result = tb.surface.draw(|p: &mut Painter| {
             p.fill_rect(Rect::new(0.0, 0.0, w, bar_h), tc.background);
-            let edge_y = if tc.position == Edge::Bottom { 0.5 } else { bar_h - 0.5 };
-            p.line(0.0, edge_y, w, edge_y, theme.menu_border, 1.0);
+            if dock {
+                p.stroke_round(Rect::new(0.5, 0.5, w - 1.0, bar_h - 1.0), 8.0, theme.tokens.stroke, 1.0);
+            } else {
+                let edge_y = if tc.position == Edge::Bottom { 0.5 } else { bar_h - 0.5 };
+                p.line(0.0, edge_y, w, edge_y, theme.menu_border, 1.0);
+            }
 
             // Launcher: four squares.
             let l = layout.launcher;
@@ -513,6 +573,14 @@ impl Shell {
             let oy = l.y + (l.h - 2.0 * sq - gap) / 2.0;
             for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
                 p.fill_round(Rect::new(ox + dx * (sq + gap), oy + dy * (sq + gap), sq, sq), 1.5, theme.accent);
+            }
+
+            if let Some(sr) = layout.search {
+                if let Some(bg) = state_bg(Hit::Search) {
+                    p.fill_round(sr, radius, bg);
+                }
+                let st = TextStyle::new(&glyph_font, (icon * 0.7).round()).align(Align::Center);
+                p.text("\u{E721}", sr, &st, theme.foreground);
             }
 
             for (i, (g, r)) in shown.iter().zip(&layout.buttons).enumerate() {
@@ -550,10 +618,15 @@ impl Shell {
                     p.text(&labels[i], tr, &label, if dim { theme.foreground_dim } else { theme.foreground });
                 }
                 if running {
-                    // Running indicator: a short dash, wider and accented when active.
-                    let (iw, color) = if active { (16.0, tc.indicator) } else { (6.0, theme.foreground_dim) };
-                    let iy = if tc.position == Edge::Bottom { r.bottom() - 3.0 } else { r.y };
-                    p.fill_round(Rect::new(r.x + (r.w - iw) / 2.0, iy, iw, 3.0), 1.5, color);
+                    // Running indicator: a dot (a short accent pill when active), or a dash.
+                    let (iw, ih, color) = match (tc.indicator_style, active) {
+                        (IndicatorStyle::Dot, true) => (12.0, 4.0, tc.indicator),
+                        (IndicatorStyle::Dot, false) => (4.0, 4.0, theme.foreground_dim),
+                        (IndicatorStyle::Line, true) => (16.0, 3.0, tc.indicator),
+                        (IndicatorStyle::Line, false) => (6.0, 3.0, theme.foreground_dim),
+                    };
+                    let iy = if tc.position == Edge::Bottom { r.bottom() - ih - 0.5 } else { r.y + 0.5 };
+                    p.fill_round(Rect::new((r.x + (r.w - iw) / 2.0).round(), iy, iw, ih), ih / 2.0, color);
                 }
             }
 
@@ -631,10 +704,12 @@ impl Shell {
             }
 
             let sd = layout.show_desktop;
-            if let Some(bg) = state_bg(Hit::ShowDesktop) {
-                p.fill_rect(sd, bg);
+            if sd.w > 0.0 {
+                if let Some(bg) = state_bg(Hit::ShowDesktop) {
+                    p.fill_rect(sd, bg);
+                }
+                p.line(sd.x + 0.5, bar_h * 0.3, sd.x + 0.5, bar_h * 0.7, theme.menu_border, 1.0);
             }
-            p.line(sd.x + 0.5, bar_h * 0.3, sd.x + 0.5, bar_h * 0.7, theme.menu_border, 1.0);
         });
         self.taskbar.place_tray_notify(&layout);
         self.taskbar.last_layout = Some(layout);
@@ -864,6 +939,7 @@ impl Shell {
             Hit::Clock => (date_text(DATE_LONGDATE), Some(rect_of(layout.clock))),
             Hit::ShowDesktop => ("Show desktop".into(), Some(rect_of(layout.show_desktop))),
             Hit::Launcher => ("Start".into(), Some(rect_of(layout.launcher))),
+            Hit::Search => ("Search".into(), layout.search.map(rect_of)),
             Hit::Overflow => ("More windows".into(), layout.overflow.map(rect_of)),
             Hit::Empty => return,
         };
@@ -880,6 +956,7 @@ impl Shell {
         match (hit, button) {
             (Hit::Launcher, BTN_LEFT) => self.show_start(false),
             (Hit::Launcher, BTN_RIGHT) => self.open_launcher_menu(),
+            (Hit::Search, BTN_LEFT) => self.show_start(true),
             (Hit::Button(i), BTN_LEFT) => {
                 if key_down(VK_SHIFT) {
                     self.launch_group(i);
@@ -1207,6 +1284,7 @@ mod ax {
     pub const CLOCK: u32 = 7;
     pub const SHOW_DESKTOP: u32 = 8;
     pub const SECTION: u32 = 9;
+    pub const SEARCH: u32 = 10;
 }
 
 impl Shell {
@@ -1220,6 +1298,9 @@ impl Shell {
         let (origin, scale) = (self.taskbar.rect, self.taskbar.scale());
         let px = move |r: Rect| super::a11y::to_px(origin, scale, r);
         t.add(0, Node::button(id(ax::START, 0), "Start", px(layout.launcher)).with_expanded(self.start_visible()).with_shortcut("Win"));
+        if let Some(r) = layout.search {
+            t.add(0, Node::button(id(ax::SEARCH, 0), "Search", px(r)).with_shortcut("Win+S"));
+        }
         let n = layout.buttons.len().min(groups.len());
         if n > 0 {
             let span = layout.buttons[..n].iter().copied().reduce(|a, b| a.union(b)).unwrap_or_default();
@@ -1273,7 +1354,9 @@ impl Shell {
                     .with_shortcut("Win+N"),
             );
         }
-        t.add(0, Node::button(id(ax::SHOW_DESKTOP, 0), "Show desktop", px(layout.show_desktop)).with_shortcut("Win+D"));
+        if !layout.show_desktop.is_empty() {
+            t.add(0, Node::button(id(ax::SHOW_DESKTOP, 0), "Show desktop", px(layout.show_desktop)).with_shortcut("Win+D"));
+        }
         Some(t)
     }
 
@@ -1281,6 +1364,7 @@ impl Shell {
         let (cat, i) = wex_core::a11y::split_id(node);
         let hit = match cat {
             ax::START => Hit::Launcher,
+            ax::SEARCH => Hit::Search,
             ax::BUTTON => Hit::Button(i),
             ax::OVERFLOW => Hit::Overflow,
             ax::CHEVRON => Hit::TrayChevron,
@@ -1311,6 +1395,7 @@ impl Shell {
             .as_ref()
             .and_then(|l| match hit {
                 Hit::Launcher => Some(l.launcher),
+                Hit::Search => l.search,
                 Hit::Button(i) => l.buttons.get(i).copied(),
                 Hit::Overflow => l.overflow,
                 Hit::TrayChevron => l.tray_chevron,
