@@ -1,5 +1,7 @@
-//! Start: pinned apps, recent apps, the All apps list and search (apps,
-//! Settings pages and a "Run" fallback), with a user and power area.
+//! Start: a greeting, search, pinned apps (or the All apps list and search
+//! results: apps, Settings pages and a "Run" fallback), a side panel with
+//! today (date, weather, the focus timer) and recently opened files, and
+//! the user with lock, restart and power.
 //!
 //! The window is created hidden once the shell is up and only shown and
 //! hidden afterwards, so opening Start costs one paint.
@@ -29,12 +31,30 @@ use wex_win::util::{loword, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
 use super::launch::{self, Origin};
+use super::mat;
 use super::motion::OpenMotion;
 use super::popup::{AnchorKind, Purpose};
 use super::shell::{self, Shell, CLASS_START, TIMER_CARET};
+use super::sysactions::Power;
+use wex_core::motion::{stagger, Easing, Tween, Tweens};
+use wex_core::shape::Shape;
+use wex_core::symbols;
 
 /// Hides Start once its exit animation has played.
 const TIMER_HIDE: usize = 20;
+/// Ends the "click again to restart" state.
+const TIMER_CONFIRM: usize = 21;
+const CONFIRM_MS: u32 = 4000;
+
+/// Tween keys: hover lifts, presses, the entrance and view changes.
+const LIFT: u32 = 10_000;
+const PRESS: u32 = 15_000;
+const POP: u32 = 20_000;
+const CARD: u32 = 30_000;
+const VIEW: u32 = 30_050;
+const HEAD: u32 = 30_060;
+const SPIN: u32 = 30_070;
+const RECENT_IN: u32 = 30_100;
 use super::{log, paths};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,17 +85,101 @@ pub enum Row {
 pub enum Target {
     Search,
     Pin(usize),
+    /// A "Jump back in" file.
     Recent(usize),
     HeaderButton,
-    /// "More >" on the Recommended header.
-    More,
     Row(usize),
     User,
-    /// A folder shortcut in the footer.
+    /// The sparkle: the next colour style.
+    Sparkle,
+    /// Start or stop the focus timer.
+    Focus,
+    /// A folder shortcut.
     Place(usize),
     Files,
     Settings,
+    Lock,
+    Restart,
     Power,
+}
+
+impl Target {
+    /// Its key among the hover and press tweens (list rows have none).
+    fn key(self) -> Option<u32> {
+        Some(match self {
+            Target::Search => 1,
+            Target::HeaderButton => 2,
+            Target::User => 3,
+            Target::Sparkle => 4,
+            Target::Focus => 5,
+            Target::Files => 6,
+            Target::Settings => 7,
+            Target::Lock => 8,
+            Target::Restart => 9,
+            Target::Power => 10,
+            Target::Pin(i) => 100 + i as u32,
+            Target::Recent(i) => 300 + i as u32,
+            Target::Place(i) => 400 + i as u32,
+            Target::Row(_) => return None,
+        })
+    }
+}
+
+/// A recently opened file, from the shortcuts in the Recent folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecentFile {
+    /// "Report.pdf"
+    pub name: String,
+    /// Its shortcut in the Recent folder: opening it opens the file.
+    pub link: String,
+    /// When it was last opened (seconds since the Unix epoch).
+    pub opened: u64,
+}
+
+impl RecentFile {
+    pub fn ext(&self) -> &str {
+        self.name.rsplit_once('.').map_or("", |(_, e)| e)
+    }
+}
+
+/// The files opened last, newest first. Reading the folder's listing is
+/// cheap (no shortcut is resolved), and happens while Start is hidden.
+pub fn recent_files(limit: usize) -> Vec<RecentFile> {
+    let Some(dir) = super::deskitems::known_folder(&windows::Win32::UI::Shell::FOLDERID_Recent) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let mut files: Vec<RecentFile> = entries
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let path = e.path();
+            if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+                return None;
+            }
+            // "Report.pdf.lnk": files only (a folder's shortcut has no extension of its own).
+            let name = path.file_stem()?.to_string_lossy().into_owned();
+            if !name.contains('.') || name.ends_with('.') {
+                return None;
+            }
+            let opened = e.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
+            Some(RecentFile { name, link: path.to_string_lossy().into_owned(), opened })
+        })
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.opened));
+    files.truncate(limit);
+    files
+}
+
+/// The tweens of Start's entrance: the greeting, then the pins popping in
+/// one after another, the today card and the recent files sliding in.
+fn entrance(tw: &mut Tweens, pins: usize, recent: usize) {
+    let now = mat::now();
+    tw.set(HEAD, Tween::new(now, 0.0, 1.0, 0.45, Easing::EmphasizedDecelerate));
+    for i in 0..pins {
+        tw.set(POP + i as u32, Tween::new(now, 0.0, 1.0, 0.5, Easing::SPRING).after(0.04 + stagger(i, 0.018, 0.3)));
+    }
+    tw.set(CARD, Tween::new(now, 0.0, 1.0, 0.5, Easing::EmphasizedDecelerate).after(0.06));
+    for k in 0..recent {
+        tw.set(RECENT_IN + k as u32, Tween::new(now, 0.0, 1.0, 0.45, Easing::EmphasizedDecelerate).after(0.12 + stagger(k, 0.035, 0.25)));
+    }
 }
 
 pub struct StartMenu {
@@ -101,23 +205,31 @@ pub struct StartMenu {
     pub rect: PxRect,
     /// Catalog indices on the home view.
     pub pins: Vec<usize>,
-    pub recent: Vec<usize>,
+    /// "Jump back in": the recent files shown.
+    pub recent: Vec<RecentFile>,
+    /// Recent files as last read (while hidden).
+    files: Vec<RecentFile>,
+    tweens: Tweens,
+    shown_hover: Option<Target>,
+    shown_pressed: Option<Target>,
+    /// Restart was clicked once: a second click restarts.
+    confirm_restart: bool,
     pub last_open_ms: f64,
     pub last_search_ms: f64,
     pub opens: u32,
     /// The account picture, once [`account`](super::account) has read it.
     picture: Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
-    /// Footer folder shortcuts: name, path, glyph.
-    places: Vec<(&'static str, String, &'static str)>,
+    /// Folder shortcuts: name, path, symbol.
+    places: Vec<(&'static str, String, char)>,
 }
 
-/// The footer's folder shortcuts: those that exist, in this order.
-fn footer_places() -> Vec<(&'static str, String, &'static str)> {
+/// The folder shortcuts: those that exist, in this order.
+fn footer_places() -> Vec<(&'static str, String, char)> {
     use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Pictures};
     [
-        (&FOLDERID_Documents, "Documents", "\u{E8A5}"),
-        (&FOLDERID_Downloads, "Downloads", "\u{E896}"),
-        (&FOLDERID_Pictures, "Pictures", "\u{EB9F}"),
+        (&FOLDERID_Documents, "Documents", symbols::DESCRIPTION),
+        (&FOLDERID_Downloads, "Downloads", symbols::DOWNLOAD),
+        (&FOLDERID_Pictures, "Pictures", symbols::IMAGE),
     ]
     .into_iter()
     .filter_map(|(id, name, glyph)| super::deskitems::known_folder(id).map(|p| (name, p, glyph)))
@@ -138,6 +250,14 @@ pub fn load_state() -> StartState {
 
 fn user_name() -> String {
     std::env::var("USERNAME").unwrap_or_else(|_| "User".into())
+}
+
+/// The name to greet: the user name's first word, capitalised.
+fn first_name() -> String {
+    let full = user_name();
+    let word = full.split(|c: char| c.is_whitespace() || c == '.' || c == '_').find(|w| !w.is_empty()).unwrap_or("there");
+    let mut c = word.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 fn initials(name: &str) -> String {
@@ -238,7 +358,7 @@ impl Shell {
         backdrop::round_corners(hwnd, false);
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
-        textbox.placeholder = "Search apps, settings and commands".into();
+        textbox.placeholder = "Search apps and settings".into();
         let s = dpi as f32 / 96.0;
         let lay = layout(rect.width() as f32 / s, rect.height() as f32 / s, self.cfg.start.columns as usize);
         super::account::load_in_background((40.0 * s).ceil() as u32);
@@ -263,6 +383,11 @@ impl Shell {
             rect,
             pins: Vec::new(),
             recent: Vec::new(),
+            files: recent_files(8),
+            tweens: Tweens::default(),
+            shown_hover: None,
+            shown_pressed: None,
+            confirm_restart: false,
             last_open_ms: 0.0,
             last_search_ms: 0.0,
             opens: 0,
@@ -284,6 +409,23 @@ impl Shell {
 
     /// Rebuild the window when the config changes (size, colors, font).
     pub fn recreate_start(&mut self) {
+        // Open and the same size: restyle in place, so a colour change (the
+        // sparkle) keeps Start open, its animations running, without a flash.
+        if self.start_visible() {
+            let columns = self.cfg.start.columns as usize;
+            let (kind, tint, dark) = (self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
+            if let (Some((rect, dpi)), Some(st)) = (self.start_rect(), self.start.as_mut()) {
+                if rect == st.rect && st.surface.dpi() == dpi as f32 {
+                    let s = dpi as f32 / 96.0;
+                    st.layout = layout(rect.width() as f32 / s, rect.height() as f32 / s, columns);
+                    backdrop::apply(st.hwnd, kind, tint, dark);
+                    let hwnd = st.hwnd;
+                    self.start_home_items();
+                    shell::invalidate(hwnd);
+                    return;
+                }
+            }
+        }
         let was_visible = self.hide_start();
         if let Some(s) = self.start.take() {
             unsafe {
@@ -336,6 +478,16 @@ impl Shell {
             let _ = &gfx;
         }
         self.start_home_items();
+        let animations = self.animations;
+        if let Some(st) = self.start.as_mut() {
+            st.tweens.clear();
+            st.shown_hover = None;
+            st.shown_pressed = None;
+            st.confirm_restart = false;
+            if animations {
+                entrance(&mut st.tweens, st.pins.len(), st.recent.len());
+            }
+        }
         self.paint_start();
         if let Some(s) = &self.start {
             // It grows from where Start sits: the left or the centre.
@@ -377,8 +529,12 @@ impl Shell {
         st.focused = false;
         st.pressed = None;
         let exit = motion.close(&st.surface, OpenMotion::Rise { x });
+        st.confirm_restart = false;
+        // Pick up files opened meanwhile, for the next open.
+        st.files = recent_files(8);
         unsafe {
             let _ = KillTimer(Some(st.hwnd), TIMER_CARET);
+            let _ = KillTimer(Some(st.hwnd), TIMER_CONFIRM);
             match exit {
                 // Hidden once the exit has played (see TIMER_HIDE).
                 Some(wait) => {
@@ -399,12 +555,7 @@ impl Shell {
         let Some(st) = self.start.as_mut() else { return };
         st.pins = self.start_state.effective_pins(apps).iter().filter_map(|id| apps.iter().position(|a| &a.id == id)).collect();
         st.pins.truncate(st.layout.pins.len());
-        st.recent = if self.cfg.start.show_recent {
-            self.start_state.recent(30).iter().filter_map(|id| apps.iter().position(|a| &a.id == id)).collect()
-        } else {
-            Vec::new()
-        };
-        st.recent.truncate(st.layout.recent.len());
+        st.recent = if self.cfg.start.show_recent { st.files.iter().take(st.layout.recent.len()).cloned().collect() } else { Vec::new() };
     }
 
     /// The catalog changed: refresh whatever Start shows.
@@ -425,7 +576,20 @@ impl Shell {
         }
     }
 
+    /// The main column changed (home, all apps, results): it slides up and fades in.
+    fn start_view_tween(&mut self) {
+        if !self.animations {
+            return;
+        }
+        if let Some(st) = self.start.as_mut() {
+            st.tweens.set(VIEW, Tween::new(mat::now(), 0.0, 1.0, 0.35, Easing::EmphasizedDecelerate));
+        }
+    }
+
     fn start_show_all_apps(&mut self, reset: bool) {
+        if reset {
+            self.start_view_tween();
+        }
         let revision = self.catalog.revision;
         let apps = &self.catalog.apps;
         let Some(st) = self.start.as_mut() else { return };
@@ -455,6 +619,9 @@ impl Shell {
     }
 
     fn start_show_home(&mut self) {
+        if self.start.as_ref().is_some_and(|s| s.view != View::Home) {
+            self.start_view_tween();
+        }
         let Some(st) = self.start.as_mut() else { return };
         st.view = View::Home;
         st.rows.clear();
@@ -506,6 +673,9 @@ impl Shell {
                 rows.push(Row::Item(run));
             }
         }
+        if self.start.as_ref().is_some_and(|s| s.view != View::Search) {
+            self.start_view_tween();
+        }
         let Some(st) = self.start.as_mut() else { return };
         st.view = View::Search;
         st.list = ListLayout::new(rows.iter().map(|r| matches!(r, Row::Header(_))));
@@ -533,26 +703,33 @@ impl Shell {
         if l.search.contains(pt) {
             return Some(Target::Search);
         }
-        for (t, r) in [(Target::User, l.user), (Target::Files, l.files), (Target::Settings, l.settings), (Target::Power, l.power)] {
-            if r.contains(pt) {
+        for (t, r) in [
+            (Target::User, l.user),
+            (Target::Sparkle, l.sparkle),
+            (Target::Focus, l.focus_chip),
+            (Target::Files, l.files),
+            (Target::Settings, l.settings),
+            (Target::Lock, l.lock),
+            (Target::Restart, l.restart),
+            (Target::Power, l.power),
+        ] {
+            if r.w > 0.0 && r.contains(pt) {
                 return Some(t);
             }
         }
         if let Some(k) = l.places.iter().take(st.places.len()).position(|r| r.contains(pt)) {
             return Some(Target::Place(k));
         }
+        // The side panel shows in every view.
+        if let Some(k) = l.recent.iter().take(st.recent.len()).position(|r| r.contains(pt)) {
+            return Some(Target::Recent(k));
+        }
         match st.view {
             View::Home => {
                 if l.header_button.contains(pt) {
                     return Some(Target::HeaderButton);
                 }
-                if !st.recent.is_empty() && !l.recent.is_empty() && l.more_button.contains(pt) {
-                    return Some(Target::More);
-                }
-                if let Some(i) = l.pins.iter().take(st.pins.len()).position(|r| r.contains(pt)) {
-                    return Some(Target::Pin(i));
-                }
-                l.recent.iter().take(st.recent.len()).position(|r| r.contains(pt)).map(Target::Recent)
+                l.pins.iter().take(st.pins.len()).position(|r| r.contains(pt)).map(Target::Pin)
             }
             View::AllApps | View::Search => {
                 if st.view == View::AllApps && l.header_button.contains(pt) {
@@ -577,11 +754,14 @@ impl Shell {
             Target::Pin(i) => *l.pins.get(i)?,
             Target::Recent(i) => *l.recent.get(i)?,
             Target::HeaderButton => l.header_button,
-            Target::More => l.more_button,
             Target::Place(k) => *l.places.get(k)?,
             Target::User => l.user,
+            Target::Sparkle => l.sparkle,
+            Target::Focus => l.focus_chip,
             Target::Files => l.files,
             Target::Settings => l.settings,
+            Target::Lock => l.lock,
+            Target::Restart => l.restart,
             Target::Power => l.power,
             Target::Row(i) => {
                 let lr = self.start_list_rect();
@@ -607,13 +787,10 @@ impl Shell {
         let Some(st) = self.start.as_ref() else { return };
         shell::validate_paint(st.hwnd);
         let view = st.view;
-        // Icons for what is on screen.
+        // Apps on screen.
         let mut wanted: Vec<usize> = Vec::new();
         match view {
-            View::Home => {
-                wanted.extend(&st.pins);
-                wanted.extend(&st.recent);
-            }
+            View::Home => wanted.extend(&st.pins),
             View::AllApps | View::Search => {
                 let lr = self.start_list_rect();
                 for (i, row) in st.rows.iter().enumerate() {
@@ -628,118 +805,190 @@ impl Shell {
             }
         }
         let gfx = self.gfx.clone();
-        let icons: std::collections::HashMap<usize, Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>> = wanted
+        let symbols_on = self.cfg.theme.app_icons == wex_core::config::AppIcons::Symbols;
+        // How each app is drawn (a symbol, its icon or a letter) and its key.
+        let marks: std::collections::HashMap<usize, (mat::Mark, String)> = wanted
             .into_iter()
-            .map(|i| {
-                let id = self.catalog.apps.get(i).map(|a| a.id.clone()).unwrap_or_default();
-                (i, self.catalog.bitmap(&gfx, &id))
+            .filter_map(|i| {
+                let a = self.catalog.apps.get(i)?.clone();
+                let target = a.target.clone().unwrap_or_else(|| a.id.clone());
+                // Its icon only when no symbol stands for it.
+                let symbol = symbols_on && symbols::for_app(&a.name, &target).is_some();
+                let picture = if symbol { None } else { self.catalog.bitmap(&gfx, &a.id) };
+                Some((i, (mat::mark(symbols_on, &a.name, &target, picture), a.name.to_lowercase())))
             })
             .collect();
-        let glyph_font = self.glyph_font();
         let list_rect = self.start_list_rect();
         let catalog_ready = !self.catalog.apps.is_empty();
+        let weather = self.weather_lines();
+        let focus_label = self.focus_timer.label();
+        let focus_running = self.focus_timer.running();
+        let date = mat::date_as("dddd, d MMMM");
+        let hello = wex_core::start::greeting(mat::local_hour());
+        let now_unix = unix_now();
+        let animations = self.animations;
         let apps = &self.catalog.apps;
         let theme = &self.cfg.theme;
         let user = user_name();
         let account = super::account::get();
+        let name = first_name();
         let Some(st) = self.start.as_mut() else { return };
         if st.picture.is_none() {
             if let Some(img) = account.and_then(|a| a.picture.as_ref()) {
                 st.picture = gfx.bitmap_from_pixels(img).ok();
             }
         }
+
+        // Hover lifts and presses squeeze, with springs.
+        let now = mat::now();
+        let (secs, ease, out) =
+            if animations { (0.22, Easing::SPRING_FAST, Easing::Standard) } else { (0.0, Easing::Linear, Easing::Linear) };
+        if st.shown_hover != st.hover {
+            if let Some(k) = st.shown_hover.and_then(Target::key) {
+                st.tweens.toward(LIFT + k, now, 1.0, 0.0, secs, out);
+            }
+            if let Some(k) = st.hover.and_then(Target::key) {
+                st.tweens.toward(LIFT + k, now, 0.0, 1.0, secs, ease);
+            }
+            st.shown_hover = st.hover;
+        }
+        if st.shown_pressed != st.pressed {
+            if let Some(k) = st.shown_pressed.and_then(Target::key) {
+                st.tweens.toward(PRESS + k, now, 1.0, 0.0, secs, ease);
+            }
+            if let Some(k) = st.pressed.and_then(Target::key) {
+                st.tweens.toward(PRESS + k, now, 0.0, 1.0, secs * 0.6, out);
+            }
+            st.shown_pressed = st.pressed;
+        }
+
         let picture = st.picture.clone();
         let places = st.places.clone();
         let l = st.layout.clone();
         let (hover, sel, keyboard, scroll, focused, caret_on) = (st.hover, st.sel, st.keyboard, st.scroll, st.focused, st.caret_on);
+        let confirm = st.confirm_restart;
         let pins = st.pins.clone();
         let recent = st.recent.clone();
         let rows = st.rows.clone();
         let list = st.list.clone();
         let query = st.textbox.edit.text().trim().to_owned();
+        let tweens = &st.tweens;
         let tb = &mut st.textbox;
 
-        let body = TextStyle::new(&theme.font_family, theme.font_size);
-        let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
-        let title = TextStyle::new(&theme.font_family, theme.font_size + 2.0).weight(Weight::SemiBold);
-        let center = TextStyle::new(&theme.font_family, theme.font_size - 0.5).align(Align::Center);
-        let glyph = TextStyle::new(&glyph_font, 16.0).align(Align::Center);
-        let radius = theme.corner_radius;
-        let highlight = |t: Target, is_sel: bool| -> Option<Color> {
-            if keyboard && is_sel {
-                Some(theme.menu_hover.mix(theme.accent, 0.25))
-            } else if hover == Some(t) {
-                Some(theme.menu_hover)
-            } else {
-                None
-            }
-        };
-        let icon_or_letter = |p: &mut wex_win::gfx::Painter, r: Rect, idx: usize| match icons.get(&idx).cloned().flatten() {
-            Some(b) => p.bitmap(&b, r, 1.0),
-            None => {
-                p.fill_round(r, 4.0, theme.accent.with_alpha(0.3));
-                let name = apps.get(idx).map(|a| a.name.as_str()).unwrap_or("?");
-                let ch: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                let st = TextStyle::new(&theme.font_family, r.h * 0.5).align(Align::Center).weight(Weight::SemiBold);
-                p.text(&ch, r, &st, theme.foreground);
-            }
-        };
+        let t = &theme.tokens;
+        let m = &t.m;
+        let family = theme.font_family.as_str();
+        let fs = theme.font_size;
+        let body = mat::text(family, fs, Weight::Normal);
+        let small = mat::text(family, fs - 1.5, Weight::Normal);
+        let label = mat::text(family, fs - 1.5, Weight::Normal).align(Align::Center);
+        let section = mat::text(family, fs + 1.0, Weight::Medium);
+        let get = |k: u32, d: f32| tweens.get(k, now, d);
+        let lift = |t: Target| t.key().map_or(if hover == Some(t) { 1.0 } else { 0.0 }, |k| get(LIFT + k, 0.0)).clamp(0.0, 1.3);
+        let squeeze = |t: Target| t.key().map_or(0.0, |k| get(PRESS + k, 0.0)).clamp(0.0, 1.0);
+        let head = get(HEAD, 1.0);
+        let card_in = get(CARD, 1.0);
+        let view_in = get(VIEW, 1.0);
+        let spin = get(SPIN, 0.0);
+        let s = |c: char| c.to_string();
 
         let result = st.surface.draw(|p| {
+            // The surface: tonal over glass, big rounded corners.
             let bounds = Rect::new(0.0, 0.0, l.width, l.height);
-            p.glass(bounds, radius + 2.0, theme.menu_background, theme.tokens.rim, theme.menu_border, theme.tokens.sheen);
-            tb.paint(p, l.search, theme, focused, caret_on);
+            let big = wex_core::design::shape::SURFACE;
+            let tint = if p.backdrop(bounds, big) { t.flyout } else { t.solid(t.flyout) };
+            p.fill_round(bounds, big, tint);
+            p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
+            if l.side.w > 0.0 {
+                p.fill_round(l.side, 22.0, m.surface_container_high.with_alpha(if t.dark { 0.6 } else { 0.7 }));
+            }
 
-            // "All apps >", "< Back" and "More >": small pills at a header's right.
-            let pill = |p: &mut wex_win::gfx::Painter, t: Target, r: Rect, label: &str| {
-                let bg = if hover == Some(t) { theme.tokens.control_hover } else { theme.tokens.control };
-                p.fill_round(r, radius, bg);
-                p.stroke_round(r.inset(0.5, 0.5), radius, theme.tokens.control_stroke, 1.0);
-                p.text(label, r, &center, theme.foreground);
+            // "Good morning," and the name, gliding in.
+            let dy = (1.0 - head) * 12.0;
+            let g = Rect::new(l.greeting.x, l.greeting.y + dy, l.greeting.w, l.greeting.h);
+            p.text(hello, g, &mat::text(family, fs, Weight::Normal), m.on_surface_variant.with_alpha(head));
+            let n = Rect::new(l.name.x, l.name.y + dy * 1.4, l.name.w, l.name.h);
+            p.text(&name, n, &mat::text(family, 30.0, Weight::Medium), m.on_surface.with_alpha(head));
+
+            // The sparkle: a soft burst that turns on hover and spins on a click.
+            let sp = mat::scaled(l.sparkle, 1.0 + 0.06 * lift(Target::Sparkle) - 0.1 * squeeze(Target::Sparkle));
+            p.fill_shape(sp, Shape::SoftBurst, m.primary_container, lift(Target::Sparkle) * 30.0 + spin * 180.0);
+            p.text(&s(symbols::AUTO_AWESOME), sp, &mat::sym_filled(22.0), m.on_primary_container);
+
+            // Search: a pill.
+            let sr = l.search;
+            p.fill_round(sr, sr.h / 2.0, m.surface_container_highest);
+            if lift(Target::Search) > 0.0 {
+                p.fill_round(sr, sr.h / 2.0, m.on_surface.with_alpha(0.05 * lift(Target::Search)));
+            }
+            p.text(&s(symbols::SEARCH), Rect::new(sr.x + 8.0, sr.y, 36.0, sr.h), &mat::sym(22.0), m.on_surface_variant);
+            tb.paint_text(p, Rect::new(sr.x + 38.0, sr.y, sr.w - 52.0, sr.h), theme, focused, caret_on);
+
+            // A chip at a header's right: "All apps >" or "< Back".
+            let chip = |p: &mut wex_win::gfx::Painter, r: Rect, text: &str, icon: char, leading: bool| {
+                let lf = lift(Target::HeaderButton);
+                let r = mat::scaled(r, 1.0 - 0.05 * squeeze(Target::HeaderButton));
+                p.fill_round(r, r.h / 2.0, m.secondary_container);
+                if lf > 0.0 {
+                    p.fill_round(r, r.h / 2.0, m.on_secondary_container.with_alpha(0.08 * lf));
+                }
+                let st = mat::text(family, fs - 1.5, Weight::Medium);
+                let (ir, tr) = if leading {
+                    (Rect::new(r.x + 6.0 - 2.0 * lf, r.y, 20.0, r.h), Rect::new(r.x + 28.0, r.y, r.w - 34.0, r.h))
+                } else {
+                    (Rect::new(r.right() - 26.0 + 2.0 * lf, r.y, 20.0, r.h), Rect::new(r.x + 14.0, r.y, r.w - 38.0, r.h))
+                };
+                p.text(text, tr, &st, m.on_secondary_container);
+                p.text(&s(icon), ir, &mat::sym(18.0), m.on_secondary_container);
             };
-            let header_button = |p: &mut wex_win::gfx::Painter, label: &str| pill(p, Target::HeaderButton, l.header_button, label);
 
+            // The main column slides in when it changes.
+            let vdy = (1.0 - view_in) * 18.0;
+            let va = view_in;
             match view {
                 View::Home => {
-                    p.text("Pinned", l.header, &title, theme.foreground);
-                    header_button(p, "All apps  \u{203A}");
+                    p.text("Pinned", l.header, &section, m.on_surface.with_alpha(va));
+                    chip(p, l.header_button, "All apps", symbols::CHEVRON_RIGHT, false);
                     if pins.is_empty() {
                         let msg = if catalog_ready { "Pin apps from All apps or search results." } else { "Finding your apps…" };
-                        p.text(msg, Rect::new(l.header.x, l.header.bottom() + 8.0, l.header.w, 40.0), &body, theme.foreground_dim);
+                        p.text(msg, Rect::new(l.header.x, l.header.bottom() + 8.0, l.header.w, 40.0), &body, m.on_surface_variant);
                     }
                     for (k, (&idx, r)) in pins.iter().zip(&l.pins).enumerate() {
-                        if let Some(bg) = highlight(Target::Pin(k), sel == Some(k)) {
-                            p.fill_round(r.inset(4.0, 2.0), radius, bg);
+                        let pop = get(POP + k as u32, 1.0);
+                        if pop <= 0.001 {
+                            continue;
                         }
-                        let ir = Rect::new((r.x + (r.w - 32.0) / 2.0).round(), r.y + 12.0, 32.0, 32.0);
-                        icon_or_letter(p, ir, idx);
-                        let name = apps.get(idx).map(|a| a.name.as_str()).unwrap_or("");
-                        p.text(name, Rect::new(r.x + 4.0, r.y + 50.0, r.w - 8.0, 22.0), &center, theme.foreground);
-                    }
-                    if !l.recent.is_empty() && !recent.is_empty() {
-                        p.text("Recommended", l.recent_header, &title, theme.foreground);
-                        pill(p, Target::More, l.more_button, "More  \u{203A}");
-                        for (k, (&idx, r)) in recent.iter().zip(&l.recent).enumerate() {
-                            let home_index = pins.len() + k;
-                            if let Some(bg) = highlight(Target::Recent(k), sel == Some(home_index)) {
-                                p.fill_round(r.inset(2.0, 2.0), radius, bg);
+                        let r = Rect::new(r.x, r.y + vdy, r.w, r.h);
+                        let (lf, sq) = (lift(Target::Pin(k)), squeeze(Target::Pin(k)));
+                        let is_sel = keyboard && sel == Some(k);
+                        if lf > 0.01 || is_sel {
+                            let bg = r.inset(4.0, 2.0);
+                            let a = 0.07 * lf.min(1.0) + if is_sel { 0.06 } else { 0.0 };
+                            p.fill_round(bg, 18.0, m.on_surface.with_alpha(a));
+                            if is_sel {
+                                p.stroke_round(bg.inset(1.0, 1.0), 17.0, m.primary, 2.0);
                             }
-                            icon_or_letter(p, Rect::new(r.x + 10.0, r.y + 10.0, 32.0, 32.0), idx);
-                            let name = apps.get(idx).map(|a| a.name.as_str()).unwrap_or("");
-                            p.text(name, Rect::new(r.x + 52.0, r.y + 7.0, r.w - 60.0, 20.0), &body, theme.foreground);
-                            p.text("Recently used", Rect::new(r.x + 52.0, r.y + 26.0, r.w - 60.0, 18.0), &small, theme.foreground_dim);
                         }
+                        let size = 48.0;
+                        let ir = Rect::new((r.x + (r.w - size) / 2.0).round(), r.y + 8.0, size, size);
+                        let k_scale = pop * (1.0 + 0.07 * lf - 0.1 * sq) * mat::lerp(0.9, 1.0, va);
+                        if let Some((mark, key)) = marks.get(&idx) {
+                            mat::app(p, mat::scaled(ir, k_scale), key, mark, t, family, lf.min(1.0), false);
+                        }
+                        let name = apps.get(idx).map(|a| a.name.as_str()).unwrap_or("");
+                        let a = (pop.min(1.0) * va).clamp(0.0, 1.0);
+                        p.text(name, Rect::new(r.x + 4.0, r.y + 60.0, r.w - 8.0, 20.0), &label, m.on_surface.with_alpha(a));
                     }
                 }
                 View::AllApps | View::Search => {
                     if view == View::AllApps {
-                        p.text("All apps", l.header, &title, theme.foreground);
-                        header_button(p, "\u{2039}  Back");
+                        p.text("All apps", l.header, &section, m.on_surface.with_alpha(va));
+                        chip(p, l.header_button, "Back", symbols::CHEVRON_LEFT, true);
                     }
                     p.push_clip(list_rect);
                     for (i, row) in rows.iter().enumerate() {
                         let Some(&(top, h)) = list.rows.get(i) else { break };
-                        let y = list_rect.y + top - scroll;
+                        let y = list_rect.y + top - scroll + vdy;
                         if y + h < list_rect.y || y > list_rect.bottom() {
                             continue;
                         }
@@ -747,99 +996,204 @@ impl Shell {
                         match row {
                             Row::Header(text) => {
                                 let (st, color) = if view == View::AllApps {
-                                    (title.clone(), theme.accent)
+                                    (section.clone(), m.primary)
                                 } else {
-                                    (small.clone().weight(Weight::SemiBold), theme.foreground_dim)
+                                    (mat::text(family, fs - 1.5, Weight::Medium), m.on_surface_variant)
                                 };
-                                p.text(text, Rect::new(r.x + 12.0, r.y + 4.0, r.w - 24.0, r.h - 4.0), &st, color);
+                                p.text(text, Rect::new(r.x + 12.0, r.y + 4.0, r.w - 24.0, r.h - 4.0), &st, color.with_alpha(va));
                             }
                             Row::Item(found) => {
-                                if let Some(bg) = highlight(Target::Row(i), sel == Some(i)) {
-                                    p.fill_round(r.inset(2.0, 1.0), radius, bg);
+                                let is_sel = keyboard && sel == Some(i);
+                                if is_sel {
+                                    p.fill_round(r.inset(2.0, 1.0), 14.0, m.secondary_container);
+                                } else if hover == Some(Target::Row(i)) {
+                                    p.fill_round(r.inset(2.0, 1.0), 14.0, m.on_surface.with_alpha(0.07));
                                 }
-                                let ir = Rect::new(r.x + 12.0, r.y + (r.h - 24.0) / 2.0, 24.0, 24.0);
+                                let ir = Rect::new(r.x + 10.0, r.y + (r.h - 30.0) / 2.0, 30.0, 30.0);
                                 let (name, kind) = match found {
                                     Found::App(a) => {
-                                        icon_or_letter(p, ir, *a);
+                                        if let Some((mark, key)) = marks.get(a) {
+                                            mat::app(p, ir, key, mark, t, family, 0.0, false);
+                                        }
                                         (apps.get(*a).map(|x| x.name.clone()).unwrap_or_default(), "App")
                                     }
-                                    Found::Setting(s) => {
-                                        p.text("\u{E713}", ir, &glyph, theme.foreground);
-                                        (SETTINGS_PAGES[*s].name.to_owned(), "Settings")
+                                    Found::Setting(k) => {
+                                        p.fill_shape(ir, Shape::Cookie9, t.tints[1].container, 0.0);
+                                        p.text(&s(symbols::SETTINGS), ir, &mat::sym_filled(17.0), t.tints[1].on_container);
+                                        (SETTINGS_PAGES[*k].name.to_owned(), "Settings")
                                     }
                                     Found::Run(q) => {
-                                        p.text("\u{E756}", ir, &glyph, theme.foreground);
+                                        p.fill_shape(ir, Shape::Squircle, m.tertiary_container, 0.0);
+                                        p.text(&s(symbols::TERMINAL), ir, &mat::sym_filled(17.0), m.on_tertiary_container);
                                         (format!("Run \u{201C}{q}\u{201D}"), "Command")
                                     }
                                 };
-                                let tr = Rect::new(r.x + 48.0, r.y, r.w - 48.0 - 90.0, r.h);
-                                p.text(&name, tr, &body, theme.foreground);
+                                let fg = if is_sel { m.on_secondary_container } else { m.on_surface };
+                                let tr = Rect::new(r.x + 52.0, r.y, r.w - 52.0 - 90.0, r.h);
+                                p.text(&name, tr, &body, fg.with_alpha(va));
                                 if view == View::Search {
                                     let kr = Rect::new(r.right() - 96.0, r.y, 84.0, r.h);
-                                    p.text(kind, kr, &small.clone().align(Align::Trailing), theme.foreground_dim);
+                                    p.text(kind, kr, &small.clone().align(Align::Trailing), m.on_surface_variant.with_alpha(va));
                                 }
                             }
                         }
                     }
                     p.pop_clip();
-                    // Scroll bar.
                     if list.total > list_rect.h {
                         let frac = list_rect.h / list.total;
                         let bar_h = (list_rect.h * frac).max(24.0);
                         let y = list_rect.y + (scroll / (list.total - list_rect.h)) * (list_rect.h - bar_h);
-                        p.fill_round(Rect::new(list_rect.right() - 4.0, y, 3.0, bar_h), 1.5, theme.foreground_dim.with_alpha(0.35));
+                        p.fill_round(Rect::new(list_rect.right() - 4.0, y, 3.0, bar_h), 1.5, m.on_surface_variant.with_alpha(0.35));
                     }
                     if view == View::Search && rows.len() <= 2 && !query.is_empty() {
                         let r = Rect::new(list_rect.x + 12.0, list_rect.y + list.total + 8.0, list_rect.w - 24.0, 24.0);
-                        p.text("No apps or settings match.", r, &small, theme.foreground_dim);
+                        p.text("No apps or settings match.", r, &small, m.on_surface_variant);
                     }
                 }
             }
 
-            // Footer: the user (picture, name, account), then folder
-            // shortcuts, File Explorer, Settings and power.
-            p.fill_rect(l.footer, theme.tokens.subtle_hover);
-            p.line(0.0, l.footer.y + 0.5, l.width, l.footer.y + 0.5, theme.menu_border, 1.0);
-            if hover == Some(Target::User) {
-                p.fill_round(l.user, radius, theme.menu_hover);
+            // A round button: a folder, File Explorer, Settings.
+            let round = |p: &mut wex_win::gfx::Painter, tg: Target, r: Rect, icon: char| {
+                let (lf, sq) = (lift(tg), squeeze(tg));
+                let r = mat::scaled(r, 1.0 + 0.06 * lf - 0.1 * sq);
+                p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, m.secondary_container);
+                if lf > 0.0 {
+                    p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, m.on_secondary_container.with_alpha(0.08 * lf.min(1.0)));
+                }
+                p.text(&s(icon), r, &mat::sym(20.0), m.on_secondary_container);
+            };
+
+            // The side panel: today, then the files opened last.
+            if l.side.w > 0.0 {
+                let cdy = (1.0 - card_in) * 16.0;
+                let c = Rect::new(l.card.x, l.card.y + cdy, l.card.w, l.card.h);
+                p.fill_round(c, 20.0, m.primary_container.with_alpha(card_in));
+                let on = m.on_primary_container.with_alpha(card_in);
+                p.text(&date, Rect::new(c.x + 16.0, c.y + 14.0, c.w - 92.0, 20.0), &mat::text(family, fs, Weight::Medium), on);
+                // The weather's symbol in a sunny burst at the top right.
+                let burst = Rect::new(c.right() - 16.0 - 56.0, c.y + 14.0, 56.0, 56.0);
+                let sun = t.tints[0];
+                p.fill_shape(burst, Shape::SoftBurst, sun.container.with_alpha(card_in), 12.0 + (1.0 - card_in) * 60.0);
+                let icon = weather.as_ref().map_or(symbols::CALENDAR_TODAY, |w| w.2);
+                p.text(&s(icon), burst, &mat::sym_filled(28.0), sun.on_container.with_alpha(card_in));
+                match &weather {
+                    Some((now_line, outlook, _)) => {
+                        p.text(now_line, Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0), &mat::text(family, 22.0, Weight::Medium), on);
+                        p.text(outlook, Rect::new(c.x + 16.0, c.y + 70.0, c.w - 92.0, 18.0), &small, on.with_alpha(0.8 * card_in));
+                    }
+                    None => {
+                        let line = if focus_running { "Focusing" } else { "Have a good day" };
+                        p.text(line, Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0), &mat::text(family, 20.0, Weight::Medium), on);
+                    }
+                }
+                // The focus chip.
+                let f = Rect::new(l.focus_chip.x, l.focus_chip.y + cdy, l.focus_chip.w, l.focus_chip.h);
+                let f = mat::scaled(f, 1.0 + 0.03 * lift(Target::Focus) - 0.06 * squeeze(Target::Focus));
+                let (bg, fg) = if focus_running { (m.tertiary, m.on_tertiary) } else { (m.primary, m.on_primary) };
+                p.fill_round(f, f.h / 2.0, bg.with_alpha(card_in));
+                if lift(Target::Focus) > 0.0 {
+                    p.fill_round(f, f.h / 2.0, fg.with_alpha(0.1 * lift(Target::Focus).min(1.0)));
+                }
+                let icon = if focus_running { symbols::HOURGLASS_TOP } else { symbols::TIMER };
+                p.text(&s(icon), Rect::new(f.x + 8.0, f.y, 24.0, f.h), &mat::sym_filled(18.0), fg.with_alpha(card_in));
+                let fl = Rect::new(f.x + 34.0, f.y, f.w - 42.0, f.h);
+                p.text(&focus_label, fl, &mat::text(family, fs - 1.5, Weight::Medium), fg.with_alpha(card_in));
+
+                p.text("Jump back in", l.recent_header, &section, m.on_surface.with_alpha(card_in));
+                if recent.is_empty() {
+                    let r = Rect::new(l.recent_header.x, l.recent_header.bottom() + 6.0, l.recent_header.w, 40.0);
+                    p.text("Files you open show up here.", r, &small.clone().wrapped(), m.on_surface_variant.with_alpha(card_in));
+                }
+                for (k, (f, r)) in recent.iter().zip(&l.recent).enumerate() {
+                    let a = get(RECENT_IN + k as u32, 1.0);
+                    if a <= 0.001 {
+                        continue;
+                    }
+                    let r = Rect::new(r.x + (1.0 - a) * 18.0, r.y, r.w, r.h);
+                    let home = pins.len() + k;
+                    let is_sel = keyboard && view == View::Home && sel == Some(home);
+                    let lf = lift(Target::Recent(k)).min(1.0);
+                    if lf > 0.01 || is_sel {
+                        p.fill_round(
+                            r.inset(0.0, 2.0),
+                            14.0,
+                            if is_sel { m.secondary_container } else { m.on_surface.with_alpha(0.07 * lf) },
+                        );
+                    }
+                    let ir = Rect::new(r.x + 8.0 + 2.0 * lf, r.y + (r.h - 34.0) / 2.0, 34.0, 34.0);
+                    let tint = mat::tint_of(t, &f.ext().to_lowercase());
+                    p.fill_round(ir, 11.0, tint.container.with_alpha(a));
+                    p.text(&s(symbols::for_file(f.ext())), ir, &mat::sym_filled(18.0), tint.on_container.with_alpha(a));
+                    let tx = ir.right() + 12.0;
+                    let tw = (r.right() - tx - 6.0).max(0.0);
+                    p.text(&f.name, Rect::new(tx, r.y + 5.0, tw, 20.0), &body, m.on_surface.with_alpha(a));
+                    let when = format!("Opened {}", wex_core::start::ago(now_unix.saturating_sub(f.opened)).to_lowercase());
+                    p.text(&when, Rect::new(tx, r.y + 25.0, tw, 18.0), &small, m.on_surface_variant.with_alpha(a));
+                }
             }
-            let d = 40.0;
+            for (k, (place, r)) in places.iter().zip(&l.places).enumerate() {
+                round(p, Target::Place(k), *r, place.2);
+            }
+            round(p, Target::Files, l.files, symbols::FOLDER_OPEN);
+            round(p, Target::Settings, l.settings, symbols::SETTINGS);
+
+            // The user.
+            let ul = lift(Target::User).min(1.0);
+            if ul > 0.0 {
+                p.fill_round(l.user, l.user.h / 2.0, m.on_surface.with_alpha(0.07 * ul));
+            }
+            let d = 36.0;
             let (cx, cy) = (l.user.x + 8.0 + d / 2.0, l.user.y + l.user.h / 2.0);
             let pic = Rect::new(cx - d / 2.0, cy - d / 2.0, d, d);
             match &picture {
                 Some(b) => p.bitmap(b, pic, 1.0),
                 None => {
-                    p.fill_circle(cx, cy, d / 2.0, theme.accent);
-                    let ini = TextStyle::new(&theme.font_family, 14.0).align(Align::Center).weight(Weight::SemiBold);
-                    p.text(&initials(&user), pic, &ini, super::flyout::on_color(theme.accent));
+                    p.fill_circle(cx, cy, d / 2.0, m.tertiary_container);
+                    let ini = mat::text(family, 14.0, Weight::Medium).align(Align::Center);
+                    p.text(&initials(&user), pic, &ini, m.on_tertiary_container);
                 }
             }
             let tx = pic.right() + 12.0;
             let tw = (l.user.right() - tx - 4.0).max(0.0);
-            let name_style = body.clone().weight(Weight::SemiBold);
-            match account.map(|a| a.subtitle.as_str()) {
-                Some(sub) => {
-                    p.text(&user, Rect::new(tx, cy - 19.0, tw, 20.0), &name_style, theme.foreground);
-                    p.text(sub, Rect::new(tx, cy + 1.0, tw, 18.0), &small, theme.foreground_dim);
+            let name_style = mat::text(family, fs, Weight::Medium);
+            if confirm {
+                p.text("Click restart again to restart now", Rect::new(tx, l.user.y, tw, l.user.h), &small.clone().wrapped(), m.error);
+            } else {
+                match account.map(|a| a.subtitle.as_str()) {
+                    Some(sub) => {
+                        p.text(&user, Rect::new(tx, cy - 19.0, tw, 20.0), &name_style, m.on_surface);
+                        p.text(sub, Rect::new(tx, cy + 1.0, tw, 18.0), &small, m.on_surface_variant);
+                    }
+                    None => p.text(&user, Rect::new(tx, l.user.y, tw, l.user.h), &name_style, m.on_surface),
                 }
-                None => p.text(&user, Rect::new(tx, l.user.y, tw, l.user.h), &name_style, theme.foreground),
             }
-            let buttons = places.iter().zip(&l.places).enumerate().map(|(k, (place, r))| (Target::Place(k), *r, place.2)).chain([
-                (Target::Files, l.files, "\u{EC50}"),
-                (Target::Settings, l.settings, "\u{E713}"),
-                (Target::Power, l.power, "\u{E7E8}"),
-            ]);
-            for (t, r, g) in buttons {
-                if hover == Some(t) {
-                    p.fill_round(r, radius, theme.menu_hover);
+
+            // Lock | restart | power: segments whose corners round fully on hover.
+            let seg = |p: &mut wex_win::gfx::Painter, tg: Target, r: Rect, icon: char, bg: Color, fg: Color| {
+                let (lf, sq) = (lift(tg).min(1.0), squeeze(tg));
+                let r = Rect::new(r.x + r.w * 0.04 * sq, r.y, r.w * (1.0 - 0.08 * sq), r.h);
+                let radius = mat::lerp(10.0, r.h / 2.0, lf.max(sq));
+                p.fill_round(r, radius, bg);
+                if lf > 0.0 {
+                    p.fill_round(r, radius, fg.with_alpha(0.08 * lf));
                 }
-                p.text(g, r, &glyph, theme.foreground);
-            }
+                p.text(&s(icon), r, &mat::sym(20.0), fg);
+            };
+            seg(p, Target::Lock, l.lock, symbols::LOCK, m.surface_container_highest, m.on_surface);
+            let (rb, rf) = if confirm { (m.error, m.on_error) } else { (m.surface_container_highest, m.on_surface) };
+            seg(p, Target::Restart, l.restart, symbols::RESTART_ALT, rb, rf);
+            seg(p, Target::Power, l.power, symbols::POWER_SETTINGS_NEW, m.primary, m.on_primary);
         });
+        let moving = st.tweens.running(now);
+        let hwnd = st.hwnd;
         if let Err(e) = result {
             self.render_failed("start", &e);
         } else {
             self.record_paint(t0);
+            // Keep drawing frames (paced by vsync) while something moves.
+            if moving {
+                shell::invalidate(hwnd);
+            }
         }
     }
 
@@ -940,7 +1294,7 @@ impl Shell {
     }
 
     /// Click (or Enter) on a target.
-    fn start_activate(&mut self, t: Target, elevate: bool) {
+    pub(super) fn start_activate(&mut self, t: Target, elevate: bool) {
         let Some(st) = self.start.as_ref() else { return };
         match t {
             Target::Pin(i) => {
@@ -949,9 +1303,12 @@ impl Shell {
                 }
             }
             Target::Recent(i) => {
-                if let Some(&a) = st.recent.get(i) {
-                    self.start_launch_app(a, elevate);
+                let Some(link) = st.recent.get(i).map(|f| f.link.clone()) else { return };
+                unsafe {
+                    let _ = AllowSetForegroundWindow(ASFW_ANY);
                 }
+                self.hide_start();
+                self.launch_simple(&link, "", Origin::Start);
             }
             Target::Row(i) => match st.rows.get(i).cloned() {
                 Some(Row::Item(Found::App(a))) => self.start_launch_app(a, elevate),
@@ -985,12 +1342,28 @@ impl Shell {
                 self.hide_start();
                 self.open_folder_window(&path);
             }
-            Target::More => {
-                // Everything recently opened, not just the apps shown here.
-                let recent = super::deskitems::known_folder(&windows::Win32::UI::Shell::FOLDERID_Recent);
+            Target::Sparkle => self.start_next_scheme(),
+            Target::Focus => {
+                self.focus_timer.toggle();
+                log::info(&format!("focus timer: {}", if self.focus_timer.running() { "started" } else { "stopped" }));
+                self.focus_changed();
+            }
+            Target::Lock => {
                 self.hide_start();
-                if let Some(path) = recent {
-                    self.open_folder_window(&path);
+                self.power(Power::Lock);
+            }
+            Target::Restart => {
+                let hwnd = st.hwnd;
+                if st.confirm_restart {
+                    self.hide_start();
+                    self.power(Power::Restart);
+                } else if let Some(st) = self.start.as_mut() {
+                    // A restart closes everything: ask for a second click.
+                    st.confirm_restart = true;
+                    unsafe {
+                        SetTimer(Some(hwnd), TIMER_CONFIRM, CONFIRM_MS, None);
+                    }
+                    shell::invalidate(hwnd);
                 }
             }
             Target::Settings => {
@@ -1003,6 +1376,35 @@ impl Shell {
             }
             Target::Search => {}
         }
+    }
+
+    /// The sparkle: the next colour style, kept in the config file.
+    fn start_next_scheme(&mut self) {
+        let next = self.cfg_raw.theme.scheme.next();
+        super::shell::ensure_config_file(&self.cfg_path);
+        let text = std::fs::read_to_string(&self.cfg_path).unwrap_or_default();
+        let edited = wex_core::config::set_value(&text, "theme", "scheme", &format!("\"{}\"", next.key()));
+        if let Err(e) = std::fs::write(&self.cfg_path, edited) {
+            log::warn(&format!("saving the colour style: {e}"));
+        }
+        log::info(&format!("colour style: {}", next.label()));
+        if self.animations {
+            if let Some(st) = self.start.as_mut() {
+                st.tweens.set(SPIN, Tween::new(mat::now(), 0.0, 1.0, 0.7, Easing::SPRING));
+            }
+        }
+        let mut raw = self.cfg_raw.clone();
+        raw.theme.scheme = next;
+        // Restyles everything, Start in place (see recreate_start).
+        self.apply_config(raw, true);
+    }
+
+    /// The focus timer started or stopped: redraw what shows it.
+    pub fn focus_changed(&mut self) {
+        if let Some(st) = &self.start {
+            shell::invalidate(st.hwnd);
+        }
+        self.desk_invalidate();
     }
 
     /// Launch app `idx` of the catalog and remember it.
@@ -1038,7 +1440,6 @@ impl Shell {
         let st = self.start.as_ref()?;
         match t {
             Target::Pin(i) => st.pins.get(i).copied(),
-            Target::Recent(i) => st.recent.get(i).copied(),
             Target::Row(i) => match st.rows.get(i) {
                 Some(Row::Item(Found::App(a))) => Some(*a),
                 _ => None,
@@ -1208,6 +1609,13 @@ impl Shell {
                     }
                 }
             }
+            WM_TIMER if wp.0 == TIMER_CONFIRM => {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), TIMER_CONFIRM);
+                }
+                self.start.as_mut()?.confirm_restart = false;
+                shell::invalidate(hwnd);
+            }
             WM_TIMER if wp.0 == TIMER_CARET => {
                 let st = self.start.as_mut()?;
                 st.caret_on = !st.caret_on;
@@ -1338,7 +1746,6 @@ mod ax {
     pub const HEADER: u32 = 6;
     pub const FOOTER: u32 = 7;
     pub const SECTION: u32 = 9;
-    pub const MORE: u32 = 10;
     pub const PLACE: u32 = 11;
 }
 
@@ -1411,12 +1818,9 @@ impl Shell {
                     .iter()
                     .copied()
                     .reduce(|a, b| PxRect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom)));
-                if !st.recent.is_empty() && !st.layout.recent.is_empty() {
-                    t.add(0, Node::button(id(ax::MORE, 0), "More recent items", rect_of(Target::More)));
-                }
-                let g = t.add(0, Node::new(id(ax::SECTION, 1), Role::List, "Recommended", span.unwrap_or_default()));
-                for (i, &a) in st.recent.iter().enumerate() {
-                    let n = self.start_found_name(&Found::App(a));
+                let g = t.add(0, Node::new(id(ax::SECTION, 1), Role::List, "Jump back in", span.unwrap_or_default()));
+                for (i, f) in st.recent.iter().enumerate() {
+                    let n = f.name.clone();
                     let nid = id(ax::RECENT, i);
                     let sel = st.sel == Some(st.pins.len() + i);
                     t.add(g, Node::item(nid, Role::ListItem, n, recs[i]).with_selected(sel).with_focus(focus == nid));
@@ -1444,11 +1848,24 @@ impl Shell {
             }
         }
         let user = user_name();
-        for (k, (target, name)) in
-            [(Target::User, user.as_str()), (Target::Files, "File Explorer"), (Target::Settings, "Settings"), (Target::Power, "Power")]
-                .into_iter()
-                .enumerate()
+        let restart = if st.confirm_restart { "Restart now" } else { "Restart" };
+        let focus = self.focus_timer.label();
+        for (k, (target, name)) in [
+            (Target::User, user.as_str()),
+            (Target::Files, "File Explorer"),
+            (Target::Settings, "Settings"),
+            (Target::Power, "Power"),
+            (Target::Lock, "Lock"),
+            (Target::Restart, restart),
+            (Target::Sparkle, "Another colour style"),
+            (Target::Focus, focus.as_str()),
+        ]
+        .into_iter()
+        .enumerate()
         {
+            if self.start_target_rect(target).is_none_or(|r| r.width() <= 0) {
+                continue;
+            }
             let n = Node::button(id(ax::FOOTER, k), name, rect_of(target));
             let n = if matches!(target, Target::User | Target::Power) { n.with_expanded(false) } else { n };
             t.add(0, n);
@@ -1467,10 +1884,18 @@ impl Shell {
             ax::PIN => Target::Pin(i),
             ax::RECENT => Target::Recent(i),
             ax::HEADER_BUTTON => Target::HeaderButton,
-            ax::MORE => Target::More,
             ax::PLACE => Target::Place(i),
             ax::ROW => Target::Row(i),
-            ax::FOOTER => [Target::User, Target::Files, Target::Settings, Target::Power][i.min(3)],
+            ax::FOOTER => [
+                Target::User,
+                Target::Files,
+                Target::Settings,
+                Target::Power,
+                Target::Lock,
+                Target::Restart,
+                Target::Sparkle,
+                Target::Focus,
+            ][i.min(7)],
             _ => return,
         };
         match action {

@@ -30,6 +30,39 @@ pub enum SchemeStyle {
 }
 
 impl SchemeStyle {
+    /// The next style, for a button that cycles through them.
+    pub fn next(self) -> SchemeStyle {
+        match self {
+            SchemeStyle::TonalSpot => SchemeStyle::Vibrant,
+            SchemeStyle::Vibrant => SchemeStyle::Expressive,
+            SchemeStyle::Expressive => SchemeStyle::Fidelity,
+            SchemeStyle::Fidelity => SchemeStyle::Neutral,
+            SchemeStyle::Neutral => SchemeStyle::TonalSpot,
+        }
+    }
+
+    /// The name the config file uses.
+    pub fn key(self) -> &'static str {
+        match self {
+            SchemeStyle::TonalSpot => "tonal_spot",
+            SchemeStyle::Vibrant => "vibrant",
+            SchemeStyle::Expressive => "expressive",
+            SchemeStyle::Fidelity => "fidelity",
+            SchemeStyle::Neutral => "neutral",
+        }
+    }
+
+    /// For people: "Tonal spot".
+    pub fn label(self) -> &'static str {
+        match self {
+            SchemeStyle::TonalSpot => "Tonal spot",
+            SchemeStyle::Vibrant => "Vibrant",
+            SchemeStyle::Expressive => "Expressive",
+            SchemeStyle::Fidelity => "Fidelity",
+            SchemeStyle::Neutral => "Neutral",
+        }
+    }
+
     fn variant(self) -> Variant {
         match self {
             SchemeStyle::TonalSpot => Variant::TonalSpot,

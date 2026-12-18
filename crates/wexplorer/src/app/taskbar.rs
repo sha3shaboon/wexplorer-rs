@@ -559,7 +559,11 @@ impl Shell {
                     let name = self.group_name(g);
                     let target =
                         g.pinned.and_then(|p| self.cfg.taskbar.pinned.get(p)).map(|a| a.command.clone()).unwrap_or_else(|| g.app.clone());
-                    (mat::mark(symbols_on, &name, &target, button_icons.get(i).cloned().flatten()), g.app.clone())
+                    {
+                        // Keyed by name, so an app has the same shape and colour in Start.
+                        let key = name.to_lowercase();
+                        (mat::mark(symbols_on, &name, &target, button_icons.get(i).cloned().flatten()), key)
+                    }
                 })
                 .unzip()
         } else {

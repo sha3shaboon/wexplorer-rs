@@ -144,3 +144,20 @@ pub fn start_glyph(p: &mut Painter, r: Rect, c: Color) {
         p.fill_round(Rect::new(ox + dx * (sq + gap), oy + dy * (sq + gap), sq, sq), sq * 0.3, c);
     }
 }
+
+/// Today's date in the user's language with a picture like
+/// "dddd, d MMMM" ("Monday, 16 November").
+pub fn date_as(picture: &str) -> String {
+    use windows::core::HSTRING;
+    use windows::Win32::Globalization::{GetDateFormatEx, ENUM_DATE_FORMATS_FLAGS};
+    let mut buf = [0u16; 128];
+    let n = unsafe {
+        GetDateFormatEx(windows::core::PCWSTR::null(), ENUM_DATE_FORMATS_FLAGS(0), None, &HSTRING::from(picture), Some(&mut buf), None)
+    };
+    String::from_utf16_lossy(&buf[..(n.max(1) as usize - 1).min(buf.len())])
+}
+
+/// The local hour (0..23).
+pub fn local_hour() -> u32 {
+    unsafe { windows::Win32::System::SystemInformation::GetLocalTime().wHour as u32 }
+}

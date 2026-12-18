@@ -161,32 +161,53 @@ impl StartState {
 }
 
 pub const PAD: f32 = 24.0;
-pub const SEARCH_H: f32 = 36.0;
+pub const SEARCH_H: f32 = 44.0;
 pub const HEADER_H: f32 = 28.0;
 pub const CELL_H: f32 = 84.0;
-pub const RECENT_H: f32 = 52.0;
-pub const RECENT_COLS: usize = 2;
-pub const FOOTER_H: f32 = 72.0;
-/// Folder shortcuts in the footer, left of File Explorer.
+/// A "Jump back in" row.
+pub const RECENT_H: f32 = 48.0;
+pub const RECENT_COLS: usize = 1;
+pub const FOOTER_H: f32 = 68.0;
+/// Folder shortcuts next to File Explorer and Settings.
 pub const PLACES: usize = 3;
 pub const ROW_H: f32 = 40.0;
 pub const LETTER_H: f32 = 32.0;
-pub const PIN_ROWS: usize = 3;
+pub const PIN_ROWS: usize = 4;
+/// From this width Start has its side panel (today and recent files).
+pub const SIDE_MIN_WIDTH: f32 = 600.0;
+/// The today card at the top of the side panel.
+pub const CARD_H: f32 = 156.0;
+/// Round buttons (folders, File Explorer, Settings) and the power buttons.
+pub const BUTTON: f32 = 40.0;
 
-/// Where everything goes in a Start window of `width` x `height` DIPs.
+/// Where everything goes in a Start window of `width` x `height` DIPs:
+/// the main column (greeting, search, pinned apps or a list, the user and
+/// the power buttons) and, when wide enough, a side panel (the today card,
+/// recent files and folder shortcuts).
 #[derive(Debug, Clone, PartialEq)]
 pub struct StartLayout {
     pub width: f32,
     pub height: f32,
+    /// "Good morning," over the user's name.
+    pub greeting: Rect,
+    pub name: Rect,
+    /// The sparkle button: another colour style.
+    pub sparkle: Rect,
     pub search: Rect,
     /// "Pinned" / "All apps" title row.
     pub header: Rect,
     /// "All apps >" (home) or "< Back" (all apps), at the header's right.
     pub header_button: Rect,
-    /// "More >" at the Recommended header's right.
+    /// Unused in this layout (kept empty).
     pub more_button: Rect,
     pub columns: usize,
     pub pins: Vec<Rect>,
+    /// The side panel (empty when Start is too narrow for it).
+    pub side: Rect,
+    /// Today: the date, the weather and the focus timer.
+    pub card: Rect,
+    pub focus_chip: Rect,
+    /// "Jump back in" and its rows (recent files).
     pub recent_header: Rect,
     pub recent: Vec<Rect>,
     /// Scrolling list area of the All apps view.
@@ -199,58 +220,89 @@ pub struct StartLayout {
     pub places: Vec<Rect>,
     pub files: Rect,
     pub settings: Rect,
+    /// Lock, restart and power: one segmented control.
+    pub lock: Rect,
+    pub restart: Rect,
     pub power: Rect,
 }
 
 pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
     let columns = columns.clamp(3, 10);
-    let inner_w = width - 2.0 * PAD;
-    let search = Rect::new(PAD, PAD, inner_w, SEARCH_H);
-    let header = Rect::new(PAD, search.bottom() + 16.0, inner_w, HEADER_H);
-    let header_button = Rect::new(header.right() - 100.0, header.y + 1.0, 100.0, HEADER_H - 2.0);
-    let footer = Rect::new(0.0, height - FOOTER_H, width, FOOTER_H);
-    let grid_y = header.bottom() + 8.0;
-    let cell_w = inner_w / columns as f32;
-    let pin_rows = {
-        // Leave room for at least the recent header and one recent row when it fits.
-        let room = (footer.y - grid_y - 8.0).max(0.0);
-        ((room / CELL_H) as usize).clamp(1, PIN_ROWS)
-    };
+    let side_w = if width >= SIDE_MIN_WIDTH { (width * 0.36).round().clamp(220.0, 320.0) } else { 0.0 };
+    let side = if side_w > 0.0 { Rect::new(width - side_w - 12.0, 12.0, side_w, (height - 24.0).max(0.0)) } else { Rect::default() };
+    let main_r = if side_w > 0.0 { side.x - 20.0 } else { width - PAD };
+    let mw = (main_r - PAD).max(0.0);
+
+    let greeting = Rect::new(PAD, PAD - 2.0, (mw - 56.0).max(0.0), 20.0);
+    let name = Rect::new(PAD, greeting.bottom(), (mw - 56.0).max(0.0), 40.0);
+    let sparkle = Rect::new(main_r - 44.0, PAD + 2.0, 44.0, 44.0);
+    let search = Rect::new(PAD, name.bottom() + 14.0, mw, SEARCH_H);
+    let header = Rect::new(PAD, search.bottom() + 16.0, mw, HEADER_H);
+    let header_button = Rect::new(header.right() - 96.0, header.y + 1.0, 96.0, HEADER_H - 2.0);
+    let footer = Rect::new(0.0, height - FOOTER_H, main_r + if side_w > 0.0 { 8.0 } else { PAD }, FOOTER_H);
+    let grid_y = header.bottom() + 6.0;
+    let cell_w = mw / columns as f32;
+    let pin_rows = (((footer.y - grid_y - 4.0).max(0.0) / CELL_H) as usize).clamp(1, PIN_ROWS);
     let pins = (0..pin_rows * columns)
         .map(|i| Rect::new(PAD + (i % columns) as f32 * cell_w, grid_y + (i / columns) as f32 * CELL_H, cell_w, CELL_H))
         .collect::<Vec<_>>();
-    let recent_header = Rect::new(PAD, grid_y + pin_rows as f32 * CELL_H + 12.0, inner_w, HEADER_H);
-    let more_button = Rect::new(recent_header.right() - 80.0, recent_header.y + 1.0, 80.0, HEADER_H - 2.0);
-    let recent_y = recent_header.bottom() + 4.0;
-    let recent_rows = (((footer.y - 8.0 - recent_y) / RECENT_H).max(0.0) as usize).min(3);
-    let rw = inner_w / RECENT_COLS as f32;
-    let recent = (0..recent_rows * RECENT_COLS)
-        .map(|i| Rect::new(PAD + (i % RECENT_COLS) as f32 * rw, recent_y + (i / RECENT_COLS) as f32 * RECENT_H, rw, RECENT_H))
-        .collect();
     let list_bottom = footer.y - 4.0;
-    let apps_list = Rect::new(PAD - 8.0, grid_y, inner_w + 16.0, (list_bottom - grid_y).max(0.0));
-    let results_list = Rect::new(PAD - 8.0, header.y, inner_w + 16.0, (list_bottom - header.y).max(0.0));
-    let btn = 36.0;
-    let by = footer.y + (FOOTER_H - btn) / 2.0;
-    let power = Rect::new(width - PAD - btn, by, btn, btn);
-    let settings = Rect::new(power.x - btn - 2.0, by, btn, btn);
-    let files = Rect::new(settings.x - btn - 2.0, by, btn, btn);
-    let user_h = 56.0;
+    let apps_list = Rect::new(PAD - 8.0, grid_y, mw + 16.0, (list_bottom - grid_y).max(0.0));
+    let results_list = Rect::new(PAD - 8.0, header.y, mw + 16.0, (list_bottom - header.y).max(0.0));
+
+    // Footer: the user, then lock | restart | power.
+    let (bw, bh) = (46.0, BUTTON);
+    let by = footer.y + (FOOTER_H - bh) / 2.0;
+    let power = Rect::new(main_r - bw, by, bw, bh);
+    let restart = Rect::new(power.x - bw - 2.0, by, bw, bh);
+    let lock = Rect::new(restart.x - bw - 2.0, by, bw, bh);
     let user_x = PAD - 8.0;
-    // Folder shortcuts only where they leave the user's name some room.
-    let fit = (((files.x - 2.0 - user_x - 180.0) / (btn + 2.0)).max(0.0) as usize).min(PLACES);
-    let places: Vec<Rect> = (0..fit).rev().map(|k| Rect::new(files.x - (k + 1) as f32 * (btn + 2.0), by, btn, btn)).collect();
-    let left_of_buttons = places.first().map_or(files.x, |r| r.x);
-    let user = Rect::new(user_x, footer.y + (FOOTER_H - user_h) / 2.0, (left_of_buttons - user_x - 8.0).clamp(0.0, 300.0), user_h);
+
+    let b = BUTTON;
+    let (card, focus_chip, recent_header, recent, places, files, settings, user);
+    if side_w > 0.0 {
+        card = Rect::new(side.x + 12.0, side.y + 12.0, side.w - 24.0, CARD_H);
+        focus_chip = Rect::new(card.x + 16.0, card.bottom() - 16.0 - 34.0, (card.w - 32.0).min(150.0), 34.0);
+        recent_header = Rect::new(side.x + 18.0, card.bottom() + 14.0, side.w - 36.0, HEADER_H);
+        // Folders, File Explorer and Settings along the bottom.
+        let row_y = side.bottom() - 14.0 - b;
+        let fit = (((side.w - 28.0 + 6.0) / (b + 6.0)) as usize).saturating_sub(2).min(PLACES);
+        let at = |k: usize| Rect::new(side.x + 14.0 + k as f32 * (b + 6.0), row_y, b, b);
+        places = (0..fit).map(at).collect::<Vec<_>>();
+        files = at(fit);
+        settings = at(fit + 1);
+        let first = recent_header.bottom() + 4.0;
+        let rows = (((row_y - 8.0 - first) / RECENT_H).max(0.0) as usize).min(6);
+        recent = (0..rows).map(|i| Rect::new(side.x + 8.0, first + i as f32 * RECENT_H, side.w - 16.0, RECENT_H)).collect();
+        user = Rect::new(user_x, footer.y + (FOOTER_H - 48.0) / 2.0, (lock.x - 12.0 - user_x).clamp(0.0, 300.0), 48.0);
+    } else {
+        // Narrow: no side panel; the shortcuts join the footer.
+        card = Rect::default();
+        focus_chip = Rect::default();
+        recent_header = Rect::default();
+        recent = Vec::new();
+        settings = Rect::new(lock.x - 8.0 - b, by, b, b);
+        files = Rect::new(settings.x - b - 2.0, by, b, b);
+        let fit = (((files.x - 2.0 - user_x - 160.0) / (b + 2.0)).max(0.0) as usize).min(PLACES);
+        places = (0..fit).rev().map(|k| Rect::new(files.x - (k + 1) as f32 * (b + 2.0), by, b, b)).collect();
+        let left = places.first().map_or(files.x, |r| r.x);
+        user = Rect::new(user_x, footer.y + (FOOTER_H - 48.0) / 2.0, (left - user_x - 8.0).clamp(0.0, 300.0), 48.0);
+    }
     StartLayout {
         width,
         height,
+        greeting,
+        name,
+        sparkle,
         search,
         header,
         header_button,
-        more_button,
+        more_button: Rect::default(),
         columns,
         pins,
+        side,
+        card,
+        focus_chip,
         recent_header,
         recent,
         apps_list,
@@ -260,7 +312,30 @@ pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
         places,
         files,
         settings,
+        lock,
+        restart,
         power,
+    }
+}
+
+/// How long ago, for "Edited 12 min ago": seconds since.
+pub fn ago(secs: u64) -> String {
+    let m = secs / 60;
+    match secs {
+        0..=59 => "Just now".into(),
+        60..=3599 => format!("{m} min ago"),
+        3600..=86399 => format!("{} h ago", m / 60),
+        86400..=172799 => "Yesterday".into(),
+        _ => format!("{} days ago", secs / 86400),
+    }
+}
+
+/// A greeting for the hour of the day.
+pub fn greeting(hour: u32) -> &'static str {
+    match hour {
+        5..=11 => "Good morning,",
+        12..=17 => "Good afternoon,",
+        _ => "Good evening,",
     }
 }
 
@@ -450,25 +525,55 @@ mod tests {
 
     #[test]
     fn layout_fits() {
-        let l = layout(640.0, 700.0, 6);
-        assert_eq!(l.pins.len(), 18);
-        assert!(l.pins.iter().all(|r| r.x >= PAD - 0.01 && r.right() <= 640.0 - PAD + 0.01));
-        assert!(l.recent.len() >= 4, "{}", l.recent.len());
-        assert!(l.recent.iter().all(|r| r.bottom() <= l.footer.y));
-        assert!(l.user.right() < l.files.x && l.files.right() < l.settings.x && l.settings.right() < l.power.x);
+        let l = layout(760.0, 620.0, 5);
+        assert!(l.side.w > 200.0 && l.side.right() <= 760.0 - 11.9);
+        assert!(l.pins.iter().all(|r| r.x >= PAD - 0.01 && r.right() <= l.side.x - 19.9), "pins stay left of the side panel");
+        assert!(l.pins.len() >= 15, "{}", l.pins.len());
+        assert!(l.pins.iter().all(|r| r.bottom() <= l.footer.y + 0.01));
+        assert!(l.search.y > l.name.bottom() && l.header.y > l.search.bottom());
+        assert!(l.sparkle.right() <= l.side.x && l.sparkle.x > l.name.x);
+        // Side panel: the card, then recent rows, then the shortcuts.
+        assert!(l.card.bottom() < l.recent_header.y && l.focus_chip.bottom() <= l.card.bottom());
+        assert!(l.recent.len() >= 3, "{}", l.recent.len());
+        assert!(l.recent.iter().all(|r| r.bottom() <= l.files.y && l.side.contains(crate::Point::new(r.x + 1.0, r.y + 1.0))));
         assert_eq!(l.places.len(), PLACES);
-        assert!(l.user.right() < l.places[0].x && l.places.windows(2).all(|w| w[0].right() < w[1].x));
-        assert!(l.places[PLACES - 1].right() < l.files.x);
-        assert!(l.more_button.right() <= 640.0 - PAD + 0.01 && l.more_button.y >= l.recent_header.y);
-        // Narrow: the folder shortcuts give way to the user's name.
-        let n = layout(400.0, 700.0, 4);
-        assert!(n.places.len() < PLACES && n.user.w >= 150.0, "{:?} {:?}", n.places, n.user);
-        assert!(l.apps_list.bottom() <= l.footer.y);
+        assert!(
+            l.places.windows(2).all(|w| w[0].right() < w[1].x)
+                && l.places[PLACES - 1].right() < l.files.x
+                && l.files.right() < l.settings.x
+        );
+        assert!(l.settings.right() <= l.side.right());
+        // Footer: the user, then lock | restart | power.
+        assert!(l.user.right() < l.lock.x && l.lock.right() < l.restart.x && l.restart.right() < l.power.x);
+        assert!(l.power.right() <= l.side.x);
+        assert!(l.apps_list.bottom() <= l.footer.y && l.apps_list.right() <= l.side.x);
+        // Narrow: no side panel; the shortcuts join the footer.
+        let n = layout(460.0, 700.0, 4);
+        assert_eq!(n.side.w, 0.0);
+        assert!(n.recent.is_empty());
+        assert!(
+            n.user.right() <= n.places.first().map_or(n.files.x, |r| r.x)
+                && n.files.right() < n.settings.x
+                && n.settings.right() < n.lock.x
+        );
         // Short screens: fewer rows, nothing overlaps the footer.
-        let s = layout(640.0, 380.0, 6);
-        assert!(s.pins.len() < 18);
+        let s = layout(760.0, 380.0, 5);
+        assert!(s.pins.len() < l.pins.len());
         assert!(s.pins.iter().all(|r| r.bottom() <= s.footer.y + 0.01), "{s:?}");
-        assert!(s.recent.iter().all(|r| r.bottom() <= s.footer.y));
+    }
+
+    #[test]
+    fn times_and_greetings() {
+        assert_eq!(ago(5), "Just now");
+        assert_eq!(ago(12 * 60 + 5), "12 min ago");
+        assert_eq!(ago(3 * 3600), "3 h ago");
+        assert_eq!(ago(90_000), "Yesterday");
+        assert_eq!(ago(5 * 86400), "5 days ago");
+        assert_eq!(greeting(8), "Good morning,");
+        assert_eq!(greeting(14), "Good afternoon,");
+        assert_eq!(greeting(23), "Good evening,");
+        assert_eq!(crate::symbols::for_file("PDF"), crate::symbols::PICTURE_AS_PDF);
+        assert_eq!(crate::symbols::for_file(""), crate::symbols::FOLDER);
     }
 
     #[test]
@@ -490,21 +595,20 @@ mod tests {
 
     #[test]
     fn home_navigation() {
-        // 8 pins in rows of 6 (6 + 2), then 4 recents in two columns.
-        let m = |sel, d| home_move(sel, 8, 6, 4, d);
+        // 8 pins in rows of 6 (6 + 2), then 3 recent files in one column.
+        let m = |sel, d| home_move(sel, 8, 6, 3, d);
         assert_eq!(m(0, Dir::Left), 0);
         assert_eq!(m(0, Dir::Right), 1);
         assert_eq!(m(1, Dir::Down), 7);
         assert_eq!(m(4, Dir::Down), 7); // no pin below: last pin
-        assert_eq!(m(7, Dir::Down), 8); // into recents (left column)
-        assert_eq!(m(6, Dir::Down), 8);
-        assert_eq!(m(8, Dir::Down), 10);
-        assert_eq!(m(11, Dir::Down), 11);
-        assert_eq!(m(9, Dir::Up), 7); // right recent column -> right part of the last pin row (clamped)
-        assert_eq!(m(10, Dir::Up), 8);
+        assert_eq!(m(7, Dir::Down), 8); // into the recent files
+        assert_eq!(m(8, Dir::Down), 9);
+        assert_eq!(m(10, Dir::Down), 10);
+        assert_eq!(m(8, Dir::Up), 6); // back to the last pin row
+        assert_eq!(m(9, Dir::Up), 8);
         assert_eq!(m(7, Dir::Up), 1);
         assert_eq!(m(2, Dir::Up), 2);
-        assert_eq!(m(11, Dir::Right), 11);
+        assert_eq!(m(10, Dir::Right), 10);
         assert_eq!(home_move(5, 0, 6, 0, Dir::Down), 0);
         assert_eq!(home_move(0, 0, 6, 3, Dir::Up), 0);
     }

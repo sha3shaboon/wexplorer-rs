@@ -22,6 +22,7 @@ mod fileops;
 mod flyout;
 mod fm;
 mod fm_paint;
+mod focus;
 mod folder;
 mod glass;
 mod indicators;

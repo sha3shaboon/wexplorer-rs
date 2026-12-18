@@ -197,7 +197,29 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     w.error
                 ),
             );
+            // The Material Start: a side panel (today, recent files) and
+            // lock | restart | power.
+            let side = sh.start.as_ref().map_or(0.0, |s| s.layout.side.w);
+            let parts = tree
+                .as_ref()
+                .is_some_and(|t| ["Lock", "Restart", "Another colour style", "Jump back in"].iter().all(|n| t.find_by_name(n).is_some()));
+            st.check("start_material_layout", side > 200.0 && parts, format!("side panel {side:.0} DIPs"));
             st.shot(sh, "m10-start");
+            // The sparkle switches the colour style and keeps Start open.
+            let before = sh.cfg.theme.scheme;
+            let primary = sh.cfg.theme.tokens.m.primary;
+            sh.start_activate(super::startmenu::Target::Sparkle, false);
+            let after = sh.cfg.theme.scheme;
+            let saved = std::fs::read_to_string(&sh.cfg_path).unwrap_or_default().contains(&format!("scheme = \"{}\"", after.key()));
+            st.check(
+                "sparkle_cycles_colour_style",
+                after == before.next() && saved && sh.start_visible(),
+                format!("{before:?} -> {after:?}, primary {primary:?} -> {:?}, saved {saved}", sh.cfg.theme.tokens.m.primary),
+            );
+            // Back to where it was (the style cycles through five).
+            for _ in 0..4 {
+                sh.start_activate(super::startmenu::Target::Sparkle, false);
+            }
             sh.hide_start();
             // The floating dock.
             let raw = sh.cfg_raw.clone();

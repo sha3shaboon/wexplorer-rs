@@ -197,6 +197,8 @@ pub struct Shell {
     /// Windows kept on screen while their exit animation plays.
     pub retired: Vec<super::motion::Retired>,
     pub weather: super::weather::WeatherState,
+    /// The focus timer started from Start or the desktop.
+    pub focus_timer: super::focus::FocusTimer,
     pub stats: Stats,
     pub exit_code: Option<u32>,
     _hooks: Hooks,
@@ -552,6 +554,7 @@ pub fn run(opts: Options) -> u32 {
         glass_ready: false,
         retired: Vec::new(),
         weather: Default::default(),
+        focus_timer: Default::default(),
         stats: Stats::default(),
         exit_code: None,
         _hooks: hooks,

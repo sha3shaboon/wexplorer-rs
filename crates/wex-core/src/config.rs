@@ -154,7 +154,7 @@ pub struct StartConfig {
 
 impl Default for StartConfig {
     fn default() -> Self {
-        Self { width: 640.0, height: 700.0, columns: 6, align: StartAlign::Left, show_recent: true, win_key: true }
+        Self { width: 760.0, height: 620.0, columns: 5, align: StartAlign::Left, show_recent: true, win_key: true }
     }
 }
 
@@ -636,8 +636,8 @@ impl Config {
         tb.button_min_width = clamp_or(tb.button_min_width, 24.0, 400.0, 44.0);
         tb.button_max_width = clamp_or(tb.button_max_width, tb.button_min_width, 800.0, 220.0).max(tb.button_min_width);
         let st = &mut self.start;
-        st.width = clamp_or(st.width, 360.0, 1600.0, 640.0);
-        st.height = clamp_or(st.height, 320.0, 1400.0, 700.0);
+        st.width = clamp_or(st.width, 360.0, 1600.0, 760.0);
+        st.height = clamp_or(st.height, 320.0, 1400.0, 620.0);
         st.columns = st.columns.clamp(3, 10);
         let sh = &mut self.shell;
         sh.watchdog_max_restarts = sh.watchdog_max_restarts.min(100);
@@ -670,6 +670,52 @@ fn clamp_or(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
     } else {
         fallback
     }
+}
+
+/// `text` (a config file) with `key` in `[section]` set to `value` (TOML,
+/// already quoted where needed): the line is replaced, keeping its comment,
+/// or added at the end of the section (which is added when missing).
+pub fn set_value(text: &str, section: &str, key: &str, value: &str) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let header = format!("[{section}]");
+    let is_header = |l: &str| l.trim_start().starts_with('[');
+    let Some(start) = lines.iter().position(|l| l.trim() == header) else {
+        let mut out = text.trim_end().to_owned();
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(&format!("{header}\n{key} = {value}\n"));
+        return out;
+    };
+    let end = lines[start + 1..].iter().position(|l| is_header(l)).map_or(lines.len(), |k| start + 1 + k);
+    let found = lines[start + 1..end].iter().position(|l| {
+        let t = l.trim_start();
+        t.strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('='))
+    });
+    match found {
+        Some(k) => {
+            let l = &lines[start + 1 + k];
+            // Keep a trailing comment, lined up where it was.
+            let comment = l.find(" #").map(|c| {
+                let pad = c.saturating_sub(key.len() + 3 + value.len()).max(1);
+                format!("{}{}", " ".repeat(pad), l[c..].trim_start())
+            });
+            lines[start + 1 + k] = format!("{key} = {value}{}", comment.unwrap_or_default());
+        }
+        None => {
+            // After the section's last setting, before blank lines.
+            let mut at = end;
+            while at > start + 1 && lines[at - 1].trim().is_empty() {
+                at -= 1;
+            }
+            lines.insert(at, format!("{key} = {value}"));
+        }
+    }
+    let mut out = lines.join("\n");
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    out
 }
 
 #[cfg(test)]
@@ -734,5 +780,23 @@ mod tests {
     fn roundtrip() {
         let c = Config::default();
         assert_eq!(Config::from_toml(&c.to_toml()).unwrap(), c.sanitized());
+    }
+
+    #[test]
+    fn set_value_edits_one_line() {
+        let text = "[theme]\nscheme = \"tonal_spot\"        # how colourful\nmode = \"dark\"\n\n[start]\nwidth = 1.0\n";
+        let out = super::set_value(text, "theme", "scheme", "\"vibrant\"");
+        assert!(out.contains("scheme = \"vibrant\"") && out.contains("# how colourful"), "{out}");
+        assert!(out.contains("mode = \"dark\"") && out.ends_with("width = 1.0\n"));
+        let cfg: Config = toml::from_str(&out).unwrap();
+        assert_eq!(cfg.theme.scheme, crate::material::SchemeStyle::Vibrant);
+        // A key the section lacks goes at its end; a missing section is added.
+        let out = super::set_value(text, "start", "columns", "5");
+        assert!(out.contains("width = 1.0\ncolumns = 5\n"), "{out}");
+        let out = super::set_value(text, "weather", "city", "\"Lisbon\"");
+        assert!(out.ends_with("[weather]\ncity = \"Lisbon\"\n"), "{out}");
+        let out = super::set_value("[theme]\nmode = \"dark\"\n\n[start]\n", "theme", "scheme", "\"neutral\"");
+        assert!(out.starts_with("[theme]\nmode = \"dark\"\nscheme = \"neutral\"\n\n[start]"), "{out}");
+        assert_eq!(crate::material::SchemeStyle::Neutral.next(), crate::material::SchemeStyle::TonalSpot);
     }
 }

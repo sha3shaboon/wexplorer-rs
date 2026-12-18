@@ -205,6 +205,26 @@ pub const WATER_DROP: char = '\u{E798}';
 pub const AIR: char = '\u{EFD8}';
 pub const DASHBOARD: char = '\u{E871}';
 pub const EXPLORE: char = '\u{E87A}';
+pub const PICTURE_AS_PDF: char = '\u{E415}';
+pub const TABLE: char = '\u{F191}';
+pub const SLIDESHOW: char = '\u{E41B}';
+pub const FOLDER_ZIP: char = '\u{EB2C}';
+
+/// A symbol for a file, from its extension (empty: a folder).
+pub fn for_file(ext: &str) -> char {
+    match ext.to_ascii_lowercase().as_str() {
+        "" => FOLDER,
+        "pdf" => PICTURE_AS_PDF,
+        "xlsx" | "xls" | "csv" | "ods" => TABLE,
+        "pptx" | "ppt" | "odp" | "key" => SLIDESHOW,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "heic" | "svg" | "tif" | "tiff" => IMAGE,
+        "mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" => MOVIE,
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" => MUSIC_NOTE,
+        "zip" | "7z" | "rar" | "tar" | "gz" => FOLDER_ZIP,
+        "rs" | "py" | "js" | "ts" | "json" | "toml" | "c" | "cpp" | "h" | "cs" | "java" | "go" | "html" | "css" | "ps1" | "sh" => CODE,
+        _ => DESCRIPTION,
+    }
+}
 
 /// A symbol for a well-known app, from its name and the path or id it
 /// starts from, so it can be drawn as a glyph in a tonal shape (like the

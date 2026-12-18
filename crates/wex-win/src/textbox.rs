@@ -109,6 +109,12 @@ impl TextBox {
             let u = Rect::new(rect.x + 1.0, rect.bottom() - 2.0, rect.w - 2.0, 2.0);
             p.fill_round(u, 1.0, theme.accent);
         }
+        self.paint_text(p, rect, theme, focused, caret_on);
+    }
+
+    /// The text, selection, caret and placeholder only (the caller draws
+    /// the field itself).
+    pub fn paint_text(&mut self, p: &mut Painter, rect: Rect, theme: &Theme, focused: bool, caret_on: bool) {
         let inner = Rect::new(rect.x + PAD_X, rect.y, rect.w - 2.0 * PAD_X, rect.h);
         self.text_rect = inner;
         let gfx = p.gfx;

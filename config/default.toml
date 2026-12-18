@@ -78,11 +78,11 @@ command = "notepad.exe"
 args = ""
 
 [start]
-width = 640.0                # DIPs; shrunk to fit small screens
-height = 700.0
-columns = 6                  # pinned apps per row
+width = 760.0                # DIPs; shrunk to fit small screens (from 600 a side panel shows today and recent files)
+height = 620.0
+columns = 5                  # pinned apps per row
 align = "left"               # "left" (above the launcher button) or "center"
-show_recent = true           # recently used apps under the pins
+show_recent = true           # recently opened files ("Jump back in")
 win_key = true               # the Windows key alone opens Start (when explorer is not running)
 
 [desktop]
