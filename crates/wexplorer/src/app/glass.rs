@@ -98,7 +98,7 @@ impl Shell {
             log::info(&format!("glass picture {} is outdated (now {})", made.generation, self.glass_generation));
             return;
         }
-        log::info(&format!("glass picture {} in use", made.generation));
+        log::info(&format!("glass picture {} in use ({})", made.generation, made.note));
         self.set_glass(made.image, made.background, made.pieces);
         self.glass_ready = true;
     }
