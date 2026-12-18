@@ -1163,11 +1163,18 @@ impl Shell {
         ));
         self.access = now;
         let raw = self.cfg_raw.clone();
-        self.set_config(raw);
+        // Light/dark can be switched from quick settings: keep it open, restyled.
+        self.apply_config(raw, true);
     }
 
     /// Use config `raw` (with the accessibility settings applied) everywhere.
     pub fn set_config(&mut self, raw: Config) {
+        self.apply_config(raw, false);
+    }
+
+    /// `keep_open`: restyle the open flyout and notification center rather
+    /// than closing them.
+    fn apply_config(&mut self, raw: Config, keep_open: bool) {
         let cfg = wex_core::access::effective(&raw, &self.access);
         self.animations = wex_core::access::animations(&raw, &self.access);
         self.cfg_raw = raw;
@@ -1176,8 +1183,18 @@ impl Shell {
         }
         self.gfx.set_rtl(cfg.theme.rtl);
         self.close_menu();
-        self.close_flyout();
-        self.close_center();
+        let rtl_changed = cfg.theme.rtl != self.cfg.theme.rtl;
+        if keep_open && !rtl_changed {
+            let (kind, tint, dark) = (cfg.taskbar.backdrop, cfg.theme.menu_background, cfg.theme.tokens.dark);
+            let open = self.flyout.as_ref().map(|f| f.hwnd).into_iter().chain(self.quick.center.as_ref().map(|c| c.hwnd));
+            for h in open {
+                wex_win::backdrop::apply(h, kind, tint, dark);
+                invalidate(h);
+            }
+        } else {
+            self.close_flyout();
+            self.close_center();
+        }
         let tray_was = self.tray_enabled();
         self.cfg = cfg;
         self.pinned_keys = self.cfg.taskbar.pinned.iter().map(apps::pinned_key).collect();
