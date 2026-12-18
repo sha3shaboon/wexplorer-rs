@@ -34,7 +34,9 @@ pub fn display_name(item: &IShellItem, sigdn: SIGDN) -> String {
 pub unsafe fn icon_pixels(item: &IShellItem, px: u32, thumbnail: bool, wic: &IWICImagingFactory) -> Option<Vec<u8>> {
     unsafe {
         let factory: IShellItemImageFactory = item.cast().ok()?;
-        let flags = if thumbnail { SIIGBF_RESIZETOFIT } else { SIIGBF_ICONONLY };
+        // Thumbnail only: without one, Windows would hand back the type's icon,
+        // which the caller asks for itself (and remembers as icon-only).
+        let flags = if thumbnail { SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY } else { SIIGBF_ICONONLY };
         let hbmp = factory.GetImage(SIZE { cx: px as i32, cy: px as i32 }, flags).ok()?;
         let result = (|| -> windows::core::Result<Vec<u8>> {
             let bmp = wic.CreateBitmapFromHBITMAP(hbmp, HPALETTE::default(), WICBitmapUsePremultipliedAlpha)?;

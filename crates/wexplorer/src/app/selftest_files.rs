@@ -281,7 +281,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         14 => {
             let gone = !test_dir().join("made").exists();
-            if gone || st.waited(8000) {
+            // Wait for the listing too, or "sub" is clicked where it was.
+            let listed = win(sh).is_some_and(|f| index_of(f, "made").is_none() && !f.tab().loading);
+            if (gone && listed) || st.waited(8000) {
                 st.check("folder_delete", gone, "");
                 if let Some((x, y)) = item_point(sh, "sub") {
                     click_at(x, y);
