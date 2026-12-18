@@ -182,6 +182,7 @@ impl Desktop {
 impl Shell {
     fn paint_desktop(&mut self) {
         let t0 = Instant::now();
+        let widget_view = self.widget_view();
         let Some(d) = &mut self.desktop else { return };
         shell::validate_paint(d.hwnd);
         let scale = d.surface.scale();
@@ -201,6 +202,7 @@ impl Shell {
         let bg = self.cfg.desktop.background;
         let mode = self.cfg.desktop.mode;
         let wallpaper = d.wallpaper.clone();
+        let widgets = &mut self.widgets;
         let theme = &self.cfg.theme;
         let desk = &mut self.desk;
         let focused = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == d.hwnd;
@@ -219,11 +221,21 @@ impl Shell {
                     p.pop_clip();
                 }
             }
+            if let Some(v) = &widget_view {
+                widgets.paint(p, v, theme);
+            }
             if let Some(desk) = desk {
                 Shell::desk_paint(desk, p, theme, true, focused);
             }
         });
+        let moving = widget_view.is_some() && self.widgets.moving();
+        let hwnd = d.hwnd;
         match result {
+            Ok(()) if moving => {
+                self.record_paint(t0);
+                // The entrance and hover springs: frames paced by vsync.
+                shell::invalidate(hwnd);
+            }
             Ok(()) => self.record_paint(t0),
             Err(e) => self.render_failed("desktop", &e),
         }
@@ -232,6 +244,9 @@ impl Shell {
     pub fn desktop_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         if self.desktop.as_ref().map(|d| d.hwnd) != Some(hwnd) {
             return None;
+        }
+        if let Some(r) = self.widget_message(hwnd, msg, wp, lp) {
+            return Some(r);
         }
         if let Some(r) = self.desk_message(hwnd, msg, wp, lp) {
             return Some(r);

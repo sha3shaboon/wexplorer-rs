@@ -466,11 +466,13 @@ pub struct DesktopConfig {
     pub mode: WallpaperMode,
     /// Shown behind the image, or alone when there is none.
     pub background: Color,
+    /// A big clock, the date, chips and widgets (today, battery, focus timer).
+    pub widgets: bool,
 }
 
 impl Default for DesktopConfig {
     fn default() -> Self {
-        Self { wallpaper: String::new(), mode: WallpaperMode::Fill, background: Color::parse("#0B2A4A").unwrap() }
+        Self { wallpaper: String::new(), mode: WallpaperMode::Fill, background: Color::parse("#0B2A4A").unwrap(), widgets: true }
     }
 }
 

@@ -977,6 +977,10 @@ impl Shell {
                 if self.taskbar.update_clock(&self.gfx, &self.cfg) {
                     self.taskbar.invalidate();
                 }
+                // The desktop's big clock moves on the same minute.
+                if self.widget_layout().is_some() {
+                    self.desk_invalidate_all();
+                }
                 self.schedule_clock();
                 Some(LRESULT(0))
             }

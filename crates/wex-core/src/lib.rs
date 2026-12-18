@@ -41,6 +41,7 @@ pub mod toast;
 pub mod tray;
 pub mod watchdog;
 pub mod weather;
+pub mod widgets;
 pub mod wifi;
 pub mod wire;
 

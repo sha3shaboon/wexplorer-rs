@@ -89,6 +89,7 @@ win_key = true               # the Windows key alone opens Start (when explorer 
 wallpaper = ""               # empty = use the Windows wallpaper setting
 mode = "fill"                # "fill", "fit", "stretch", "center", "tile", "span"
 background = "#0B2A4A"       # behind the image, or alone when there is none
+widgets = true               # a big clock, the date and widgets (today, battery, focus timer)
 
 [shell]
 hotkeys = true               # Win+R etc. (only when explorer is not running)

@@ -124,6 +124,47 @@ pub struct DeskStats {
     pub last_fileop: Option<(String, bool, f64)>,
 }
 
+/// A desktop item as a symbol in a tonal shape: the symbol, the shape and
+/// its colours. None keeps its own picture (photos, unknown things).
+fn desk_symbol(it: &DeskItem, t: &wex_core::design::Tokens) -> Option<(char, wex_core::shape::Shape, Color, Color)> {
+    use wex_core::shape::Shape;
+    use wex_core::symbols as s;
+    let key = it.key.to_ascii_uppercase();
+    let tint = |k: usize, shape: Shape, sym: char| Some((sym, shape, t.tints[k].container, t.tints[k].on_container));
+    if key.starts_with("::") {
+        return if key.contains("20D04FE0-3AEA-1069-A2D8-08002B30309D") {
+            tint(1, Shape::Squircle, s::COMPUTER)
+        } else if key.contains("645FF040-5081-101B-9F08-00AA002F954E") {
+            Some((s::DELETE, Shape::Circle, t.m.surface_container_highest, t.m.on_surface))
+        } else if key.contains("F02C1A0D-BE21-4350-88B0-7367FC96EF3C") {
+            tint(4, Shape::Cookie6, s::LAN)
+        } else if key.contains("59031A47-3F72-44A7-89C5-5595FE6B30EE") {
+            tint(2, Shape::Cookie4, s::PERSON)
+        } else if key.contains("5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0") || key.contains("21EC2020-3AEA-1069-A2DD-08002B30309D") {
+            tint(5, Shape::Cookie9, s::TUNE)
+        } else {
+            None
+        };
+    }
+    if it.folder {
+        return tint(0, Shape::Cookie9, s::FOLDER);
+    }
+    let name = it.name.to_lowercase();
+    if it.link || key.ends_with(".EXE") {
+        let sym = s::for_app(&it.name, &it.key)?;
+        let k = wex_core::shape::tint_for_key(&name);
+        return tint(k, Shape::for_key(&name), sym);
+    }
+    let ext = it.key.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let sym = s::for_file(&ext);
+    // Photos and videos keep their thumbnails.
+    if sym == s::IMAGE || sym == s::MOVIE {
+        return None;
+    }
+    let k = wex_core::shape::tint_for_key(&ext);
+    tint(k, Shape::Squircle, sym)
+}
+
 fn label_style(theme: &Theme) -> TextStyle {
     TextStyle::new(&theme.font_family, theme.font_size).align(Align::Center).wrapped()
 }
@@ -234,6 +275,10 @@ impl Shell {
     /// The desktop's scale and the primary monitor's work area in desktop-window DIPs.
     fn desk_area(&self) -> Option<(f32, Rect)> {
         let d = self.desktop.as_ref()?;
+        // The clock and widgets take the top and the right.
+        if let Some(w) = self.widget_layout() {
+            return Some((d.scale(), w.icons));
+        }
         let scale = d.scale();
         let origin = d.origin();
         let work = window::primary_monitor().map(|m| m.work).unwrap_or(origin);
@@ -283,6 +328,13 @@ impl Shell {
         }
         desk.measure_labels(&gfx, &theme);
         self.desk_invalidate();
+    }
+
+    /// Redraw the desktop window, icons or not.
+    pub fn desk_invalidate_all(&self) {
+        if let Some(d) = &self.desktop {
+            shell::invalidate(d.hwnd);
+        }
     }
 
     pub fn desk_invalidate(&self) {
@@ -421,6 +473,7 @@ impl Shell {
             return;
         }
         let style = label_style(theme);
+        let symbols_on = theme.app_icons == wex_core::config::AppIcons::Symbols;
         let shadow = Color::parse("#000000C0").unwrap();
         let white = Color::parse("#FFFFFF").unwrap();
         let size = desk.view.size;
@@ -442,11 +495,23 @@ impl Shell {
                 p.stroke_round(r, 4.0, white.with_alpha(0.35), 1.0);
             }
             let faded = desk.cut.contains(&it.key.to_lowercase());
-            match desk.bitmaps.get(&it.stamp) {
-                Some(b) => p.bitmap(b, icon, if faded { 0.5 } else { 1.0 }),
-                None => p.fill_round(icon.inset(icon.w * 0.12, icon.h * 0.12), 4.0, white.with_alpha(0.12)),
+            let material = if symbols_on { desk_symbol(it, &theme.tokens) } else { None };
+            if let Some((sym, shape, bg, fg)) = material {
+                // A symbol in a tonal shape, like the rest of the shell.
+                let a = if faded { 0.5 } else { 1.0 };
+                let r = super::mat::scaled(icon, 0.92);
+                p.fill_shape(r, shape, bg.with_alpha(bg.a * a), 0.0);
+                if desk.hover == Some(i) {
+                    p.fill_shape(r, shape, fg.with_alpha(0.08), 0.0);
+                }
+                p.text(&sym.to_string(), r, &super::mat::sym_filled((r.h * 0.48).round()), fg.with_alpha(a));
+            } else {
+                match desk.bitmaps.get(&it.stamp) {
+                    Some(b) => p.bitmap(b, icon, if faded { 0.5 } else { 1.0 }),
+                    None => p.fill_round(icon.inset(icon.w * 0.12, icon.h * 0.12), 4.0, white.with_alpha(0.12)),
+                }
             }
-            if it.link {
+            if it.link && material.is_none() {
                 let s = (icon.w * 0.34).max(11.0).round();
                 let b = Rect::new(icon.x, icon.bottom() - s, s, s);
                 p.fill_round(b, 2.0, white);

@@ -68,6 +68,7 @@ mod uiaclient;
 mod vdesk;
 mod watch;
 mod weather;
+mod widgets;
 mod winkey;
 mod wlan;
 

@@ -199,6 +199,8 @@ pub struct Shell {
     pub weather: super::weather::WeatherState,
     /// The focus timer started from Start or the desktop.
     pub focus_timer: super::focus::FocusTimer,
+    /// The desktop's clock and widgets.
+    pub widgets: super::widgets::Widgets,
     pub stats: Stats,
     pub exit_code: Option<u32>,
     _hooks: Hooks,
@@ -555,6 +557,7 @@ pub fn run(opts: Options) -> u32 {
         retired: Vec::new(),
         weather: Default::default(),
         focus_timer: Default::default(),
+        widgets: Default::default(),
         stats: Stats::default(),
         exit_code: None,
         _hooks: hooks,

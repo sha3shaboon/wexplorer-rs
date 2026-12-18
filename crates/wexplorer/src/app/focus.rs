@@ -30,7 +30,6 @@ impl FocusTimer {
     }
 
     /// "25:00"
-    #[allow(dead_code)] // the desktop's focus widget
     pub fn clock(&self) -> String {
         let s = self.left().as_secs();
         format!("{}:{:02}", s / 60, s % 60)

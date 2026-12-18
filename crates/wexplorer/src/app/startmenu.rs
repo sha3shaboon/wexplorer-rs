@@ -1399,14 +1399,6 @@ impl Shell {
         self.apply_config(raw, true);
     }
 
-    /// The focus timer started or stopped: redraw what shows it.
-    pub fn focus_changed(&mut self) {
-        if let Some(st) = &self.start {
-            shell::invalidate(st.hwnd);
-        }
-        self.desk_invalidate();
-    }
-
     /// Launch app `idx` of the catalog and remember it.
     pub fn start_launch_app(&mut self, idx: usize, elevate: bool) {
         let Some(app) = self.catalog.apps.get(idx).cloned() else { return };

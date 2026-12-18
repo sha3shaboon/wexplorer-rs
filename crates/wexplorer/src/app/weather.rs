@@ -265,6 +265,22 @@ impl Shell {
 impl Shell {
     /// The weather pill's menu: the forecast, refresh, and where to set the place.
     pub fn open_weather_menu(&mut self) {
+        let items = self.weather_menu_items();
+        let Some(r) = self.taskbar.last_layout.as_ref().and_then(|l| l.weather) else { return };
+        let r = self.taskbar.to_screen(r);
+        let top = self.cfg.taskbar.position == wex_core::config::Edge::Top;
+        let (at, kind) =
+            if top { ((r.left, r.bottom), super::popup::AnchorKind::Below) } else { ((r.left, r.top), super::popup::AnchorKind::Above) };
+        self.show_menu(super::popup::Purpose::Taskbar, items, at, kind);
+    }
+
+    /// The weather menu under a point (the desktop's weather chip).
+    pub fn open_weather_menu_at(&mut self, at: (i32, i32)) {
+        let items = self.weather_menu_items();
+        self.show_menu(super::popup::Purpose::Desktop, items, at, super::popup::AnchorKind::Below);
+    }
+
+    fn weather_menu_items(&self) -> Vec<wex_core::menu::MenuItem> {
         use super::popup::ids::*;
         use wex_core::menu::MenuItem;
         let mut items = Vec::new();
@@ -274,11 +290,6 @@ impl Shell {
         items.push(MenuItem::Separator);
         items.push(MenuItem::action(WEATHER_REFRESH, "&Refresh"));
         items.push(MenuItem::action(EDIT_CONFIG, "Set the &place ([weather] in the configuration)"));
-        let Some(r) = self.taskbar.last_layout.as_ref().and_then(|l| l.weather) else { return };
-        let r = self.taskbar.to_screen(r);
-        let top = self.cfg.taskbar.position == wex_core::config::Edge::Top;
-        let (at, kind) =
-            if top { ((r.left, r.bottom), super::popup::AnchorKind::Below) } else { ((r.left, r.top), super::popup::AnchorKind::Above) };
-        self.show_menu(super::popup::Purpose::Taskbar, items, at, kind);
+        items
     }
 }
