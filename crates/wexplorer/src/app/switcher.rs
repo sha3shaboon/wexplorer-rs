@@ -1,0 +1,489 @@
+//! The Alt-Tab switcher: the windows in most-recently-used order, each
+//! with a live preview (DWM thumbnails), its icon and title.
+//!
+//! The keyboard hook (`winkey`) swallows Alt+Tab and sends us commands.
+//! A quick Alt+Tab switches straight back without drawing anything: the
+//! switcher only appears once Alt has stayed down for `show_delay_ms`. Its
+//! window never takes the focus, so the window in front keeps it until we
+//! switch.
+
+use std::time::Instant;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
+use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MonitorFromWindow, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use wex_core::config::{Theme, WallpaperMode};
+use wex_core::geom::PxRect;
+use wex_core::keys::{Arrow, Command, SwitcherKey};
+use wex_core::switcher::{card_at, initial_selection, navigate, switcher_layout, Card, SwitcherMetrics};
+use wex_core::{Color, Point, Rect};
+use wex_win::gfx::{Align, Painter, Surface, TextStyle};
+use wex_win::thumb::Thumb;
+use wex_win::util::{x_of, y_of, WM_MOUSELEAVE};
+use wex_win::window::{self, CreateSpec};
+use wex_win::{backdrop, icons};
+
+use super::shell::{self, Shell, CLASS_SWITCHER};
+use super::{log, sysactions, tracker};
+
+pub const TIMER_SWITCHER: usize = 11;
+
+/// A window offered by the switcher or Task View.
+pub struct Entry {
+    pub hwnd: HWND,
+    pub title: String,
+    pub minimized: bool,
+    pub icon: Option<ID2D1Bitmap1>,
+    /// A large icon, for windows without a preview (minimized).
+    pub big_icon: Option<ID2D1Bitmap1>,
+}
+
+struct Ui {
+    hwnd: HWND,
+    surface: Surface,
+    cards: Vec<Card>,
+    thumbs: Vec<Option<Thumb>>,
+    size: (f32, f32),
+    hover: Option<usize>,
+    hover_close: bool,
+    tracking: bool,
+}
+
+pub struct SwitchState {
+    pub entries: Vec<Entry>,
+    pub sel: usize,
+    ui: Option<Ui>,
+    opened: Instant,
+}
+
+impl SwitchState {
+    pub fn visible(&self) -> bool {
+        self.ui.is_some()
+    }
+
+    pub fn ui_hwnd(&self) -> Option<HWND> {
+        self.ui.as_ref().map(|u| u.hwnd)
+    }
+
+    pub fn thumb_count(&self) -> usize {
+        self.ui.as_ref().map(|u| u.thumbs.iter().filter(|t| t.is_some()).count()).unwrap_or(0)
+    }
+
+    pub fn card_count(&self) -> usize {
+        self.ui.as_ref().map(|u| u.cards.len()).unwrap_or(0)
+    }
+}
+
+/// The aspect ratio (width / height) a window's preview should have.
+pub fn window_aspect(hwnd: HWND, minimized: bool) -> f32 {
+    let r = if minimized {
+        let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        unsafe { GetWindowPlacement(hwnd, &mut wp) }.ok().map(|_| window::px_rect(wp.rcNormalPosition))
+    } else {
+        backdrop::visible_bounds(hwnd)
+    };
+    match r {
+        Some(r) if r.width() > 0 && r.height() > 0 => r.width() as f32 / r.height() as f32,
+        _ => 16.0 / 10.0,
+    }
+}
+
+/// A preview fitted into `area` (DIPs) with the source's aspect, in pixels.
+pub fn thumb_rect(thumb: &Thumb, area: Rect, scale: f32) -> PxRect {
+    let r = match thumb.source_size() {
+        Some((w, h)) => area.place_image(w as f32, h as f32, WallpaperMode::Fit),
+        None => area,
+    };
+    let px = |v: f32| (v * scale).round() as i32;
+    PxRect::new(px(r.x), px(r.y), px(r.x + r.w), px(r.y + r.h))
+}
+
+/// The close button of a card (shown while the mouse is over it).
+pub fn close_rect(card: &Card, title_h: f32) -> Rect {
+    let s = (title_h - 6.0).max(16.0);
+    Rect::new(card.frame.right() - s - 3.0, card.frame.y + 3.0, s, s)
+}
+
+pub struct CardLook<'a> {
+    pub title: &'a str,
+    pub icon: Option<&'a ID2D1Bitmap1>,
+    pub big_icon: Option<&'a ID2D1Bitmap1>,
+    pub selected: bool,
+    pub hovered: bool,
+    pub close_hot: bool,
+    /// No live preview: draw the big icon in its place.
+    pub no_preview: bool,
+}
+
+/// Draw one card: highlight, icon and title above the preview, the close
+/// button, and the icon where there is no preview.
+pub fn paint_card(p: &mut Painter, card: &Card, look: &CardLook, title_h: f32, theme: &Theme, glyphs: &str) {
+    let radius = theme.corner_radius + 2.0;
+    if look.selected {
+        p.fill_round(card.frame, radius, theme.menu_hover);
+        p.stroke_round(card.frame.inset(1.0, 1.0), radius, theme.accent, 2.0);
+    } else if look.hovered {
+        p.fill_round(card.frame, radius, theme.menu_hover);
+    }
+    let icon_s = 16.0;
+    let ix = card.frame.x + 10.0;
+    if let Some(icon) = look.icon {
+        p.bitmap(icon, Rect::new(ix, card.frame.y + (title_h - icon_s) / 2.0, icon_s, icon_s), 1.0);
+    }
+    let close = close_rect(card, title_h);
+    let text_right = if look.hovered { close.x - 4.0 } else { card.frame.right() - 8.0 };
+    let style = TextStyle::new(&theme.font_family, theme.font_size);
+    let tx = ix + icon_s + 8.0;
+    p.text(look.title, Rect::new(tx, card.frame.y, (text_right - tx).max(0.0), title_h), &style, theme.foreground);
+    if look.hovered {
+        if look.close_hot {
+            p.fill_round(close, 4.0, Color::parse("#C42B1C").unwrap_or(theme.error));
+        }
+        let g = TextStyle::new(glyphs, 10.0).align(Align::Center);
+        p.text("\u{E8BB}", close, &g, theme.foreground);
+    }
+    if look.no_preview {
+        let t = Rect::new(card.thumb.x, card.thumb.y, card.thumb.w, card.thumb.h);
+        p.fill_round(t, 4.0, theme.input_background);
+        if let Some(big) = look.big_icon.or(look.icon) {
+            let s = (t.h * 0.4).clamp(16.0, 64.0);
+            p.bitmap(big, Rect::new(t.x + (t.w - s) / 2.0, t.y + (t.h - s) / 2.0, s, s), 1.0);
+        }
+    }
+}
+
+impl Shell {
+    /// The windows to switch between, most recently used first.
+    pub fn switchable_windows(&mut self) -> Vec<Entry> {
+        let z: Vec<_> = tracker::enumerate(self.own_pid).into_iter().map(tracker::id_of).collect();
+        let ids = self.mru.sort(&z);
+        ids.into_iter()
+            .map(|id| {
+                let hwnd = tracker::hwnd_of(id);
+                let icon_px = (16.0 * self.taskbar.scale()).round() as u32;
+                Entry {
+                    hwnd,
+                    title: tracker::title(hwnd),
+                    minimized: tracker::is_minimized(hwnd),
+                    icon: self.window_icon(id, icon_px.max(16)),
+                    big_icon: None,
+                }
+            })
+            .collect()
+    }
+
+    /// A key command from the hook.
+    pub fn key_command(&mut self, cmd: Command) {
+        match cmd {
+            Command::SwitcherOpen { back } => self.open_switcher(back),
+            Command::Switcher(k) => self.switcher_key(k),
+            Command::SwitcherCommit => self.commit_switcher(),
+            Command::SwitcherCancel => self.cancel_switcher(),
+            Command::TaskView => self.toggle_task_view(),
+            Command::Desktop(d) => self.desktop_key(d),
+            Command::Snap(a) => self.snap_foreground(a),
+            Command::MoveMonitor(a) => self.move_foreground_to_monitor(a),
+            Command::SnapLayouts => self.toggle_snap_layouts(),
+            Command::WinAlone => {}
+        }
+    }
+
+    fn open_switcher(&mut self, back: bool) {
+        if self.switch.is_some() {
+            return self.switcher_key(if back { SwitcherKey::Prev } else { SwitcherKey::Next });
+        }
+        self.close_menu();
+        if self.start_visible() {
+            self.hide_start();
+        }
+        self.close_task_view();
+        let entries = self.switchable_windows();
+        if entries.is_empty() {
+            return;
+        }
+        let sel = initial_selection(entries.len(), back);
+        self.switch = Some(SwitchState { entries, sel, ui: None, opened: Instant::now() });
+        let delay = self.cfg.switcher.show_delay_ms;
+        if delay == 0 {
+            self.show_switcher_ui();
+        } else {
+            unsafe {
+                let _ = SetTimer(Some(self.controller), TIMER_SWITCHER, delay as u32, None);
+            }
+        }
+    }
+
+    pub fn switcher_timer(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.controller), TIMER_SWITCHER);
+        }
+        if self.switch.as_ref().is_some_and(|s| s.ui.is_none()) {
+            self.show_switcher_ui();
+        }
+    }
+
+    fn switcher_key(&mut self, k: SwitcherKey) {
+        let Some(st) = &mut self.switch else {
+            // Alt still held after a click switched: Tab opens it again.
+            if let SwitcherKey::Next | SwitcherKey::Prev = k {
+                self.open_switcher(k == SwitcherKey::Prev);
+            }
+            return;
+        };
+        let n = st.entries.len();
+        if n == 0 {
+            return;
+        }
+        match k {
+            SwitcherKey::Next => st.sel = (st.sel + 1) % n,
+            SwitcherKey::Prev => st.sel = (st.sel + n - 1) % n,
+            SwitcherKey::Move(a) => match &st.ui {
+                Some(ui) => st.sel = navigate(&ui.cards, st.sel, a),
+                None if a == Arrow::Right => st.sel = (st.sel + 1) % n,
+                None if a == Arrow::Left => st.sel = (st.sel + n - 1) % n,
+                None => {}
+            },
+            SwitcherKey::Close => {
+                let i = st.sel;
+                return self.switcher_close_window(i);
+            }
+        }
+        self.paint_switcher();
+    }
+
+    /// Close entry `i`'s window and take it out of the switcher.
+    fn switcher_close_window(&mut self, i: usize) {
+        let Some(st) = &mut self.switch else { return };
+        if i >= st.entries.len() {
+            return;
+        }
+        let e = st.entries.remove(i);
+        unsafe {
+            let _ = PostMessageW(Some(e.hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+        }
+        if st.entries.is_empty() {
+            return self.cancel_switcher();
+        }
+        st.sel = st.sel.min(st.entries.len() - 1);
+        if st.ui.is_some() {
+            if let Some(ui) = st.ui.take() {
+                destroy_ui(ui);
+            }
+            self.show_switcher_ui();
+        }
+    }
+
+    fn commit_switcher(&mut self) {
+        let Some(mut st) = self.switch.take() else { return };
+        let target = st.entries.get(st.sel).map(|e| e.hwnd);
+        let shown = st.ui.is_some();
+        if let Some(ui) = st.ui.take() {
+            destroy_ui(ui);
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.controller), TIMER_SWITCHER);
+        }
+        if let Some(h) = target.filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }) {
+            sysactions::bring_to_front(h);
+            log::info(&format!(
+                "switched to {:?} after {:.0} ms{}",
+                tracker::title(h),
+                st.opened.elapsed().as_secs_f64() * 1000.0,
+                if shown { "" } else { " (quick switch)" }
+            ));
+        }
+    }
+
+    pub fn cancel_switcher(&mut self) {
+        if let Some(mut st) = self.switch.take() {
+            if let Some(ui) = st.ui.take() {
+                destroy_ui(ui);
+            }
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.controller), TIMER_SWITCHER);
+        }
+    }
+
+    fn show_switcher_ui(&mut self) {
+        let t0 = Instant::now();
+        let fg = unsafe { GetForegroundWindow() };
+        let mon = if fg.is_invalid() {
+            unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) }
+        } else {
+            unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) }
+        };
+        let Some(mon) = window::monitor_info(mon) else { return };
+        let scale = mon.dpi as f32 / 96.0;
+        let gfx = self.gfx.clone();
+        let Some(st) = &mut self.switch else { return };
+        let big_px = (64.0 * scale).round() as u32;
+        let aspects: Vec<f32> = st
+            .entries
+            .iter_mut()
+            .map(|e| {
+                if e.minimized && e.big_icon.is_none() {
+                    e.big_icon = icons::window_icon(&gfx, e.hwnd, big_px);
+                }
+                window_aspect(e.hwnd, e.minimized)
+            })
+            .collect();
+        let m = SwitcherMetrics::default();
+        let (max_w, max_h) = (mon.bounds.width() as f32 / scale * 0.9, mon.bounds.height() as f32 / scale * 0.8);
+        let (cards, w, h) = switcher_layout(&aspects, max_w, max_h, &m);
+        let h = h.min(max_h);
+        let (wp, hp) = ((w * scale).ceil() as i32, (h * scale).ceil() as i32);
+        let left = mon.bounds.left + (mon.bounds.width() - wp) / 2;
+        let top = mon.bounds.top + (mon.bounds.height() - hp) / 2;
+        let hwnd = match window::create_window(&CreateSpec {
+            class: CLASS_SWITCHER,
+            title: "Task Switching",
+            style: WS_POPUP,
+            ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            rect: PxRect::new(left, top, left + wp, top + hp),
+            owner: None,
+        }) {
+            Ok(h) => h,
+            Err(e) => {
+                log::error(&format!("switcher window: {e}"));
+                return;
+            }
+        };
+        let surface = match Surface::with_layer(&gfx, hwnd, wp as u32, hp as u32, mon.dpi, false) {
+            Ok(s) => s,
+            Err(e) => {
+                log::error(&format!("switcher surface: {e}"));
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                return;
+            }
+        };
+        backdrop::round_corners(hwnd, false);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        let thumbs: Vec<Option<Thumb>> = st
+            .entries
+            .iter()
+            .zip(&cards)
+            .map(|(e, c)| {
+                if e.minimized {
+                    return None;
+                }
+                let t = Thumb::register(hwnd, e.hwnd)?;
+                t.place(thumb_rect(&t, c.thumb, scale), 255);
+                Some(t)
+            })
+            .collect();
+        st.ui = Some(Ui { hwnd, surface, cards, thumbs, size: (w, h), hover: None, hover_close: false, tracking: false });
+        self.paint_switcher();
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        let n = self.switch.as_ref().map(|s| s.entries.len()).unwrap_or(0);
+        log::info(&format!("switcher shown with {n} windows in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
+    }
+
+    fn paint_switcher(&mut self) {
+        let glyphs = self.glyph_font();
+        let theme = self.cfg.theme.clone();
+        let Some(st) = &mut self.switch else { return };
+        let Some(ui) = &mut st.ui else { return };
+        shell::validate_paint(ui.hwnd);
+        let m = SwitcherMetrics::default();
+        let (entries, sel) = (&st.entries, st.sel);
+        let (hover, hover_close, size) = (ui.hover, ui.hover_close, ui.size);
+        let cards = ui.cards.clone();
+        let has_thumb: Vec<bool> = ui.thumbs.iter().map(|t| t.is_some()).collect();
+        let r = ui.surface.draw(|p| {
+            p.clear(Color::TRANSPARENT);
+            p.fill_rect(Rect::new(0.0, 0.0, size.0, size.1), theme.menu_background);
+            for (i, (c, e)) in cards.iter().zip(entries).enumerate() {
+                let look = CardLook {
+                    title: &e.title,
+                    icon: e.icon.as_ref(),
+                    big_icon: e.big_icon.as_ref(),
+                    selected: i == sel,
+                    hovered: hover == Some(i),
+                    close_hot: hover == Some(i) && hover_close,
+                    no_preview: !has_thumb.get(i).copied().unwrap_or(false),
+                };
+                paint_card(p, c, &look, m.title_h, &theme, &glyphs);
+            }
+        });
+        if let Err(e) = r {
+            self.render_failed("switcher", &e);
+        }
+    }
+
+    pub fn switch_message(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_PAINT => {
+                self.paint_switcher();
+                Some(LRESULT(0))
+            }
+            WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
+            WM_MOUSEMOVE => {
+                let Some(ui) = self.switch.as_mut().and_then(|s| s.ui.as_mut()) else { return Some(LRESULT(0)) };
+                let s = ui.surface.scale();
+                let (x, y) = (x_of(lp) as f32 / s, y_of(lp) as f32 / s);
+                let hover = card_at(&ui.cards, x, y);
+                let hot = hover.is_some_and(|i| close_rect(&ui.cards[i], SwitcherMetrics::default().title_h).contains(Point::new(x, y)));
+                if !ui.tracking {
+                    let mut t = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    unsafe {
+                        let _ = TrackMouseEvent(&mut t);
+                    }
+                    ui.tracking = true;
+                }
+                if hover != ui.hover || hot != ui.hover_close {
+                    ui.hover = hover;
+                    ui.hover_close = hot;
+                    self.paint_switcher();
+                }
+                Some(LRESULT(0))
+            }
+            WM_MOUSELEAVE => {
+                if let Some(ui) = self.switch.as_mut().and_then(|s| s.ui.as_mut()) {
+                    ui.tracking = false;
+                    ui.hover = None;
+                    ui.hover_close = false;
+                }
+                self.paint_switcher();
+                Some(LRESULT(0))
+            }
+            WM_LBUTTONUP => {
+                let Some(st) = self.switch.as_mut() else { return Some(LRESULT(0)) };
+                let Some(ui) = st.ui.as_ref() else { return Some(LRESULT(0)) };
+                let s = ui.surface.scale();
+                let (x, y) = (x_of(lp) as f32 / s, y_of(lp) as f32 / s);
+                if let Some(i) = card_at(&ui.cards, x, y) {
+                    if close_rect(&ui.cards[i], SwitcherMetrics::default().title_h).contains(Point::new(x, y)) {
+                        self.switcher_close_window(i);
+                    } else {
+                        st.sel = i;
+                        self.commit_switcher();
+                    }
+                }
+                Some(LRESULT(0))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn destroy_ui(ui: Ui) {
+    let hwnd = ui.hwnd;
+    drop(ui.thumbs);
+    drop(ui.surface);
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+    }
+}

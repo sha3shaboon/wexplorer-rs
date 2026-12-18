@@ -88,6 +88,9 @@ pub enum Kind {
     Flyout,
     Start,
     Folder,
+    Switch,
+    TaskView,
+    Snap,
 }
 
 #[derive(Debug, Default)]
@@ -131,6 +134,14 @@ pub struct Shell {
     pub desk: Option<DeskIcons>,
     /// Open folder windows (the file manager).
     pub folders: Vec<super::fm::FolderWindow>,
+    /// Windows by recent use, for Alt-Tab.
+    pub mru: wex_core::switcher::Mru,
+    pub switch: Option<super::switcher::SwitchState>,
+    pub task_view: Option<super::taskview::TaskView>,
+    pub vdesk: Option<super::vdesk::VDesks>,
+    pub vdesk_error: Option<String>,
+    pub snap: super::snapping::SnapState,
+    pub snap_flyout: Option<super::snapping::SnapFlyout>,
     /// The context-menu extension host process.
     pub ext: ExtHost,
     /// A context menu waiting for the host's entries.
@@ -234,6 +245,9 @@ wndproc!(menu_proc, Kind::Menu);
 wndproc!(run_proc, Kind::Run);
 wndproc!(bubble_proc, Kind::Bubble);
 wndproc!(flyout_proc, Kind::Flyout);
+wndproc!(switch_proc, Kind::Switch);
+wndproc!(taskview_proc, Kind::TaskView);
+wndproc!(snap_proc, Kind::Snap);
 wndproc!(start_proc, Kind::Start);
 wndproc!(folder_proc, Kind::Folder);
 
@@ -253,12 +267,15 @@ pub const CLASS_MENU: &str = "WexMenu";
 pub const CLASS_RUN: &str = "WexRun";
 pub const CLASS_BUBBLE: &str = "WexBubble";
 pub const CLASS_FLYOUT: &str = "WexFlyout";
+pub const CLASS_SWITCHER: &str = "WexSwitcher";
+pub const CLASS_TASKVIEW: &str = "WexTaskView";
+pub const CLASS_SNAP: &str = "WexSnapLayouts";
 pub const CLASS_TRAY_NOTIFY: &str = "TrayNotifyWnd";
 pub const CLASS_START: &str = "WexStart";
 pub const CLASS_FOLDER: &str = "WexFolder";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 11] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 14] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -270,6 +287,9 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_TRAY_NOTIFY, Some(tray_notify_proc), WNDCLASS_STYLES(0)),
         (CLASS_START, Some(start_proc), CS_DBLCLKS),
         (CLASS_FOLDER, Some(folder_proc), CS_DBLCLKS),
+        (CLASS_SWITCHER, Some(switch_proc), WNDCLASS_STYLES(0)),
+        (CLASS_TASKVIEW, Some(taskview_proc), WNDCLASS_STYLES(0)),
+        (CLASS_SNAP, Some(snap_proc), CS_DROPSHADOW),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -411,6 +431,13 @@ pub fn run(opts: Options) -> u32 {
         desktop,
         desk: None,
         folders: Vec::new(),
+        mru: Default::default(),
+        switch: None,
+        task_view: None,
+        vdesk: None,
+        vdesk_error: None,
+        snap: Default::default(),
+        snap_flyout: None,
         ext: ExtHost::default(),
         ext_pending: None,
         ext_menu: None,
@@ -510,6 +537,11 @@ pub fn validate_paint(hwnd: HWND) {
 }
 
 impl Shell {
+    /// Whether the low-level keyboard hook is in (shell mode with hotkeys).
+    pub fn hook_installed(&self) -> bool {
+        self.winkey.is_some()
+    }
+
     fn start(&mut self) {
         if self.mode == Mode::Shell {
             if let Some(d) = &self.desktop {
@@ -561,6 +593,9 @@ impl Shell {
             Kind::Flyout => self.flyout_message(hwnd, msg, wp, lp),
             Kind::Start => self.start_message(hwnd, msg, wp, lp),
             Kind::Folder => self.folder_message(hwnd, msg, wp, lp),
+            Kind::Switch => self.switch_message(hwnd, msg, wp, lp),
+            Kind::TaskView => self.task_view_message(hwnd, msg, wp, lp),
+            Kind::Snap => self.snap_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -617,8 +652,16 @@ impl Shell {
             let notify = self.controller;
             self.ext.ensure(notify);
         }
-        if self.mode == Mode::Shell && self.cfg.shell.hotkeys && self.cfg.start.win_key {
-            self.winkey = winkey::install(self.controller);
+        if self.mode == Mode::Shell && self.cfg.shell.hotkeys {
+            let sw = &self.cfg.switcher;
+            let flags = wex_core::keys::KeyFlags {
+                win_alone: self.cfg.start.win_key,
+                alt_tab: sw.alt_tab,
+                task_view: sw.task_view,
+                desktops: sw.virtual_desktops,
+                snap: sw.snap,
+            };
+            self.winkey = winkey::install(self.controller, flags);
         }
         if self.mode == Mode::Shell && self.cfg.shell.run_startup_apps && self.selftest.is_none() && startup::first_run_this_session() {
             startup::spawn(None);
@@ -684,6 +727,12 @@ impl Shell {
                 self.toggle_start_from(TOGGLE_WINKEY);
                 Some(LRESULT(0))
             }
+            winkey::WM_WEX_KEYCMD => {
+                if let Some(cmd) = wex_core::keys::Command::from_code(wp.0) {
+                    self.key_command(cmd);
+                }
+                Some(LRESULT(0))
+            }
             WM_WEX_CATALOG => {
                 let msg = unsafe { Box::from_raw(lp.0 as *mut CatalogMsg) };
                 let (apps, icons) = (matches!(*msg, CatalogMsg::Apps { .. }), matches!(*msg, CatalogMsg::Icons(_)));
@@ -728,6 +777,7 @@ impl Shell {
                     }
                     TIMER_SELFTEST => super::selftest::tick(self),
                     TIMER_EXTMENU => self.ext_timer(),
+                    super::switcher::TIMER_SWITCHER => self.switcher_timer(),
                     // The host never took the shell window: take it ourselves.
                     super::apphost::TIMER_APPHOST if self.apphost.tick(hwnd) => self.claim_shell_window(),
                     _ => {}
@@ -790,6 +840,7 @@ impl Shell {
             EVENT_OBJECT_DESTROY => {
                 let id = tracker::id_of(hwnd);
                 self.window_apps.remove(&id);
+                self.mru.remove(id);
                 if self.model.remove(id) {
                     self.icons.remove(&id);
                     self.taskbar.invalidate();
@@ -867,6 +918,9 @@ impl Shell {
         }
         let id = tracker::id_of(hwnd);
         let target = if self.model.get(id).is_some() { id } else { tracker::id_of(tracker::button_owner(hwnd)) };
+        if !hwnd.is_invalid() && tracker::eligible(tracker::hwnd_of(target), self.own_pid) {
+            self.mru.touch(target);
+        }
         if self.model.set_active(Some(target).filter(|t| self.model.get(*t).is_some())) {
             self.taskbar.invalidate();
         }

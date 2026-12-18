@@ -19,7 +19,7 @@ use super::selftest_desk::uncover_desktop;
 use super::shell::{Mode, Shell};
 use super::tracker;
 
-const AFTER: u32 = 35;
+const AFTER: u32 = super::selftest::SWITCH;
 const SETTINGS: &str = r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
 
 thread_local! {

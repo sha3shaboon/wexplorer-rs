@@ -86,6 +86,8 @@ pub enum Purpose {
     OverflowGroups(Vec<Group>),
     /// Tray icons that did not fit, as (owner, id).
     TrayOverflow(Vec<(u32, u32)>),
+    /// A window's right-click menu in Task View.
+    TaskViewWindow(isize),
     /// Keyboard layouts (HKL values).
     Language(Vec<isize>),
     Volume,
@@ -452,6 +454,7 @@ impl Shell {
         use ids::*;
         log::info(&format!("menu {purpose:?} -> {id}"));
         match &purpose {
+            Purpose::TaskViewWindow(h) => return self.task_view_menu_command(*h, id),
             Purpose::Group(g) => {
                 match (id, g.windows.as_slice()) {
                     (GROUP_NEW, _) => self.launch_new_instance(g),

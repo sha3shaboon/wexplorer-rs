@@ -15,6 +15,7 @@ pub mod gfx;
 pub mod icons;
 pub mod menu;
 pub mod textbox;
+pub mod thumb;
 pub mod util;
 pub mod window;
 

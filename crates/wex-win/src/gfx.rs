@@ -382,6 +382,12 @@ pub struct Surface {
 impl Surface {
     /// `width`/`height` in physical pixels.
     pub fn new(gfx: &Rc<Gfx>, hwnd: HWND, width: u32, height: u32, dpi: u32) -> Result<Surface> {
+        Self::with_layer(gfx, hwnd, width, height, dpi, true)
+    }
+
+    /// With `on_top` false our drawing goes behind the window's other
+    /// content, such as live previews DWM composes into it (`thumb`).
+    pub fn with_layer(gfx: &Rc<Gfx>, hwnd: HWND, width: u32, height: u32, dpi: u32, on_top: bool) -> Result<Surface> {
         let (width, height) = (width.max(1), height.max(1));
         unsafe {
             let desc = DXGI_SWAP_CHAIN_DESC1 {
@@ -403,7 +409,7 @@ impl Surface {
             ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = ctx.CreateSolidColorBrush(&color_f(Color::WHITE), None)?;
 
-            let target = gfx.dcomp.CreateTargetForHwnd(hwnd, true)?;
+            let target = gfx.dcomp.CreateTargetForHwnd(hwnd, on_top)?;
             let visual = gfx.dcomp.CreateVisual()?;
             visual.SetContent(&swapchain)?;
             target.SetRoot(&visual)?;

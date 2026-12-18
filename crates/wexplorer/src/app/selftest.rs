@@ -155,6 +155,11 @@ impl SelfTest {
         self.step_started = Instant::now();
     }
 
+    /// Start the current step's clock again (a step that repeats itself).
+    pub(super) fn restart(&mut self) {
+        self.step_started = Instant::now();
+    }
+
     pub(super) fn waited(&self, ms: u64) -> bool {
         self.step_started.elapsed() >= Duration::from_millis(ms)
     }
@@ -168,7 +173,7 @@ impl SelfTest {
         }
     }
 
-    fn find_notepads(sh: &Shell) -> Vec<WindowId> {
+    pub(super) fn find_notepads(sh: &Shell) -> Vec<WindowId> {
         sh.model
             .items()
             .iter()
@@ -435,6 +440,8 @@ pub(super) const FILES: u32 = 300;
 pub(super) const AFTER_DESK: u32 = FILES;
 /// Store apps (selftest_apps), after the file manager.
 pub(super) const APPS: u32 = 400;
+/// Window switching (selftest_switch), after the Store apps.
+pub(super) const SWITCH: u32 = 500;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -996,6 +1003,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= SWITCH => super::selftest_switch::step(sh, st),
         n if n >= APPS => super::selftest_apps::step(sh, st),
         n if n >= FILES => super::selftest_files::step(sh, st),
         n if n >= DESK => super::selftest_desk::step(sh, st),

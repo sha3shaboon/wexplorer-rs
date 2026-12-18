@@ -22,6 +22,34 @@ pub fn activate(hwnd: HWND) {
     }
 }
 
+/// Bring another app's window to the front from a keyboard shortcut (the
+/// switcher, Task View). The foreground lock may refuse a plain
+/// `SetForegroundWindow` because the keys went to our hook, not to us:
+/// then share the input state of the window in front for a moment, which
+/// lifts the lock, and fall back to `SwitchToThisWindow`.
+pub fn bring_to_front(hwnd: HWND) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
+            return;
+        }
+        let me = GetCurrentThreadId();
+        let fg = GetForegroundWindow();
+        let fg_thread = if fg.is_invalid() { 0 } else { GetWindowThreadProcessId(fg, None) };
+        if fg_thread != 0 && fg_thread != me && AttachThreadInput(me, fg_thread, true).as_bool() {
+            let _ = SetForegroundWindow(hwnd);
+            let _ = BringWindowToTop(hwnd);
+            let _ = AttachThreadInput(me, fg_thread, false);
+        }
+        if GetForegroundWindow() != hwnd {
+            SwitchToThisWindow(hwnd, true);
+        }
+    }
+}
+
 fn syscommand(hwnd: HWND, cmd: u32) {
     unsafe {
         let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(cmd as usize), LPARAM(0));

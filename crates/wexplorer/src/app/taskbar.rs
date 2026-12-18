@@ -354,7 +354,7 @@ impl Shell {
         self.taskbar.pinned_icons = Some(icons);
     }
 
-    fn window_icon(&mut self, id: WindowId, px: u32) -> Option<ID2D1Bitmap1> {
+    pub(super) fn window_icon(&mut self, id: WindowId, px: u32) -> Option<ID2D1Bitmap1> {
         if let Some(cached) = self.icons.get(&id) {
             return cached.clone();
         }
