@@ -72,6 +72,8 @@ pub struct SelfTest {
     pub mark: Instant,
     pub counter: u32,
     pub cell_before: Option<(u32, u32)>,
+    /// The wallpaper was still decoding at the first look: checked at the end.
+    wallpaper_late: bool,
 }
 
 fn cpu_time_100ns() -> u64 {
@@ -131,6 +133,7 @@ impl SelfTest {
             mark: Instant::now(),
             counter: 0,
             cell_before: None,
+            wallpaper_late: false,
         }
     }
 
@@ -525,7 +528,13 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("pinned_buttons", tb.last_groups.len() >= pinned, format!("{} buttons, {pinned} pinned", tb.last_groups.len()));
             if sh.mode == Mode::Shell {
                 st.check("desktop_present", sh.desktop.is_some(), "");
-                st.check("wallpaper_loaded", sh.desktop.as_ref().is_some_and(|d| d.wallpaper_ready()), "decoded off the UI thread");
+                // A cold disk on a fresh VM can take seconds to read the
+                // wallpaper; it decodes off the UI thread either way.
+                if sh.desktop.as_ref().is_some_and(|d| d.wallpaper_ready()) {
+                    st.check("wallpaper_loaded", true, "decoded off the UI thread");
+                } else {
+                    st.wallpaper_late = true;
+                }
                 let first = sh.stats.first_paint_ms.unwrap_or(f64::MAX);
                 st.check("first_frame_under_300ms", first < 300.0, format!("{first:.1} ms"));
                 st.check("shell_claimed", sh.claimed, "SetShellWindow / SetTaskmanWindow");
@@ -1051,6 +1060,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             }
         }
         35 if st.waited(1500) => {
+            if st.wallpaper_late {
+                let ready = sh.desktop.as_ref().is_some_and(|d| d.wallpaper_ready());
+                st.check("wallpaper_loaded", ready, "decoded off the UI thread, after the first look");
+            }
             for c in &mut st.clients {
                 let _ = c.kill();
             }
