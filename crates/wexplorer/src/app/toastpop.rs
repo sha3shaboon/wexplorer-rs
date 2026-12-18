@@ -164,7 +164,7 @@ impl Shell {
             }
         };
         backdrop::round_corners(hwnd, false);
-        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let ms = n.toast.popup_ms();
         let app = notify::app_display_name(&n.app, &self.catalog.apps);
         self.quick.toasts.push(ToastPopup { hwnd, surface, n, app, height, body_h, hover: None, tracking: false, ms });

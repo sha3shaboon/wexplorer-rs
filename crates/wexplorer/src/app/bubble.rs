@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wex_core::config::Edge;
 use wex_core::geom::PxRect;
 use wex_core::tray::{Balloon, NIIF_ERROR, NIIF_ICON_MASK, NIIF_INFO, NIIF_USER, NIIF_WARNING};
-use wex_core::{Color, Rect};
+use wex_core::Rect;
 use wex_win::backdrop;
 use wex_win::gfx::{Align, Surface, TextStyle, Weight};
 use wex_win::window::{self, CreateSpec};
@@ -152,7 +152,7 @@ impl Shell {
             }
         };
         backdrop::round_corners(hwnd, true);
-        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let mut bubble = Bubble { hwnd, surface, kind, title, text, flags, icon };
         self.paint_bubble(&mut bubble);
         unsafe {
@@ -182,14 +182,14 @@ impl Shell {
                     (NIIF_USER, Some(bmp)) => p.bitmap(bmp, ir, 1.0),
                     _ => {
                         let (c, ch) = match kind {
-                            NIIF_WARNING => (Color::rgba(0.99, 0.73, 0.0, 1.0), "!"),
-                            NIIF_ERROR => (Color::rgba(0.9, 0.25, 0.3, 1.0), "×"),
+                            NIIF_WARNING => (theme.tokens.caution, "!"),
+                            NIIF_ERROR => (theme.tokens.critical, "×"),
                             NIIF_INFO => (theme.accent, "i"),
                             _ => (theme.accent, "•"),
                         };
                         p.fill_circle(ir.x + 10.0, ir.y + 10.0, 10.0, c);
                         let st = TextStyle::new(&theme.font_family, 13.0).weight(Weight::Bold).align(Align::Center);
-                        p.text(ch, ir, &st, Color::rgba(0.0, 0.0, 0.0, 0.85));
+                        p.text(ch, ir, &st, super::flyout::on_color(c));
                     }
                 }
                 x += 28.0;

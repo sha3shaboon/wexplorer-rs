@@ -278,7 +278,7 @@ impl Shell {
             }
         };
         backdrop::round_corners(hwnd, false);
-        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         self.snap_flyout = Some(SnapFlyout { hwnd, surface, target, hover: None, sel: None, digit: None, tracking: false, size: (w, h) });
         self.paint_snap_flyout();
         unsafe {

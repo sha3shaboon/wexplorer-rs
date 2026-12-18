@@ -120,7 +120,7 @@ impl Taskbar {
         let dpi = window::dpi_of_window(hwnd);
         let (w, h) = window::client_size(hwnd);
         let surface = Surface::new(gfx, hwnd, w, h, dpi)?;
-        backdrop::apply(hwnd, cfg.taskbar.backdrop, cfg.taskbar.background);
+        backdrop::apply(hwnd, cfg.taskbar.backdrop, cfg.taskbar.background, cfg.theme.tokens.dark);
         backdrop::round_corners(hwnd, false);
         let mut t = Taskbar {
             hwnd,
@@ -193,7 +193,7 @@ impl Taskbar {
     }
 
     pub fn apply_config(&mut self, _gfx: &Gfx, cfg: &Config) {
-        backdrop::apply(self.hwnd, cfg.taskbar.backdrop, cfg.taskbar.background);
+        backdrop::apply(self.hwnd, cfg.taskbar.backdrop, cfg.taskbar.background, cfg.theme.tokens.dark);
         self.pinned_icons = None;
         self.clock_w = 0.0;
         self.invalidate();
@@ -543,7 +543,7 @@ impl Shell {
                     p.fill_circle(bx, by, 6.0, theme.accent);
                     let st = TextStyle::new(&theme.font_family, 8.5).align(Align::Center).weight(Weight::Bold);
                     let n = g.windows.len().min(99).to_string();
-                    p.text(&n, Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, wex_core::Color::rgba(0.0, 0.0, 0.0, 0.9));
+                    p.text(&n, Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, super::flyout::on_color(theme.accent));
                 }
                 if labelled {
                     let tr = Rect::new(ir.right() + 8.0, r.y, r.right() - ir.right() - 16.0, r.h);

@@ -58,9 +58,9 @@ fn set_dwm_u32(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, value: u32) -> bool {
 /// Apply `kind` behind `hwnd`. `tint` is mixed into blur/acrylic (our own
 /// content draws the main background color on top). Returns false when the
 /// system does not support it; the window then just uses plain alpha.
-pub fn apply(hwnd: HWND, kind: Backdrop, tint: Color) -> bool {
-    // Dark mode for any system-drawn parts and the Mica tint.
-    set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+/// `dark` picks the dark variant of system-drawn parts and of the Mica tint.
+pub fn apply(hwnd: HWND, kind: Backdrop, tint: Color, dark: bool) -> bool {
+    set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32);
     match kind {
         Backdrop::None => {
             set_accent(hwnd, ACCENT_DISABLED, tint);

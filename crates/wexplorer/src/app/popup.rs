@@ -174,7 +174,7 @@ impl Shell {
             }
         };
         backdrop::round_corners(hwnd, false);
-        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         Some(Popup { hwnd, surface, view, purpose, tracking_mouse: false, rect })
     }
 

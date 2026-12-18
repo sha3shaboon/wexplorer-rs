@@ -12,7 +12,7 @@ use wex_core::files::nav::{self, Crumb};
 use wex_core::files::tabs::tab_width;
 use wex_core::files::view::{HeaderHit, PAD};
 use wex_core::files::{Column, Entry, ViewMode};
-use wex_core::{Color, Point, Rect};
+use wex_core::{Point, Rect};
 use wex_win::gfx::{Align, Gfx, Painter, TextStyle, Weight};
 
 use super::fileops;
@@ -21,15 +21,6 @@ use super::fm::{
 };
 use super::folder::icon_key;
 use super::shell::{self, Shell};
-
-const CHROME: Color = Color::rgba(0.10, 0.10, 0.10, 0.55);
-const TOOLBAR: Color = Color::rgba(0.17, 0.17, 0.17, 0.92);
-const PANE: Color = Color::rgba(0.12, 0.12, 0.12, 0.70);
-const CONTENT: Color = Color::rgba(0.105, 0.105, 0.105, 1.0);
-const DIVIDER: Color = Color::rgba(1.0, 1.0, 1.0, 0.08);
-const HOVER: Color = Color::rgba(1.0, 1.0, 1.0, 0.06);
-const PRESSED: Color = Color::rgba(1.0, 1.0, 1.0, 0.10);
-const CHECKED: Color = Color::rgba(1.0, 1.0, 1.0, 0.09);
 
 /// How long a status message stays.
 const STATUS_FOR: Duration = Duration::from_secs(6);
@@ -114,7 +105,7 @@ impl Shell {
     pub fn fm_paint(&mut self, hwnd: HWND) {
         let t0 = Instant::now();
         shell::validate_paint(hwnd);
-        let theme = self.cfg.theme.clone();
+        let theme = wex_core::access::files_theme(&self.cfg);
         let glyphs = self.glyph_font();
         let can_paste = fileops::can_paste();
         let Some(fw) = self.fm(hwnd) else { return };
@@ -148,20 +139,20 @@ impl Shell {
 
 fn paint(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles, crumbs: &[Crumb], can_paste: bool) {
     let f = fw.frame.clone();
-    p.fill_rect(Rect::new(0.0, 0.0, f.w, TAB_H), CHROME);
-    p.fill_rect(Rect::new(0.0, TAB_H, f.w, f.nav.y - TAB_H), TOOLBAR);
+    p.fill_rect(Rect::new(0.0, 0.0, f.w, TAB_H), th.tokens.chrome);
+    p.fill_rect(Rect::new(0.0, TAB_H, f.w, f.nav.y - TAB_H), th.tokens.toolbar);
     paint_tabs(p, fw, th, st);
     paint_toolbar(p, fw, th, st, crumbs);
     paint_commands(p, fw, th, st, can_paste);
-    p.line(0.0, f.nav.y - 0.5, f.w, f.nav.y - 0.5, DIVIDER, 1.0);
+    p.line(0.0, f.nav.y - 0.5, f.w, f.nav.y - 0.5, th.tokens.divider, 1.0);
     paint_nav(p, fw, th, st);
     let main = Rect::new(f.header.x, f.header.y, f.scrollbar.right() - f.header.x, f.items.bottom() - f.header.y);
-    p.fill_rect(main, CONTENT);
+    p.fill_rect(main, th.tokens.content);
     if fw.mode == ViewMode::Details {
-        paint_header(p, fw, st);
+        paint_header(p, fw, th, st);
     }
     paint_items(p, fw, th, st);
-    paint_scrollbar(p, fw);
+    paint_scrollbar(p, fw, th);
     if fw.preview_on && f.preview.w > 0.0 {
         paint_preview(p, fw, th, st);
     }
@@ -172,9 +163,9 @@ fn paint(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles, crumbs
 fn button(p: &mut Painter, r: Rect, glyph: char, enabled: bool, state: (bool, bool), th: &Theme, st: &Styles) {
     let (hover, pressed) = state;
     if enabled && pressed {
-        p.fill_round(r, 4.0, PRESSED);
+        p.fill_round(r, 4.0, th.tokens.subtle_pressed);
     } else if enabled && hover {
-        p.fill_round(r, 4.0, HOVER);
+        p.fill_round(r, 4.0, th.tokens.subtle_hover);
     }
     let c = if enabled { th.foreground } else { th.foreground.with_alpha(0.3) };
     p.text(&glyph.to_string(), r, &st.glyph, c);
@@ -194,11 +185,11 @@ fn paint_tabs(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
         let hover = matches!(fw.hover, Hit::Tab(j) | Hit::TabClose(j) if j == i);
         if active {
             // Runs into the toolbar below, which has the same color.
-            p.fill_round(Rect::new(r.x, r.y, r.w, r.h + 8.0), 7.0, TOOLBAR);
+            p.fill_round(Rect::new(r.x, r.y, r.w, r.h + 8.0), 7.0, th.tokens.toolbar);
         } else if hover {
-            p.fill_round(Rect::new(r.x, r.y + 2.0, r.w, r.h - 6.0), 6.0, HOVER);
+            p.fill_round(Rect::new(r.x, r.y + 2.0, r.w, r.h - 6.0), 6.0, th.tokens.subtle_hover);
         } else if i + 1 != fw.tabs.active && i + 1 < n {
-            p.line(r.right() + 0.5, r.y + 8.0, r.right() + 0.5, r.bottom() - 10.0, DIVIDER, 1.0);
+            p.line(r.right() + 0.5, r.y + 8.0, r.right() + 0.5, r.bottom() - 10.0, th.tokens.divider, 1.0);
         }
         let fg = if active { th.foreground } else { th.foreground_dim };
         let glyph = if t.loading { '\u{E895}' } else { '\u{E8B7}' };
@@ -210,7 +201,7 @@ fn paint_tabs(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
         if close {
             let c = Rect::new(8.0 + (i as f32 + 1.0) * tw - 30.0, 8.0, 24.0, 24.0);
             if fw.hover == Hit::TabClose(i) {
-                p.fill_round(c, 4.0, if pressed(fw, Hit::TabClose(i)) { PRESSED } else { HOVER });
+                p.fill_round(c, 4.0, if pressed(fw, Hit::TabClose(i)) { th.tokens.subtle_pressed } else { th.tokens.subtle_hover });
             }
             p.text("\u{E711}", c, &st.glyph_small, fg);
         }
@@ -244,14 +235,14 @@ fn paint_toolbar(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles
         p.push_clip(f.address.inset(1.0, 1.0));
         if let Some((r, i)) = lay.overflow {
             if fw.hover == Hit::Crumb(i) {
-                p.fill_round(r, 4.0, HOVER);
+                p.fill_round(r, 4.0, th.tokens.subtle_hover);
             }
             p.text("\u{E76B}", r, &st.glyph_small, th.foreground_dim);
         }
         let last = crumbs.len().saturating_sub(1);
         for (i, r, sep) in &lay.items {
             if fw.hover == Hit::Crumb(*i) {
-                p.fill_round(*r, 4.0, if pressed(fw, Hit::Crumb(*i)) { PRESSED } else { HOVER });
+                p.fill_round(*r, 4.0, if pressed(fw, Hit::Crumb(*i)) { th.tokens.subtle_pressed } else { th.tokens.subtle_hover });
             }
             let label = Rect::new(r.x + CRUMB_PAD, r.y, (r.w - 2.0 * CRUMB_PAD).max(0.0), r.h);
             p.text(&crumbs[*i].label, label, &st.text, th.foreground);
@@ -285,11 +276,11 @@ fn paint_commands(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles, c
         let checked = *c == CmdButton::Preview && fw.preview_on;
         let hover = fw.hover == Hit::Cmd(*c);
         if enabled && pressed(fw, Hit::Cmd(*c)) {
-            p.fill_round(*r, 4.0, PRESSED);
+            p.fill_round(*r, 4.0, th.tokens.subtle_pressed);
         } else if checked {
-            p.fill_round(*r, 4.0, CHECKED);
+            p.fill_round(*r, 4.0, th.tokens.subtle_selected);
         } else if enabled && hover {
-            p.fill_round(*r, 4.0, HOVER);
+            p.fill_round(*r, 4.0, th.tokens.subtle_hover);
         }
         let fg = if enabled { th.foreground } else { th.foreground.with_alpha(0.3) };
         let (g, label) = c.look();
@@ -299,30 +290,30 @@ fn paint_commands(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles, c
         }
         if matches!(c, CmdButton::NewFolder | CmdButton::Delete | CmdButton::View) {
             let x = r.right() + 7.5;
-            p.line(x, r.y + 8.0, x, r.bottom() - 8.0, DIVIDER, 1.0);
+            p.line(x, r.y + 8.0, x, r.bottom() - 8.0, th.tokens.divider, 1.0);
         }
     }
 }
 
 fn paint_nav(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let f = &fw.frame;
-    p.fill_rect(f.nav, PANE);
+    p.fill_rect(f.nav, th.tokens.pane);
     p.push_clip(f.nav);
     let cur = fw.tab().loc.trim_end_matches('\\').to_lowercase();
     let npx = (16.0 * fw.scale()).round() as u32;
     let mut y = f.nav.y + 8.0 - fw.nav_scroll;
     for (i, n) in fw.nav.iter().enumerate() {
         if n.gap {
-            p.line(f.nav.x + 14.0, y + 5.5, f.nav.right() - 14.0, y + 5.5, DIVIDER, 1.0);
+            p.line(f.nav.x + 14.0, y + 5.5, f.nav.right() - 14.0, y + 5.5, th.tokens.divider, 1.0);
             y += 12.0;
         }
         let r = Rect::new(f.nav.x + 6.0, y + 1.0, f.nav.w - 12.0, NAV_ROW - 2.0);
         let here = n.loc.trim_end_matches('\\').to_lowercase() == cur;
         if here {
-            p.fill_round(r, 4.0, CHECKED);
+            p.fill_round(r, 4.0, th.tokens.subtle_selected);
             p.fill_round(Rect::new(r.x, r.y + (r.h - 16.0) / 2.0, 3.0, 16.0), 1.5, th.accent);
         } else if fw.hover == Hit::Nav(i) {
-            p.fill_round(r, 4.0, if pressed(fw, Hit::Nav(i)) { PRESSED } else { HOVER });
+            p.fill_round(r, 4.0, if pressed(fw, Hit::Nav(i)) { th.tokens.subtle_pressed } else { th.tokens.subtle_hover });
         }
         let e = Entry { key: n.loc.clone(), file_name: n.loc.clone(), folder: true, attrs: 0x1, ..Default::default() };
         let icon = Rect::new(r.x + 12.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0);
@@ -334,21 +325,21 @@ fn paint_nav(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
         y += NAV_ROW;
     }
     p.pop_clip();
-    p.line(f.nav.right() + 0.5, f.nav.y, f.nav.right() + 0.5, f.nav.bottom(), DIVIDER, 1.0);
+    p.line(f.nav.right() + 0.5, f.nav.y, f.nav.right() + 0.5, f.nav.bottom(), th.tokens.divider, 1.0);
 }
 
-fn paint_header(p: &mut Painter, fw: &FolderWindow, st: &Styles) {
+fn paint_header(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let f = &fw.frame;
     let t = fw.tab();
     p.push_clip(f.header);
     let ox = f.header.x + PAD - t.layout.scroll_x;
-    let fg = Color::rgba(1.0, 1.0, 1.0, 0.75);
+    let fg = th.tokens.text_secondary;
     for (i, c) in fw.columns.list.iter().enumerate() {
         let x = ox + fw.columns.x(i);
         let r = Rect::new(x, f.header.y, c.width, f.header.h);
         if fw.hover == Hit::Header(HeaderHit::Column(i)) {
             let pressed = matches!(fw.press, Some(Press::Sort(j)) if j == i);
-            p.fill_rect(r, if pressed { PRESSED } else { HOVER });
+            p.fill_rect(r, if pressed { th.tokens.subtle_pressed } else { th.tokens.subtle_hover });
         }
         let style = if c.column.right_aligned() { &st.right } else { &st.dim };
         let text_r = if c.column.right_aligned() {
@@ -363,24 +354,24 @@ fn paint_header(p: &mut Painter, fw: &FolderWindow, st: &Styles) {
                 if c.column.right_aligned() { Rect::new(x + 4.0, r.y, 16.0, r.h) } else { Rect::new(r.right() - 20.0, r.y, 16.0, r.h) };
             p.text(g, ar, &st.glyph_small, fg);
         }
-        p.line(r.right() - 0.5, r.y + 8.0, r.right() - 0.5, r.bottom() - 8.0, DIVIDER, 1.0);
+        p.line(r.right() - 0.5, r.y + 8.0, r.right() - 0.5, r.bottom() - 8.0, th.tokens.divider, 1.0);
     }
     p.pop_clip();
-    p.line(f.header.x, f.header.bottom() - 0.5, f.header.right(), f.header.bottom() - 0.5, DIVIDER, 1.0);
+    p.line(f.header.x, f.header.bottom() - 0.5, f.header.right(), f.header.bottom() - 0.5, th.tokens.divider, 1.0);
 }
 
 fn item_background(p: &mut Painter, r: Rect, selected: bool, hover: bool, focus: bool, window_focused: bool, th: &Theme) {
     if selected {
-        let c = if window_focused { th.accent.with_alpha(0.24) } else { Color::rgba(1.0, 1.0, 1.0, 0.10) };
+        let c = if window_focused { th.accent.with_alpha(0.24) } else { th.tokens.subtle_pressed };
         p.fill_round(r, 4.0, c);
         if hover {
-            p.fill_round(r, 4.0, HOVER);
+            p.fill_round(r, 4.0, th.tokens.subtle_hover);
         }
     } else if hover {
-        p.fill_round(r, 4.0, HOVER);
+        p.fill_round(r, 4.0, th.tokens.subtle_hover);
     }
     if focus && window_focused {
-        p.stroke_round(r.inset(0.5, 0.5), 4.0, Color::rgba(1.0, 1.0, 1.0, if selected { 0.35 } else { 0.25 }), 1.0);
+        p.stroke_round(r.inset(0.5, 0.5), 4.0, th.tokens.focus.with_alpha(if selected { 0.45 } else { 0.30 }), 1.0);
     }
 }
 
@@ -477,7 +468,7 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles) 
                             }
                             if m.height > line_h * 2.0 + 1.0 {
                                 let bg = Rect::new(r.x + 4.0 + (w - m.width) / 2.0 - 3.0, ly - 1.0, m.width + 6.0, m.height + 2.0);
-                                p.fill_round(bg, 3.0, Color::rgba(0.16, 0.24, 0.30, 1.0));
+                                p.fill_round(bg, 3.0, th.accent.with_alpha(0.24).over(th.tokens.content));
                             }
                         }
                         p.text_layout(&layout, r.x + 4.0, ly, fg);
@@ -511,7 +502,7 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles) 
     let caret = fw.caret_on;
     if let Some(rn) = &mut fw.rename {
         let r = rn.rect;
-        p.fill_round(r, 3.0, Color::rgba(0.12, 0.12, 0.12, 0.97));
+        p.fill_round(r, 3.0, th.tokens.solid(th.tokens.flyout));
         rn.text.paint(p, r, th, true, caret);
     }
 }
@@ -524,7 +515,7 @@ fn date(ft: u64, offset: i64) -> String {
     }
 }
 
-fn paint_scrollbar(p: &mut Painter, fw: &FolderWindow) {
+fn paint_scrollbar(p: &mut Painter, fw: &FolderWindow, th: &Theme) {
     let l = &fw.tab().layout;
     let track = fw.frame.scrollbar;
     if l.max_scroll_y() <= 0.0 || track.h <= 0.0 {
@@ -535,13 +526,13 @@ fn paint_scrollbar(p: &mut Painter, fw: &FolderWindow) {
     let active = fw.hover == Hit::Scrollbar || matches!(fw.press, Some(Press::Scroll { .. }));
     let w = if active { 6.0 } else { 3.0 };
     let a = if active { 0.55 } else { 0.35 };
-    p.fill_round(Rect::new(track.right() - w - 3.0, top + 2.0, w, thumb - 4.0), w / 2.0, Color::rgba(1.0, 1.0, 1.0, a));
+    p.fill_round(Rect::new(track.right() - w - 3.0, top + 2.0, w, thumb - 4.0), w / 2.0, th.tokens.text.with_alpha(a));
 }
 
 fn paint_preview(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let f = &fw.frame;
-    p.fill_rect(f.preview, Color::rgba(0.125, 0.125, 0.125, 1.0));
-    p.line(f.preview.x + 0.5, f.preview.y, f.preview.x + 0.5, f.preview.bottom(), DIVIDER, 1.0);
+    p.fill_rect(f.preview, th.tokens.solid(th.tokens.pane));
+    p.line(f.preview.x + 0.5, f.preview.y, f.preview.x + 0.5, f.preview.bottom(), th.tokens.divider, 1.0);
     let inner = f.preview.inset(16.0, 16.0);
     let t = fw.tab();
     let n = t.sel.count();
@@ -567,7 +558,7 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
         }
         PreviewContent::Text(s) => {
             let r = Rect::new(inner.x, y, inner.w, inner.h * 0.7);
-            p.fill_round(r.inset(-8.0, -8.0), 4.0, Color::rgba(0.0, 0.0, 0.0, 0.25));
+            p.fill_round(r.inset(-8.0, -8.0), 4.0, th.tokens.subtle_pressed);
             p.push_clip(r);
             p.text(s, r, &st.mono, th.foreground);
             p.pop_clip();
@@ -614,8 +605,8 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
 
 fn paint_status(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let f = &fw.frame;
-    p.fill_rect(f.status, TOOLBAR);
-    p.line(0.0, f.status.y + 0.5, f.w, f.status.y + 0.5, DIVIDER, 1.0);
+    p.fill_rect(f.status, th.tokens.toolbar);
+    p.line(0.0, f.status.y + 0.5, f.w, f.status.y + 0.5, th.tokens.divider, 1.0);
     let t = fw.tab();
     let n = t.sel.count();
     let bytes = if n > 0 {
@@ -633,7 +624,7 @@ fn paint_status(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let mut x = 14.0 + lw + 24.0;
     if !right.is_empty() {
         if x > 14.0 + 24.0 {
-            p.line(x - 12.0, f.status.y + 8.0, x - 12.0, f.status.bottom() - 8.0, DIVIDER, 1.0);
+            p.line(x - 12.0, f.status.y + 8.0, x - 12.0, f.status.bottom() - 8.0, th.tokens.divider, 1.0);
         }
         let rw = p.gfx.measure(&right, &st.dim).0;
         p.text(&right, Rect::new(x, f.status.y, rw + 4.0, f.status.h), &st.dim, th.foreground_dim);
@@ -643,7 +634,7 @@ fn paint_status(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let end = f.w - 14.0;
     if let Some((label, frac)) = &fw.progress {
         let bar = Rect::new(end - 140.0, f.status.y + (f.status.h - 4.0) / 2.0, 140.0, 4.0);
-        p.fill_round(bar, 2.0, Color::rgba(1.0, 1.0, 1.0, 0.15));
+        p.fill_round(bar, 2.0, th.tokens.control_stroke);
         if *frac > 0.0 {
             p.fill_round(Rect::new(bar.x, bar.y, bar.w * frac.clamp(0.0, 1.0), bar.h), 2.0, th.accent);
         }

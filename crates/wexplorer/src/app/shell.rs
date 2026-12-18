@@ -1196,7 +1196,10 @@ impl Shell {
         if let Some(d) = &mut self.desktop {
             d.reload_wallpaper(&self.cfg);
         }
+        let files = &self.cfg.theme;
         for f in &self.folders {
+            // Light/dark of the title bar parts and the Mica tint can change.
+            wex_win::backdrop::apply(f.hwnd, wex_core::config::Backdrop::Mica, files.menu_background, files.files.dark);
             invalidate(f.hwnd);
         }
         self.desk_invalidate();

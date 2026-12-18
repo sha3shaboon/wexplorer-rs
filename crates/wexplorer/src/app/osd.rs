@@ -163,7 +163,7 @@ impl Shell {
             }
         };
         backdrop::round_corners(hwnd, false);
-        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         self.quick.osd = Some(Osd { hwnd, surface, kind: OsdKind::Brightness(0.0), shown: None });
     }
 

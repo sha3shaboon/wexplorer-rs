@@ -1,7 +1,7 @@
 //! Accessibility settings applied to the configuration: high contrast
 //! colors, right-to-left layout and open animations.
 
-use crate::config::{Backdrop, Config, Follow, ThemeMode};
+use crate::config::{Backdrop, Config, Explicit, Follow, Theme, ThemeMode};
 use crate::design::{AccentPalette, Tokens};
 use crate::geom::Rect;
 use crate::Color;
@@ -111,12 +111,30 @@ pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
     cfg.theme.files = make(apps_dark);
 
     let x = &raw.explicit;
+    theme_colors(&mut cfg.theme, &tokens, x);
     let set = |key: &str, slot: &mut crate::Color, value: crate::Color| {
         if !x.has(key) {
             *slot = value;
         }
     };
-    let t = &mut cfg.theme;
+    let b = &mut cfg.taskbar;
+    set("taskbar.background", &mut b.background, tokens.base);
+    set("taskbar.item_hover", &mut b.item_hover, tokens.subtle_hover);
+    set("taskbar.item_active", &mut b.item_active, tokens.subtle_pressed);
+    set("taskbar.item_flash", &mut b.item_flash, tokens.caution.with_alpha(0.65));
+    set("taskbar.indicator", &mut b.indicator, tokens.accent);
+    if look.no_transparency && !x.has("taskbar.backdrop") {
+        b.backdrop = Backdrop::None;
+    }
+}
+
+/// The theme's named colors from `tokens`, except those the file sets.
+fn theme_colors(t: &mut Theme, tokens: &Tokens, x: &Explicit) {
+    let set = |key: &str, slot: &mut crate::Color, value: crate::Color| {
+        if !x.has(key) {
+            *slot = value;
+        }
+    };
     set("theme.foreground", &mut t.foreground, tokens.text);
     set("theme.foreground_dim", &mut t.foreground_dim, tokens.text_secondary);
     set("theme.accent", &mut t.accent, tokens.accent);
@@ -127,15 +145,18 @@ pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
     set("theme.input_border", &mut t.input_border, tokens.control_stroke);
     set("theme.selection", &mut t.selection, tokens.accent.with_alpha(0.45));
     set("theme.error", &mut t.error, tokens.critical);
-    let b = &mut cfg.taskbar;
-    set("taskbar.background", &mut b.background, tokens.base);
-    set("taskbar.item_hover", &mut b.item_hover, tokens.subtle_hover);
-    set("taskbar.item_active", &mut b.item_active, tokens.subtle_pressed);
-    set("taskbar.item_flash", &mut b.item_flash, tokens.caution.with_alpha(0.65));
-    set("taskbar.indicator", &mut b.indicator, tokens.accent);
-    if look.no_transparency && !x.has("taskbar.backdrop") {
-        b.backdrop = Backdrop::None;
+}
+
+/// The theme for folder windows, which follow Windows' app mode rather
+/// than the shell's (the two can differ: dark taskbar, light apps).
+pub fn files_theme(cfg: &Config) -> Theme {
+    let mut t = cfg.theme.clone();
+    if !t.high_contrast {
+        let files = t.files;
+        t.tokens = files;
+        theme_colors(&mut t, &files, &cfg.explicit);
     }
+    t
 }
 
 /// Opaque system colors everywhere, and no see-through backdrops.
@@ -218,6 +239,25 @@ mod tests {
         let s = effective(&raw, &solid);
         assert_eq!(s.taskbar.background.a, 1.0);
         assert_eq!(s.taskbar.backdrop, Backdrop::None);
+    }
+
+    #[test]
+    fn folder_windows_use_the_apps_mode() {
+        // Light taskbar, dark apps: folder windows get dark colors.
+        let sys = SystemAccess { look: SystemLook { light_system: true, light_apps: false, ..Default::default() }, ..Default::default() };
+        let cfg = effective(&Config::default(), &sys);
+        let f = files_theme(&cfg);
+        assert!(f.tokens.dark && !cfg.theme.tokens.dark);
+        assert_eq!(f.foreground, f.tokens.text);
+        assert_ne!(f.foreground, cfg.theme.foreground);
+        // A color the file sets applies to both.
+        let own = Config::from_toml("[theme]\nforeground = \"#123456\"\n").unwrap();
+        let f = files_theme(&effective(&own, &sys));
+        assert_eq!(f.foreground, Color::parse("#123456").unwrap());
+        // High contrast stays as it is.
+        let hc = SystemAccess { high_contrast: Some(HcPalette::black()), ..sys };
+        let cfg = effective(&Config::default(), &hc);
+        assert_eq!(files_theme(&cfg), cfg.theme);
     }
 
     #[test]

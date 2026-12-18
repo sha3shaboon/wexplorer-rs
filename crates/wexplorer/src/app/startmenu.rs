@@ -212,7 +212,7 @@ impl Shell {
             }
         };
         backdrop::round_corners(hwnd, false);
-        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
         textbox.placeholder = "Search apps, settings and commands".into();
         let s = dpi as f32 / 96.0;
@@ -633,8 +633,7 @@ impl Shell {
             tb.paint(p, l.search, theme, focused, caret_on);
 
             let header_button = |p: &mut wex_win::gfx::Painter, label: &str| {
-                let bg =
-                    if hover == Some(Target::HeaderButton) { theme.menu_hover.mix(Color::WHITE, 0.05) } else { theme.input_background };
+                let bg = if hover == Some(Target::HeaderButton) { theme.tokens.control_hover } else { theme.input_background };
                 p.fill_round(l.header_button, radius, bg);
                 p.text(label, l.header_button, &center, theme.foreground);
             };
@@ -744,7 +743,7 @@ impl Shell {
             let (cx, cy) = (l.user.x + 20.0, l.user.y + l.user.h / 2.0);
             p.fill_circle(cx, cy, 14.0, theme.accent);
             let ini = TextStyle::new(&theme.font_family, 11.0).align(Align::Center).weight(Weight::SemiBold);
-            p.text(&initials(&user), Rect::new(cx - 14.0, cy - 14.0, 28.0, 28.0), &ini, Color::BLACK);
+            p.text(&initials(&user), Rect::new(cx - 14.0, cy - 14.0, 28.0, 28.0), &ini, super::flyout::on_color(theme.accent));
             p.text(&user, Rect::new(l.user.x + 42.0, l.user.y, l.user.w - 46.0, l.user.h), &body, theme.foreground);
             for (t, r, g) in
                 [(Target::Files, l.files, "\u{E8B7}"), (Target::Settings, l.settings, "\u{E713}"), (Target::Power, l.power, "\u{E7E8}")]

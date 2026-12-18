@@ -189,9 +189,9 @@ fn list_rows(heights: &[(bool, bool)], width: f32, scroll: f32, bottom: f32) -> 
 
 /// Black or white, whichever reads on `bg`.
 pub fn on_color(bg: Color) -> Color {
-    let lum = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
-    if lum > 0.55 {
-        Color::rgba(0.0, 0.0, 0.0, 0.92)
+    let black = Color::rgba(0.0, 0.0, 0.0, 0.92);
+    if bg.contrast(black) >= bg.contrast(Color::WHITE) {
+        black
     } else {
         Color::WHITE
     }
@@ -323,7 +323,7 @@ impl Shell {
             }
         };
         backdrop::round_corners(hwnd, false);
-        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         self.flyout = Some(Flyout {
             hwnd,
             surface,

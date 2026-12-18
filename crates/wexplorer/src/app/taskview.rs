@@ -223,7 +223,7 @@ impl Shell {
                 return;
             }
         };
-        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let scale = mon.dpi as f32 / 96.0;
         let size = (rect.width() as f32 / scale, rect.height() as f32 / scale);
         self.task_view = Some(TaskView {
@@ -339,7 +339,7 @@ impl Shell {
         let has_thumb: Vec<bool> = tv.thumbs.iter().map(|t| t.is_some()).collect();
         let r = tv.surface.draw(|p| {
             p.clear(Color::TRANSPARENT);
-            p.fill_rect(Rect::new(0.0, 0.0, w, h), Color::rgba(0.0, 0.0, 0.0, 0.35));
+            p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.tokens.smoke);
             if cards.is_empty() {
                 p.text("No open windows on this desktop", Rect::new(0.0, MARGIN, w, h / 2.0), &empty, theme.foreground_dim);
             }

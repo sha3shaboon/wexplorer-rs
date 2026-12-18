@@ -99,7 +99,7 @@ impl Shell {
                 }
             };
             backdrop::round_corners(hwnd, false);
-            backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+            backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
             let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
             textbox.placeholder = "Program, folder, document or website".into();
             self.run = Some(RunBox {
@@ -202,7 +202,7 @@ impl Shell {
                 if !primary {
                     p.stroke_round(r, theme.corner_radius, theme.input_border, 1.0);
                 }
-                let fg = if primary { wex_core::Color::BLACK } else { theme.foreground };
+                let fg = if primary { super::flyout::on_color(theme.accent) } else { theme.foreground };
                 p.text(if primary { "OK" } else { "Cancel" }, r, &btn, fg);
             }
         });

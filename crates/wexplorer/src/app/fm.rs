@@ -820,7 +820,7 @@ impl Shell {
                 return None;
             }
         };
-        wex_win::backdrop::apply(hwnd, wex_core::config::Backdrop::Mica, self.cfg.theme.menu_background);
+        wex_win::backdrop::apply(hwnd, wex_core::config::Backdrop::Mica, self.cfg.theme.menu_background, self.cfg.theme.files.dark);
         set_window_icon(hwnd);
         let theme = &self.cfg.theme;
         let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));

@@ -489,7 +489,7 @@ impl Shell {
         }
         if let Some(rn) = &mut desk.rename {
             let r = rn.rect;
-            p.fill_round(r, 3.0, Color::parse("#1F1F1FF0").unwrap());
+            p.fill_round(r, 3.0, theme.tokens.solid(theme.tokens.flyout));
             rn.text.paint(p, r, theme, true, caret_on);
         }
     }
