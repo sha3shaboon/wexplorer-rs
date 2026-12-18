@@ -19,7 +19,8 @@ use wex_win::window;
 use super::log;
 use super::shell::Shell;
 
-pub const WM_WEX_GLASS: u32 = WM_APP + 26;
+// (26 and 27 are `wex_win::uia`.)
+pub const WM_WEX_GLASS: u32 = WM_APP + 28;
 
 /// A glass picture made on a worker thread.
 pub struct Made {
