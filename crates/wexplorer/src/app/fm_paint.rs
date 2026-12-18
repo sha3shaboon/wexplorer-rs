@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
 use wex_core::config::Theme;
-use wex_core::files::entry::{civil, format_datetime, size_kb, status_text};
+use wex_core::files::entry::{civil, format_datetime, size_kb, size_short, status_text};
 use wex_core::files::nav::{self, Crumb};
 use wex_core::files::view::{HeaderHit, PAD};
 use wex_core::files::{Column, Entry, ViewMode};
@@ -160,6 +160,54 @@ fn paint(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles, crumbs
         paint_preview(p, fw, th, st);
     }
     paint_status(p, fw, th, st);
+    paint_op_card(p, fw, th, st);
+}
+
+/// A long copy, move or delete: how far, how fast, how long to go.
+fn paint_op_card(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
+    let Some(op) = fw.op.as_ref().filter(|o| o.shown()) else { return };
+    let f = &fw.frame;
+    let c = super::fm::op_card_rect(f);
+    if c.w < 200.0 || c.y < f.items.y {
+        return;
+    }
+    p.fill_round(Rect::new(c.x - 1.0, c.y + 2.0, c.w + 2.0, c.h + 2.0), 9.0, th.tokens.shadow.with_alpha(th.tokens.shadow.a * 0.6));
+    p.fill_round(c, 8.0, th.tokens.solid(th.tokens.flyout));
+    p.stroke_round(c.inset(0.5, 0.5), 8.0, th.tokens.stroke, 1.0);
+    let frac = op.progress.fraction();
+    let pct = format!("{}", (frac * 100.0).floor() as u32);
+    let big = TextStyle::new(&st.text.family, 36.0).weight(Weight::Light);
+    let pw = p.gfx.measure(&pct, &big).0;
+    p.text(&pct, Rect::new(c.x + 16.0, c.y + 10.0, pw + 2.0, 46.0), &big, th.foreground);
+    p.text("%", Rect::new(c.x + 18.0 + pw, c.y + 24.0, 20.0, 28.0), &st.text, th.foreground);
+    let title = TextStyle::new(&st.text.family, st.text.size).wrapped().align(Align::Trailing);
+    let tx = c.x + 40.0 + pw;
+    p.text(&op.title, Rect::new(tx, c.y + 14.0, (c.right() - 16.0 - tx).max(0.0), 40.0), &title, th.foreground_dim);
+    // Speed by how far it got, as an area; a marker where it is now.
+    let g = Rect::new(c.x + 16.0, c.y + 62.0, c.w - 32.0, 50.0);
+    p.fill_rect(g, th.tokens.control);
+    let n = 72;
+    let cw = g.w / n as f32;
+    for (i, v) in op.progress.speed_profile(n).into_iter().enumerate() {
+        if v > 0.0 {
+            let h = (g.h - 6.0) * v.max(0.08);
+            p.fill_rect(Rect::new(g.x + i as f32 * cw, g.bottom() - h, cw + 0.5, h), th.accent.with_alpha(0.45));
+        }
+    }
+    p.fill_rect(Rect::new(g.x, g.bottom() - 2.0, g.w * frac, 2.0), th.accent);
+    let mx = g.x + g.w * frac;
+    p.fill_circle(mx, g.y + 6.0, 4.5, th.accent);
+    p.fill_circle(mx, g.y + 6.0, 2.5, th.tokens.solid(th.tokens.flyout));
+    let left = match op.progress.eta(3.0) {
+        Some(s) => format!("Time remaining: {}", wex_core::files::progress::remaining_text(s).to_lowercase()),
+        None => "Working out the time remaining…".into(),
+    };
+    let cb = super::fm::op_cancel_rect(f);
+    p.text(&left, Rect::new(c.x + 16.0, cb.y, (cb.x - c.x - 24.0).max(0.0), cb.h), &st.dim, th.foreground_dim);
+    let hot = fw.hover == Hit::OpCancel;
+    p.fill_round(cb, 4.0, if hot { th.tokens.control_hover } else { th.tokens.control });
+    p.stroke_round(cb.inset(0.5, 0.5), 4.0, th.tokens.control_stroke, 1.0);
+    p.text("Cancel", cb, &st.center, th.foreground);
 }
 
 /// `state`: (hovered, pressed).
@@ -318,28 +366,29 @@ fn paint_commands(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles, c
     let virt = n > 0 && t.selected_entries().iter().any(|e| e.key.starts_with("::"));
     for (c, r) in &fw.frame.cmds {
         let enabled = match c {
-            CmdButton::NewFolder => !shell_loc,
+            CmdButton::New => !shell_loc,
             CmdButton::Cut | CmdButton::Copy | CmdButton::Delete => n > 0 && !virt,
             CmdButton::Rename => n == 1 && !virt,
             CmdButton::Paste => can_paste && !shell_loc,
             _ => true,
         };
-        let checked = *c == CmdButton::Preview && fw.preview_on;
         let hover = fw.hover == Hit::Cmd(*c);
         if enabled && pressed(fw, Hit::Cmd(*c)) {
             p.fill_round(*r, 4.0, th.tokens.subtle_pressed);
-        } else if checked {
-            p.fill_round(*r, 4.0, th.tokens.subtle_selected);
         } else if enabled && hover {
             p.fill_round(*r, 4.0, th.tokens.subtle_hover);
         }
         let fg = if enabled { th.foreground } else { th.foreground.with_alpha(0.3) };
         let (g, label) = c.look();
-        p.text(&g.to_string(), Rect::new(r.x + 8.0, r.y, 24.0, r.h), &st.glyph, fg);
+        let gc = if *c == CmdButton::New && enabled { th.accent } else { fg };
+        p.text(&g.to_string(), Rect::new(r.x + 8.0, r.y, 24.0, r.h), &st.glyph, gc);
         if !label.is_empty() {
             p.text(label, Rect::new(r.x + 36.0, r.y, r.w - 38.0, r.h), &st.text, fg);
         }
-        if matches!(c, CmdButton::NewFolder | CmdButton::Delete | CmdButton::View) {
+        if c.dropdown() {
+            p.text("\u{E70D}", Rect::new(r.right() - 20.0, r.y, 14.0, r.h), &st.glyph_small, th.foreground_dim);
+        }
+        if c.divider_after() {
             let x = r.right() + 7.5;
             p.line(x, r.y + 8.0, x, r.bottom() - 8.0, th.tokens.divider, 1.0);
         }
@@ -450,6 +499,22 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles) 
     let ic = mode.icon();
     let offset = fw.utc_offset_min;
     let renaming = fw.rename.as_ref().map(|r| r.key.clone());
+    // Drives in This PC show how full they are.
+    if mode == ViewMode::Tiles && fw.tab().loc == wex_core::files::nav::THIS_PC {
+        let t = fw.tabs.current();
+        let roots: Vec<String> = t
+            .layout
+            .visible()
+            .filter_map(|i| t.entry(i))
+            .map(|e| e.key.clone())
+            .filter(|k| k.len() == 3 && k.ends_with(":\\") && !fw.drive_space.contains_key(k))
+            .collect();
+        for r in roots {
+            let v = super::fm::drive_space(&r);
+            fw.drive_space.insert(r, v);
+        }
+    }
+    let spaces = &fw.drive_space;
     let t = fw.tabs.current();
     let line_h = p.gfx.measure("Ag", &st.text).1;
     for i in t.layout.visible() {
@@ -508,9 +573,24 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles) 
                     let x = r.x + r.h;
                     let w = r.w - r.h - 8.0;
                     p.text(&e.name, Rect::new(x, r.y + 8.0, w, line_h + 4.0), &st.text, fg);
-                    p.text(&e.kind_or_ext(), Rect::new(x, r.y + 8.0 + line_h + 2.0, w, line_h + 2.0), &st.dim, th.foreground_dim);
-                    if !e.folder {
-                        p.text(&size_kb(e.size), Rect::new(x, r.y + 8.0 + 2.0 * line_h + 2.0, w, line_h + 2.0), &st.dim, th.foreground_dim);
+                    if let Some(Some((free, total))) = spaces.get(&e.key) {
+                        let used = 1.0 - *free as f32 / *total as f32;
+                        let bar = Rect::new(x, r.y + 8.0 + line_h + 6.0, w.min(200.0), 5.0);
+                        p.fill_round(bar, 2.5, th.tokens.control_stroke);
+                        let c = if used >= 0.9 { th.tokens.critical } else { th.accent };
+                        p.fill_round(Rect::new(bar.x, bar.y, (bar.w * used).max(5.0), bar.h), 2.5, c);
+                        let label = format!("{} free of {}", size_short(*free), size_short(*total));
+                        p.text(&label, Rect::new(x, bar.bottom() + 3.0, w, line_h + 2.0), &st.dim, th.foreground_dim);
+                    } else {
+                        p.text(&e.kind_or_ext(), Rect::new(x, r.y + 8.0 + line_h + 2.0, w, line_h + 2.0), &st.dim, th.foreground_dim);
+                        if !e.folder {
+                            p.text(
+                                &size_kb(e.size),
+                                Rect::new(x, r.y + 8.0 + 2.0 * line_h + 2.0, w, line_h + 2.0),
+                                &st.dim,
+                                th.foreground_dim,
+                            );
+                        }
                     }
                 }
             }

@@ -59,6 +59,7 @@ pub enum Align {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Weight {
+    Light,
     #[default]
     Normal,
     SemiBold,
@@ -183,6 +184,7 @@ impl Gfx {
         }
         let f = unsafe {
             let weight = match style.weight {
+                Weight::Light => DWRITE_FONT_WEIGHT_LIGHT,
                 Weight::Normal => DWRITE_FONT_WEIGHT_NORMAL,
                 Weight::SemiBold => DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 Weight::Bold => DWRITE_FONT_WEIGHT_BOLD,

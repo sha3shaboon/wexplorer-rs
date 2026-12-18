@@ -71,6 +71,7 @@ pub mod cmd {
     pub const TERMINAL_HERE: u32 = 128;
     pub const REFRESH: u32 = 129;
     pub const CLOSE_TAB: u32 = 130;
+    pub const NEW_TEXT: u32 = 131;
     pub const COLUMN_BASE: u32 = 140; // + index in Column::ALL: show/hide
 }
 
@@ -96,65 +97,86 @@ const SEARCH_W: f32 = 260.0;
 /// The command bar's buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CmdButton {
-    NewFolder,
+    New,
     Cut,
     Copy,
     Paste,
     Rename,
     Delete,
-    Sort,
+    Select,
     View,
-    Preview,
+    Sort,
+    More,
 }
 
 impl CmdButton {
-    pub const ALL: [CmdButton; 9] = [
-        CmdButton::NewFolder,
+    pub const ALL: [CmdButton; 10] = [
+        CmdButton::New,
         CmdButton::Cut,
         CmdButton::Copy,
         CmdButton::Paste,
         CmdButton::Rename,
         CmdButton::Delete,
-        CmdButton::Sort,
+        CmdButton::Select,
         CmdButton::View,
-        CmdButton::Preview,
+        CmdButton::Sort,
+        CmdButton::More,
     ];
 
     /// Glyph in Segoe Fluent Icons / MDL2 Assets, and the label.
     pub fn look(self) -> (char, &'static str) {
         match self {
-            CmdButton::NewFolder => ('\u{E8F4}', "New folder"),
+            CmdButton::New => ('\u{E710}', "New"),
             CmdButton::Cut => ('\u{E8C6}', ""),
             CmdButton::Copy => ('\u{E8C8}', ""),
             CmdButton::Paste => ('\u{E77F}', ""),
             CmdButton::Rename => ('\u{E8AC}', ""),
             CmdButton::Delete => ('\u{E74D}', ""),
-            CmdButton::Sort => ('\u{E8CB}', "Sort"),
+            CmdButton::Select => ('\u{E762}', "Select"),
             CmdButton::View => ('\u{E8FD}', "View"),
-            CmdButton::Preview => ('\u{E8A1}', "Preview"),
+            CmdButton::Sort => ('\u{E8CB}', "Sort"),
+            CmdButton::More => ('\u{E712}', ""),
         }
+    }
+
+    /// Opens a menu (drawn with a chevron).
+    pub fn dropdown(self) -> bool {
+        matches!(self, CmdButton::New | CmdButton::Select | CmdButton::View | CmdButton::Sort)
+    }
+
+    /// Sits at the right end of the bar.
+    fn trailing(self) -> bool {
+        matches!(self, CmdButton::Select | CmdButton::View | CmdButton::Sort | CmdButton::More)
     }
 
     pub fn tip(self) -> &'static str {
         match self {
-            CmdButton::NewFolder => "New folder (Ctrl+Shift+N)",
+            CmdButton::New => "Create a new item",
             CmdButton::Cut => "Cut (Ctrl+X)",
             CmdButton::Copy => "Copy (Ctrl+C)",
             CmdButton::Paste => "Paste (Ctrl+V)",
             CmdButton::Rename => "Rename (F2)",
             CmdButton::Delete => "Delete (Delete)",
-            CmdButton::Sort => "Sort",
+            CmdButton::Select => "Select",
             CmdButton::View => "View",
-            CmdButton::Preview => "Preview pane (Alt+P)",
+            CmdButton::Sort => "Sort",
+            CmdButton::More => "See more",
         }
     }
 
     fn width(self) -> f32 {
-        if self.look().1.is_empty() {
-            40.0
+        let label = self.look().1;
+        let w = if label.is_empty() { 40.0 } else { 40.0 + 8.0 * label.len() as f32 };
+        if self.dropdown() {
+            w + 14.0
         } else {
-            40.0 + 8.0 * self.look().1.len() as f32
+            w
         }
+    }
+
+    /// A divider after it.
+    pub fn divider_after(self) -> bool {
+        matches!(self, CmdButton::New | CmdButton::Delete)
     }
 }
 
@@ -182,6 +204,28 @@ fn resize_border(hwnd: HWND) -> i32 {
     use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
     let dpi = window::dpi_of_window(hwnd);
     unsafe { GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) }
+}
+
+/// Free and total bytes of the local drive `root` ("C:\\"). Network and
+/// optical drives are not asked (they can take long to answer).
+pub fn drive_space(root: &str) -> Option<(u64, u64)> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS, THREAD_ERROR_MODE};
+    let w = wide(root);
+    let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(w.as_ptr())) };
+    if !matches!(kind, 2 | 3 | 6) {
+        return None;
+    }
+    let (mut free, mut total) = (0u64, 0u64);
+    unsafe {
+        // No "insert a disk" box for an empty card reader.
+        let mut old = THREAD_ERROR_MODE(0);
+        let _ = SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&mut old));
+        let r = GetDiskFreeSpaceExW(windows::core::PCWSTR(w.as_ptr()), Some(&mut free), Some(&mut total), None);
+        let _ = SetThreadErrorMode(old, None);
+        r.ok()?;
+    }
+    (total > 0).then_some((free, total))
 }
 
 /// The material behind a folder window's navigation pane.
@@ -247,11 +291,17 @@ pub fn frame(w: f32, h: f32, nav_w: f32, preview: bool, details: bool) -> Frame 
     f.search = Rect::new(w - 8.0 - sw, by, sw, b);
     f.address = Rect::new(ax, by, (f.search.x - 8.0 - ax).max(40.0), b);
     let cy = ty + TOOL_H;
+    let step = |c: CmdButton| c.width() + if c.divider_after() { 14.0 } else { 2.0 };
     let mut x = bx;
-    for c in CmdButton::ALL {
-        let bw = c.width();
-        f.cmds.push((c, Rect::new(x, cy + 5.0, bw, CMD_H - 10.0)));
-        x += bw + if matches!(c, CmdButton::NewFolder | CmdButton::Delete | CmdButton::View) { 14.0 } else { 2.0 };
+    for c in CmdButton::ALL.into_iter().filter(|c| !c.trailing()) {
+        f.cmds.push((c, Rect::new(x, cy + 5.0, c.width(), CMD_H - 10.0)));
+        x += step(c);
+    }
+    let trailing_w: f32 = CmdButton::ALL.into_iter().filter(|c| c.trailing()).map(step).sum::<f32>() - 2.0;
+    let mut x = (w - 8.0 - trailing_w).max(x + 12.0);
+    for c in CmdButton::ALL.into_iter().filter(|c| c.trailing()) {
+        f.cmds.push((c, Rect::new(x, cy + 5.0, c.width(), CMD_H - 10.0)));
+        x += step(c);
     }
     let body_y = cy + CMD_H;
     let body_h = (h - body_y - STATUS_H).max(0.0);
@@ -418,6 +468,9 @@ pub enum Hit {
     /// Collapse or expand a group of the navigation pane.
     NavToggle(usize),
     Settings,
+    /// The progress card, and its Cancel button.
+    OpCard,
+    OpCancel,
 }
 
 #[derive(Debug, Clone)]
@@ -529,6 +582,33 @@ pub struct FmStats {
     pub last_fileop: Option<(String, bool, f64)>,
 }
 
+/// A running file operation, shown as a card over the items.
+pub struct OpCard {
+    /// "Copying to Downloads".
+    pub title: String,
+    pub started: Instant,
+    pub progress: wex_core::files::progress::Progress,
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl OpCard {
+    /// Shown once the operation has run for a moment.
+    pub fn shown(&self) -> bool {
+        self.started.elapsed().as_millis() >= 700
+    }
+}
+
+/// Where the progress card goes: the bottom right of the items.
+pub fn op_card_rect(f: &Frame) -> Rect {
+    let (w, h) = (380.0f32.min(f.items.w - 24.0), 172.0);
+    Rect::new(f.items.right() - 12.0 - w, f.items.bottom() - 12.0 - h, w.max(0.0), h)
+}
+
+pub fn op_cancel_rect(f: &Frame) -> Rect {
+    let c = op_card_rect(f);
+    Rect::new(c.right() - 16.0 - 96.0, c.bottom() - 16.0 - 32.0, 96.0, 32.0)
+}
+
 pub struct FolderWindow {
     pub hwnd: HWND,
     pub surface: Surface,
@@ -565,7 +645,11 @@ pub struct FolderWindow {
     pub cut: HashSet<String>,
     pub status: Option<(String, Instant)>,
     pub progress: Option<(String, f32)>,
+    /// A long copy, move or delete: the progress card.
+    pub op: Option<OpCard>,
     pub drive_labels: HashMap<String, String>,
+    /// Free and total bytes of drives shown in This PC (None: unknown).
+    pub drive_space: HashMap<String, Option<(u64, u64)>>,
     pub utc_offset_min: i64,
     watcher: Option<Watcher>,
     pub stats: FmStats,
@@ -1011,6 +1095,8 @@ impl Shell {
             status: None,
             progress: None,
             drive_labels: HashMap::new(),
+            drive_space: HashMap::new(),
+            op: None,
             utc_offset_min: utc_offset_min(),
             watcher: None,
             stats: FmStats::default(),
@@ -1471,6 +1557,15 @@ impl Shell {
                 fw.rename_new = Some(format!("{}\\{name}", loc.trim_end_matches('\\')));
                 self.fm_fileop(hwnd, FileOp::NewFolder { dest: loc, name });
             }
+            NEW_TEXT => {
+                if nav::is_shell(&loc) {
+                    return true;
+                }
+                let taken: Vec<&str> = fw.tab().all.iter().map(|e| e.file_name.as_str()).collect();
+                let name = unique_name("New Text Document", "txt", &taken);
+                fw.rename_new = Some(format!("{}\\{name}", loc.trim_end_matches('\\')));
+                self.fm_fileop(hwnd, FileOp::NewFile { dest: loc, name });
+            }
             SORT_ASC | SORT_DESC => {
                 fw.sort.descending = id == SORT_DESC;
                 fw.rebuild();
@@ -1532,6 +1627,7 @@ impl Shell {
             }
             REFRESH | super::popup::ids::REFRESH => {
                 if let Some(fw) = self.fm(hwnd) {
+                    fw.drive_space.clear();
                     fw.prefs = folder::explorer_prefs();
                     fw.icons.clear();
                     fw.last_wanted.clear();
@@ -1574,10 +1670,21 @@ impl Shell {
     fn fm_fileop(&mut self, hwnd: HWND, op: FileOp) {
         log::info(&format!("folder {}: {op:?}", op.name()));
         let ui = if self.selftest.is_some() { Ui::Quiet } else { Ui::OwnProgress };
+        let title = match &op {
+            FileOp::Paste { .. } => self.fm(hwnd).map(|fw| format!("Pasting into {}", fw.tab().title)),
+            FileOp::Delete { keys, permanent } => {
+                let n = keys.len();
+                let what = if n == 1 { "1 item".to_owned() } else { format!("{n} items") };
+                Some(if *permanent { format!("Deleting {what}") } else { format!("Moving {what} to the Recycle Bin") })
+            }
+            _ => None,
+        };
+        let label = op.progress_label().to_owned();
+        let cancel = fileops::spawn(op, hwnd, hwnd, ui);
         if let Some(fw) = self.fm(hwnd) {
-            fw.progress = Some((op.progress_label().to_owned(), 0.0));
+            fw.progress = Some((label, 0.0));
+            fw.op = title.map(|title| OpCard { title, started: Instant::now(), progress: Default::default(), cancel });
         }
-        fileops::spawn(op, hwnd, hwnd, ui);
         shell::invalidate(hwnd);
     }
 
@@ -1591,6 +1698,7 @@ impl Shell {
         ));
         let Some(fw) = self.fm(hwnd) else { return };
         fw.progress = None;
+        fw.op = None;
         fw.stats.fileops += 1;
         fw.stats.last_fileop = Some((done.op.name().to_owned(), done.ok, done.ms));
         if let Some(e) = &done.error {
@@ -1726,7 +1834,27 @@ impl Shell {
         unsafe {
             let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt);
         }
+        let shell_loc = fw.tab().is_shell();
+        let n_sel = fw.tab().sel.count();
         let items = match b {
+            CmdButton::New => vec![
+                MenuItem::action(dcmd::NEW_FOLDER, "&Folder").hint("Ctrl+Shift+N").enabled(!shell_loc),
+                MenuItem::Separator,
+                MenuItem::action(NEW_TEXT, "&Text document").enabled(!shell_loc),
+            ],
+            CmdButton::Select => vec![
+                MenuItem::action(SELECT_ALL, "Select &all").hint("Ctrl+A"),
+                MenuItem::action(SELECT_NONE, "Select &none").enabled(n_sel > 0),
+                MenuItem::action(INVERT, "&Invert selection"),
+            ],
+            CmdButton::More => vec![
+                MenuItem::action(COPY_PATH, "Copy as &path").hint("Ctrl+Shift+C").enabled(n_sel > 0),
+                MenuItem::action(dcmd::PROPERTIES, "P&roperties").hint("Alt+Enter"),
+                MenuItem::Separator,
+                MenuItem::action(TERMINAL_HERE, "Open in &Terminal").enabled(!shell_loc),
+                MenuItem::action(PREVIEW, "&Preview pane").checked(fw.preview_on).hint("Alt+P"),
+                MenuItem::action(SHOW_HIDDEN, "&Hidden items").checked(fw.prefs.show_hidden),
+            ],
             CmdButton::View => {
                 let mut v: Vec<MenuItem> = ViewMode::ALL
                     .iter()
@@ -1767,6 +1895,14 @@ impl Shell {
 
     fn fm_hit(&self, fw: &FolderWindow, p: Point) -> Hit {
         let f = &fw.frame;
+        if fw.op.as_ref().is_some_and(|o| o.shown()) {
+            if op_cancel_rect(f).contains(p) {
+                return Hit::OpCancel;
+            }
+            if op_card_rect(f).contains(p) {
+                return Hit::OpCard;
+            }
+        }
         for (k, r) in f.caption.iter().enumerate() {
             if r.contains(p) {
                 return Hit::Caption(k);
@@ -1964,8 +2100,12 @@ impl Shell {
             }
             m if m == WM_WEX_FILEOP_PROGRESS => {
                 let fw = self.fm(hwnd)?;
+                let frac = wp.0 as f32 / 1000.0;
                 if let Some(p) = &mut fw.progress {
-                    p.1 = wp.0 as f32 / 1000.0;
+                    p.1 = frac;
+                }
+                if let Some(op) = &mut fw.op {
+                    op.progress.add(op.started.elapsed().as_secs_f32(), frac);
                 }
                 shell::invalidate(hwnd);
             }
@@ -2345,6 +2485,7 @@ impl Shell {
             | Hit::NavToggle(_)
             | Hit::NavMore
             | Hit::Settings
+            | Hit::OpCancel
             | Hit::Caption(_)) => fw.press = Some(Press::Button(h)),
             _ => {}
         }
@@ -2431,6 +2572,12 @@ impl Shell {
                 Hit::NavMore => self.fm_chrome(hwnd, 0),
                 Hit::Settings => self.fm_chrome(hwnd, 1),
                 Hit::Caption(k) => self.fm_chrome(hwnd, 2 + k),
+                Hit::OpCancel => {
+                    if let Some(op) = &mut self.folders[idx].op {
+                        op.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                        op.title = "Cancelling…".into();
+                    }
+                }
                 _ => {}
             },
             _ => {}
@@ -2519,14 +2666,14 @@ impl Shell {
 
     fn fm_cmd_button(&mut self, hwnd: HWND, c: CmdButton) {
         let id = match c {
-            CmdButton::NewFolder => dcmd::NEW_FOLDER,
             CmdButton::Cut => dcmd::CUT,
             CmdButton::Copy => dcmd::COPY,
             CmdButton::Paste => dcmd::PASTE,
             CmdButton::Rename => dcmd::RENAME,
             CmdButton::Delete => dcmd::DELETE,
-            CmdButton::Preview => cmd::PREVIEW,
-            CmdButton::Sort | CmdButton::View => return self.fm_button_menu(hwnd, c),
+            CmdButton::New | CmdButton::Select | CmdButton::Sort | CmdButton::View | CmdButton::More => {
+                return self.fm_button_menu(hwnd, c)
+            }
         };
         self.fm_command(hwnd, id);
     }
@@ -2861,8 +3008,7 @@ impl Shell {
             };
             let node = Node::button(id(fax::CMD, k), name, px(*r)).with_shortcut(keys);
             let node = match c {
-                CmdButton::Sort | CmdButton::View => node.with_expanded(false),
-                CmdButton::Preview => node.with_toggle(fw.preview_on),
+                c if c.dropdown() || *c == CmdButton::More => node.with_expanded(false),
                 _ => node,
             };
             tree.add(bar, node);

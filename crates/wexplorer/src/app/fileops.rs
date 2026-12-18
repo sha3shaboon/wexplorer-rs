@@ -4,11 +4,13 @@
 //! shell data object on the clipboard, exactly as File Explorer does.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 use windows::core::{implement, Ref, Result, HRESULT, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
+use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
@@ -43,6 +45,11 @@ pub enum FileOp {
         dest: String,
         name: String,
     },
+    /// An empty file.
+    NewFile {
+        dest: String,
+        name: String,
+    },
 }
 
 impl FileOp {
@@ -52,6 +59,7 @@ impl FileOp {
             FileOp::Delete { .. } => "delete",
             FileOp::Paste { .. } => "paste",
             FileOp::NewFolder { .. } => "new folder",
+            FileOp::NewFile { .. } => "new file",
         }
     }
 
@@ -63,6 +71,7 @@ impl FileOp {
             FileOp::Delete { .. } => "Moving to the Recycle Bin…",
             FileOp::Paste { .. } => "Pasting…",
             FileOp::NewFolder { .. } => "Creating a folder…",
+            FileOp::NewFile { .. } => "Creating a file…",
         }
     }
 }
@@ -94,15 +103,18 @@ pub enum Ui {
 
 /// Start `op` on a worker thread; `notify` gets `WM_WEX_FILEOP` when done.
 /// Dialogs (conflicts, confirmations, progress) are owned by `owner`.
-pub fn spawn(op: FileOp, notify: HWND, owner: HWND, ui: Ui) {
+/// The returned flag cancels it (between items, or at the next progress update).
+pub fn spawn(op: FileOp, notify: HWND, owner: HWND, ui: Ui) -> Arc<AtomicBool> {
     let (notify, owner) = (notify.0 as isize, owner.0 as isize);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
     std::thread::spawn(move || {
         let t0 = Instant::now();
         unsafe {
             let _ = OleInitialize(None);
         }
         let created = RefCell::new(Vec::new());
-        let result = unsafe { perform(&op, HWND(owner as *mut _), ui, notify, &created) };
+        let result = unsafe { perform(&op, HWND(owner as *mut _), ui, notify, &created, flag) };
         unsafe { OleUninitialize() };
         let done = FileOpDone {
             op,
@@ -118,6 +130,7 @@ pub fn spawn(op: FileOp, notify: HWND, owner: HWND, ui: Ui) {
             }
         }
     });
+    cancel
 }
 
 /// Collects the items an operation created.
@@ -127,9 +140,19 @@ struct Sink {
     /// Where progress goes (0: nowhere), and when it last went there.
     notify: isize,
     last: std::sync::Mutex<Option<Instant>>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl Sink {
+    /// An error that stops the operation once it was cancelled.
+    fn go_on(&self) -> Result<()> {
+        if self.cancel.load(Ordering::Relaxed) {
+            Err(windows::Win32::Foundation::E_ABORT.into())
+        } else {
+            Ok(())
+        }
+    }
+
     fn note(&self, item: Ref<IShellItem>) {
         if let Some(item) = item.as_ref() {
             let key = display_name(item, SIGDN_DESKTOPABSOLUTEPARSING);
@@ -158,7 +181,7 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         Ok(())
     }
     fn PreMoveItem(&self, _f: u32, _i: Ref<IShellItem>, _d: Ref<IShellItem>, _n: &PCWSTR) -> Result<()> {
-        Ok(())
+        self.go_on()
     }
     fn PostMoveItem(
         &self,
@@ -175,7 +198,7 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         Ok(())
     }
     fn PreCopyItem(&self, _f: u32, _i: Ref<IShellItem>, _d: Ref<IShellItem>, _n: &PCWSTR) -> Result<()> {
-        Ok(())
+        self.go_on()
     }
     fn PostCopyItem(
         &self,
@@ -192,7 +215,7 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         Ok(())
     }
     fn PreDeleteItem(&self, _f: u32, _i: Ref<IShellItem>) -> Result<()> {
-        Ok(())
+        self.go_on()
     }
     fn PostDeleteItem(&self, _f: u32, _i: Ref<IShellItem>, _hr: HRESULT, _new: Ref<IShellItem>) -> Result<()> {
         Ok(())
@@ -216,6 +239,7 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         Ok(())
     }
     fn UpdateProgress(&self, total: u32, done: u32) -> Result<()> {
+        self.go_on()?;
         if self.notify == 0 || total == 0 {
             return Ok(());
         }
@@ -241,7 +265,7 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     }
 }
 
-unsafe fn perform(op: &FileOp, owner: HWND, ui: Ui, notify: isize, created: &RefCell<Vec<String>>) -> Result<()> {
+unsafe fn perform(op: &FileOp, owner: HWND, ui: Ui, notify: isize, created: &RefCell<Vec<String>>, cancel: Arc<AtomicBool>) -> Result<()> {
     unsafe {
         let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
         let _ = fo.SetOwnerWindow(owner);
@@ -285,12 +309,21 @@ unsafe fn perform(op: &FileOp, owner: HWND, ui: Ui, notify: isize, created: &Ref
                 let w = wide(name);
                 fo.NewItem(&dest, FILE_ATTRIBUTE_DIRECTORY.0, PCWSTR(w.as_ptr()), PCWSTR::null(), None)?;
             }
+            FileOp::NewFile { dest, name } => {
+                let dest = item_from_parsing_name(dest)?;
+                let w = wide(name);
+                fo.NewItem(&dest, FILE_ATTRIBUTE_NORMAL.0, PCWSTR(w.as_ptr()), PCWSTR::null(), None)?;
+            }
         }
         fo.SetOperationFlags(FILEOPERATION_FLAGS(flags))?;
         let list = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink: IFileOperationProgressSink =
-            Sink { created: list.clone(), notify: if ui == Ui::OwnProgress { notify } else { 0 }, last: std::sync::Mutex::new(None) }
-                .into();
+        let sink: IFileOperationProgressSink = Sink {
+            created: list.clone(),
+            notify: if ui == Ui::OwnProgress { notify } else { 0 },
+            last: std::sync::Mutex::new(None),
+            cancel,
+        }
+        .into();
         let cookie = fo.Advise(&sink).ok();
         let result = fo.PerformOperations();
         if let Some(c) = cookie {

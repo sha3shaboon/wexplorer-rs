@@ -4,6 +4,7 @@
 
 pub mod entry;
 pub mod nav;
+pub mod progress;
 pub mod select;
 pub mod tabs;
 pub mod view;
