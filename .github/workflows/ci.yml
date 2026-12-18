@@ -35,6 +35,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
       - run: cargo build --release
+      - name: Image tools (fake offline Windows, IMAPI2 ISO)
+        shell: pwsh
+        run: ci\image-test.ps1
       - name: Environment
         shell: pwsh
         run: |
@@ -126,4 +129,6 @@ jobs:
           path: |
             target/release/wexplorer.exe
             scripts/*.ps1
+            deploy/*.ps1
+            deploy/autounattend.xml
             config/default.toml

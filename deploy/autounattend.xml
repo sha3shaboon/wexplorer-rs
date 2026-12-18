@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Example answer file for Build-WexplorerIso.ps1 -Unattend autounattend.xml.
+
+  It answers the questions that do not depend on the machine: language,
+  licence terms, and the online-account and privacy screens. Setup still
+  asks which disk to install to, and you create your account in the usual
+  screen (a local account, since online accounts are hidden).
+
+  wexplorer itself needs nothing in here: the ISO's Windows image already
+  has it as the shell. To answer more (disk layout, a ready account,
+  automatic sign-in), see the comments below and Microsoft's unattend
+  reference (learn.microsoft.com/windows-hardware/customize/desktop/unattend/).
+-->
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+  <settings pass="windowsPE">
+    <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <SetupUILanguage>
+        <UILanguage>en-US</UILanguage>
+      </SetupUILanguage>
+      <InputLocale>en-US</InputLocale>
+      <SystemLocale>en-US</SystemLocale>
+      <UILanguage>en-US</UILanguage>
+      <UserLocale>en-US</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <UserData>
+        <AcceptEula>true</AcceptEula>
+        <!-- Pick the edition on a multi-edition ISO with its generic key, e.g. Pro:
+        <ProductKey>
+          <Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key>
+          <WillShowUI>OnError</WillShowUI>
+        </ProductKey>
+        -->
+      </UserData>
+    </component>
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <!-- A ready account instead of the account screen (then also add
+           <HideLocalAccountScreen>true</HideLocalAccountScreen> above):
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add">
+            <Name>you</Name>
+            <Group>Administrators</Group>
+            <Password><Value>change me</Value><PlainText>true</PlainText></Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+      -->
+    </component>
+  </settings>
+</unattend>
