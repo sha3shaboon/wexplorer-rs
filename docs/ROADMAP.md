@@ -424,8 +424,8 @@ nothing here costs a frame or idle CPU.
   account"), and Documents, Downloads, Pictures, File Explorer, Settings
   and power.
 - **Quick settings:** sliders with a light thumb in an accent ring.
-- Not done: the concept's weather, stocks and news feed (they need an
-  online service). A *Feed & Widgets* panel is planned after M12.
+- Not done here: the concept's weather, stocks and news feed. The weather
+  came with the Material redesign (below).
 
 The self-test checks:
 
@@ -442,6 +442,54 @@ Screenshots: `m10-*.png`. Manual checklist: [M10-TEST-PLAN.md](M10-TEST-PLAN.md)
 ![This PC in dark mode, from the CI self-test](img/m10-dark.png)
 
 ![Start over the blurred wallpaper, from the CI self-test](img/m10-glass.png)
+
+## M10.5 — Material redesign, step 1: the shell ✅
+
+A new direction after M10: instead of looking like Windows 11, the shell
+takes after a Google-style "Windows reimagined" concept. Surfaces are
+tonal over glass, colours come from the wallpaper, shapes are soft and
+rounded, and every change moves. Folder windows (step 2) and a Settings
+app (step 3, M11) follow.
+
+- **Fonts and icons, built in:** Google Sans Flex for text and Material
+  Symbols (outlined and filled) for icons, both open-licensed and loaded
+  from memory, so nothing has to be installed.
+- **Colour from the wallpaper:** the shell picks a seed colour from the
+  wallpaper and builds a Material colour scheme (primary, secondary,
+  tertiary, tonal surfaces) for dark and light. `theme.scheme` chooses how
+  colourful it is (`tonal_spot`, `vibrant`, `expressive`, `fidelity`,
+  `neutral`); the sparkle button in Start cycles through them.
+- **Motion:** springs and Material easing for hover, press and open;
+  lists come in staggered. Animations only run while something moves (no
+  timer ticks when still), and they turn off with Windows' animation
+  effects.
+- **Taskbar islands** (`taskbar.style = "islands"`, the new default): the
+  weather on the left, a dock of apps in the middle and the status
+  island (tray, clock, bell) on the right, each floating on its own.
+- **Live weather** from api.open-meteo.com (free, no account), for
+  `weather.city` or Windows' location. Click it for the week.
+- **Start:** a greeting with your name, a search pill, pinned apps as
+  tonal shapes that pop in, a side panel with a *today* card, a focus
+  chip and *Jump back in* (recent files), places and settings buttons,
+  and a segmented lock, restart and power control. Restart asks for a
+  second click.
+- **Quick settings:** pill tiles that change colour and shape when on,
+  expressive sliders, a media card with a turning cover shape and a wave
+  while music plays, and a footer with battery, cast and power.
+- **Notifications:** tonal cards with the app's mark that slide in, a
+  "new" count, Clear all and Do not disturb, and the calendar on its own
+  card. Toast pop-ups match.
+- **Desktop:** a big clock and the date, weather and focus chips, a
+  *today* card, battery and a 25-minute focus timer with a progress ring
+  (`desktop.widgets`). Desktop icons are tonal shapes (folders, drives,
+  apps, file types); pictures and videos keep their thumbnails.
+- Not reproduced: the concept's lock screen, which belongs to Windows'
+  sign-in screen (LogonUI), not the shell.
+
+The self-test checks Start's layout and colour styles, the quick settings
+and notification center, and the desktop widgets (the icons keep clear of
+them, the focus timer starts and stops). Manual checklist:
+[MATERIAL-TEST-PLAN.md](MATERIAL-TEST-PLAN.md).
 
 ## M11 — Settings app ⏳
 

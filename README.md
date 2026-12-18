@@ -21,10 +21,14 @@ on the next frame, and uses no CPU while you're not touching it.
    Windows 11 ISO;
 10. the look and feel: light and dark following Windows, the accent
     colour, a centred taskbar or floating dock, and a restyled file
-    manager and Start.
+    manager and Start;
+11. a Material redesign of the shell (step 1): colours from the
+    wallpaper, Google Sans and Material Symbols, taskbar islands with live
+    weather, a new Start, quick settings and notifications, desktop
+    widgets, and spring animations throughout.
 
-Next: a Settings app (M11), Task Manager (M12), hardening (M13) and
-performance (M14).
+Next: the file manager in the Material look (step 2), a Settings app
+(M11), Task Manager (M12), hardening (M13) and performance (M14).
 
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -53,6 +57,13 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   thumbnails, and every file operation. Win+E, desktop folders and
   `explorer.exe PATH` open here; `wexplorer --register-folders` makes
   other apps' *Show in folder* open here too.
+- **Material look.** Colours from your wallpaper (five colour styles),
+  Google Sans Flex and Material Symbols built in, tonal surfaces over
+  glass and spring animations. The taskbar floats as islands (weather,
+  apps, status), Start greets you with a today card and recent files,
+  quick settings has pill tiles and a media card, notifications slide in
+  as cards, and the desktop shows a big clock with weather, battery and a
+  focus timer.
 - **Look and feel.** Dark and light follow Windows (the shell the system
   mode, folder windows the apps' mode), as does the accent colour, live.
   The taskbar is centred (or left) with a search button and dots under
