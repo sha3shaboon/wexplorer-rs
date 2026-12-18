@@ -78,10 +78,13 @@ function New-BootOptions([string]$File, [int]$Platform) {
 }
 
 $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
-$fsi.ChooseImageDefaultsForMediaType(13) # DVD+RW dual layer: sizes, then no limit below
+$fsi.ChooseImageDefaultsForMediaType(13) # DVD+RW dual layer
 $fsi.FileSystemsToCreate = 7             # ISO 9660 + Joliet + UDF
 $fsi.UDFRevision = 0x102
-$fsi.FreeMediaBlocks = 0                 # no capacity limit
+# The capacity IMAPI2 checks the image against: room for everything, with
+# 10% plus 64 MB for the file systems' own structures.
+$bytes = (Get-ChildItem -Recurse -File -Force $Source | Measure-Object Length -Sum).Sum
+$fsi.FreeMediaBlocks = [int]([math]::Ceiling($bytes * 1.1 / 2048) + 32768)
 $fsi.VolumeName = $Label
 $options = @()
 if ($BiosBoot) { $options += New-BootOptions $BiosBoot 0 }
