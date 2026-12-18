@@ -72,6 +72,64 @@ impl Entry {
     }
 }
 
+// ---------------------------------------------------------------- kinds
+
+/// The filter chips over a folder: what sort of item to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Kind {
+    #[default]
+    All,
+    Folders,
+    Images,
+    Documents,
+    Videos,
+    Music,
+}
+
+const IMAGES: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "bmp", "webp", "heic", "heif", "avif", "tif", "tiff", "ico", "svg", "raw", "cr2", "nef", "dng", "psd",
+    "jxl",
+];
+const DOCUMENTS: &[&str] = &[
+    "txt", "md", "rtf", "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp", "pages", "numbers", "key", "epub",
+    "json", "xml", "yaml", "yml", "toml", "ini", "log", "html", "htm", "one", "fig",
+];
+const VIDEOS: &[&str] = &["mp4", "mkv", "mov", "avi", "wmv", "webm", "m4v", "mpg", "mpeg", "flv", "3gp", "ts"];
+const MUSIC: &[&str] = &["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff", "mid", "midi"];
+
+impl Kind {
+    pub const ALL: [Kind; 6] = [Kind::All, Kind::Folders, Kind::Images, Kind::Documents, Kind::Videos, Kind::Music];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::All => "All",
+            Kind::Folders => "Folders",
+            Kind::Images => "Images",
+            Kind::Documents => "Documents",
+            Kind::Videos => "Videos",
+            Kind::Music => "Music",
+        }
+    }
+
+    /// The kind a file is, by its extension (None: folders, and files of
+    /// no listed kind).
+    pub fn of(e: &Entry) -> Option<Kind> {
+        if e.folder {
+            return Some(Kind::Folders);
+        }
+        let ext = e.ext();
+        let ext = ext.as_str();
+        [(Kind::Images, IMAGES), (Kind::Documents, DOCUMENTS), (Kind::Videos, VIDEOS), (Kind::Music, MUSIC)]
+            .into_iter()
+            .find(|(_, list)| list.contains(&ext))
+            .map(|(k, _)| k)
+    }
+
+    pub fn shows(self, e: &Entry) -> bool {
+        self == Kind::All || Kind::of(e) == Some(self)
+    }
+}
+
 /// The extension of a file name, without the dot ("" if none; ".bashrc" has none).
 pub fn extension(name: &str) -> &str {
     match name.rfind('.') {
@@ -430,6 +488,21 @@ pub fn status_text(shown: usize, selected: usize, selected_bytes: Option<u64>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kinds_by_extension() {
+        let file = |n: &str| Entry { name: n.into(), file_name: n.into(), ..Default::default() };
+        let dir = Entry { name: "Projects".into(), folder: true, ..Default::default() };
+        assert_eq!(Kind::of(&dir), Some(Kind::Folders));
+        assert_eq!(Kind::of(&file("Hero shot.PNG")), Some(Kind::Images));
+        assert_eq!(Kind::of(&file("Launch film.mp4")), Some(Kind::Videos));
+        assert_eq!(Kind::of(&file("Tokens.json")), Some(Kind::Documents));
+        assert_eq!(Kind::of(&file("song.flac")), Some(Kind::Music));
+        assert_eq!(Kind::of(&file("setup.exe")), None);
+        assert!(Kind::All.shows(&file("setup.exe")) && Kind::All.shows(&dir));
+        assert!(Kind::Folders.shows(&dir) && !Kind::Folders.shows(&file("a.png")));
+        assert!(Kind::Images.shows(&file("a.png")) && !Kind::Images.shows(&dir));
+    }
 
     fn e(name: &str, folder: bool, size: u64, modified: u64) -> Entry {
         Entry { name: name.into(), file_name: name.into(), key: format!(r"C:\t\{name}"), folder, size, modified, ..Default::default() }

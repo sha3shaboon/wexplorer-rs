@@ -9,7 +9,7 @@ pub mod select;
 pub mod tabs;
 pub mod view;
 
-pub use entry::{Column, Entry, Filter, Sort};
+pub use entry::{Column, Entry, Filter, Kind, Sort};
 pub use nav::{Address, Crumb, NavHistory};
 pub use select::{Remembered, Selection};
 pub use tabs::Tabs;

@@ -581,7 +581,7 @@ impl Default for QuickConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FilesConfig {
-    /// details, tiles, medium, large or extra-large.
+    /// cards, details, tiles, medium, large or extra-large.
     pub view: String,
     /// name, modified, type, size or created.
     pub sort: String,
@@ -602,7 +602,7 @@ pub struct FilesConfig {
 impl Default for FilesConfig {
     fn default() -> Self {
         Self {
-            view: "details".into(),
+            view: "cards".into(),
             sort: "name".into(),
             sort_descending: false,
             columns: String::new(),

@@ -104,7 +104,7 @@ app_host = true              # start Windows' Store-app host (ShellAppRuntime.ex
                              # Settings, the Store and Store apps open without explorer.exe
 
 [files]
-view = "details"             # "details", "tiles", "medium", "large", "extra-large"
+view = "cards"               # "cards", "details", "tiles", "medium", "large", "extra-large"
 sort = "name"                # "name", "modified", "type", "size", "created"
 sort_descending = false
 columns = ""                 # e.g. "name:280,modified:170,type:150,size:100"; empty = default

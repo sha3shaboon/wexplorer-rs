@@ -24,7 +24,7 @@ use wex_core::files::entry::{check_name, unique_name, Visibility};
 use wex_core::files::nav::{self, parse_address, Address, THIS_PC};
 use wex_core::files::select::find_prefix;
 use wex_core::files::view::HeaderHit;
-use wex_core::files::{Column, Columns, Entry, Filter, Layout, NavHistory, NavKey, Remembered, Selection, Sort, Tabs, ViewMode};
+use wex_core::files::{Column, Columns, Entry, Filter, Kind, Layout, NavHistory, NavKey, Remembered, Selection, Sort, Tabs, ViewMode};
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
 use wex_core::{Point, Rect};
@@ -78,19 +78,12 @@ pub mod cmd {
 // ---------------------------------------------------------------- metrics (DIPs)
 
 pub const TAB_H: f32 = 40.0;
-pub const TOOL_H: f32 = 48.0;
-pub const CMD_H: f32 = 46.0;
 pub const STATUS_H: f32 = 28.0;
 pub const HEADER_H: f32 = 32.0;
 pub const SCROLL_W: f32 = 12.0;
 pub const PREVIEW_W: f32 = 320.0;
-pub const NAV_ROW: f32 = 32.0;
+pub const NAV_ROW: f32 = 40.0;
 pub const TAB_MIN: f32 = 90.0;
-/// Our own minimize, maximize and close buttons.
-pub const CAPTION_W: f32 = 46.0;
-pub const CAPTION_H: f32 = 32.0;
-/// The Settings row at the foot of the navigation pane.
-pub const SETTINGS_H: f32 = 44.0;
 pub const TAB_MAX: f32 = 240.0;
 const SEARCH_W: f32 = 260.0;
 
@@ -123,30 +116,9 @@ impl CmdButton {
         CmdButton::More,
     ];
 
-    /// Glyph in Segoe Fluent Icons / MDL2 Assets, and the label.
-    pub fn look(self) -> (char, &'static str) {
-        match self {
-            CmdButton::New => ('\u{E710}', "New"),
-            CmdButton::Cut => ('\u{E8C6}', ""),
-            CmdButton::Copy => ('\u{E8C8}', ""),
-            CmdButton::Paste => ('\u{E77F}', ""),
-            CmdButton::Rename => ('\u{E8AC}', ""),
-            CmdButton::Delete => ('\u{E74D}', ""),
-            CmdButton::Select => ('\u{E762}', "Select"),
-            CmdButton::View => ('\u{E8FD}', "View"),
-            CmdButton::Sort => ('\u{E8CB}', "Sort"),
-            CmdButton::More => ('\u{E712}', ""),
-        }
-    }
-
     /// Opens a menu (drawn with a chevron).
     pub fn dropdown(self) -> bool {
         matches!(self, CmdButton::New | CmdButton::Select | CmdButton::View | CmdButton::Sort)
-    }
-
-    /// Sits at the right end of the bar.
-    fn trailing(self) -> bool {
-        matches!(self, CmdButton::Select | CmdButton::View | CmdButton::Sort | CmdButton::More)
     }
 
     pub fn tip(self) -> &'static str {
@@ -162,21 +134,6 @@ impl CmdButton {
             CmdButton::Sort => "Sort",
             CmdButton::More => "See more",
         }
-    }
-
-    fn width(self) -> f32 {
-        let label = self.look().1;
-        let w = if label.is_empty() { 40.0 } else { 40.0 + 8.0 * label.len() as f32 };
-        if self.dropdown() {
-            w + 14.0
-        } else {
-            w
-        }
-    }
-
-    /// A divider after it.
-    pub fn divider_after(self) -> bool {
-        matches!(self, CmdButton::New | CmdButton::Delete)
     }
 }
 
@@ -241,25 +198,44 @@ pub fn folder_backdrop(cfg: &wex_core::config::Config) -> wex_core::config::Back
 }
 
 /// Where everything is, for the current window size.
+///
+/// The Material layout: a rail on the left (the app's name, a New button,
+/// places, and how full the system drive is), a top bar to its right
+/// (back, forward, up, the path and search, the window buttons), and a
+/// rounded panel under it holding the folder: its name, sort and view,
+/// filter chips with the item actions, then the items.
 #[derive(Debug, Clone, Default)]
 pub struct Frame {
     pub w: f32,
-    /// "File Explorer" above the navigation pane (part of the title bar).
+    /// The app's name over the rail (part of the title bar).
     pub nav_header: Rect,
     /// Its "⋮" options button.
     pub nav_more: Rect,
     /// Minimize, maximize/restore, close.
     pub caption: [Rect; 3],
+    /// The gear in the rail's header.
     pub settings: Rect,
+    /// The tab strip (no height with one tab).
     pub tabs: Rect,
     pub back: Rect,
     pub forward: Rect,
     pub up: Rect,
+    /// Not shown (F5 refreshes); kept for the hit test.
     pub refresh: Rect,
     pub address: Rect,
     pub search: Rect,
     pub cmds: Vec<(CmdButton, Rect)>,
     pub nav: Rect,
+    /// The rounded panel the folder sits in.
+    pub panel: Rect,
+    /// The folder's name and what it holds.
+    pub title: Rect,
+    /// Cards and details, side by side.
+    pub view_seg: [Rect; 2],
+    /// The filter chips (one row; those that do not fit are left out).
+    pub chips: Vec<(Kind, Rect)>,
+    /// How full the system drive is, at the foot of the rail.
+    pub storage: Rect,
     pub header: Rect,
     pub items: Rect,
     pub scrollbar: Rect,
@@ -267,56 +243,98 @@ pub struct Frame {
     pub status: Rect,
 }
 
-pub fn frame(w: f32, h: f32, nav_w: f32, preview: bool, details: bool) -> Frame {
+/// The top bar's height (and the rail's header).
+pub const TOP_H: f32 = 60.0;
+/// The folder's name and subtitle at the top of the panel.
+pub const TITLE_H: f32 = 86.0;
+/// The chips row.
+pub const CHIPS_H: f32 = 36.0;
+pub const STORAGE_H: f32 = 84.0;
+/// The gap around the panel.
+pub const PANEL_GAP: f32 = 10.0;
+/// The panel's inner margin.
+pub const PANEL_PAD: f32 = 24.0;
+/// The panel's corners.
+pub const PANEL_R: f32 = 28.0;
+
+/// A filter chip's width for its label (the painter centres the text).
+pub fn chip_w(k: Kind) -> f32 {
+    let icon = if k == Kind::All { 0.0 } else { 22.0 };
+    (32.0 + icon + 7.4 * k.label().chars().count() as f32).round()
+}
+
+pub fn frame(w: f32, h: f32, nav_w: f32, preview: bool, details: bool, tabs: usize) -> Frame {
     let mut f = Frame { w, ..Default::default() };
-    // The navigation pane runs the full height on the left, under the
-    // window's name; tabs, toolbar, commands and items sit to its right.
     let nav_w = nav_w.min(w * 0.4).round();
-    f.nav_header = Rect::new(0.0, 0.0, nav_w, TAB_H);
-    f.nav_more = Rect::new(nav_w - 38.0, 6.0, 30.0, TAB_H - 12.0);
-    f.settings = Rect::new(0.0, (h - SETTINGS_H).max(TAB_H), nav_w, SETTINGS_H);
-    f.nav = Rect::new(0.0, TAB_H, nav_w, (f.settings.y - TAB_H).max(0.0));
+    f.nav_header = Rect::new(0.0, 0.0, nav_w, TOP_H);
+    f.nav_more = Rect::new(nav_w - 46.0, 12.0, 36.0, 36.0);
+    f.settings = Rect::new(nav_w - 86.0, 12.0, 36.0, 36.0);
+    let new = Rect::new(14.0, TOP_H + 4.0, 116.0, 52.0);
+    f.cmds.push((CmdButton::New, new));
+    let storage_h = if h > 420.0 { STORAGE_H } else { 0.0 };
+    f.storage = Rect::new(12.0, h - PANEL_GAP - storage_h, (nav_w - 24.0).max(0.0), storage_h);
+    let nav_y = new.bottom() + 14.0;
+    f.nav = Rect::new(0.0, nav_y, nav_w, (f.storage.y - 8.0 - nav_y).max(0.0));
     let x0 = nav_w;
     for (k, r) in f.caption.iter_mut().enumerate() {
-        *r = Rect::new(w - (3 - k) as f32 * CAPTION_W, 0.0, CAPTION_W, CAPTION_H);
+        *r = Rect::new(w - PANEL_GAP - (3 - k) as f32 * 42.0 + 4.0, 13.0, 34.0, 34.0);
     }
-    f.tabs = Rect::new(x0, 0.0, (w - x0 - 3.0 * CAPTION_W).max(0.0), TAB_H);
-    let ty = TAB_H;
     let b = 36.0;
-    let by = ty + (TOOL_H - b) / 2.0;
-    let bx = x0 + 8.0;
-    f.back = Rect::new(bx, by, b, b);
-    f.forward = Rect::new(bx + b + 2.0, by, b, b);
-    f.up = Rect::new(bx + 2.0 * (b + 2.0), by, b, b);
-    f.refresh = Rect::new(bx + 3.0 * (b + 2.0), by, b, b);
-    let ax = f.refresh.right() + 8.0;
-    let sw = SEARCH_W.min((w - ax) * 0.35).max(120.0);
-    f.search = Rect::new(w - 8.0 - sw, by, sw, b);
-    f.address = Rect::new(ax, by, (f.search.x - 8.0 - ax).max(40.0), b);
-    let cy = ty + TOOL_H;
-    let step = |c: CmdButton| c.width() + if c.divider_after() { 14.0 } else { 2.0 };
-    let mut x = bx;
-    for c in CmdButton::ALL.into_iter().filter(|c| !c.trailing()) {
-        f.cmds.push((c, Rect::new(x, cy + 5.0, c.width(), CMD_H - 10.0)));
-        x += step(c);
+    let by = (TOP_H - b) / 2.0;
+    f.back = Rect::new(x0 + 4.0, by, b, b);
+    f.forward = Rect::new(f.back.right() + 6.0, by, b, b);
+    f.up = Rect::new(f.forward.right() + 6.0, by, b, b);
+    f.refresh = Rect::default();
+    let ax = f.up.right() + 10.0;
+    let end = f.caption[0].x - 12.0;
+    let sw = SEARCH_W.min((end - ax) * 0.4).max(120.0);
+    f.search = Rect::new(end - sw, by - 2.0, sw, b + 4.0);
+    f.address = Rect::new(ax, by - 2.0, (f.search.x - 10.0 - ax).max(40.0), b + 4.0);
+    let tabs_h = if tabs > 1 { TAB_H } else { 0.0 };
+    f.tabs = Rect::new(x0, TOP_H, (w - x0 - PANEL_GAP).max(0.0), tabs_h);
+    let top = TOP_H + tabs_h;
+    f.panel = Rect::new(x0, top, (w - x0 - PANEL_GAP).max(0.0), (h - top - PANEL_GAP).max(0.0));
+    let p = f.panel;
+    let (ix, iw) = (p.x + PANEL_PAD, (p.w - 2.0 * PANEL_PAD).max(0.0));
+    // Right of the title: sort, cards or details, the view menu, more.
+    let cy = p.y + 24.0;
+    let more = Rect::new(ix + iw - 40.0, cy, 40.0, 40.0);
+    let view = Rect::new(more.x - 8.0 - 40.0, cy, 40.0, 40.0);
+    f.view_seg = [Rect::new(view.x - 8.0 - 96.0, cy, 48.0, 40.0), Rect::new(view.x - 8.0 - 48.0, cy, 48.0, 40.0)];
+    let sort = Rect::new(f.view_seg[0].x - 8.0 - 116.0, cy, 116.0, 40.0);
+    f.title = Rect::new(ix, p.y + 18.0, (sort.x - 12.0 - ix).max(0.0), TITLE_H - 22.0);
+    // The chips, then the item actions at the right end of their row.
+    let ry = p.y + TITLE_H;
+    let mut ax = ix + iw;
+    let mut actions = Vec::new();
+    for c in [CmdButton::Delete, CmdButton::Rename, CmdButton::Paste, CmdButton::Copy, CmdButton::Cut, CmdButton::Select] {
+        let r = Rect::new(ax - 36.0, ry, 36.0, CHIPS_H);
+        ax = r.x - 4.0;
+        actions.push((c, r));
     }
-    let trailing_w: f32 = CmdButton::ALL.into_iter().filter(|c| c.trailing()).map(step).sum::<f32>() - 2.0;
-    let mut x = (w - 8.0 - trailing_w).max(x + 12.0);
-    for c in CmdButton::ALL.into_iter().filter(|c| c.trailing()) {
-        f.cmds.push((c, Rect::new(x, cy + 5.0, c.width(), CMD_H - 10.0)));
-        x += step(c);
+    let mut x = ix;
+    for k in Kind::ALL {
+        let cw = chip_w(k);
+        if x + cw > ax - 12.0 {
+            break;
+        }
+        f.chips.push((k, Rect::new(x, ry, cw, CHIPS_H)));
+        x += cw + 8.0;
     }
-    let body_y = cy + CMD_H;
-    let body_h = (h - body_y - STATUS_H).max(0.0);
-    let pw = if preview { PREVIEW_W.min((w - x0) * 0.45) } else { 0.0 };
-    f.preview = Rect::new(w - pw, body_y, pw, body_h);
-    let main_x = x0;
-    let main_w = (w - pw - main_x).max(0.0);
+    actions.reverse();
+    f.cmds.extend(actions);
+    f.cmds.extend([(CmdButton::Sort, sort), (CmdButton::View, view), (CmdButton::More, more)]);
+    let body_y = ry + CHIPS_H + 12.0;
+    f.status = Rect::new(p.x + 12.0, (p.bottom() - STATUS_H - 6.0).max(body_y), (p.w - 24.0).max(0.0), STATUS_H);
+    let body_h = (f.status.y - body_y).max(0.0);
+    let main_x = p.x + 12.0;
+    let pw = if preview { PREVIEW_W.min(p.w * 0.45) } else { 0.0 };
+    f.preview = Rect::new(p.right() - 12.0 - pw, body_y, pw, body_h);
+    let main_w = (if pw > 0.0 { f.preview.x - 10.0 } else { p.right() - 12.0 } - main_x).max(0.0);
     let header_h = if details { HEADER_H } else { 0.0 };
     f.header = Rect::new(main_x, body_y, (main_w - SCROLL_W).max(0.0), header_h);
     f.items = Rect::new(main_x, body_y + header_h, (main_w - SCROLL_W).max(0.0), (body_h - header_h).max(0.0));
     f.scrollbar = Rect::new(main_x + main_w - SCROLL_W, body_y + header_h, SCROLL_W, f.items.h);
-    f.status = Rect::new(x0, h - STATUS_H, (w - x0).max(0.0), STATUS_H);
     f
 }
 
@@ -331,15 +349,15 @@ impl Frame {
     }
 
     pub fn tab_rect(&self, i: usize, tw: f32) -> Rect {
-        Rect::new(self.tab_x(i, tw), 6.0, tw - 2.0, TAB_H - 10.0)
+        Rect::new(self.tab_x(i, tw), self.tabs.y + 4.0, tw - 4.0, TAB_H - 8.0)
     }
 
     pub fn tab_close(&self, i: usize, tw: f32) -> Rect {
-        Rect::new(self.tab_x(i + 1, tw) - 32.0, 9.0, 24.0, 24.0)
+        Rect::new(self.tab_x(i + 1, tw) - 34.0, self.tabs.y + 8.0, 24.0, 24.0)
     }
 
     pub fn new_tab(&self, n: usize, tw: f32) -> Rect {
-        Rect::new(self.tab_x(n, tw) + 4.0, 7.0, 30.0, 28.0)
+        Rect::new(self.tab_x(n, tw) + 4.0, self.tabs.y + 6.0, 28.0, 28.0)
     }
 
     /// The tab under `x`, if any.
@@ -377,6 +395,8 @@ pub struct Tab {
     pub restore: Option<Remembered>,
     pub scroll_to: Option<f32>,
     pub filter: String,
+    /// The filter chip that is on.
+    pub kind: Kind,
     pub started: Instant,
     pub first_batch_ms: Option<f64>,
     pub list_ms: Option<f64>,
@@ -401,6 +421,7 @@ impl Tab {
             restore: None,
             scroll_to: None,
             filter: String::new(),
+            kind: Kind::All,
             started: Instant::now(),
             first_batch_ms: None,
             list_ms: None,
@@ -474,6 +495,12 @@ pub enum Hit {
     /// The progress card, and its Cancel button.
     OpCard,
     OpCancel,
+    /// A filter chip.
+    Chip(Kind),
+    /// Cards (0) or details (1).
+    ViewSeg(usize),
+    /// The drive card at the foot of the rail.
+    Storage,
 }
 
 #[derive(Debug, Clone)]
@@ -660,6 +687,14 @@ pub struct FolderWindow {
     pub stats: FmStats,
     next_generation: u64,
     pub drop_hover: Option<usize>,
+    /// Hover, press and entrance animations.
+    pub tweens: wex_core::motion::Tweens,
+    /// What the hover animations last drew.
+    pub shown_hover: Hit,
+    /// When the items last started rising in (a folder opened, a chip was picked).
+    pub chip_moved: Option<f64>,
+    /// The listing the rise-in was played for.
+    pub entered_gen: u64,
 }
 
 impl FolderWindow {
@@ -673,6 +708,21 @@ impl FolderWindow {
 
     pub fn scale(&self) -> f32 {
         self.surface.scale()
+    }
+
+    /// Whether a command can be used now (the painter hides those that cannot).
+    pub fn cmd_enabled(&self, c: CmdButton, can_paste: bool) -> bool {
+        let t = self.tab();
+        let n = t.sel.count();
+        let shell_loc = t.is_shell();
+        let virt = n > 0 && t.selected_entries().iter().any(|e| e.key.starts_with("::"));
+        match c {
+            CmdButton::New => !shell_loc,
+            CmdButton::Cut | CmdButton::Copy | CmdButton::Delete => n > 0 && !virt,
+            CmdButton::Rename => n == 1 && !virt,
+            CmdButton::Paste => can_paste && !shell_loc,
+            _ => true,
+        }
     }
 
     pub fn icon_px(&self) -> u32 {
@@ -690,7 +740,7 @@ impl FolderWindow {
     /// Lay the items out again for the current size, mode and count.
     pub fn relayout(&mut self) {
         let (w, h) = self.surface.size_dip();
-        self.frame = frame(w, h, self.nav_w, self.preview_on, self.mode == ViewMode::Details);
+        self.frame = frame(w, h, self.nav_w, self.preview_on, self.mode == ViewMode::Details, self.tabs.len());
         let (vw, vh, row_w, mode) = (self.frame.items.w, self.frame.items.h, self.row_w(), self.mode);
         for t in self.tabs.list.iter_mut() {
             t.layout = if t.layout.mode == mode {
@@ -714,12 +764,23 @@ impl FolderWindow {
             None => t.sel.remember(|i| t.shown.get(i).and_then(|&k| t.all.get(k)).map(|e| e.key.clone()).unwrap_or_default()),
         };
         let filter = Filter::new(&t.filter);
-        let mut shown: Vec<usize> = (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && filter.matches(&t.all[i].name)).collect();
+        let kind = t.kind;
+        let mut shown: Vec<usize> =
+            (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && kind.shows(&t.all[i]) && filter.matches(&t.all[i].name)).collect();
         shown.sort_unstable_by(|&a, &b| wex_core::files::entry::compare(&t.all[a], &t.all[b], sort));
         // This PC groups its items: folders, then drives, then network places.
+        // Cards put folders above files, each under a heading.
         let groups = if t.loc == THIS_PC {
             shown.sort_by_key(|&i| nav::this_pc_group(&t.all[i].key));
             nav::group_starts(shown.iter().map(|&i| nav::this_pc_group(&t.all[i].key)))
+        } else if mode == ViewMode::Cards {
+            shown.sort_by_key(|&i| !t.all[i].folder);
+            let starts = nav::group_starts(shown.iter().map(|&i| usize::from(!t.all[i].folder)));
+            if starts.len() > 1 {
+                starts
+            } else {
+                Vec::new()
+            }
         } else {
             Vec::new()
         };
@@ -1120,6 +1181,10 @@ impl Shell {
             stats: FmStats::default(),
             next_generation: 1,
             drop_hover: None,
+            tweens: Default::default(),
+            shown_hover: Hit::None,
+            chip_moved: None,
+            entered_gen: u64::MAX,
         };
         self.folders.push(fw);
         if let Some(fw) = self.fm(hwnd) {
@@ -1172,6 +1237,7 @@ impl Shell {
         t.incoming = None;
         t.error = None;
         t.filter.clear();
+        t.kind = Kind::All;
         t.started = Instant::now();
         t.first_batch_ms = None;
         t.stale = false;
@@ -1682,10 +1748,26 @@ impl Shell {
         fw.mode_outside_pc = None;
         fw.last_wanted.clear();
         fw.relayout();
+        // Cards group folders above files; the other views do not.
+        fw.rebuild();
         if let Some(f) = focus {
             fw.tab_mut().layout.ensure_visible(f);
         }
         self.fm_save_view(hwnd);
+        shell::invalidate(hwnd);
+    }
+
+    /// Show only one kind of item (a filter chip).
+    pub fn fm_set_kind(&mut self, hwnd: HWND, kind: Kind) {
+        let anim = self.animations;
+        let Some(fw) = self.fm(hwnd) else { return };
+        if fw.tab().kind == kind {
+            return;
+        }
+        fw.tab_mut().kind = kind;
+        fw.tab_mut().layout.scroll_y = 0.0;
+        fw.rebuild();
+        fw.chip_moved = anim.then(super::mat::now);
         shell::invalidate(hwnd);
     }
 
@@ -1946,6 +2028,19 @@ impl Shell {
         if f.settings.contains(p) {
             return Hit::Settings;
         }
+        if f.storage.contains(p) {
+            return Hit::Storage;
+        }
+        for (k, r) in f.view_seg.iter().enumerate() {
+            if r.contains(p) {
+                return Hit::ViewSeg(k);
+            }
+        }
+        for (k, r) in &f.chips {
+            if r.contains(p) {
+                return Hit::Chip(*k);
+            }
+        }
         if f.tabs.contains(p) {
             let n = fw.tabs.len();
             let tw = f.tab_w(n);
@@ -1969,7 +2064,8 @@ impl Shell {
             return Hit::Address;
         }
         for (c, r) in &f.cmds {
-            if r.contains(p) {
+            // Hidden while they cannot be used (Paste asks the clipboard only then).
+            if r.contains(p) && fw.cmd_enabled(*c, *c != CmdButton::Paste || fileops::can_paste()) {
                 return Hit::Cmd(*c);
             }
         }
@@ -2603,6 +2699,9 @@ impl Shell {
                 }
                 Hit::NavMore => self.fm_chrome(hwnd, 0),
                 Hit::Settings => self.fm_chrome(hwnd, 1),
+                Hit::Chip(k) => self.fm_set_kind(hwnd, k),
+                Hit::ViewSeg(k) => self.fm_set_mode(hwnd, if k == 0 { ViewMode::Cards } else { ViewMode::Details }),
+                Hit::Storage => self.fm_go(hwnd, THIS_PC, None),
                 Hit::Caption(k) => self.fm_chrome(hwnd, 2 + k),
                 Hit::OpCancel => {
                     if let Some(op) = &mut self.folders[idx].op {
@@ -2644,7 +2743,7 @@ impl Shell {
         let s = fw.scale();
         let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
         let f = &fw.frame;
-        let title_row = f.nav_header.contains(p) || f.tabs.contains(p) || (p.y < TAB_H && p.x >= f.tabs.right());
+        let title_row = p.y < TOP_H || f.tabs.contains(p);
         if title_row && self.fm_hit(fw, p) == Hit::None {
             LRESULT(HTCAPTION as isize)
         } else {
@@ -2983,6 +3082,12 @@ mod fax {
     pub const STATUS: u32 = 10;
     /// Options, Settings, minimize, maximize, close.
     pub const CHROME: u32 = 11;
+    /// The filter chips (by index in `Kind::ALL`).
+    pub const CHIP: u32 = 12;
+    /// Cards, details.
+    pub const VIEW: u32 = 13;
+    /// The drive card at the foot of the rail.
+    pub const STORAGE: u32 = 14;
 }
 
 impl Shell {
@@ -3044,6 +3149,19 @@ impl Shell {
                 _ => node,
             };
             tree.add(bar, node);
+        }
+        let span = f.chips.iter().map(|c| c.1).reduce(|a, b| a.union(b)).unwrap_or_default();
+        let chips = tree.add(0, Node::new(id(fax::SECTION, 4), Role::Group, "Show", px(span)));
+        for (k, r) in &f.chips {
+            let i = Kind::ALL.iter().position(|x| x == k).unwrap_or(0);
+            tree.add(chips, Node::item(id(fax::CHIP, i), Role::ToggleButton, k.label(), px(*r)).with_toggle(t.kind == *k));
+        }
+        for (k, name) in ["Cards", "Details"].into_iter().enumerate() {
+            let on = (k == 0 && fw.mode == ViewMode::Cards) || (k == 1 && fw.mode == ViewMode::Details);
+            tree.add(0, Node::item(id(fax::VIEW, k), Role::ToggleButton, name, px(f.view_seg[k])).with_toggle(on));
+        }
+        if f.storage.h > 0.0 {
+            tree.add(0, Node::button(id(fax::STORAGE, 0), "This PC", px(f.storage)).with_help("How full the system drive is"));
         }
         let pane = tree.add(0, Node::new(id(fax::SECTION, 2), Role::Tree, "Navigation pane", px(f.nav)));
         let mut parent = pane;
@@ -3139,6 +3257,15 @@ impl Shell {
                 }
             }
             (fax::CHROME, Action::Invoke) => self.fm_chrome(hwnd, i),
+            (fax::CHIP, Action::Invoke | Action::Toggle | Action::Select) => {
+                if let Some(&k) = Kind::ALL.get(i) {
+                    self.fm_set_kind(hwnd, k);
+                }
+            }
+            (fax::VIEW, Action::Invoke | Action::Toggle | Action::Select) => {
+                self.fm_set_mode(hwnd, if i == 0 { ViewMode::Cards } else { ViewMode::Details });
+            }
+            (fax::STORAGE, Action::Invoke) => self.fm_go(hwnd, THIS_PC, None),
             (fax::NAV, Action::Invoke | Action::Select) => {
                 if let Some(loc) = self.folders[idx].nav.get(i).map(|n| n.loc.clone()) {
                     self.fm_go(hwnd, &loc, None);

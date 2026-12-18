@@ -1,8 +1,9 @@
 //! Self-test of M10, the look and feel: folder windows draw their own title
 //! bar (no system caption above it), This PC opens as tiles in groups with
 //! drive usage, the copy progress card shows and cancels, Start's footer has
-//! its folder shortcuts, the floating dock fits its content, and the shell
-//! and folder windows turn dark and light with the config.
+//! its folder shortcuts, the floating dock fits its content, the shell
+//! and folder windows turn dark and light with the config, and folders
+//! show as Material cards with filter chips.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -13,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, PostMessageW, WM_CL
 
 use wex_core::config::{Config, TaskbarStyle, ThemeMode};
 use wex_core::files::nav::THIS_PC;
-use wex_core::files::ViewMode;
+use wex_core::files::{Kind as WKind, ViewMode};
 
 use super::fm::{op_cancel_rect, op_card_rect, OpCard};
 use super::selftest::{SelfTest, M10};
@@ -41,6 +42,38 @@ fn ctx<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
 fn window(sh: &mut Shell) -> Option<(HWND, &mut super::fm::FolderWindow)> {
     let h = ctx(|c| c.hwnd)?;
     sh.fm(h).map(|fw| (h, fw))
+}
+
+fn cards_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("wex-cards")
+}
+
+/// A small picture (a diagonal blend) as a 24-bit BMP, for a thumbnail.
+fn gradient_bmp(w: u32, h: u32) -> Vec<u8> {
+    let row = (w * 3).div_ceil(4) * 4;
+    let size = 54 + row * h;
+    let mut b = Vec::with_capacity(size as usize);
+    b.extend_from_slice(b"BM");
+    b.extend_from_slice(&size.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&54u32.to_le_bytes());
+    b.extend_from_slice(&40u32.to_le_bytes());
+    b.extend_from_slice(&(w as i32).to_le_bytes());
+    b.extend_from_slice(&(h as i32).to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&24u16.to_le_bytes());
+    b.extend_from_slice(&[0u8; 24]);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+            // Blue-violet into pink and gold: BGR.
+            b.push((230.0 - 120.0 * u) as u8);
+            b.push((90.0 + 110.0 * v * u) as u8);
+            b.push((110.0 + 140.0 * u) as u8);
+        }
+        b.resize(b.len() + (row - w * 3) as usize, 0);
+    }
+    b
 }
 
 pub fn step(sh: &mut Shell, st: &mut SelfTest) {
@@ -256,6 +289,52 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let (t, f) = (&sh.cfg.theme.tokens, &sh.cfg.theme.files);
             st.check("light_mode_everywhere", !t.dark && !f.dark, "");
             st.shot(sh, "m10-light");
+            // The Material folder: cards, folders above files, filter chips.
+            let dir = cards_dir();
+            let _ = std::fs::remove_dir_all(&dir);
+            for d in ["Brand system", "Research"] {
+                let _ = std::fs::create_dir_all(dir.join(d));
+            }
+            let _ = std::fs::write(dir.join("Hero shot.bmp"), gradient_bmp(160, 100));
+            let _ = std::fs::write(dir.join("Launch film.mp4"), [0u8; 2048]);
+            let _ = std::fs::write(dir.join("Tokens.json"), "{ \"primary\": \"#4f5bd5\" }\r\n");
+            let _ = std::fs::write(dir.join("Notes.txt"), "Cards, chips and springs.\r\n");
+            let Some((h, _)) = window(sh) else { return st.goto(M10 + 20) };
+            let cards = ViewMode::ALL.iter().position(|m| *m == ViewMode::Cards).unwrap_or(0) as u32;
+            sh.fm_command(h, super::fm::cmd::VIEW_BASE + cards);
+            sh.fm_go(h, &dir.display().to_string(), None);
+            st.next();
+        }
+        10 => {
+            let Some((h, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            if (fw.tab().loading || fw.tab().shown.len() < 6) && !st.waited(8000) {
+                return;
+            }
+            let t = fw.tab();
+            let (mode, groups, cols, n) = (fw.mode, t.layout.groups.clone(), t.layout.cols, t.shown.len());
+            let chips = fw.frame.chips.len();
+            let count = |sh: &mut Shell, k: WKind| {
+                sh.fm_set_kind(h, k);
+                sh.fm(h).map_or(0, |fw| fw.tab().shown.len())
+            };
+            let images = count(sh, WKind::Images);
+            let folders = count(sh, WKind::Folders);
+            let all = count(sh, WKind::All);
+            st.check(
+                "folder_cards_and_chips",
+                mode == ViewMode::Cards && groups == [0, 2] && cols >= 2 && chips >= 4 && n == 6 && images == 1 && folders == 2 && all == 6,
+                format!("mode {mode:?}, groups {groups:?}, {cols} columns, {chips} chips, {n} items; images {images}, folders {folders}, all {all}"),
+            );
+            super::shell::invalidate(h);
+            st.next();
+        }
+        11 if st.waited(900) => {
+            st.shot(sh, "m10-files-cards");
+            if let Some((h, _)) = window(sh) {
+                let details = ViewMode::ALL.iter().position(|m| *m == ViewMode::Details).unwrap_or(0) as u32;
+                sh.fm_command(h, super::fm::cmd::VIEW_BASE + details);
+            }
+            let _ = std::fs::remove_dir_all(cards_dir());
             st.goto(M10 + 20);
         }
         20 => {

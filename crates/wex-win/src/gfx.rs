@@ -1015,6 +1015,42 @@ impl Painter<'_> {
         unsafe { self.ctx.PushAxisAlignedClip(&rect_f(r), D2D1_ANTIALIAS_MODE_ALIASED) }
     }
 
+    /// Draw only inside a rounded rectangle (and at `opacity`) until
+    /// [`Painter::pop_layer`]. False (push nothing) if the layer could not be made.
+    pub fn push_round_clip(&mut self, r: Rect, radius: f32, opacity: f32) -> bool {
+        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        let Ok(g) = (unsafe { self.gfx.d2d_factory.CreateRoundedRectangleGeometry(&rr) }) else { return false };
+        let params = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: rect_f(r),
+            geometricMask: std::mem::ManuallyDrop::new(Some(g.into())),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: windows_numerics::Matrix3x2::identity(),
+            opacity,
+            opacityBrush: std::mem::ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+        };
+        unsafe { self.ctx.PushLayer(&params, None) };
+        // The struct took a reference to the geometry; give it back.
+        let _ = std::mem::ManuallyDrop::into_inner(params.geometricMask);
+        true
+    }
+
+    pub fn pop_layer(&mut self) {
+        unsafe { self.ctx.PopLayer() }
+    }
+
+    /// Fill `dst` with `bmp`, cropped to keep its shape (like CSS `cover`).
+    pub fn bitmap_cover(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32) {
+        let size = unsafe { bmp.GetSize() };
+        let (bw, bh) = (size.width.max(1.0), size.height.max(1.0));
+        let k = (dst.w / bw).max(dst.h / bh);
+        let (sw, sh) = (dst.w / k, dst.h / k);
+        let src = Rect::new((bw - sw) / 2.0, (bh - sh) / 2.0, sw, sh);
+        unsafe {
+            self.ctx.DrawBitmap(bmp, Some(&rect_f(dst)), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, Some(&rect_f(src)), None)
+        }
+    }
+
     pub fn pop_clip(&mut self) {
         unsafe { self.ctx.PopAxisAlignedClip() }
     }

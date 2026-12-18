@@ -14,19 +14,23 @@ pub enum ViewMode {
     Details,
     /// Small icon left of the name and a second line (type, size).
     Tiles,
+    /// Material cards: folders as tinted cards, files with a preview on
+    /// top. The cards stretch to fill the row.
+    Cards,
     MediumIcons,
     LargeIcons,
     ExtraLargeIcons,
 }
 
 impl ViewMode {
-    pub const ALL: [ViewMode; 5] =
-        [ViewMode::ExtraLargeIcons, ViewMode::LargeIcons, ViewMode::MediumIcons, ViewMode::Tiles, ViewMode::Details];
+    pub const ALL: [ViewMode; 6] =
+        [ViewMode::Cards, ViewMode::ExtraLargeIcons, ViewMode::LargeIcons, ViewMode::MediumIcons, ViewMode::Tiles, ViewMode::Details];
 
     pub fn parse(s: &str) -> Option<ViewMode> {
         match s {
             "details" => Some(ViewMode::Details),
             "tiles" => Some(ViewMode::Tiles),
+            "cards" => Some(ViewMode::Cards),
             "medium" | "icons" => Some(ViewMode::MediumIcons),
             "large" => Some(ViewMode::LargeIcons),
             "extra-large" | "xl" => Some(ViewMode::ExtraLargeIcons),
@@ -38,6 +42,7 @@ impl ViewMode {
         match self {
             ViewMode::Details => "details",
             ViewMode::Tiles => "tiles",
+            ViewMode::Cards => "cards",
             ViewMode::MediumIcons => "medium",
             ViewMode::LargeIcons => "large",
             ViewMode::ExtraLargeIcons => "extra-large",
@@ -48,6 +53,7 @@ impl ViewMode {
         match self {
             ViewMode::Details => "Details",
             ViewMode::Tiles => "Tiles",
+            ViewMode::Cards => "Cards",
             ViewMode::MediumIcons => "Medium icons",
             ViewMode::LargeIcons => "Large icons",
             ViewMode::ExtraLargeIcons => "Extra large icons",
@@ -59,6 +65,8 @@ impl ViewMode {
         match self {
             ViewMode::Details => 16.0,
             ViewMode::Tiles => 48.0,
+            // A card's preview: thumbnails, drawn smaller than this.
+            ViewMode::Cards => 96.0,
             ViewMode::MediumIcons => 48.0,
             ViewMode::LargeIcons => 96.0,
             ViewMode::ExtraLargeIcons => 256.0,
@@ -67,12 +75,13 @@ impl ViewMode {
 
     /// Big enough for a thumbnail rather than a file-type icon.
     pub fn thumbnails(self) -> bool {
-        matches!(self, ViewMode::LargeIcons | ViewMode::ExtraLargeIcons)
+        matches!(self, ViewMode::Cards | ViewMode::LargeIcons | ViewMode::ExtraLargeIcons)
     }
 
     /// Ctrl+wheel: up makes icons bigger.
     pub fn zoom(self, bigger: bool) -> ViewMode {
-        let order = [ViewMode::Details, ViewMode::Tiles, ViewMode::MediumIcons, ViewMode::LargeIcons, ViewMode::ExtraLargeIcons];
+        let order =
+            [ViewMode::Details, ViewMode::Tiles, ViewMode::Cards, ViewMode::MediumIcons, ViewMode::LargeIcons, ViewMode::ExtraLargeIcons];
         let i = order.iter().position(|&m| m == self).unwrap_or(0);
         let j = if bigger { (i + 1).min(order.len() - 1) } else { i.saturating_sub(1) };
         order[j]
@@ -215,6 +224,11 @@ pub const PAD: f32 = 4.0;
 /// Height of a group's header row ("Devices and drives (3)").
 pub const GROUP_H: f32 = 40.0;
 
+/// The narrowest a card gets before a row holds one fewer.
+pub const CARD_MIN_W: f32 = 196.0;
+/// A card's cell height (the card is drawn inside it, with a gap).
+pub const CARD_H: f32 = 148.0;
+
 /// Where items go, for one view mode, item count and viewport.
 ///
 /// Items may be split into groups: each starts on a new row under a
@@ -253,11 +267,14 @@ impl Layout {
         let (cell_w, cell_h) = match mode {
             ViewMode::Details => (row_w.max(view_w - 2.0 * PAD), ROW_H),
             ViewMode::Tiles => (260.0, 64.0),
+            ViewMode::Cards => (CARD_MIN_W, CARD_H),
             ViewMode::MediumIcons => (96.0, 104.0),
             ViewMode::LargeIcons => (140.0, 152.0),
             ViewMode::ExtraLargeIcons => (276.0, 312.0),
         };
         let cols = if mode.grid() { (((view_w - 2.0 * PAD) / cell_w).floor() as usize).max(1) } else { 1 };
+        // Cards share the row out between them.
+        let cell_w = if mode == ViewMode::Cards { ((view_w - 2.0 * PAD) / cols as f32).max(CARD_MIN_W * 0.5) } else { cell_w };
         let mut l = Layout { mode, count, view_w, view_h, cell_w, cell_h, cols, scroll_y: 0.0, scroll_x: 0.0, groups: Vec::new() };
         l.clamp_scroll();
         l
@@ -522,12 +539,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cards_fill_the_row() {
+        // 860 wide: four cards of 213 (not 196 with a gap at the end).
+        let l = Layout::new(ViewMode::Cards, 10, 860.0, 600.0, 0.0);
+        assert_eq!(l.cols, 4);
+        assert!((l.cell_w * 4.0 - (860.0 - 2.0 * PAD)).abs() < 0.01);
+        assert!(l.rect(3).right() <= 860.0 - PAD + 0.01);
+        assert_eq!(l.hit(Point::new(l.rect(5).x + 10.0, l.rect(5).y + 10.0)), Some(5));
+        // Folders and files in groups: the files start a new row.
+        let g = Layout::new(ViewMode::Cards, 6, 860.0, 600.0, 0.0).with_groups(vec![0, 2]);
+        assert_eq!(g.rect(2).x, PAD);
+        assert!(g.rect(2).y > g.rect(1).bottom());
+        // Too narrow for even one: one card, as wide as there is room.
+        let n = Layout::new(ViewMode::Cards, 3, 150.0, 600.0, 0.0);
+        assert_eq!(n.cols, 1);
+    }
+
+    #[test]
     fn modes() {
         for m in ViewMode::ALL {
             assert_eq!(ViewMode::parse(m.as_str()), Some(m));
         }
         assert_eq!(ViewMode::Details.zoom(false), ViewMode::Details);
         assert_eq!(ViewMode::Details.zoom(true), ViewMode::Tiles);
+        assert_eq!(ViewMode::Tiles.zoom(true), ViewMode::Cards);
+        assert_eq!(ViewMode::parse("cards"), Some(ViewMode::Cards));
+        assert_eq!(ViewMode::Cards.as_str(), "cards");
         assert_eq!(ViewMode::ExtraLargeIcons.zoom(true), ViewMode::ExtraLargeIcons);
         assert!(ViewMode::LargeIcons.thumbnails() && !ViewMode::Details.thumbnails());
     }

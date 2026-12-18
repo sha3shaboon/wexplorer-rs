@@ -1105,5 +1105,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
 /// The weather comes from a fixed city (the VM has no location), found
 /// through the geocoder like a user's would be.
 pub fn test_config() -> String {
-    DEFAULT_CONFIG_TOML.replace("animations = \"auto\"", "animations = \"off\"").replace("city = \"\"", "city = \"Lisbon, Portugal\"")
+    // The folder tests were written for the details view; the Material
+    // checks switch to cards themselves.
+    DEFAULT_CONFIG_TOML
+        .replace("animations = \"auto\"", "animations = \"off\"")
+        .replace("city = \"\"", "city = \"Lisbon, Portugal\"")
+        .replace("view = \"cards\"", "view = \"details\"")
 }
