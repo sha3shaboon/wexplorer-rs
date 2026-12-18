@@ -55,6 +55,8 @@ pub struct Gfx {
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
     /// Material shapes as outlines of radius [`SHAPE_UNIT`] around 0,0.
     shapes: RefCell<HashMap<Shape, ID2D1PathGeometry1>>,
+    /// Round caps and joins, for lines that bend.
+    round: RefCell<Option<ID2D1StrokeStyle>>,
     /// The built-in fonts' collection, and the loader that serves them.
     embedded: std::cell::OnceCell<Option<(IDWriteFontCollection, IDWriteInMemoryFontFileLoader)>>,
     /// Text reads right to left (leading alignment is then the right edge).
@@ -216,6 +218,7 @@ impl Gfx {
                 software,
                 formats: RefCell::new(HashMap::new()),
                 shapes: RefCell::new(HashMap::new()),
+                round: RefCell::new(None),
                 embedded: std::cell::OnceCell::new(),
                 glass: RefCell::new(None),
                 rtl: std::cell::Cell::new(false),
@@ -242,6 +245,25 @@ impl Gfx {
         };
         self.shapes.borrow_mut().insert(shape, g.clone());
         Some(g)
+    }
+
+    fn round_stroke(&self) -> Option<ID2D1StrokeStyle> {
+        if let Some(s) = self.round.borrow().as_ref() {
+            return Some(s.clone());
+        }
+        let props = D2D1_STROKE_STYLE_PROPERTIES1 {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            dashCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 1.0,
+            dashStyle: D2D1_DASH_STYLE_SOLID,
+            dashOffset: 0.0,
+            transformType: D2D1_STROKE_TRANSFORM_TYPE_NORMAL,
+        };
+        let s: ID2D1StrokeStyle = unsafe { self.d2d_factory.CreateStrokeStyle(&props, None) }.ok()?.into();
+        *self.round.borrow_mut() = Some(s.clone());
+        Some(s)
     }
 
     /// Right-to-left text from now on (formats made after this).
@@ -878,6 +900,41 @@ impl Painter<'_> {
 
     pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, c: Color, width: f32) {
         unsafe { self.ctx.DrawLine(Vector2 { x: x0, y: y0 }, Vector2 { x: x1, y: y1 }, self.brush(c), width, None) }
+    }
+
+    /// A line through `pts`, with round caps and joins.
+    pub fn polyline(&mut self, pts: &[(f32, f32)], c: Color, width: f32) {
+        if pts.len() < 2 || c.a <= 0.0 {
+            return;
+        }
+        let v = |p: &(f32, f32)| Vector2 { x: p.0, y: p.1 };
+        let style = self.gfx.round_stroke();
+        unsafe {
+            let Ok(g) = self.gfx.d2d_factory.CreatePathGeometry() else { return };
+            let Ok(sink) = g.Open() else { return };
+            sink.BeginFigure(v(&pts[0]), D2D1_FIGURE_BEGIN_HOLLOW);
+            let rest: Vec<Vector2> = pts[1..].iter().map(v).collect();
+            sink.AddLines(&rest);
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            if sink.Close().is_err() {
+                return;
+            }
+            self.ctx.DrawGeometry(&g, self.brush(c), width, style.as_ref());
+        }
+    }
+
+    /// An arc of the circle at (`cx`, `cy`) of radius `r`, from `start`
+    /// degrees (0 = up, clockwise) through `sweep` degrees, round-capped.
+    #[allow(clippy::too_many_arguments)]
+    pub fn arc(&mut self, cx: f32, cy: f32, r: f32, start: f32, sweep: f32, c: Color, width: f32) {
+        let n = ((sweep.abs() / 3.0).ceil() as usize).max(2);
+        let pts: Vec<(f32, f32)> = (0..=n)
+            .map(|i| {
+                let a = (start + sweep * i as f32 / n as f32).to_radians();
+                (cx + r * a.sin(), cy - r * a.cos())
+            })
+            .collect();
+        self.polyline(&pts, c, width);
     }
 
     /// Fill `shape` inside the square `r` (centred if `r` is not square),

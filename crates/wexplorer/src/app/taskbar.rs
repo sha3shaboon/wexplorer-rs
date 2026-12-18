@@ -263,7 +263,7 @@ impl Taskbar {
     }
 }
 
-fn time_text(flags: windows::Win32::Globalization::TIME_FORMAT_FLAGS) -> String {
+pub(super) fn time_text(flags: windows::Win32::Globalization::TIME_FORMAT_FLAGS) -> String {
     let mut buf = [0u16; 128];
     let n = unsafe { GetTimeFormatEx(PCWSTR::null(), flags, None, PCWSTR::null(), Some(&mut buf)) };
     from_wide(&buf[..(n.max(0) as usize).min(buf.len())])

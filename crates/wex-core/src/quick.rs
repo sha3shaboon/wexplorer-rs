@@ -73,6 +73,27 @@ impl TileKind {
         matches!(self, TileKind::Wifi)
     }
 
+    /// Its Material symbol.
+    pub fn symbol(self) -> char {
+        use crate::symbols as s;
+        match self {
+            TileKind::Wifi => s::WIFI,
+            TileKind::Bluetooth => s::BLUETOOTH,
+            TileKind::Airplane => s::FLIGHT,
+            TileKind::NightLight => s::BEDTIME,
+            TileKind::DarkMode => s::DARK_MODE,
+            TileKind::Focus => s::DO_NOT_DISTURB_ON,
+            TileKind::EnergySaver => s::ENERGY_SAVINGS_LEAF,
+            TileKind::Project => s::CAST,
+            TileKind::Accessibility => s::ACCESSIBILITY_NEW,
+        }
+    }
+
+    /// Tiles drawn in the tertiary colour when on (the calm, evening ones).
+    pub fn tertiary(self) -> bool {
+        matches!(self, TileKind::NightLight | TileKind::DarkMode | TileKind::Focus)
+    }
+
     /// Segoe Fluent / MDL2 glyph.
     pub fn glyph(self) -> u32 {
         match self {
@@ -115,32 +136,56 @@ pub struct TileState {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TileRects {
-    /// The whole button.
+    /// The whole pill.
     pub button: Rect,
     /// The part that toggles (all of it without a chevron).
     pub main: Rect,
     /// The chevron part, for tiles with a page.
     pub chevron: Option<Rect>,
+    /// The symbol at the pill's start.
+    pub icon: Rect,
+    /// The name over the state ("Wi-Fi" / "Home_5G"), inside the pill.
     pub label: Rect,
 }
 
+/// An expressive slider: a thick bar whose filled part ends at a thumb.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SliderRow {
-    /// The icon button (mute, brightness icon).
+    /// The symbol at the bar's start (mute for volume).
     pub icon: Rect,
+    /// The whole bar.
     pub track: Rect,
-    /// The chevron at the end (sound outputs), when there is one.
+    /// The span the thumb moves along: x here maps to the level.
+    pub span: Rect,
+    /// The round button after the bar (sound outputs), when there is one.
     pub chevron: Option<Rect>,
+}
+
+impl SliderRow {
+    /// Where the thumb sits for `level`.
+    pub fn thumb_x(&self, level: f32) -> f32 {
+        self.span.x + self.span.w * level.clamp(0.0, 1.0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuickLayout {
+    /// "Quick settings" and the date under it.
+    pub title: Rect,
+    pub date: Rect,
+    /// Round buttons at the header's end: edit the tiles, all settings.
+    pub edit: Rect,
+    pub settings: Rect,
     pub tiles: Vec<TileRects>,
     pub brightness: Option<SliderRow>,
     pub volume: Option<SliderRow>,
-    /// Battery text on the left, Settings button on the right.
+    /// The media card, when something plays.
+    pub media: Option<Rect>,
+    /// The bottom row: the battery pill, then cast and power.
     pub footer: Rect,
-    pub settings: Rect,
+    pub battery: Rect,
+    pub cast: Rect,
+    pub power: Rect,
     pub width: f32,
     pub height: f32,
 }
@@ -150,11 +195,11 @@ pub struct QuickMetrics {
     pub width: f32,
     pub pad: f32,
     pub columns: usize,
+    pub header_h: f32,
     pub tile_h: f32,
-    pub label_h: f32,
-    pub row_gap: f32,
-    pub col_gap: f32,
+    pub gap: f32,
     pub slider_h: f32,
+    pub media_h: f32,
     pub footer_h: f32,
     pub chevron_w: f32,
 }
@@ -163,57 +208,105 @@ impl Default for QuickMetrics {
     fn default() -> Self {
         QuickMetrics {
             width: 360.0,
-            pad: 20.0,
-            columns: 3,
-            tile_h: 48.0,
-            label_h: 34.0,
-            row_gap: 10.0,
-            col_gap: 12.0,
-            slider_h: 40.0,
+            pad: 16.0,
+            columns: 2,
+            header_h: 64.0,
+            tile_h: 56.0,
+            gap: 8.0,
+            slider_h: 44.0,
+            media_h: 150.0,
             footer_h: 48.0,
-            chevron_w: 32.0,
+            chevron_w: 40.0,
         }
     }
 }
 
-pub fn quick_layout(tiles: &[TileKind], volume: bool, volume_chevron: bool, brightness: bool, m: &QuickMetrics) -> QuickLayout {
+pub fn quick_layout(
+    tiles: &[TileKind],
+    volume: bool,
+    volume_chevron: bool,
+    brightness: bool,
+    media: bool,
+    m: &QuickMetrics,
+) -> QuickLayout {
     let cols = m.columns.max(1);
     let inner = m.width - 2.0 * m.pad;
-    let tw = (inner - m.col_gap * (cols - 1) as f32) / cols as f32;
-    let mut y = m.pad;
+    let b = 36.0;
+    let settings = Rect::new(m.width - m.pad - b, m.pad + 2.0, b, b);
+    let edit = Rect::new(settings.x - b - 8.0, settings.y, b, b);
+    let title = Rect::new(m.pad + 4.0, m.pad - 2.0, edit.x - m.pad - 8.0, 28.0);
+    let date = Rect::new(title.x, title.bottom(), title.w, 18.0);
+    let mut y = m.pad + m.header_h - 6.0;
+    let tw = (inner - m.gap * (cols - 1) as f32) / cols as f32;
     let mut rects = Vec::with_capacity(tiles.len());
     for (i, k) in tiles.iter().enumerate() {
         let (row, col) = (i / cols, i % cols);
-        let x = m.pad + col as f32 * (tw + m.col_gap);
-        let ty = y + row as f32 * (m.tile_h + m.label_h + m.row_gap);
+        let x = m.pad + col as f32 * (tw + m.gap);
+        let ty = y + row as f32 * (m.tile_h + m.gap);
         let button = Rect::new(x, ty, tw, m.tile_h);
         let (main, chevron) = if k.has_page() {
-            let cw = m.chevron_w.min(tw / 2.0);
+            let cw = m.chevron_w.min(tw / 3.0);
             (Rect::new(x, ty, tw - cw, m.tile_h), Some(Rect::new(x + tw - cw, ty, cw, m.tile_h)))
         } else {
             (button, None)
         };
-        rects.push(TileRects { button, main, chevron, label: Rect::new(x, ty + m.tile_h + 2.0, tw, m.label_h - 2.0) });
+        let icon = Rect::new(x + 10.0, ty + (m.tile_h - 36.0) / 2.0, 36.0, 36.0);
+        let label = Rect::new(icon.right() + 6.0, ty + 8.0, main.right() - icon.right() - 12.0, m.tile_h - 16.0);
+        rects.push(TileRects { button, main, chevron, icon, label });
     }
     let rows = tiles.len().div_ceil(cols);
     if rows > 0 {
-        y += rows as f32 * (m.tile_h + m.label_h) + (rows - 1) as f32 * m.row_gap + 8.0;
+        y += rows as f32 * (m.tile_h + m.gap) + 6.0;
     }
     let mut slider = |chev: bool| {
-        let icon = Rect::new(m.pad - 6.0, y, 40.0, m.slider_h);
-        let end = m.width - m.pad + if chev { 6.0 } else { 0.0 };
-        let chevron = chev.then(|| Rect::new(end - 36.0, y, 36.0, m.slider_h));
-        let right = if chev { end - 44.0 } else { end - 4.0 };
-        let track = Rect::new(icon.right() + 12.0, y, (right - icon.right() - 12.0).max(10.0), m.slider_h);
-        y += m.slider_h + 6.0;
-        SliderRow { icon, track, chevron }
+        let chevron = chev.then(|| Rect::new(m.width - m.pad - m.slider_h, y, m.slider_h, m.slider_h));
+        let right = chevron.map_or(m.width - m.pad, |c| c.x - m.gap);
+        let track = Rect::new(m.pad, y, (right - m.pad).max(20.0), m.slider_h);
+        let icon = Rect::new(track.x, y, m.slider_h, m.slider_h);
+        let span = Rect::new(track.x + 6.0, y, (track.w - 12.0).max(1.0), m.slider_h);
+        y += m.slider_h + m.gap;
+        SliderRow { icon, track, span, chevron }
     };
     let brightness = brightness.then(|| slider(false));
     let volume = volume.then(|| slider(volume_chevron));
-    y += m.pad - 6.0;
-    let footer = Rect::new(0.0, y, m.width, m.footer_h);
-    let settings = Rect::new(m.width - m.pad - 32.0, y + (m.footer_h - 32.0) / 2.0, 32.0, 32.0);
-    QuickLayout { tiles: rects, brightness, volume, footer, settings, width: m.width, height: y + m.footer_h }
+    let media = media.then(|| {
+        let r = Rect::new(m.pad, y + 4.0, inner, m.media_h);
+        y += m.media_h + 4.0 + m.gap;
+        r
+    });
+    y += 4.0;
+    let footer = Rect::new(m.pad, y, inner, m.footer_h);
+    let power = Rect::new(footer.right() - m.footer_h, y, m.footer_h, m.footer_h);
+    let cast = Rect::new(power.x - m.footer_h - m.gap, y, m.footer_h, m.footer_h);
+    let battery = Rect::new(footer.x, y + 4.0, (cast.x - m.gap - footer.x).clamp(0.0, 190.0), m.footer_h - 8.0);
+    QuickLayout {
+        title,
+        date,
+        edit,
+        settings,
+        tiles: rects,
+        brightness,
+        volume,
+        media,
+        footer,
+        battery,
+        cast,
+        power,
+        width: m.width,
+        height: footer.bottom() + m.pad,
+    }
+}
+
+/// The wavy line of a playing track: points of a sine wave across
+/// `[x0, x1]` at height `cy`, `amp` high, `phase` (radians) along.
+pub fn wave(x0: f32, x1: f32, cy: f32, amp: f32, wavelength: f32, phase: f32) -> Vec<(f32, f32)> {
+    let n = (((x1 - x0) / 2.0).ceil() as usize).max(1);
+    (0..=n)
+        .map(|i| {
+            let x = x0 + (x1 - x0) * i as f32 / n as f32;
+            (x, cy + amp * ((x - x0) / wavelength * std::f32::consts::TAU + phase).sin())
+        })
+        .collect()
 }
 
 /// Slider position → level (0..=1).
@@ -262,34 +355,52 @@ mod tests {
     #[test]
     fn layout_rows_and_sliders() {
         let m = QuickMetrics::default();
-        let tiles = [TileKind::Wifi, TileKind::Bluetooth, TileKind::Airplane, TileKind::NightLight];
-        let l = quick_layout(&tiles, true, true, false, &m);
-        assert_eq!(l.tiles.len(), 4);
-        // Three per row; the fourth starts the second row.
-        assert_eq!(l.tiles[0].button.y, l.tiles[2].button.y);
-        assert!(l.tiles[3].button.y > l.tiles[0].label.bottom());
-        assert_eq!(l.tiles[3].button.x, l.tiles[0].button.x);
-        // Only Wi-Fi has a chevron, and its parts split the button.
+        let tiles = [TileKind::Wifi, TileKind::Bluetooth, TileKind::Airplane, TileKind::NightLight, TileKind::Focus];
+        let l = quick_layout(&tiles, true, true, true, true, &m);
+        assert_eq!(l.tiles.len(), 5);
+        // Two per row; the third starts the second row.
+        assert_eq!(l.tiles[0].button.y, l.tiles[1].button.y);
+        assert!(l.tiles[2].button.y > l.tiles[0].button.bottom());
+        assert_eq!(l.tiles[2].button.x, l.tiles[0].button.x);
+        assert!(l.tiles[0].button.y > l.date.bottom());
+        // The header's buttons sit right of the title.
+        assert!(l.title.right() < l.edit.x && l.edit.right() < l.settings.x && l.settings.right() <= m.width - m.pad + 0.01);
+        // Only Wi-Fi has a chevron, and its parts split the pill.
         let w = l.tiles[0];
         let c = w.chevron.unwrap();
         assert!((w.main.w + c.w - w.button.w).abs() < 0.01);
+        assert!(w.label.right() <= c.x && w.icon.right() < w.label.x);
         assert!(l.tiles[1].chevron.is_none());
-        assert!(l.brightness.is_none());
+        let b = l.brightness.unwrap();
         let v = l.volume.unwrap();
-        assert!(v.chevron.is_some());
-        assert!(v.track.y > l.tiles[3].label.y);
+        assert!(b.track.y > l.tiles[4].button.bottom() && v.track.y > b.track.bottom());
         assert!(v.track.right() < v.chevron.unwrap().x);
-        assert!(l.footer.y >= v.track.bottom());
-        assert_eq!(l.height, l.footer.bottom());
+        assert!(v.thumb_x(0.0) > v.track.x && v.thumb_x(1.0) < v.track.right());
+        assert!((level_at(v.thumb_x(0.3), v.span) - 0.3).abs() < 1e-4);
+        let media = l.media.unwrap();
+        assert!(media.y > v.track.bottom() && l.footer.y > media.bottom());
+        // Footer: battery, then cast and power.
+        assert!(l.battery.right() < l.cast.x && l.cast.right() < l.power.x && l.power.right() <= m.width - m.pad + 0.01);
+        assert_eq!(l.height, l.footer.bottom() + m.pad);
         // Tiles fit inside the padding.
-        assert!(l.tiles[2].button.right() <= m.width - m.pad + 0.01);
+        assert!(l.tiles[1].button.right() <= m.width - m.pad + 0.01);
+        // No media, no card.
+        assert!(quick_layout(&tiles, true, true, true, false, &m).media.is_none());
     }
 
     #[test]
     fn layout_without_tiles() {
-        let l = quick_layout(&[], true, false, true, &QuickMetrics::default());
+        let l = quick_layout(&[], true, false, true, false, &QuickMetrics::default());
         assert!(l.tiles.is_empty());
         assert!(l.brightness.unwrap().track.y < l.volume.unwrap().track.y);
+    }
+
+    #[test]
+    fn waves() {
+        let w = wave(0.0, 100.0, 10.0, 3.0, 20.0, 0.0);
+        assert_eq!(w.first().copied(), Some((0.0, 10.0)));
+        assert!(w.iter().all(|&(_, y)| (7.0 - 1e-3..=13.0 + 1e-3).contains(&y)));
+        assert!((w.last().unwrap().0 - 100.0).abs() < 1e-3);
     }
 
     #[test]

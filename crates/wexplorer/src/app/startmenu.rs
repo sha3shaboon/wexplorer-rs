@@ -1474,6 +1474,11 @@ impl Shell {
         self.show_menu(Purpose::StartApp(app.id.clone()), items, at, AnchorKind::AtPoint);
     }
 
+    /// The power menu (lock, sign out, restart, shut down) above `at`.
+    pub(super) fn open_power_menu(&mut self, at: (i32, i32)) {
+        self.open_start_power_menu(false, at);
+    }
+
     fn open_start_power_menu(&mut self, user: bool, at: (i32, i32)) {
         use super::popup::ids::*;
         let items = if user {

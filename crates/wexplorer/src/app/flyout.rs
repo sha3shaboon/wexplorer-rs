@@ -29,21 +29,35 @@ use wex_win::textbox::{TextBox, TextInput};
 use wex_win::util::{loword, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
-use super::indicators::{battery_glyph, volume_glyph, BatteryState};
+use super::indicators::{battery_glyph, BatteryState};
 use super::launch::Origin;
 use super::log;
+use super::mat;
 use super::media::{MediaCmd, MediaSnapshot};
 use super::motion::OpenMotion;
 use super::shell::{self, Shell, CLASS_FLYOUT, TIMER_CARET};
 use super::sysset::{self, Topology};
 use super::wlan::WlanSnapshot;
+use wex_core::a11y::id;
+use wex_core::material::Scheme;
+use wex_core::motion::{stagger, Easing, Tween, Tweens};
+use wex_core::quick::SliderRow;
+use wex_core::shape::Shape;
+use wex_core::symbols;
 
 const STEP: f32 = 0.02;
 const HEADER_H: f32 = 56.0;
 const FOOTER_H: f32 = 48.0;
 const ROW_H: f32 = 56.0;
-const MEDIA_H: f32 = 92.0;
 const PAGE_MIN_H: f32 = 420.0;
+
+/// Tween keys (hover lifts use the parts' UI Automation ids).
+const ON: u32 = 9;
+const ENTER: u32 = 10;
+const ENTER_HEAD: u32 = 11 << 24;
+const ENTER_SLIDERS: u32 = (11 << 24) + 1;
+const ENTER_MEDIA: u32 = (11 << 24) + 2;
+const ENTER_FOOTER: u32 = (11 << 24) + 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -79,6 +93,9 @@ enum Part {
     RowButton(usize),
     Password,
     More,
+    Edit,
+    Cast,
+    Power,
 }
 
 /// Settings read from the registry, re-read on open and after a change.
@@ -110,6 +127,11 @@ pub struct Flyout {
     work: PxRect,
     dpi: u32,
     height: f32,
+    tweens: Tweens,
+    shown_hover: Option<Part>,
+    /// The tiles' states as last drawn (a change animates).
+    tiles_on: Vec<bool>,
+    playing: Option<bool>,
 }
 
 /// Everything a paint shows, gathered before the flyout is borrowed.
@@ -127,32 +149,46 @@ struct View {
 
 struct MainLayout {
     q: QuickLayout,
-    media: Option<Rect>,
 }
 
 fn main_layout(v: &View) -> MainLayout {
     let kinds: Vec<TileKind> = v.tiles.iter().map(|t| t.kind).collect();
-    let mut q = quick::quick_layout(&kinds, true, true, v.brightness.is_some(), &QuickMetrics::default());
-    let media = v.media.as_ref().map(|_| {
-        let m = QuickMetrics::default();
-        let r = Rect::new(m.pad, q.footer.y - 4.0, q.width - 2.0 * m.pad, MEDIA_H);
-        let shift = MEDIA_H + 12.0;
-        q.footer.y += shift;
-        q.settings.y += shift;
-        q.height += shift;
-        r
-    });
-    MainLayout { q, media }
+    MainLayout { q: quick::quick_layout(&kinds, true, true, v.brightness.is_some(), v.media.is_some(), &QuickMetrics::default()) }
 }
 
+/// Previous, play/pause and next along the media card's bottom.
 fn media_buttons(card: Rect) -> [Rect; 3] {
-    let y = card.bottom() - 40.0;
+    let y = card.bottom() - 14.0 - 44.0;
     let cx = card.x + card.w / 2.0;
-    [Rect::new(cx - 66.0, y, 36.0, 32.0), Rect::new(cx - 18.0, y, 36.0, 32.0), Rect::new(cx + 30.0, y, 36.0, 32.0)]
+    [Rect::new(cx - 32.0 - 20.0 - 44.0, y, 44.0, 44.0), Rect::new(cx - 32.0, y, 64.0, 44.0), Rect::new(cx + 32.0 + 20.0, y, 44.0, 44.0)]
 }
 
 fn battery_rect(q: &QuickLayout) -> Rect {
-    Rect::new(14.0, q.footer.y + 8.0, 120.0, q.footer.h - 16.0)
+    q.battery
+}
+
+/// An expressive slider: the filled part (with the symbol), a gap, a thin
+/// thumb, a gap, the rest with a stop dot.
+#[allow(clippy::too_many_arguments)]
+fn expressive(p: &mut Painter, row: SliderRow, level: f32, active: bool, icon: char, m: &Scheme, lift: f32) {
+    let t = row.track;
+    let tx = row.thumb_x(level);
+    let cy = t.y + t.h / 2.0;
+    let rest = Rect::new(tx + 6.0, t.y + 4.0, t.right() - tx - 6.0, t.h - 8.0);
+    if rest.w > 1.0 {
+        p.fill_round(rest, 10.0, m.secondary_container);
+        p.fill_circle(t.right() - 12.0, cy, 2.5, m.on_secondary_container);
+    }
+    let fill = if active { m.primary } else { m.on_surface_variant.with_alpha(0.5) };
+    let done = Rect::new(t.x, t.y, (tx - 6.0 - t.x).max(0.0), t.h);
+    if done.w > 0.5 {
+        p.fill_round(done, 14.0_f32.min(done.w / 2.0), fill);
+    }
+    let thumb_w = 4.0 - 1.5 * lift.min(1.0);
+    p.fill_round(Rect::new(tx - thumb_w / 2.0, t.y - 4.0, thumb_w, t.h + 8.0), thumb_w / 2.0, fill);
+    let on_fill = if active { m.on_primary } else { m.surface };
+    let over = done.w >= row.icon.w - 4.0;
+    p.text(&icon.to_string(), row.icon, &mat::sym_filled(20.0), if over { on_fill } else { m.on_surface_variant });
 }
 
 /// A row of a list page, with the parts an open row adds.
@@ -211,17 +247,6 @@ fn draw_switch(p: &mut Painter, r: Rect, on: bool, enabled: bool, theme: &Theme)
         p.stroke_round(r, r.h / 2.0, theme.foreground_dim.with_alpha(alpha), 1.0);
         p.fill_circle(r.x + r.h / 2.0, cy, r.h / 2.0 - 5.0, theme.foreground_dim.with_alpha(alpha));
     }
-}
-
-fn draw_slider(p: &mut Painter, t: Rect, level: f32, active: bool, theme: &Theme) {
-    let cy = t.y + t.h / 2.0;
-    p.fill_round(Rect::new(t.x, cy - 2.0, t.w, 4.0), 2.0, theme.foreground_dim.with_alpha(0.35));
-    let fill = if active { theme.accent } else { theme.foreground_dim };
-    let tx = t.x + t.w * level.clamp(0.0, 1.0);
-    p.fill_round(Rect::new(t.x, cy - 2.0, (tx - t.x).max(0.0), 4.0), 2.0, fill);
-    // A light thumb in a ring of the fill colour.
-    p.fill_circle(tx, cy, 9.0, fill);
-    p.fill_circle(tx, cy, 6.0, on_color(fill));
 }
 
 fn security_text(sec: Security, connected: bool, saved: bool) -> String {
@@ -342,7 +367,27 @@ impl Shell {
             work: mon.work,
             dpi: mon.dpi,
             height: 0.0,
+            tweens: Tweens::default(),
+            shown_hover: None,
+            tiles_on: Vec::new(),
+            playing: None,
         });
+        if self.animations {
+            // The header fades in, the tiles pop in one after another, the
+            // sliders fill up, the media card and the footer rise.
+            let now = mat::now();
+            let n = quick::tiles_from_config(&self.cfg.quick.tiles).len();
+            if let Some(f) = &mut self.flyout {
+                let tw = &mut f.tweens;
+                tw.set(ENTER_HEAD, Tween::new(now, 0.0, 1.0, 0.4, Easing::EmphasizedDecelerate));
+                for i in 0..n {
+                    tw.set(id(ENTER, i), Tween::new(now, 0.0, 1.0, 0.45, Easing::SPRING).after(0.03 + stagger(i, 0.025, 0.25)));
+                }
+                tw.set(ENTER_SLIDERS, Tween::new(now, 0.0, 1.0, 0.6, Easing::EmphasizedDecelerate).after(0.12));
+                tw.set(ENTER_MEDIA, Tween::new(now, 0.0, 1.0, 0.5, Easing::EmphasizedDecelerate).after(0.16));
+                tw.set(ENTER_FOOTER, Tween::new(now, 0.0, 1.0, 0.4, Easing::EmphasizedDecelerate).after(0.2));
+            }
+        }
         self.refresh_sys_state();
         self.quick_page(page);
         if let Some(f) = &self.flyout {
@@ -478,8 +523,42 @@ impl Shell {
     fn paint_flyout(&mut self) {
         let view = self.quick_view();
         let theme = self.cfg.theme.clone();
+        let animations = self.animations;
+        let today =
+            format!("{} \u{00B7} {}", mat::date_as("dddd d MMM"), super::taskbar::time_text(windows::Win32::Globalization::TIME_NOSECONDS));
         let Some(f) = &mut self.flyout else { return };
         shell::validate_paint(f.hwnd);
+        // Hover lifts, tiles turning on and off, play and pause: springs.
+        let now = mat::now();
+        let (secs, ease, out) =
+            if animations { (0.25, Easing::SPRING_FAST, Easing::Standard) } else { (0.0, Easing::Linear, Easing::Linear) };
+        if f.shown_hover != f.hover {
+            if let Some(h) = f.shown_hover {
+                f.tweens.toward(part_node(h), now, 1.0, 0.0, secs, out);
+            }
+            if let Some(h) = f.hover {
+                f.tweens.toward(part_node(h), now, 0.0, 1.0, secs, ease);
+            }
+            f.shown_hover = f.hover;
+        }
+        for (i, t) in view.tiles.iter().enumerate() {
+            let v = if t.on { 1.0 } else { 0.0 };
+            match f.tiles_on.get(i).copied() {
+                Some(was) if was != t.on => f.tweens.toward(id(ON, i), now, 1.0 - v, v, secs * 1.4, ease),
+                Some(_) => {}
+                None => f.tweens.set(id(ON, i), Tween::still(v)),
+            }
+        }
+        f.tiles_on = view.tiles.iter().map(|t| t.on).collect();
+        if let Some(md) = &view.media {
+            let v = if md.playing { 1.0 } else { 0.0 };
+            match f.playing {
+                Some(was) if was != md.playing => f.tweens.toward(id(ON, 999), now, 1.0 - v, v, secs * 1.4, ease),
+                Some(_) => {}
+                None => f.tweens.set(id(ON, 999), Tween::still(v)),
+            }
+            f.playing = Some(md.playing);
+        }
         let (w, h) = f.surface.size_dip();
         let page = f.page;
         let hover = f.hover;
@@ -489,8 +568,21 @@ impl Shell {
         let outputs = f.outputs.clone();
         let topology = f.sys.topology;
         let password = &mut f.password;
+        let tweens = &f.tweens;
+        let get = |k: u32, d: f32| tweens.get(k, now, d);
+        let lift = |part: Part| get(part_node(part), if hover == Some(part) { 1.0 } else { 0.0 }).clamp(0.0, 1.3);
+        let t = &theme.tokens;
+        let m = &t.m;
+        let family = theme.font_family.as_str();
+        let fs = theme.font_size;
+        let s = |c: char| c.to_string();
+        let playing = view.media.as_ref().is_some_and(|md| md.playing) && page == Page::Main;
         let r = f.surface.draw(|p| {
-            p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
+            // Tonal over glass, big rounded corners.
+            let bounds = Rect::new(0.0, 0.0, w, h);
+            let big = wex_core::design::shape::SURFACE;
+            let tint = if p.backdrop(bounds, big) { t.flyout } else { t.solid(t.flyout) };
+            p.fill_round(bounds, big, tint);
             let g = |size: f32| TextStyle::new(&view.glyph_font, size).align(Align::Center);
             let text = TextStyle::new(&theme.font_family, theme.font_size);
             let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
@@ -499,105 +591,185 @@ impl Shell {
             match page {
                 Page::Main => {
                     let l = main_layout(&view);
-                    for (i, (t, r)) in view.tiles.iter().zip(&l.q.tiles).enumerate() {
-                        let alpha = if t.available { 1.0 } else { 0.4 };
-                        let (bg, fg) = if t.on && t.available {
-                            let a = if hover_on(Part::Tile(i)) || hover_on(Part::TileChevron(i)) {
-                                theme.accent.mix(Color::WHITE, 0.12)
-                            } else {
-                                theme.accent
-                            };
-                            (a, on_color(theme.accent))
-                        } else {
-                            let base = theme.foreground.with_alpha(if hover_on(Part::Tile(i)) || hover_on(Part::TileChevron(i)) {
-                                0.1
-                            } else {
-                                0.05
-                            });
-                            (base, theme.foreground.with_alpha(alpha))
-                        };
-                        p.fill_round(r.button, 6.0, bg);
-                        if !(t.on && t.available) {
-                            p.stroke_round(r.button, 6.0, theme.menu_border, 1.0);
+                    let q = &l.q;
+                    let head = get(ENTER_HEAD, 1.0);
+                    // Header: the title, today, edit and settings.
+                    let hy = (1.0 - head) * 10.0;
+                    p.text(
+                        "Quick settings",
+                        Rect::new(q.title.x, q.title.y + hy, q.title.w, q.title.h),
+                        &mat::text(family, 20.0, Weight::Medium),
+                        m.on_surface.with_alpha(head),
+                    );
+                    p.text(&today, Rect::new(q.date.x, q.date.y + hy, q.date.w, q.date.h), &small, m.on_surface_variant.with_alpha(head));
+                    for (part, r, icon) in [(Part::Edit, q.edit, symbols::EDIT), (Part::Settings, q.settings, symbols::SETTINGS)] {
+                        let lf = lift(part);
+                        let r = mat::scaled(r, 1.0 + 0.06 * lf);
+                        p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, m.surface_container_highest.with_alpha(head));
+                        if lf > 0.0 {
+                            p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, m.on_surface.with_alpha(0.08 * lf));
                         }
-                        p.text(&glyph(t.kind.glyph()), r.main, &g(16.0), fg);
+                        p.text(&s(icon), r, &mat::sym(20.0), m.on_surface.with_alpha(head));
+                    }
+
+                    // Tiles: pills that pop in, turn colour and square their corners when on.
+                    for (i, (tile, r)) in view.tiles.iter().zip(&q.tiles).enumerate() {
+                        let enter = get(id(ENTER, i), 1.0);
+                        if enter <= 0.001 {
+                            continue;
+                        }
+                        let on = get(id(ON, i), if tile.on { 1.0 } else { 0.0 }).clamp(0.0, 1.0);
+                        let on = if tile.available { on } else { 0.0 };
+                        let (on_bg, on_fg) = if tile.kind.tertiary() { (m.tertiary, m.on_tertiary) } else { (m.primary, m.on_primary) };
+                        let alpha = if tile.available { 1.0 } else { 0.45 };
+                        let bg = m.surface_container_highest.mix(on_bg, on);
+                        let fg = m.on_surface.mix(on_fg, on).with_alpha(alpha * enter.min(1.0));
+                        let k = mat::lerp(0.86, 1.0, enter);
+                        let b = mat::scaled(r.button, k);
+                        let radius = mat::lerp(b.h / 2.0, 18.0, on);
+                        p.fill_round(b, radius, bg.with_alpha(bg.a * enter.min(1.0)));
+                        let lf = lift(Part::Tile(i)).max(lift(Part::TileChevron(i)));
+                        if lf > 0.0 {
+                            p.fill_round(b, radius, fg.with_alpha(0.08 * lf));
+                        }
+                        p.text(&s(tile.kind.symbol()), r.icon, &mat::sym_filled(22.0), fg);
+                        let detail =
+                            tile.detail.clone().or_else(|| tile.kind.is_toggle().then(|| if tile.on { "On" } else { "Off" }.to_owned()));
+                        let name_st = mat::text(family, fs - 0.5, Weight::Medium);
+                        match detail {
+                            Some(d) => {
+                                p.text(tile.kind.label(), Rect::new(r.label.x, r.label.y, r.label.w, 20.0), &name_st, fg);
+                                p.text(&d, Rect::new(r.label.x, r.label.y + 19.0, r.label.w, 18.0), &small, fg.with_alpha(fg.a * 0.8));
+                            }
+                            None => p.text(tile.kind.label(), r.label, &name_st, fg),
+                        }
                         if let Some(c) = r.chevron {
-                            p.line(c.x, c.y + 12.0, c.x, c.bottom() - 12.0, fg.with_alpha(0.3), 1.0);
-                            p.text(&glyph(0xE76C), c, &g(11.0), fg);
-                        }
-                        let label = t.detail.clone().unwrap_or_else(|| t.kind.label().to_owned());
-                        p.text(&label, r.label, &small.clone().align(Align::Center), theme.foreground.with_alpha(alpha));
-                    }
-                    if let (Some(row), Some(level)) = (l.q.brightness, view.brightness) {
-                        p.text(&glyph(0xE706), row.icon, &g(16.0), theme.foreground);
-                        draw_slider(p, row.track, level, true, &theme);
-                    }
-                    if let Some(row) = l.q.volume {
-                        if hover_on(Part::VolumeIcon) {
-                            p.fill_round(row.icon, 6.0, hover_bg);
-                        }
-                        match view.volume {
-                            Some(v) => {
-                                let code = if v.muted { 0xE74F } else { volume_glyph(v.level) };
-                                p.text(&glyph(code), row.icon, &g(16.0), theme.foreground);
-                                draw_slider(p, row.track, v.level, !v.muted, &theme);
-                            }
-                            None => {
-                                p.text(&glyph(0xE74F), row.icon, &g(16.0), theme.foreground_dim);
-                                p.text("No audio output device", row.track, &text, theme.foreground_dim);
-                            }
-                        }
-                        if let Some(c) = row.chevron {
-                            if hover_on(Part::VolumeChevron) {
-                                p.fill_round(c, 6.0, hover_bg);
-                            }
-                            p.text(&glyph(0xE76C), c, &g(11.0), theme.foreground);
-                        }
-                    }
-                    if let (Some(card), Some(m)) = (l.media, &view.media) {
-                        p.fill_round(card, 8.0, theme.foreground.with_alpha(0.05));
-                        p.stroke_round(card, 8.0, theme.menu_border, 1.0);
-                        p.text(&view.media_app, Rect::new(card.x + 12.0, card.y + 6.0, card.w - 24.0, 18.0), &small, theme.foreground_dim);
-                        let title = if m.title.is_empty() { "Unknown title" } else { &m.title };
-                        let st = TextStyle::new(&theme.font_family, theme.font_size + 1.0).weight(Weight::SemiBold);
-                        p.text(title, Rect::new(card.x + 12.0, card.y + 24.0, card.w - 24.0, 20.0), &st, theme.foreground);
-                        if !m.artist.is_empty() {
-                            p.text(&m.artist, Rect::new(card.x + 12.0, card.y + 42.0, card.w - 24.0, 16.0), &small, theme.foreground_dim);
-                        }
-                        let b = media_buttons(card);
-                        let items = [
-                            (b[0], 0xE892, m.can_prev, Part::MediaPrev),
-                            (b[1], if m.playing { 0xE769 } else { 0xE768 }, m.can_toggle, Part::MediaToggle),
-                            (b[2], 0xE893, m.can_next, Part::MediaNext),
-                        ];
-                        for (r, code, enabled, part) in items {
-                            if enabled && hover_on(part) {
-                                p.fill_round(r, 6.0, hover_bg);
-                            }
+                            p.line(c.x, c.y + 16.0, c.x, c.bottom() - 16.0, fg.with_alpha(fg.a * 0.25), 1.0);
                             p.text(
-                                &glyph(code),
-                                r,
-                                &g(14.0),
-                                if enabled { theme.foreground } else { theme.foreground_dim.with_alpha(0.5) },
+                                &s(symbols::CHEVRON_RIGHT),
+                                Rect::new(c.x - 2.0 + 2.0 * lift(Part::TileChevron(i)), c.y, c.w, c.h),
+                                &mat::sym(20.0),
+                                fg,
                             );
                         }
                     }
-                    // Footer: battery on the left, Settings on the right.
-                    p.fill_rect(l.q.footer, theme.foreground.with_alpha(0.03));
-                    p.line(0.0, l.q.footer.y, w, l.q.footer.y, theme.menu_border, 1.0);
-                    if let Some(b) = view.battery {
-                        let br = battery_rect(&l.q);
-                        if hover_on(Part::Battery) {
-                            p.fill_round(br, 6.0, hover_bg);
+
+                    // Sliders: thick bars that fill up to a thumb, growing in on open.
+                    let grow = get(ENTER_SLIDERS, 1.0);
+                    if let (Some(row), Some(level)) = (q.brightness, view.brightness) {
+                        expressive(p, row, level * grow, true, symbols::BRIGHTNESS_6, m, lift(Part::BrightnessTrack));
+                    }
+                    if let Some(row) = q.volume {
+                        match view.volume {
+                            Some(v) => {
+                                let icon = if v.muted {
+                                    symbols::VOLUME_OFF
+                                } else if v.level < 0.5 {
+                                    symbols::VOLUME_DOWN
+                                } else {
+                                    symbols::VOLUME_UP
+                                };
+                                expressive(p, row, v.level * grow, !v.muted, icon, m, lift(Part::VolumeTrack));
+                            }
+                            None => {
+                                p.fill_round(row.track, 14.0, m.secondary_container);
+                                p.text(&s(symbols::VOLUME_OFF), row.icon, &mat::sym(20.0), m.on_surface_variant);
+                                let tr = Rect::new(row.icon.right(), row.track.y, row.track.w - row.icon.w, row.track.h);
+                                p.text("No audio output device", tr, &small, m.on_surface_variant);
+                            }
                         }
-                        p.text(&glyph(battery_glyph(b)), Rect::new(br.x + 4.0, br.y, 24.0, br.h), &g(16.0), theme.foreground);
-                        let pct = b.percent.map(|v| format!("{v}%")).unwrap_or_else(|| "Battery".into());
-                        p.text(&pct, Rect::new(br.x + 32.0, br.y, br.w - 32.0, br.h), &text, theme.foreground);
+                        if let Some(c) = row.chevron {
+                            let lf = lift(Part::VolumeChevron);
+                            let c = mat::scaled(c, 1.0 + 0.05 * lf);
+                            p.fill_round(c, mat::lerp(14.0, c.h / 2.0, lf), m.secondary_container);
+                            p.text(&s(symbols::SPEAKER), c, &mat::sym(20.0), m.on_secondary_container);
+                        }
                     }
-                    if hover_on(Part::Settings) {
-                        p.fill_round(l.q.settings, 6.0, hover_bg);
+
+                    // The media card: a turning cookie, the title, a wave while it plays.
+                    if let (Some(card), Some(md)) = (q.media, &view.media) {
+                        let e = get(ENTER_MEDIA, 1.0);
+                        let c = Rect::new(card.x, card.y + (1.0 - e) * 18.0, card.w, card.h);
+                        let a = e.clamp(0.0, 1.0);
+                        p.fill_round(c, 24.0, m.tertiary_container.with_alpha(a));
+                        let on = m.on_tertiary_container.with_alpha(a);
+                        let art = Rect::new(c.x + 16.0, c.y + 16.0, 52.0, 52.0);
+                        let turn = if md.playing { (now * 24.0 % 360.0) as f32 } else { 0.0 };
+                        p.fill_shape(art, Shape::Cookie9, m.tertiary.with_alpha(a), turn);
+                        p.text(&s(symbols::MUSIC_NOTE), art, &mat::sym_filled(24.0), m.on_tertiary.with_alpha(a));
+                        let chip_st = mat::text(family, fs - 2.0, Weight::Medium);
+                        let app = if view.media_app.is_empty() { "Media" } else { view.media_app.as_str() };
+                        let cw = (p.gfx.measure(app, &chip_st).0 + 22.0).min(120.0);
+                        let chip = Rect::new(c.right() - 16.0 - cw, c.y + 18.0, cw, 26.0);
+                        p.stroke_round(chip.inset(0.5, 0.5), 13.0, on.with_alpha(0.5 * a), 1.0);
+                        p.text(app, chip.inset(11.0, 0.0), &chip_st, on);
+                        let tx = art.right() + 12.0;
+                        let tw = (chip.x - 8.0 - tx).max(0.0);
+                        let title = if md.title.is_empty() { "Unknown title" } else { md.title.as_str() };
+                        p.text(title, Rect::new(tx, c.y + 20.0, tw, 22.0), &mat::text(family, fs + 1.0, Weight::Medium), on);
+                        if !md.artist.is_empty() {
+                            p.text(&md.artist, Rect::new(tx, c.y + 42.0, c.right() - 16.0 - tx, 18.0), &small, on.with_alpha(0.8 * a));
+                        }
+                        let wy = c.y + 84.0;
+                        if md.playing {
+                            let pts = quick::wave(c.x + 20.0, c.right() - 20.0, wy, 3.0, 20.0, -(now * 5.0) as f32);
+                            p.polyline(&pts, on, 3.0);
+                        } else {
+                            p.line(c.x + 20.0, wy, c.right() - 20.0, wy, on.with_alpha(0.5 * a), 3.0);
+                        }
+                        let bts = media_buttons(c);
+                        for (r, icon, enabled, part) in [
+                            (bts[0], symbols::SKIP_PREVIOUS, md.can_prev, Part::MediaPrev),
+                            (bts[2], symbols::SKIP_NEXT, md.can_next, Part::MediaNext),
+                        ] {
+                            let lf = if enabled { lift(part) } else { 0.0 };
+                            if lf > 0.0 {
+                                p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.h / 2.0, on.with_alpha(0.1 * lf));
+                            }
+                            p.text(&s(icon), r, &mat::sym_filled(26.0), if enabled { on } else { on.with_alpha(0.38 * a) });
+                        }
+                        // Play/pause: round when paused, a rounded square while playing.
+                        let shape = get(id(ON, 999), if md.playing { 1.0 } else { 0.0 });
+                        let tr = mat::scaled(bts[1], 1.0 + 0.05 * lift(Part::MediaToggle));
+                        p.fill_round(tr, mat::lerp(tr.h / 2.0, 14.0, shape), m.tertiary.with_alpha(a));
+                        let icon = if md.playing { symbols::PAUSE } else { symbols::PLAY_ARROW };
+                        p.text(&s(icon), tr, &mat::sym_filled(28.0), m.on_tertiary.with_alpha(if md.can_toggle { a } else { 0.38 * a }));
                     }
-                    p.text(&glyph(0xE713), l.q.settings, &g(16.0), theme.foreground);
+
+                    // Footer: the battery pill, project and power.
+                    let fe = get(ENTER_FOOTER, 1.0).clamp(0.0, 1.0);
+                    if let Some(bat) = view.battery {
+                        let green = theme.tokens.tints[3];
+                        let pct = bat.percent.map(|v| format!("{v}%")).unwrap_or_else(|| "Battery".into());
+                        let text = if bat.plugged_in { format!("{pct} \u{00B7} plugged in") } else { pct };
+                        let st = mat::text(family, fs - 1.0, Weight::Medium);
+                        let bw = (p.gfx.measure(&text, &st).0 + 52.0).min(q.battery.w);
+                        let br = Rect::new(q.battery.x, q.battery.y, bw, q.battery.h);
+                        p.fill_round(br, br.h / 2.0, green.container.with_alpha(fe));
+                        if lift(Part::Battery) > 0.0 {
+                            p.fill_round(br, br.h / 2.0, green.on_container.with_alpha(0.08 * lift(Part::Battery)));
+                        }
+                        p.text(
+                            &glyph(battery_glyph(bat)),
+                            Rect::new(br.x + 10.0, br.y, 24.0, br.h),
+                            &g(15.0),
+                            green.on_container.with_alpha(fe),
+                        );
+                        p.text(&text, Rect::new(br.x + 38.0, br.y, br.w - 46.0, br.h), &st, green.on_container.with_alpha(fe));
+                    }
+                    for (part, r, icon, bg, fg) in [
+                        (Part::Cast, q.cast, symbols::CAST, m.surface_container_highest, m.on_surface),
+                        (Part::Power, q.power, symbols::POWER_SETTINGS_NEW, m.primary, m.on_primary),
+                    ] {
+                        let lf = lift(part);
+                        let r = mat::scaled(r, 1.0 + 0.05 * lf);
+                        let radius = mat::lerp(16.0, r.h / 2.0, lf.min(1.0));
+                        p.fill_round(r, radius, bg.with_alpha(bg.a * fe));
+                        if lf > 0.0 {
+                            p.fill_round(r, radius, fg.with_alpha(0.08 * lf));
+                        }
+                        p.text(&s(icon), r, &mat::sym(22.0), fg.with_alpha(fe));
+                    }
                 }
                 _ => {
                     let title = match page {
@@ -737,10 +909,15 @@ impl Shell {
                     p.text(more, mr, &text, c);
                 }
             }
-            p.stroke_round(Rect::new(0.0, 0.0, w, h), 8.0, theme.menu_border, 1.0);
+            p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
         });
+        let moving = f.tweens.running(now) || playing;
+        let hwnd = f.hwnd;
         if let Err(e) = r {
             self.render_failed("quick settings", &e);
+        } else if moving {
+            // Frames paced by vsync while something moves (the wave while playing).
+            shell::invalidate(hwnd);
         }
     }
 
@@ -759,13 +936,12 @@ impl Shell {
                 }
             }
             if let Some(row) = l.q.volume {
-                if row.icon.contains(pt) {
-                    return Some(Part::VolumeIcon);
-                }
+                // The symbol is inside the bar: a click there sets the level
+                // (Space and screen readers mute).
                 if row.chevron.is_some_and(|c| c.contains(pt)) {
                     return Some(Part::VolumeChevron);
                 }
-                if row.track.inset(-10.0, 0.0).contains(pt) {
+                if row.track.inset(-4.0, 0.0).contains(pt) {
                     return Some(Part::VolumeTrack);
                 }
             }
@@ -774,7 +950,7 @@ impl Shell {
                     return Some(Part::BrightnessTrack);
                 }
             }
-            if let (Some(card), Some(_)) = (l.media, &view.media) {
+            if let (Some(card), Some(_)) = (l.q.media, &view.media) {
                 let b = media_buttons(card);
                 for (r, part) in b.iter().zip([Part::MediaPrev, Part::MediaToggle, Part::MediaNext]) {
                     if r.contains(pt) {
@@ -782,8 +958,10 @@ impl Shell {
                     }
                 }
             }
-            if l.q.settings.contains(pt) {
-                return Some(Part::Settings);
+            for (part, r) in [(Part::Settings, l.q.settings), (Part::Edit, l.q.edit), (Part::Cast, l.q.cast), (Part::Power, l.q.power)] {
+                if r.contains(pt) {
+                    return Some(part);
+                }
             }
             if view.battery.is_some() && battery_rect(&l.q).contains(pt) {
                 return Some(Part::Battery);
@@ -964,7 +1142,7 @@ impl Shell {
                     f.drag = Some(drag);
                     unsafe { SetCapture(f.hwnd) };
                 }
-                let level = quick::level_at(pt.x, row.track);
+                let level = quick::level_at(pt.x, row.span);
                 match drag {
                     Drag::Volume => self.flyout_set_level(level),
                     Drag::Brightness => self.set_brightness(level),
@@ -977,6 +1155,24 @@ impl Shell {
             Part::Battery => {
                 self.close_flyout();
                 self.launch_simple("ms-settings:batterysaver", "", Origin::Menu);
+            }
+            Part::Edit => {
+                // The tiles are the config's [quick] tiles list.
+                self.close_flyout();
+                self.edit_config();
+            }
+            Part::Cast => self.quick_page(Page::Project),
+            Part::Power => {
+                let at = self.flyout.as_ref().map(|f| {
+                    let o = wex_win::window::window_rect(f.hwnd);
+                    let l = main_layout(&self.quick_view());
+                    let s = f.surface.scale();
+                    (o.left + (l.q.power.x * s) as i32, o.top + (l.q.power.y * s) as i32)
+                });
+                if let Some(at) = at {
+                    self.close_flyout();
+                    self.open_power_menu(at);
+                }
             }
             Part::MediaPrev | Part::MediaToggle | Part::MediaNext => {
                 let cmd = match part {
@@ -1119,7 +1315,7 @@ impl Shell {
                     let l = main_layout(&view);
                     let row = if d == Drag::Volume { l.q.volume } else { l.q.brightness };
                     if let Some(row) = row {
-                        let level = quick::level_at(pt.x, row.track);
+                        let level = quick::level_at(pt.x, row.span);
                         match d {
                             Drag::Volume => self.flyout_set_level(level),
                             Drag::Brightness => self.set_brightness(level),
@@ -1274,6 +1470,9 @@ fn part_node(p: Part) -> u32 {
         Part::Switch => id(3, 10),
         Part::More => id(3, 11),
         Part::Password => id(3, 12),
+        Part::Edit => id(3, 13),
+        Part::Cast => id(3, 14),
+        Part::Power => id(3, 15),
         Part::Row(i) => id(4, i),
         Part::RowButton(i) => id(5, i),
     }
@@ -1300,6 +1499,9 @@ fn node_part(n: u32) -> Option<Part> {
             Part::Switch,
             Part::More,
             Part::Password,
+            Part::Edit,
+            Part::Cast,
+            Part::Power,
         ]
         .get(k)
         .copied()?,
@@ -1332,7 +1534,7 @@ impl Shell {
             if let (Some(row), Some(_)) = (l.q.brightness, view.brightness) {
                 out.push((Part::BrightnessTrack, row.track));
             }
-            if let (Some(card), Some(_)) = (l.media, &view.media) {
+            if let (Some(card), Some(_)) = (l.q.media, &view.media) {
                 for (r, p) in media_buttons(card).iter().zip([Part::MediaPrev, Part::MediaToggle, Part::MediaNext]) {
                     out.push((p, *r));
                 }
@@ -1340,7 +1542,10 @@ impl Shell {
             if view.battery.is_some() {
                 out.push((Part::Battery, battery_rect(&l.q)));
             }
+            out.push((Part::Edit, l.q.edit));
             out.push((Part::Settings, l.q.settings));
+            out.push((Part::Cast, l.q.cast));
+            out.push((Part::Power, l.q.power));
             return out;
         }
         out.push((Part::Back, Rect::new(12.0, 12.0, 32.0, 32.0)));
@@ -1418,6 +1623,9 @@ impl Shell {
                         .with_focus(false)
                 }
                 Part::Settings => Node::button(nid, "All settings", rect),
+                Part::Edit => Node::button(nid, "Edit quick settings", rect),
+                Part::Cast => Node::button(nid, "Project", rect),
+                Part::Power => Node::button(nid, "Power", rect).with_expanded(false),
                 Part::Battery => {
                     let Some(b) = view.battery else { continue };
                     let pct = b.percent.map(|p| format!("{p}%")).unwrap_or_else(|| "unknown".into());
