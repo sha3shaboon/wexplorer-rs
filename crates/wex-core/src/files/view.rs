@@ -277,9 +277,9 @@ impl Layout {
     }
 
     /// Split the items into groups starting at `starts` (ascending; the
-    /// first group starts at 0). One group or none shows no header.
+    /// first group starts at 0), each under a header. Empty: no groups.
     pub fn with_groups(mut self, starts: Vec<usize>) -> Layout {
-        self.groups = if starts.len() > 1 { starts } else { Vec::new() };
+        self.groups = starts;
         self.clamp_scroll();
         self
     }
@@ -653,10 +653,13 @@ mod tests {
         assert_eq!(l.step(Some(0), NavKey::Down), Some(3));
         assert_eq!(l.step(Some(4), NavKey::Up), Some(1));
         assert_eq!(l.step(Some(3), NavKey::Right), Some(4));
-        // One group: no header at all.
+        // One group still has its header; no groups, none.
         let one = Layout::new(ViewMode::MediumIcons, 5, 400.0, 600.0, 0.0).with_groups(vec![0]);
-        assert!(one.group_headers().is_empty());
-        assert_eq!(one.content_rect(0).y, PAD);
+        assert_eq!(one.group_headers().len(), 1);
+        assert_eq!(one.content_rect(0).y, PAD + GROUP_H);
+        let none = Layout::new(ViewMode::MediumIcons, 5, 400.0, 600.0, 0.0).with_groups(Vec::new());
+        assert!(none.group_headers().is_empty());
+        assert_eq!(none.content_rect(0).y, PAD);
         // A short view scrolls to show the header with the first row.
         let mut s = Layout::new(ViewMode::Details, 40, 400.0, 200.0, 300.0).with_groups(vec![0, 20]);
         s.ensure_visible(25);

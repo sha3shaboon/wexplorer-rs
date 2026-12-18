@@ -33,7 +33,6 @@ use super::selftest_desk::uncover_desktop;
 use super::shell::{Kind, Shell};
 use super::{sysactions, tracker};
 
-const AFTER: u32 = 35;
 const QUICK_UIA: u32 = 10;
 const MENU_UIA: u32 = 20;
 const BARS: u32 = 30;
@@ -494,7 +493,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 !sh.cfg.theme.high_contrast && !sh.cfg.theme.rtl && sh.cfg.taskbar.backdrop != Backdrop::None,
                 "",
             );
-            st.goto(AFTER);
+            st.goto(super::selftest::M10);
         }
         _ => {}
     }

@@ -1,0 +1,213 @@
+//! Self-test of M10, the look and feel: folder windows draw their own title
+//! bar (no system caption above it), This PC opens as tiles in groups with
+//! drive usage, the copy progress card shows and cancels, Start's footer has
+//! its folder shortcuts, the floating dock fits its content, and the shell
+//! and folder windows turn dark and light with the config.
+
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, PostMessageW, WM_CLOSE, WM_LBUTTONDOWN, WM_LBUTTONUP};
+
+use wex_core::config::{Config, TaskbarStyle, ThemeMode};
+use wex_core::files::nav::THIS_PC;
+use wex_core::files::ViewMode;
+
+use super::fm::{op_cancel_rect, op_card_rect, OpCard};
+use super::selftest::{SelfTest, M10};
+use super::selftest_desk::uncover_desktop;
+use super::shell::{Kind, Shell};
+
+/// The step after every stage (stopping stand-ins, idle CPU, the report).
+const AFTER: u32 = 35;
+
+#[derive(Default)]
+struct Ctx {
+    hwnd: Option<HWND>,
+    raw: Option<Config>,
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+thread_local! {
+    static CTX: RefCell<Ctx> = RefCell::new(Ctx::default());
+}
+
+fn ctx<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
+    CTX.with(|c| f(&mut c.borrow_mut()))
+}
+
+fn window(sh: &mut Shell) -> Option<(HWND, &mut super::fm::FolderWindow)> {
+    let h = ctx(|c| c.hwnd)?;
+    sh.fm(h).map(|fw| (h, fw))
+}
+
+pub fn step(sh: &mut Shell, st: &mut SelfTest) {
+    let s = st.step - M10;
+    match s {
+        0 => {
+            uncover_desktop();
+            ctx(|c| *c = Ctx::default());
+            sh.close_menu();
+            sh.hide_start();
+            let home = super::paths::user_profile().display().to_string();
+            let h = sh.open_folder_window(&home);
+            ctx(|c| c.hwnd = h);
+            if h.is_none() {
+                st.check("m10_folder_window_opens", false, "");
+                return st.goto(M10 + 20);
+            }
+            st.next();
+        }
+        1 if st.waited(1500) => {
+            let Some((h, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            // The client area starts at the window's top: no system caption.
+            let (mut wr, mut origin) = (RECT::default(), POINT::default());
+            unsafe {
+                let _ = GetWindowRect(h, &mut wr);
+                let _ = ClientToScreen(h, &mut origin);
+            }
+            let caption = fw.frame.caption;
+            st.check(
+                "folder_window_draws_its_own_title_bar",
+                origin.y == wr.top && caption.iter().all(|r| r.w > 0.0 && r.y < 40.0),
+                format!("window top {}, client top {}, buttons {caption:?}", wr.top, origin.y),
+            );
+            sh.fm_go(h, THIS_PC, None);
+            st.next();
+        }
+        2 => {
+            let Some((_, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            let loading = fw.tab().loading;
+            if loading && !st.waited(10_000) {
+                return;
+            }
+            let t = fw.tab();
+            let headers = t.layout.group_headers().len();
+            let drives = t.shown.iter().filter(|&&i| t.all[i].key.ends_with(":\\") && t.all[i].key.len() == 3).count();
+            st.check(
+                "this_pc_tiles_in_groups",
+                fw.mode == ViewMode::Tiles && headers >= 2 && drives >= 1,
+                format!("mode {:?}, {headers} groups, {drives} drives, {} items", fw.mode, t.shown.len()),
+            );
+            st.next();
+        }
+        3 if st.waited(800) => {
+            let Some((_, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            let measured = fw.drive_space.values().filter(|v| v.is_some()).count();
+            st.check("this_pc_shows_drive_usage", measured >= 1, format!("{measured} drives measured"));
+            st.shot(sh, "m10-this-pc");
+            let Some((_, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            // A copy that has run for two seconds, a third done.
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let mut progress = wex_core::files::progress::Progress::new();
+            for k in 0..=20 {
+                let t = k as f32 * 0.1;
+                progress.add(t, t / 6.0 + if k % 3 == 0 { 0.004 } else { 0.0 });
+            }
+            fw.op = Some(OpCard {
+                title: "Copying to Downloads".into(),
+                started: Instant::now() - Duration::from_secs(2),
+                progress,
+                cancel: cancel.clone(),
+            });
+            ctx(|c| c.cancel = Some(cancel));
+            let h = fw.hwnd;
+            super::shell::invalidate(h);
+            st.next();
+        }
+        4 if st.waited(600) => {
+            let Some((_, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            let card = op_card_rect(&fw.frame);
+            st.check("progress_card_shows", fw.op.as_ref().is_some_and(|o| o.shown()) && card.w > 0.0, format!("{card:?}"));
+            st.shot(sh, "m10-progress-card");
+            let Some((h, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            // Press Cancel the way the mouse does.
+            let c = op_cancel_rect(&fw.frame);
+            let s = fw.scale();
+            let (x, y) = (((c.x + c.w / 2.0) * s) as i32, ((c.y + c.h / 2.0) * s) as i32);
+            let lp = LPARAM(((y as isize & 0xFFFF) << 16) | (x as isize & 0xFFFF));
+            unsafe {
+                let _ = PostMessageW(Some(h), WM_LBUTTONDOWN, WPARAM(1), lp);
+                let _ = PostMessageW(Some(h), WM_LBUTTONUP, WPARAM(0), lp);
+            }
+            st.next();
+        }
+        5 if st.waited(500) => {
+            let Some((_, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            let flag = ctx(|c| c.cancel.take()).is_some_and(|c| c.load(std::sync::atomic::Ordering::SeqCst));
+            let title = fw.op.as_ref().map(|o| o.title.clone()).unwrap_or_default();
+            st.check("progress_card_cancels", flag, format!("title {title:?}"));
+            fw.op = None;
+            let h = fw.hwnd;
+            super::shell::invalidate(h);
+            sh.show_start(false);
+            st.next();
+        }
+        6 if st.waited(700) => {
+            let places = sh.start.as_ref().map_or(0, |s| s.layout.places.len());
+            let tree = sh.start.as_ref().map(|s| s.hwnd).and_then(|h| sh.a11y_tree(Kind::Start, h));
+            let named = tree.as_ref().is_some_and(|t| t.find_by_name("Documents").is_some() && t.find_by_name("Power").is_some());
+            st.check("start_footer_has_folder_shortcuts", places >= 1 && named, format!("{places} places"));
+            st.shot(sh, "m10-start");
+            sh.hide_start();
+            // The floating dock.
+            let raw = sh.cfg_raw.clone();
+            ctx(|c| c.raw = Some(raw.clone()));
+            let mut dock = raw;
+            dock.taskbar.style = TaskbarStyle::Dock;
+            sh.set_config(dock);
+            st.next();
+        }
+        7 if st.waited(1200) => {
+            let (r, band) = (sh.taskbar.rect, sh.taskbar.band);
+            let inside = r.left > band.left && r.right < band.right && r.top >= band.top && r.bottom <= band.bottom;
+            st.check(
+                "dock_floats_centered",
+                inside && ((r.left - band.left) - (band.right - r.right)).abs() <= 2,
+                format!("dock {r:?} in {band:?}"),
+            );
+            st.shot(sh, "m10-dock");
+            let mut dark = ctx(|c| c.raw.clone()).unwrap_or_default();
+            dark.theme.mode = ThemeMode::Dark;
+            sh.set_config(dark);
+            st.next();
+        }
+        8 if st.waited(1200) => {
+            let (t, f) = (&sh.cfg.theme.tokens, &sh.cfg.theme.files);
+            st.check("dark_mode_everywhere", t.dark && f.dark && !sh.cfg.theme.high_contrast, "");
+            st.shot(sh, "m10-dark");
+            let mut light = ctx(|c| c.raw.clone()).unwrap_or_default();
+            light.theme.mode = ThemeMode::Light;
+            sh.set_config(light);
+            st.next();
+        }
+        9 if st.waited(1200) => {
+            let (t, f) = (&sh.cfg.theme.tokens, &sh.cfg.theme.files);
+            st.check("light_mode_everywhere", !t.dark && !f.dark, "");
+            st.shot(sh, "m10-light");
+            st.goto(M10 + 20);
+        }
+        20 => {
+            if let Some(raw) = ctx(|c| c.raw.take()) {
+                sh.set_config(raw);
+            }
+            if let Some(h) = ctx(|c| c.hwnd.take()) {
+                unsafe {
+                    let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+            st.next();
+        }
+        21 if st.waited(800) => {
+            st.check(
+                "m10_settings_restored",
+                sh.cfg.taskbar.style == sh.cfg_raw.taskbar.style && sh.cfg_raw.theme.mode == ThemeMode::Auto,
+                "",
+            );
+            st.goto(AFTER);
+        }
+        _ => {}
+    }
+}
