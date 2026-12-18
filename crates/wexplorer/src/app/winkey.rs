@@ -3,15 +3,21 @@
 //! keyboard hook on a thread of its own (so a busy UI thread can never make
 //! typing lag: the system skips hooks that take too long).
 //!
-//! The hook only observes. A press and release of LWin or RWin with no other
-//! key in between posts [`WM_WEX_WINKEY`] to the controller window.
+//! A press and release of LWin or RWin with no other key in between posts
+//! [`WM_WEX_WINKEY`] to the controller window. That release is held back and
+//! replayed behind an unassigned key, so Windows sees "Win + key" rather
+//! than Win alone and does not open its own Start as well (the Store-app
+//! host, see `apphost`, would). Everything else only passes through.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_LWIN,
+    VK_RWIN,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::log;
@@ -23,6 +29,29 @@ static TARGET: AtomicIsize = AtomicIsize::new(0);
 static ALONE: AtomicBool = AtomicBool::new(false);
 static WIN_DOWN: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
+
+/// Tags the keys we send ourselves, so the hook lets them through untouched.
+const OWN_INPUT: usize = 0x5745_4B59;
+/// Unassigned virtual key (0xE8) that masks a lone Win release.
+const MASK_VK: u16 = 0xE8;
+/// Thread message: replay the release of the Win key in `wParam` behind the mask key.
+const WM_MASK_RELEASE: u32 = WM_APP + 1;
+
+fn key_input(vk: u16, up: bool) -> INPUT {
+    let mut flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
+    if vk == VK_LWIN.0 || vk == VK_RWIN.0 {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT } },
+    }
+}
+
+fn mask_release(win_vk: u16) {
+    let inputs = [key_input(MASK_VK, false), key_input(MASK_VK, true), key_input(win_vk, true)];
+    unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+}
 
 unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
@@ -45,6 +74,11 @@ unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         let target = TARGET.load(Ordering::Relaxed);
                         unsafe {
                             let _ = PostMessageW(Some(HWND(target as *mut _)), WM_WEX_WINKEY, WPARAM(0), LPARAM(0));
+                            // Swallow this release; the hook thread replays it once we return.
+                            let t = THREAD.load(Ordering::Relaxed);
+                            if t != 0 && PostThreadMessageW(t, WM_MASK_RELEASE, WPARAM(k.vkCode as usize), LPARAM(0)).is_ok() {
+                                return LRESULT(1);
+                            }
                         }
                     }
                 }
@@ -97,6 +131,10 @@ pub fn install(target: HWND) -> Option<WinKey> {
         if ok {
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                if msg.message == WM_MASK_RELEASE {
+                    mask_release(msg.wParam.0 as u16);
+                    continue;
+                }
                 DispatchMessageW(&msg);
             }
         }
