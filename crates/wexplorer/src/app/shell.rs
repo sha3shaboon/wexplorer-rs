@@ -110,6 +110,9 @@ pub struct Shell {
     pub cfg: Config,
     /// The config as loaded, before the accessibility settings were applied.
     pub cfg_raw: Config,
+    /// The config file as last read: a reload changes settings only when the
+    /// file itself changed (not when settings were set in memory).
+    cfg_file: Config,
     /// What the system's accessibility settings are.
     pub access: wex_core::access::SystemAccess,
     /// Play open animations (off: reduce motion).
@@ -460,6 +463,7 @@ pub fn run(opts: Options) -> u32 {
         opts,
         mode,
         cfg,
+        cfg_file: cfg_raw.clone(),
         cfg_raw,
         access,
         animations,
@@ -1116,10 +1120,11 @@ impl Shell {
         if self.cfg_error.is_some() {
             return; // keep running with the last good config
         }
-        if cfg == self.cfg_raw {
+        if cfg == self.cfg_file {
             return;
         }
         log::info("config reloaded");
+        self.cfg_file = cfg.clone();
         self.set_config(cfg);
     }
 
