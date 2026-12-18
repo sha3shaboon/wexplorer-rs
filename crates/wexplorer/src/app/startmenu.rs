@@ -32,6 +32,9 @@ use super::launch::{self, Origin};
 use super::motion::OpenMotion;
 use super::popup::{AnchorKind, Purpose};
 use super::shell::{self, Shell, CLASS_START, TIMER_CARET};
+
+/// Hides Start once its exit animation has played.
+const TIMER_HIDE: usize = 20;
 use super::{log, paths};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,7 +338,12 @@ impl Shell {
         self.start_home_items();
         self.paint_start();
         if let Some(s) = &self.start {
-            self.motion().open(&s.surface, OpenMotion::Rise);
+            // It grows from where Start sits: the left or the centre.
+            let x = if self.cfg.start.align == StartAlign::Left { 0.15 } else { 0.5 };
+            unsafe {
+                let _ = KillTimer(Some(s.hwnd), TIMER_HIDE);
+            }
+            self.motion().open(&s.surface, OpenMotion::Rise { x });
         }
         let painted_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let hwnd = self.start.as_ref().map(|s| s.hwnd).unwrap_or_default();
@@ -359,6 +367,8 @@ impl Shell {
 
     /// Hide Start. Returns true if it was open.
     pub fn hide_start(&mut self) -> bool {
+        let motion = self.motion();
+        let x = if self.cfg.start.align == StartAlign::Left { 0.15 } else { 0.5 };
         let Some(st) = self.start.as_mut() else { return false };
         if !st.visible {
             return false;
@@ -366,9 +376,18 @@ impl Shell {
         st.visible = false;
         st.focused = false;
         st.pressed = None;
+        let exit = motion.close(&st.surface, OpenMotion::Rise { x });
         unsafe {
             let _ = KillTimer(Some(st.hwnd), TIMER_CARET);
-            let _ = ShowWindow(st.hwnd, SW_HIDE);
+            match exit {
+                // Hidden once the exit has played (see TIMER_HIDE).
+                Some(wait) => {
+                    SetTimer(Some(st.hwnd), TIMER_HIDE, wait.as_millis() as u32, None);
+                }
+                None => {
+                    let _ = ShowWindow(st.hwnd, SW_HIDE);
+                }
+            }
         }
         self.taskbar.invalidate();
         true
@@ -1178,6 +1197,16 @@ impl Shell {
                 st.focused = msg == WM_SETFOCUS;
                 st.caret_on = true;
                 shell::invalidate(hwnd);
+            }
+            WM_TIMER if wp.0 == TIMER_HIDE => {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), TIMER_HIDE);
+                }
+                if !self.start.as_ref()?.visible {
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_HIDE);
+                    }
+                }
             }
             WM_TIMER if wp.0 == TIMER_CARET => {
                 let st = self.start.as_mut()?;

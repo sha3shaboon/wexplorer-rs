@@ -466,7 +466,14 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 sh.animations && motion::played() > before && sh.flyout.is_some(),
                 format!("animations {}, played {before} -> {}", sh.animations, motion::played()),
             );
+            let closed = motion::closed();
             sh.close_flyout();
+            // The flyout stays on screen until its exit animation has played.
+            st.check(
+                "close_animation_plays",
+                motion::closed() > closed && !sh.retired.is_empty(),
+                format!("closed {closed} -> {}, retired {}", motion::closed(), sh.retired.len()),
+            );
             let mut still = ctx(|c| c.raw.clone()).unwrap_or_default();
             still.accessibility.animations = Follow::Off;
             sh.set_config(still);

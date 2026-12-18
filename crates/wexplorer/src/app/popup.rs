@@ -314,9 +314,7 @@ impl Shell {
         self.close_submenus_below(0);
         match self.menu.take() {
             Some(m) => {
-                unsafe {
-                    let _ = DestroyWindow(m.hwnd);
-                }
+                self.retire(m.hwnd, m.surface, OpenMotion::Pop);
                 true
             }
             None => false,

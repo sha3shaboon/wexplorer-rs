@@ -7,7 +7,7 @@
 //! premultiplied alpha, so windows can be translucent or rounded without
 //! layered-window tricks, and nothing is redrawn unless a window asks.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -25,6 +25,7 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows_numerics::Vector2;
 
+use wex_core::motion::{self, Easing, Pose};
 use wex_core::{Color, Rect};
 
 use crate::util::wide;
@@ -481,6 +482,8 @@ pub struct Surface {
     brush: ID2D1SolidColorBrush,
     _target: IDCompositionTarget,
     _visual: IDCompositionVisual,
+    /// The visual is not at rest (an animation left it moved or faded).
+    posed: Cell<bool>,
     width: u32,
     height: u32,
     dpi: f32,
@@ -522,37 +525,100 @@ impl Surface {
             target.SetRoot(&visual)?;
             gfx.dcomp.Commit()?;
 
-            let s =
-                Surface { gfx: gfx.clone(), hwnd, swapchain, ctx, brush, _target: target, _visual: visual, width, height, dpi: dpi as f32 };
+            let s = Surface {
+                gfx: gfx.clone(),
+                hwnd,
+                swapchain,
+                ctx,
+                brush,
+                _target: target,
+                _visual: visual,
+                posed: Cell::new(false),
+                width,
+                height,
+                dpi: dpi as f32,
+            };
             s.bind_target()?;
             Ok(s)
         }
     }
 
-    /// Play the opening animation: the content slides in from `(dx, dy)`
-    /// pixels away and fades in, over `ms` milliseconds. It runs in the
-    /// compositor, so it costs this thread nothing while it plays.
-    pub fn animate_open(&self, dx: f32, dy: f32, ms: u32) -> Result<()> {
-        let secs = ms as f32 / 1000.0;
+    /// Animate the whole surface from `from` to `to` (offset, scale around
+    /// `origin` in pixels, opacity). It runs in the compositor, so it costs
+    /// this thread nothing while it plays; the surface stays at `to`.
+    pub fn animate(&self, from: Pose, to: Pose, origin: (f32, f32), secs: f32, easing: Easing) -> Result<f32> {
         let dcomp = &self.gfx.dcomp;
+        let mut total = easing.secs(secs);
         unsafe {
-            let ease = |from: f32, to: f32| -> Result<IDCompositionAnimation> {
-                let a = dcomp.CreateAnimation()?;
-                let c = wex_core::access::ease_out_cubic(from, to, secs);
-                a.AddCubic(0.0, c[0], c[1], c[2], c[3])?;
-                a.End(secs as f64, to)?;
-                Ok(a)
+            let curve = |a: f32, b: f32| -> Result<IDCompositionAnimation> {
+                let anim = dcomp.CreateAnimation()?;
+                let (segs, end) = motion::segments(a, b, secs, easing);
+                for g in &segs {
+                    anim.AddCubic(g.begin as f64, g.c[0], g.c[1], g.c[2], g.c[3])?;
+                }
+                anim.End(end as f64, b)?;
+                Ok(anim)
             };
-            if dx != 0.0 {
-                self._visual.SetOffsetX(&ease(dx, 0.0)?)?;
+            if from.dx != to.dx {
+                self._visual.SetOffsetX(&curve(from.dx, to.dx)?)?;
+            } else {
+                self._visual.SetOffsetX2(to.dx)?;
             }
-            if dy != 0.0 {
-                self._visual.SetOffsetY(&ease(dy, 0.0)?)?;
+            if from.dy != to.dy {
+                self._visual.SetOffsetY(&curve(from.dy, to.dy)?)?;
+            } else {
+                self._visual.SetOffsetY2(to.dy)?;
             }
+            let scale = dcomp.CreateScaleTransform()?;
+            scale.SetCenterX2(origin.0)?;
+            scale.SetCenterY2(origin.1)?;
+            if from.scale != to.scale {
+                let a = curve(from.scale, to.scale)?;
+                scale.SetScaleX(&a)?;
+                scale.SetScaleY(&a)?;
+            } else {
+                scale.SetScaleX2(to.scale)?;
+                scale.SetScaleY2(to.scale)?;
+            }
+            self._visual.SetTransform(&scale)?;
             let fx = dcomp.CreateEffectGroup()?;
-            fx.SetOpacity(&ease(0.0, 1.0)?)?;
+            if from.opacity != to.opacity {
+                // Opacity follows a curve without overshoot.
+                let fade = match easing {
+                    Easing::Spring { .. } => Easing::Standard,
+                    e => e,
+                };
+                let anim = dcomp.CreateAnimation()?;
+                let fade_secs = total.min(0.25);
+                let (segs, end) = motion::segments(from.opacity, to.opacity, fade_secs, fade);
+                for g in &segs {
+                    anim.AddCubic(g.begin as f64, g.c[0], g.c[1], g.c[2], g.c[3])?;
+                }
+                anim.End(end as f64, to.opacity)?;
+                total = total.max(end);
+                fx.SetOpacity(&anim)?;
+            } else {
+                fx.SetOpacity2(to.opacity)?;
+            }
             self._visual.SetEffect(&fx)?;
-            dcomp.Commit()
+            dcomp.Commit()?;
+        }
+        self.posed.set(to != Pose::REST);
+        Ok(total)
+    }
+
+    /// Put the surface back at rest (after an exit animation, when the next
+    /// opening plays no animation).
+    pub fn rest(&self) -> Result<()> {
+        if !self.posed.replace(false) {
+            return Ok(());
+        }
+        unsafe {
+            self._visual.SetOffsetX2(0.0)?;
+            self._visual.SetOffsetY2(0.0)?;
+            self._visual.SetTransform(None::<&IDCompositionTransform>)?;
+            self._visual.SetEffect(None::<&IDCompositionEffect>)?;
+            self.gfx.dcomp.Commit()
         }
     }
 

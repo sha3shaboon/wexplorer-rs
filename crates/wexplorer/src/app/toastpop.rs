@@ -215,9 +215,7 @@ impl Shell {
     pub fn close_toast(&mut self, hwnd: HWND) {
         if let Some(i) = self.quick.toasts.iter().position(|t| t.hwnd == hwnd) {
             let t = self.quick.toasts.remove(i);
-            unsafe {
-                let _ = DestroyWindow(t.hwnd);
-            }
+            self.retire(t.hwnd, t.surface, OpenMotion::Slide);
             self.position_toasts();
         }
     }

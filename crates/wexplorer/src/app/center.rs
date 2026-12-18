@@ -303,7 +303,7 @@ impl Shell {
         self.taskbar.invalidate();
         self.paint_center();
         if let Some(c) = &self.quick.center {
-            self.motion().open(&c.surface, OpenMotion::Rise);
+            self.motion().open(&c.surface, OpenMotion::Rise { x: 1.0 });
         }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
@@ -323,9 +323,7 @@ impl Shell {
     pub fn close_center(&mut self) -> bool {
         match self.quick.center.take() {
             Some(c) => {
-                unsafe {
-                    let _ = DestroyWindow(c.hwnd);
-                }
+                self.retire(c.hwnd, c.surface, OpenMotion::Rise { x: 1.0 });
                 true
             }
             None => false,

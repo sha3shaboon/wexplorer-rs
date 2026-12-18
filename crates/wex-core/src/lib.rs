@@ -25,6 +25,7 @@ pub mod history;
 pub mod keys;
 pub mod material;
 pub mod menu;
+pub mod motion;
 pub mod nightlight;
 pub mod quick;
 pub mod search;

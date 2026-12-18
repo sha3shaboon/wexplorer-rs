@@ -346,7 +346,7 @@ impl Shell {
         self.refresh_sys_state();
         self.quick_page(page);
         if let Some(f) = &self.flyout {
-            self.motion().open(&f.surface, OpenMotion::Rise);
+            self.motion().open(&f.surface, OpenMotion::Rise { x: 1.0 });
         }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
@@ -373,8 +373,8 @@ impl Shell {
             Some(f) => {
                 unsafe {
                     let _ = KillTimer(Some(f.hwnd), TIMER_CARET);
-                    let _ = DestroyWindow(f.hwnd);
                 }
+                self.retire(f.hwnd, f.surface, OpenMotion::Rise { x: 1.0 });
                 true
             }
             None => false,

@@ -194,6 +194,8 @@ pub struct Shell {
     pub glass_generation: u64,
     /// The wallpaper's glass picture has been made at least once.
     pub glass_ready: bool,
+    /// Windows kept on screen while their exit animation plays.
+    pub retired: Vec<super::motion::Retired>,
     pub stats: Stats,
     pub exit_code: Option<u32>,
     _hooks: Hooks,
@@ -547,6 +549,7 @@ pub fn run(opts: Options) -> u32 {
         started,
         glass_generation: 0,
         glass_ready: false,
+        retired: Vec::new(),
         stats: Stats::default(),
         exit_code: None,
         _hooks: hooks,
@@ -912,6 +915,7 @@ impl Shell {
                     }
                     TIMER_SELFTEST => super::selftest::tick(self),
                     TIMER_EXTMENU => self.ext_timer(),
+                    super::motion::TIMER_RETIRE => self.retire_timer(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
                     // The host never took the shell window: take it ourselves.
                     super::apphost::TIMER_APPHOST if self.apphost.tick(hwnd) => self.claim_shell_window(),
