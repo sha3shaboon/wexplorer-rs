@@ -422,6 +422,12 @@ impl Shell {
             MenuInput::Redraw => {
                 if let Some(m) = self.popup_at(level) {
                     shell::invalidate(m.hwnd);
+                    // Screen readers follow the keyboard selection.
+                    if keyboard {
+                        if let Some(i) = m.view.hovered() {
+                            wex_win::uia::focus_changed(m.hwnd, i as u32 + 1);
+                        }
+                    }
                 }
             }
             MenuInput::Open(i) => self.open_submenu(level, i, keyboard),
@@ -598,4 +604,60 @@ fn cursor_pos() -> (i32, i32) {
         let _ = GetCursorPos(&mut p);
     }
     (p.x, p.y)
+}
+
+impl Shell {
+    /// A menu's (or submenu's) accessibility tree.
+    pub fn menu_a11y(&mut self, hwnd: HWND) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{Node, Role, Tree};
+        let level = self.popup_level(hwnd)?;
+        let m = self.popup_at(level)?;
+        let s = m.surface.scale();
+        let mut t = Tree::new(Role::Menu, if level == 0 { "Menu" } else { "Submenu" }, m.rect);
+        let hovered = m.view.hovered();
+        for (i, item) in m.view.items.iter().enumerate() {
+            let Some(r) = m.view.item_rect(i) else { continue };
+            let rect = super::a11y::to_px(m.rect, s, r);
+            let node = match item {
+                MenuItem::Separator => continue,
+                MenuItem::Action { enabled, checked, hint, .. } => {
+                    let n =
+                        Node::item(i as u32 + 1, Role::MenuItem, item.display_label(), rect).disabled(!enabled).with_shortcut(hint.clone());
+                    if *checked {
+                        n.with_toggle(true)
+                    } else {
+                        n
+                    }
+                }
+                MenuItem::Submenu { enabled, .. } => Node::item(i as u32 + 1, Role::MenuItem, item.display_label(), rect)
+                    .disabled(!enabled)
+                    .with_expanded(m.view.open_child == Some(i)),
+            };
+            t.add(0, node.with_focus(hovered == Some(i)));
+        }
+        Some(t)
+    }
+
+    pub fn menu_a11y_act(&mut self, hwnd: HWND, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        let Some(level) = self.popup_level(hwnd) else { return };
+        let i = (node as usize).wrapping_sub(1);
+        let Some(item) = self.popup_at(level).and_then(|m| m.view.items.get(i)).cloned() else { return };
+        match (action, &item) {
+            (Action::Invoke | Action::Toggle | Action::Select, MenuItem::Action { id, enabled: true, .. }) => {
+                self.apply_menu_input(MenuInput::Choose(*id), level, true)
+            }
+            (Action::Invoke | Action::Expand, MenuItem::Submenu { enabled: true, .. }) => {
+                self.apply_menu_input(MenuInput::Open(i), level, true)
+            }
+            (Action::Collapse, MenuItem::Submenu { .. }) => self.close_submenus_below(level),
+            (Action::Focus, _) => {
+                if let Some(m) = self.popup_at_mut(level) {
+                    m.view.set_hover(Some(i));
+                    shell::invalidate(m.hwnd);
+                }
+            }
+            _ => {}
+        }
+    }
 }

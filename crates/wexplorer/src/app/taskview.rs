@@ -533,11 +533,13 @@ impl Shell {
         };
         if let Some(a) = arrow {
             tv.sel = navigate(&tv.cards, tv.sel, a);
+            wex_win::uia::focus_changed(tv.hwnd, wex_core::a11y::id(1, tv.sel));
             return self.paint_task_view();
         }
         match vk {
             VK_TAB if n > 0 => {
                 tv.sel = (tv.sel + 1) % n;
+                wex_win::uia::focus_changed(tv.hwnd, wex_core::a11y::id(1, tv.sel));
                 self.paint_task_view();
             }
             VK_RETURN | VK_SPACE if n > 0 => {
@@ -685,6 +687,55 @@ impl Shell {
 
 /// Top-level app windows on any desktop (windows on other desktops are
 /// cloaked, which the taskbar's test would reject).
+impl Shell {
+    pub fn task_view_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let tv = self.task_view.as_ref()?;
+        let origin = wex_win::window::window_rect(tv.hwnd);
+        let px = |r: Rect| super::a11y::to_px(origin, tv.scale, r);
+        let mut t = Tree::new(Role::Window, "Task view", origin);
+        let span = tv.cards.iter().map(|c| c.frame).reduce(|a, b| a.union(b)).unwrap_or_default();
+        let list = t.add(0, Node::new(id(9, 0), Role::List, "Windows", px(span)));
+        for (i, (e, card)) in tv.entries.iter().zip(&tv.cards).enumerate() {
+            let name = if e.minimized { format!("{}, minimized", e.title) } else { e.title.clone() };
+            let item =
+                t.add(list, Node::item(id(1, i), Role::ListItem, name, px(card.frame)).with_selected(tv.sel == i).with_focus(tv.sel == i));
+            t.add(item, Node::button(id(2, i), "Close window", px(close_rect(card, TITLE_H))));
+        }
+        let span = tv.desks.iter().map(|d| d.rect).chain(tv.new_desk).reduce(|a, b| a.union(b)).unwrap_or_default();
+        let desks = t.add(0, Node::new(id(9, 1), Role::List, "Desktops", px(span)));
+        for (i, d) in tv.desks.iter().enumerate() {
+            let item = t.add(desks, Node::item(id(3, i), Role::ListItem, d.label.clone(), px(d.rect)).with_selected(d.current));
+            if tv.desks.len() > 1 {
+                t.add(item, Node::button(id(4, i), format!("Close {}", d.label), px(desk_close(d.rect))));
+            }
+        }
+        if let Some(r) = tv.new_desk {
+            t.add(desks, Node::button(id(5, 0), "New desktop", px(r)));
+        }
+        Some(t)
+    }
+
+    pub fn task_view_a11y_act(&mut self, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        let (cat, i) = wex_core::a11y::split_id(node);
+        match (cat, action) {
+            (1, Action::Invoke) => self.task_view_activate(i),
+            (1, Action::Select | Action::Focus) => {
+                if let Some(tv) = self.task_view.as_mut() {
+                    tv.sel = i.min(tv.cards.len().saturating_sub(1));
+                }
+                self.paint_task_view();
+            }
+            (2, Action::Invoke) => self.task_view_close_window(i),
+            (3, Action::Invoke | Action::Select) => self.task_view_switch_desktop(i),
+            (4, Action::Invoke) => self.task_view_remove_desktop(i),
+            (5, Action::Invoke) => self.task_view_new_desktop(),
+            _ => {}
+        }
+    }
+}
+
 fn all_app_windows(own_pid: u32) -> Vec<HWND> {
     unsafe extern "system" fn cb(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
         let v = unsafe { &mut *(lp.0 as *mut Vec<HWND>) };

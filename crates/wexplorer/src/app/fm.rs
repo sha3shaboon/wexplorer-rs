@@ -2429,6 +2429,7 @@ impl Shell {
             if let Some(to) = t.layout.step(t.sel.focus, k) {
                 t.sel.key_move(to, ctrl, shift);
                 t.layout.ensure_visible(to);
+                wex_win::uia::focus_changed(hwnd, wex_core::a11y::id(fax::ITEM, to));
             }
             self.fm_selection_changed(hwnd);
             shell::invalidate(hwnd);
@@ -2528,6 +2529,178 @@ impl Shell {
         let x = if fw.mode == ViewMode::Details { fw.frame.items.x + r.x + 40.0 } else { fw.frame.items.x + r.x + r.w / 2.0 };
         let y = fw.frame.items.y + r.y + if fw.mode == ViewMode::Details { r.h / 2.0 } else { r.h * 0.35 };
         Some(client_to_screen(hwnd, fw.scale(), Point::new(x, y)))
+    }
+}
+
+/// UI Automation ids of a folder window's parts.
+mod fax {
+    pub const TAB: u32 = 1;
+    pub const TAB_CLOSE: u32 = 2;
+    pub const NEW_TAB: u32 = 3;
+    /// Back, Forward, Up, Refresh.
+    pub const NAV_BUTTON: u32 = 4;
+    /// Address, search.
+    pub const EDIT: u32 = 5;
+    pub const CMD: u32 = 6;
+    pub const NAV: u32 = 7;
+    pub const ITEM: u32 = 8;
+    pub const SECTION: u32 = 9;
+    pub const STATUS: u32 = 10;
+}
+
+impl Shell {
+    pub fn folder_a11y(&mut self, hwnd: HWND) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let fw = self.folders.iter().find(|f| f.hwnd == hwnd)?;
+        let s = fw.scale();
+        let (ox, oy) = client_to_screen(hwnd, s, Point::new(0.0, 0.0));
+        let origin = PxRect::new(ox, oy, ox, oy);
+        let px = |r: Rect| super::a11y::to_px(origin, s, r);
+        let f = &fw.frame;
+        let t = fw.tab();
+        let mut tree = Tree::new(Role::Window, format!("{} - File Explorer", t.title), wex_win::window::window_rect(hwnd));
+        // Tabs.
+        let n = fw.tabs.len();
+        let tw = wex_core::files::tabs::tab_width(n, f.w - 60.0, TAB_MIN, TAB_MAX);
+        let strip = tree.add(0, Node::new(id(fax::SECTION, 0), Role::Tab, "Tabs", px(f.tabs)));
+        let current = fw.tabs.active;
+        for (i, tab) in fw.tabs.list.iter().enumerate() {
+            let r = Rect::new(8.0 + i as f32 * tw, 4.0, tw, f.tabs.h - 4.0);
+            let item = tree.add(strip, Node::item(id(fax::TAB, i), Role::TabItem, tab.title.clone(), px(r)).with_selected(i == current));
+            tree.add(
+                item,
+                Node::button(
+                    id(fax::TAB_CLOSE, i),
+                    format!("Close {}", tab.title),
+                    px(Rect::new(8.0 + (i as f32 + 1.0) * tw - 30.0, 8.0, 24.0, 24.0)),
+                ),
+            );
+        }
+        tree.add(strip, Node::button(id(fax::NEW_TAB, 0), "New tab", px(Rect::new(8.0 + n as f32 * tw + 4.0, 6.0, 32.0, 28.0))));
+        for (k, (r, name, keys)) in
+            [(f.back, "Back", "Alt+Left"), (f.forward, "Forward", "Alt+Right"), (f.up, "Up", "Alt+Up"), (f.refresh, "Refresh", "F5")]
+                .into_iter()
+                .enumerate()
+        {
+            tree.add(0, Node::button(id(fax::NAV_BUTTON, k), name, px(r)).with_shortcut(keys));
+        }
+        let addr = fw.address.as_ref().map(|a| a.edit.text().to_owned()).unwrap_or_else(|| t.loc.clone());
+        let focus = if fw.focused { Some(fw.focus) } else { None };
+        tree.add(
+            0,
+            Node::new(id(fax::EDIT, 0), Role::Edit, "Address", px(f.address))
+                .with_value(addr, true)
+                .with_focus(focus == Some(Focus::Address))
+                .with_shortcut("Alt+D"),
+        );
+        tree.add(
+            0,
+            Node::new(id(fax::EDIT, 1), Role::Edit, format!("Search {}", t.title), px(f.search))
+                .with_value(fw.search.edit.text(), true)
+                .with_focus(focus == Some(Focus::Search))
+                .with_shortcut("Ctrl+F"),
+        );
+        let span = f.cmds.iter().map(|c| c.1).reduce(|a, b| a.union(b)).unwrap_or_default();
+        let bar = tree.add(0, Node::new(id(fax::SECTION, 1), Role::ToolBar, "Command bar", px(span)));
+        for (k, (c, r)) in f.cmds.iter().enumerate() {
+            let tip = c.tip();
+            let (name, keys) = match tip.split_once(" (") {
+                Some((a, b)) => (a.to_string(), b.trim_end_matches(')').to_string()),
+                None => (tip.to_string(), String::new()),
+            };
+            let node = Node::button(id(fax::CMD, k), name, px(*r)).with_shortcut(keys);
+            let node = match c {
+                CmdButton::Sort | CmdButton::View => node.with_expanded(false),
+                CmdButton::Preview => node.with_toggle(fw.preview_on),
+                _ => node,
+            };
+            tree.add(bar, node);
+        }
+        let pane = tree.add(0, Node::new(id(fax::SECTION, 2), Role::Tree, "Navigation pane", px(f.nav)));
+        let mut y = f.nav.y + 8.0 - fw.nav_scroll;
+        for (i, e) in fw.nav.iter().enumerate() {
+            if e.gap {
+                y += 12.0;
+            }
+            let r = Rect::new(f.nav.x, y, f.nav.w, NAV_ROW);
+            let r = if r.y >= f.nav.y && r.bottom() <= f.nav.bottom() { px(r) } else { PxRect::default() };
+            tree.add(pane, Node::item(id(fax::NAV, i), Role::TreeItem, e.label.clone(), r).with_selected(e.loc == t.loc));
+            y += NAV_ROW;
+        }
+        let list = tree.add(0, Node::new(id(fax::SECTION, 3), Role::List, "Items View", px(f.items)));
+        for i in t.layout.visible() {
+            let Some(e) = t.entry(i) else { continue };
+            let r = t.layout.rect(i);
+            let r = Rect::new(f.items.x + r.x, f.items.y + r.y, r.w, r.h);
+            let help = if e.folder { "Folder".to_string() } else { wex_core::files::entry::size_short(e.size) };
+            let has_focus = focus == Some(Focus::Items) && t.sel.focus == Some(i);
+            tree.add(
+                list,
+                Node::item(id(fax::ITEM, i), Role::ListItem, e.name.clone(), px(r))
+                    .with_help(help)
+                    .with_selected(t.sel.contains(i))
+                    .with_focus(has_focus),
+            );
+        }
+        let status =
+            format!("{} items{}", t.shown.len(), if t.sel.count() > 0 { format!(", {} selected", t.sel.count()) } else { String::new() });
+        tree.add(0, Node::new(id(fax::STATUS, 0), Role::StatusBar, status, px(f.status)));
+        Some(tree)
+    }
+
+    pub fn folder_a11y_act(&mut self, hwnd: HWND, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        let Some(idx) = self.fm_index(hwnd) else { return };
+        let (cat, i) = wex_core::a11y::split_id(node);
+        match (cat, action) {
+            (fax::TAB, Action::Invoke | Action::Select) => {
+                if i < self.folders[idx].tabs.len() {
+                    self.folders[idx].tabs.active = i;
+                }
+                self.fm_tab_switched(hwnd);
+            }
+            (fax::TAB_CLOSE, Action::Invoke) => self.fm_close_tab(hwnd, i),
+            (fax::NEW_TAB, Action::Invoke) => {
+                let home = super::paths::user_profile().display().to_string();
+                self.fm_new_tab(hwnd, &home, true);
+            }
+            (fax::NAV_BUTTON, Action::Invoke) => match i {
+                0 => self.fm_back(hwnd),
+                1 => self.fm_forward(hwnd),
+                2 => self.fm_up(hwnd),
+                _ => {
+                    self.fm_command(hwnd, cmd::REFRESH);
+                }
+            },
+            (fax::EDIT, Action::SetValue(text)) if i == 0 => self.fm_address_submit(hwnd, &text),
+            (fax::EDIT, Action::SetValue(text)) => {
+                let fw = &mut self.folders[idx];
+                fw.focus = Focus::Search;
+                fw.search.edit.set_text(&text);
+                self.fm_text_input(hwnd, TextInput::Changed);
+            }
+            (fax::CMD, Action::Invoke | Action::Toggle | Action::Expand) => {
+                if let Some(&(c, _)) = self.folders[idx].frame.cmds.get(i) {
+                    self.fm_cmd_button(hwnd, c);
+                }
+            }
+            (fax::NAV, Action::Invoke | Action::Select) => {
+                if let Some(loc) = self.folders[idx].nav.get(i).map(|n| n.loc.clone()) {
+                    self.fm_go(hwnd, &loc, None);
+                }
+            }
+            (fax::ITEM, Action::Invoke) => self.fm_open_items(hwnd, vec![i], false),
+            (fax::ITEM, Action::Select | Action::Focus) => {
+                let fw = &mut self.folders[idx];
+                if i < fw.tab().shown.len() {
+                    fw.tab_mut().sel.only(i);
+                    fw.tab_mut().layout.ensure_visible(i);
+                    self.fm_selection_changed(hwnd);
+                    shell::invalidate(hwnd);
+                }
+            }
+            _ => {}
+        }
     }
 }
 

@@ -308,21 +308,7 @@ impl Shell {
             WM_MOUSEACTIVATE => return Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_LBUTTONUP => {
                 let part = self.hit_toast(hwnd, pt);
-                let n = self.quick.toasts.iter().find(|t| t.hwnd == hwnd).map(|t| t.n.clone());
-                self.close_toast(hwnd);
-                let Some(n) = n else { return Some(LRESULT(0)) };
-                match part {
-                    Some(TPart::Close) | None => {}
-                    Some(TPart::Body) => {
-                        notify::activate_async(n.clone(), None);
-                        self.after_toast_opened(&n);
-                    }
-                    Some(TPart::Action(k)) => {
-                        let b = n.toast.actions.get(k).map(|a| (a.arguments.clone(), a.activation));
-                        notify::activate_async(n.clone(), b);
-                        self.after_toast_opened(&n);
-                    }
-                }
+                self.toast_click(hwnd, part);
             }
             WM_RBUTTONUP => self.close_toast(hwnd),
             WM_MOUSEMOVE => {
@@ -362,6 +348,59 @@ impl Shell {
             _ => return None,
         }
         Some(LRESULT(0))
+    }
+
+    /// A click on a part of a toast (or the same asked through UI Automation).
+    fn toast_click(&mut self, hwnd: HWND, part: Option<TPart>) {
+        let n = self.quick.toasts.iter().find(|t| t.hwnd == hwnd).map(|t| t.n.clone());
+        self.close_toast(hwnd);
+        let Some(n) = n else { return };
+        match part {
+            Some(TPart::Close) | None => {}
+            Some(TPart::Body) => {
+                notify::activate_async(n.clone(), None);
+                self.after_toast_opened(&n);
+            }
+            Some(TPart::Action(k)) => {
+                let b = n.toast.actions.get(k).map(|a| (a.arguments.clone(), a.activation));
+                notify::activate_async(n.clone(), b);
+                self.after_toast_opened(&n);
+            }
+        }
+    }
+
+    pub fn toast_a11y(&mut self, hwnd: HWND) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let t = self.quick.toasts.iter().find(|t| t.hwnd == hwnd)?;
+        let origin = wex_win::window::window_rect(hwnd);
+        let scale = t.surface.scale();
+        let px = |r: Rect| super::a11y::to_px(origin, scale, r);
+        let body = body_text(&t.n).replace('\n', ". ");
+        let name = format!("New notification from {}", t.app);
+        let mut tree = Tree::new(Role::Window, name, origin);
+        let text = if body.is_empty() { t.n.toast.title.clone() } else { format!("{}. {body}", t.n.toast.title) };
+        let (_, h) = t.surface.size_dip();
+        tree.add(0, Node::item(id(1, 0), Role::Button, text, px(Rect::new(0.0, 0.0, W, h))).with_help("Open"));
+        tree.add(0, Node::button(id(2, 0), "Dismiss", px(close_rect())));
+        for (k, r) in action_rects(t).iter().enumerate() {
+            let label = t.n.toast.actions.get(k).map(|a| a.content.clone()).unwrap_or_default();
+            tree.add(0, Node::button(id(3, k), label, px(*r)));
+        }
+        Some(tree)
+    }
+
+    pub fn toast_a11y_act(&mut self, hwnd: HWND, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        if !matches!(action, Action::Invoke) {
+            return;
+        }
+        let part = match wex_core::a11y::split_id(node) {
+            (1, _) => TPart::Body,
+            (2, _) => TPart::Close,
+            (3, k) => TPart::Action(k),
+            _ => return,
+        };
+        self.toast_click(hwnd, Some(part));
     }
 
     fn after_toast_opened(&mut self, n: &Notification) {

@@ -823,6 +823,7 @@ impl Shell {
                     st.keyboard = true;
                     shell::invalidate(st.hwnd);
                 }
+                self.start_announce_sel();
                 true
             }
             (VK_UP | VK_DOWN, View::AllApps | View::Search) => {
@@ -837,6 +838,7 @@ impl Shell {
                     st.scroll = st.list.reveal(reveal, st.scroll, vp);
                 }
                 shell::invalidate(st.hwnd);
+                self.start_announce_sel();
                 true
             }
             (VK_PRIOR | VK_NEXT, View::AllApps | View::Search) => {
@@ -1213,5 +1215,165 @@ impl Shell {
             _ => return None,
         }
         Some(LRESULT(0))
+    }
+}
+
+/// UI Automation ids of Start's parts.
+mod ax {
+    pub const SEARCH: u32 = 1;
+    pub const PIN: u32 = 2;
+    pub const RECENT: u32 = 3;
+    pub const HEADER_BUTTON: u32 = 4;
+    pub const ROW: u32 = 5;
+    pub const HEADER: u32 = 6;
+    pub const FOOTER: u32 = 7;
+    pub const SECTION: u32 = 9;
+}
+
+impl Shell {
+    fn start_found_name(&self, f: &Found) -> String {
+        match f {
+            Found::App(a) => self.catalog.apps.get(*a).map(|a| a.name.clone()).unwrap_or_default(),
+            Found::Setting(s) => SETTINGS_PAGES.get(*s).map(|p| format!("{} (settings)", p.name)).unwrap_or_default(),
+            Found::Run(q) => format!("Run {q}"),
+        }
+    }
+
+    /// The node of Start's keyboard selection (the search box when none).
+    fn start_sel_node(&self) -> u32 {
+        use wex_core::a11y::id;
+        let Some(st) = self.start.as_ref() else { return 0 };
+        match (st.view, st.sel) {
+            (View::Home, Some(s)) if s < st.pins.len() => id(ax::PIN, s),
+            (View::Home, Some(s)) => id(ax::RECENT, s - st.pins.len()),
+            (_, Some(s)) => id(ax::ROW, s),
+            (_, None) => id(ax::SEARCH, 0),
+        }
+    }
+
+    /// Tell screen readers where the keyboard selection went.
+    fn start_announce_sel(&self) {
+        if let Some(st) = self.start.as_ref() {
+            wex_win::uia::focus_changed(st.hwnd, self.start_sel_node());
+        }
+    }
+
+    pub fn start_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let st = self.start.as_ref()?;
+        if !st.visible {
+            return Some(Tree::new(Role::Window, "Start", PxRect::default()));
+        }
+        let focus = if st.focused { self.start_sel_node() } else { u32::MAX };
+        let rect_of = |t: Target| self.start_target_rect(t).unwrap_or_default();
+        let mut t = Tree::new(Role::Window, "Start", st.rect);
+        t.add(
+            0,
+            Node::new(id(ax::SEARCH, 0), Role::Edit, "Search apps, settings and documents", rect_of(Target::Search))
+                .with_value(st.textbox.edit.text(), true)
+                .with_focus(focus == id(ax::SEARCH, 0)),
+        );
+        let header = match st.view {
+            View::Home => Some("All apps"),
+            View::AllApps => Some("Back"),
+            View::Search => None,
+        };
+        if let Some(h) = header {
+            t.add(0, Node::button(id(ax::HEADER_BUTTON, 0), h, rect_of(Target::HeaderButton)));
+        }
+        match st.view {
+            View::Home => {
+                let pins: Vec<PxRect> = (0..st.pins.len()).map(|i| rect_of(Target::Pin(i))).collect();
+                let span = pins
+                    .iter()
+                    .copied()
+                    .reduce(|a, b| PxRect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom)));
+                let g = t.add(0, Node::new(id(ax::SECTION, 0), Role::List, "Pinned", span.unwrap_or_default()));
+                for (i, &a) in st.pins.iter().enumerate() {
+                    let n = self.start_found_name(&Found::App(a));
+                    let nid = id(ax::PIN, i);
+                    t.add(g, Node::item(nid, Role::ListItem, n, pins[i]).with_selected(st.sel == Some(i)).with_focus(focus == nid));
+                }
+                let recs: Vec<PxRect> = (0..st.recent.len()).map(|i| rect_of(Target::Recent(i))).collect();
+                let span = recs
+                    .iter()
+                    .copied()
+                    .reduce(|a, b| PxRect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom)));
+                let g = t.add(0, Node::new(id(ax::SECTION, 1), Role::List, "Recommended", span.unwrap_or_default()));
+                for (i, &a) in st.recent.iter().enumerate() {
+                    let n = self.start_found_name(&Found::App(a));
+                    let nid = id(ax::RECENT, i);
+                    let sel = st.sel == Some(st.pins.len() + i);
+                    t.add(g, Node::item(nid, Role::ListItem, n, recs[i]).with_selected(sel).with_focus(focus == nid));
+                }
+            }
+            View::AllApps | View::Search => {
+                let lr = super::a11y::to_px(st.rect, st.surface.scale(), self.start_list_rect());
+                let name = if st.view == View::Search { "Search results" } else { "All apps" };
+                let list = t.add(0, Node::new(id(ax::SECTION, 2), Role::List, name, lr));
+                for (i, row) in st.rows.iter().enumerate() {
+                    let r = rect_of(Target::Row(i));
+                    // Rows scrolled out of the list are there but off screen.
+                    let r = if lr.covers(&r) { r } else { PxRect::default() };
+                    match row {
+                        Row::Header(h) => {
+                            t.add(list, Node::new(id(ax::HEADER, i), Role::Text, h.clone(), r));
+                        }
+                        Row::Item(f) => {
+                            let nid = id(ax::ROW, i);
+                            let n = self.start_found_name(f);
+                            t.add(list, Node::item(nid, Role::ListItem, n, r).with_selected(st.sel == Some(i)).with_focus(focus == nid));
+                        }
+                    }
+                }
+            }
+        }
+        let user = user_name();
+        for (k, (target, name)) in
+            [(Target::User, user.as_str()), (Target::Files, "File Explorer"), (Target::Settings, "Settings"), (Target::Power, "Power")]
+                .into_iter()
+                .enumerate()
+        {
+            let n = Node::button(id(ax::FOOTER, k), name, rect_of(target));
+            let n = if matches!(target, Target::User | Target::Power) { n.with_expanded(false) } else { n };
+            t.add(0, n);
+        }
+        Some(t)
+    }
+
+    pub fn start_a11y_act(&mut self, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        let (cat, i) = wex_core::a11y::split_id(node);
+        let target = match cat {
+            ax::SEARCH => Target::Search,
+            ax::PIN => Target::Pin(i),
+            ax::RECENT => Target::Recent(i),
+            ax::HEADER_BUTTON => Target::HeaderButton,
+            ax::ROW => Target::Row(i),
+            ax::FOOTER => [Target::User, Target::Files, Target::Settings, Target::Power][i.min(3)],
+            _ => return,
+        };
+        match action {
+            Action::SetValue(text) if target == Target::Search => {
+                if let Some(st) = self.start.as_mut() {
+                    st.textbox.edit.set_text(&text);
+                }
+                self.start_search();
+            }
+            Action::Focus | Action::Select => {
+                let Some(st) = self.start.as_mut() else { return };
+                st.sel = match target {
+                    Target::Pin(i) => Some(i),
+                    Target::Recent(i) => Some(st.pins.len() + i),
+                    Target::Row(i) => Some(i),
+                    _ => None,
+                };
+                st.keyboard = true;
+                shell::invalidate(st.hwnd);
+                self.start_announce_sel();
+            }
+            Action::Invoke | Action::Expand | Action::Toggle => self.start_activate(target, false),
+            Action::Collapse | Action::SetValue(_) | Action::SetRange(_) => {}
+        }
     }
 }

@@ -4,6 +4,7 @@
 //! every platform. The Windows crates (`wex-win`, `wexplorer`) feed real
 //! system state into these models and render the layouts they produce.
 
+pub mod a11y;
 pub mod appbar;
 pub mod calendar;
 pub mod catalog;

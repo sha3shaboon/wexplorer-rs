@@ -877,7 +877,47 @@ impl Shell {
             desk.selected = HashSet::from([target]);
             desk.anchor = Some(target);
         }
+        if let Some(h) = self.desk_hwnd() {
+            wex_win::uia::focus_changed(h, wex_core::a11y::id(1, target));
+        }
         self.desk_invalidate();
+    }
+
+    pub fn desktop_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let d = self.desktop.as_ref()?;
+        let (scale, origin) = (d.scale(), d.origin());
+        let mut t = Tree::new(Role::List, "Desktop", origin);
+        let Some(desk) = self.desk.as_ref() else { return Some(t) };
+        if !desk.view.show_icons {
+            return Some(t);
+        }
+        let has_focus = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == d.hwnd;
+        for (i, item) in desk.items.iter().enumerate() {
+            let r = super::a11y::to_px(origin, scale, desk.item_rect(i));
+            let focused = has_focus && desk.focus == Some(i);
+            t.add(
+                0,
+                Node::item(id(1, i), Role::ListItem, item.name.clone(), r).with_selected(desk.selected.contains(&i)).with_focus(focused),
+            );
+        }
+        Some(t)
+    }
+
+    pub fn desktop_a11y_act(&mut self, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        let (cat, i) = wex_core::a11y::split_id(node);
+        if cat != 1 || self.desk.as_ref().is_none_or(|d| i >= d.items.len()) {
+            return;
+        }
+        match action {
+            Action::Invoke => {
+                self.desk_move_focus(i, false, false);
+                self.desk_open_selection();
+            }
+            Action::Select | Action::Focus => self.desk_move_focus(i, false, false),
+            _ => {}
+        }
     }
 
     fn desk_char(&mut self, unit: u16) {

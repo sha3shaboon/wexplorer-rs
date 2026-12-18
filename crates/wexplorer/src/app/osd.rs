@@ -232,3 +232,19 @@ impl Shell {
         Some(LRESULT(0))
     }
 }
+
+impl Shell {
+    pub fn osd_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let o = self.quick.osd.as_ref()?;
+        let origin = wex_win::window::window_rect(o.hwnd);
+        let (name, level) = match o.kind {
+            OsdKind::Volume { level, muted } => (if muted { "Volume, muted" } else { "Volume" }, level),
+            OsdKind::Brightness(l) => ("Brightness", l),
+        };
+        let mut t = Tree::new(Role::Pane, name, origin);
+        let pct = (level * 100.0).round() as f64;
+        t.add(0, Node::new(id(1, 0), Role::Slider, name, origin).with_range(pct, 0.0, 100.0, 2.0).disabled(true));
+        Some(t)
+    }
+}

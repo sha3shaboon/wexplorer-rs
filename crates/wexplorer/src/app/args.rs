@@ -9,7 +9,7 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
   wexplorer --dev           run next to explorer.exe without claiming the shell
   wexplorer --selftest DIR  automated end-to-end test; writes DIR\\report.json
   wexplorer --config FILE   use FILE instead of %APPDATA%\\wexplorer\\config.toml
-  wexplorer --test-client tray|appbar DIR
+  wexplorer --test-client tray|appbar|uia DIR
                             stand-in app the self-test uses
   wexplorer --exthost       context-menu host the shell starts (other apps'
                             menu entries run there, not in the shell)

@@ -24,7 +24,7 @@ use super::selftest_desk::uncover_desktop;
 use super::shell::{Mode, Shell};
 use super::sysset;
 
-const AFTER: u32 = 35;
+const AFTER: u32 = super::selftest::M8;
 const TOAST: u32 = 7;
 const KEYS: u32 = 13;
 const DONE: u32 = 16;

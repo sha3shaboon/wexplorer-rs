@@ -253,6 +253,9 @@ impl Shell {
                 return self.switcher_close_window(i);
             }
         }
+        if let Some(ui) = &st.ui {
+            wex_win::uia::focus_changed(ui.hwnd, wex_core::a11y::id(1, st.sel));
+        }
         self.paint_switcher();
     }
 
@@ -477,6 +480,46 @@ impl Shell {
                 Some(LRESULT(0))
             }
             _ => None,
+        }
+    }
+}
+
+impl Shell {
+    pub fn switch_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let st = self.switch.as_ref()?;
+        let ui = st.ui.as_ref()?;
+        let origin = wex_win::window::window_rect(ui.hwnd);
+        let scale = ui.surface.scale();
+        let title_h = SwitcherMetrics::default().title_h;
+        let mut t = Tree::new(Role::List, "Task switching", origin);
+        for (i, (e, card)) in st.entries.iter().zip(&ui.cards).enumerate() {
+            let name = if e.minimized { format!("{}, minimized", e.title) } else { e.title.clone() };
+            let rect = super::a11y::to_px(origin, scale, card.frame);
+            let item = t.add(0, Node::item(id(1, i), Role::ListItem, name, rect).with_selected(st.sel == i).with_focus(st.sel == i));
+            t.add(item, Node::button(id(2, i), "Close window", super::a11y::to_px(origin, scale, close_rect(card, title_h))));
+        }
+        Some(t)
+    }
+
+    pub fn switch_a11y_act(&mut self, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        let (cat, i) = wex_core::a11y::split_id(node);
+        match (cat, action) {
+            (1, Action::Invoke) => {
+                if let Some(st) = self.switch.as_mut() {
+                    st.sel = i.min(st.entries.len().saturating_sub(1));
+                }
+                self.commit_switcher();
+            }
+            (1, Action::Select | Action::Focus) => {
+                if let Some(st) = self.switch.as_mut() {
+                    st.sel = i.min(st.entries.len().saturating_sub(1));
+                }
+                self.paint_switcher();
+            }
+            (2, Action::Invoke) => self.switcher_close_window(i),
+            _ => {}
         }
     }
 }

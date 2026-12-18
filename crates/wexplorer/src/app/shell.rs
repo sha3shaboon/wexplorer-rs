@@ -198,6 +198,16 @@ pub fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> Option<R> {
 }
 
 fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // UI Automation asks for a window's provider; it may ask while the state
+    // is borrowed, so this is answered before borrowing it.
+    if msg == WM_GETOBJECT {
+        super::a11y::note_kind(hwnd, kind);
+        if let Some(r) = wex_win::uia::on_getobject(hwnd, wp, lp) {
+            return r;
+        }
+    } else if msg == WM_NCDESTROY {
+        super::a11y::forget(hwnd);
+    }
     let r = SHELL.with(|cell| match cell.try_borrow_mut() {
         Ok(mut g) => g.as_mut().map(|sh| sh.handle(kind, hwnd, msg, wp, lp)),
         Err(_) => busy(kind, hwnd, msg, wp, lp).map(Some),
@@ -487,6 +497,7 @@ pub fn run(opts: Options) -> u32 {
         _watcher: watcher,
     };
     SHELL.with(|s| *s.borrow_mut() = Some(shell));
+    wex_win::uia::set_source(super::a11y::source);
     with_shell(|sh| sh.start());
 
     let code = message_loop();
@@ -610,6 +621,10 @@ impl Shell {
     }
 
     fn handle(&mut self, kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if msg == wex_win::uia::WM_WEX_UIA {
+            self.a11y_actions();
+            return Some(LRESULT(0));
+        }
         match kind {
             Kind::Controller => self.controller_message(hwnd, msg, wp, lp),
             Kind::Taskbar => match self.bar_index_of(hwnd) {

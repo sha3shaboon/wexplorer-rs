@@ -1250,3 +1250,239 @@ impl Shell {
         wlan.networks.iter().position(|n| &n.ssid == ssid)
     }
 }
+
+/// UI Automation ids of the flyout's parts.
+fn part_node(p: Part) -> u32 {
+    use wex_core::a11y::id;
+    match p {
+        Part::Tile(i) => id(1, i),
+        Part::TileChevron(i) => id(2, i),
+        Part::VolumeIcon => id(3, 0),
+        Part::VolumeTrack => id(3, 1),
+        Part::VolumeChevron => id(3, 2),
+        Part::BrightnessTrack => id(3, 3),
+        Part::Settings => id(3, 4),
+        Part::Battery => id(3, 5),
+        Part::MediaPrev => id(3, 6),
+        Part::MediaToggle => id(3, 7),
+        Part::MediaNext => id(3, 8),
+        Part::Back => id(3, 9),
+        Part::Switch => id(3, 10),
+        Part::More => id(3, 11),
+        Part::Password => id(3, 12),
+        Part::Row(i) => id(4, i),
+        Part::RowButton(i) => id(5, i),
+    }
+}
+
+fn node_part(n: u32) -> Option<Part> {
+    let (cat, i) = wex_core::a11y::split_id(n);
+    Some(match (cat, i) {
+        (1, i) => Part::Tile(i),
+        (2, i) => Part::TileChevron(i),
+        (4, i) => Part::Row(i),
+        (5, i) => Part::RowButton(i),
+        (3, k) => [
+            Part::VolumeIcon,
+            Part::VolumeTrack,
+            Part::VolumeChevron,
+            Part::BrightnessTrack,
+            Part::Settings,
+            Part::Battery,
+            Part::MediaPrev,
+            Part::MediaToggle,
+            Part::MediaNext,
+            Part::Back,
+            Part::Switch,
+            Part::More,
+            Part::Password,
+        ]
+        .get(k)
+        .copied()?,
+        _ => return None,
+    })
+}
+
+impl Shell {
+    /// Every part the flyout shows now, with its rect in DIPs.
+    fn quick_parts(&self) -> Vec<(Part, Rect)> {
+        let Some(f) = self.flyout.as_ref() else { return Vec::new() };
+        let (w, h) = f.surface.size_dip();
+        let mut out = Vec::new();
+        if f.page == Page::Main {
+            let view = self.quick_view();
+            let l = main_layout(&view);
+            for (i, r) in l.q.tiles.iter().enumerate() {
+                out.push((Part::Tile(i), r.main));
+                if let Some(c) = r.chevron {
+                    out.push((Part::TileChevron(i), c));
+                }
+            }
+            if let Some(row) = l.q.volume {
+                out.push((Part::VolumeIcon, row.icon));
+                out.push((Part::VolumeTrack, row.track));
+                if let Some(c) = row.chevron {
+                    out.push((Part::VolumeChevron, c));
+                }
+            }
+            if let (Some(row), Some(_)) = (l.q.brightness, view.brightness) {
+                out.push((Part::BrightnessTrack, row.track));
+            }
+            if let (Some(card), Some(_)) = (l.media, &view.media) {
+                for (r, p) in media_buttons(card).iter().zip([Part::MediaPrev, Part::MediaToggle, Part::MediaNext]) {
+                    out.push((p, *r));
+                }
+            }
+            if view.battery.is_some() {
+                out.push((Part::Battery, battery_rect(&l.q)));
+            }
+            out.push((Part::Settings, l.q.settings));
+            return out;
+        }
+        out.push((Part::Back, Rect::new(12.0, 12.0, 32.0, 32.0)));
+        if f.page == Page::Wifi {
+            out.push((Part::Switch, Rect::new(w - 20.0 - 44.0, 14.0, 44.0, 28.0)));
+        }
+        let list_bottom = h - FOOTER_H;
+        for row in list_rows(&self.quick_list_shape(), w, f.scroll, list_bottom) {
+            out.push((Part::Row(row.index), row.rect));
+            if let Some(p) = row.password {
+                out.push((Part::Password, p));
+            }
+            if let Some(b) = row.button {
+                out.push((Part::RowButton(row.index), b));
+            }
+        }
+        out.push((Part::More, Rect::new(16.0, list_bottom, w - 32.0, FOOTER_H)));
+        out
+    }
+
+    pub fn quick_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{Node, Role, Tree};
+        let f = self.flyout.as_ref()?;
+        let origin = wex_win::window::window_rect(f.hwnd);
+        let scale = f.surface.scale();
+        let page = f.page;
+        let title = match page {
+            Page::Main => "Quick settings",
+            Page::Wifi => "Wi-Fi",
+            Page::Sound => "Sound output",
+            Page::Project => "Project",
+        };
+        let view = self.quick_view();
+        let wlan = &view.wlan;
+        let topology = f.sys.topology;
+        let outputs = f.outputs.clone();
+        let expanded = self.quick_expanded_index();
+        let mut t = Tree::new(Role::Window, title, origin);
+        for (part, r) in self.quick_parts() {
+            let rect = super::a11y::to_px(origin, scale, r);
+            let nid = part_node(part);
+            let node = match part {
+                Part::Tile(i) => {
+                    let Some(tile) = view.tiles.get(i) else { continue };
+                    let name = match &tile.detail {
+                        Some(d) => format!("{}, {d}", tile.kind.label()),
+                        None => tile.kind.label().to_string(),
+                    };
+                    let toggles = !matches!(tile.kind, TileKind::EnergySaver | TileKind::Accessibility | TileKind::Project);
+                    let n = Node::new(nid, if toggles { Role::ToggleButton } else { Role::Button }, name, rect).disabled(!tile.available);
+                    let n = Node { focusable: true, invoke: !toggles, ..n };
+                    if toggles {
+                        n.with_toggle(tile.on)
+                    } else {
+                        n
+                    }
+                }
+                Part::TileChevron(i) => {
+                    let label = view.tiles.get(i).map(|t| t.kind.label()).unwrap_or("");
+                    Node::button(nid, format!("{label} settings"), rect)
+                }
+                Part::VolumeIcon => {
+                    let muted = view.volume.is_some_and(|v| v.muted);
+                    Node::new(nid, Role::ToggleButton, "Mute", rect).with_toggle(muted).with_focus(false)
+                }
+                Part::VolumeTrack => {
+                    let v = view.volume.map(|v| v.level).unwrap_or(0.0);
+                    Node::new(nid, Role::Slider, "Volume", rect).with_range((v * 100.0).round() as f64, 0.0, 100.0, 2.0).with_focus(false)
+                }
+                Part::VolumeChevron => Node::button(nid, "Select a sound output", rect),
+                Part::BrightnessTrack => {
+                    let v = view.brightness.unwrap_or(0.0);
+                    Node::new(nid, Role::Slider, "Brightness", rect)
+                        .with_range((v * 100.0).round() as f64, 0.0, 100.0, 2.0)
+                        .with_focus(false)
+                }
+                Part::Settings => Node::button(nid, "All settings", rect),
+                Part::Battery => {
+                    let Some(b) = view.battery else { continue };
+                    let pct = b.percent.map(|p| format!("{p}%")).unwrap_or_else(|| "unknown".into());
+                    Node::button(nid, format!("Battery {pct}{}", if b.plugged_in { ", plugged in" } else { "" }), rect)
+                }
+                Part::MediaPrev => Node::button(nid, "Previous track", rect),
+                Part::MediaToggle => {
+                    let playing = view.media.as_ref().is_some_and(|m| m.playing);
+                    let what =
+                        view.media.as_ref().map(|m| format!(" {} by {} in {}", m.title, m.artist, view.media_app)).unwrap_or_default();
+                    Node::button(nid, format!("{}{what}", if playing { "Pause" } else { "Play" }), rect)
+                }
+                Part::MediaNext => Node::button(nid, "Next track", rect),
+                Part::Back => Node::button(nid, "Back", rect),
+                Part::Switch => Node::new(nid, Role::ToggleButton, "Wi-Fi", rect).with_toggle(view.wifi_on == Some(true)).with_focus(false),
+                Part::More => {
+                    let name = match page {
+                        Page::Wifi => "More Wi-Fi settings",
+                        Page::Sound => "More sound settings",
+                        _ => "More display settings",
+                    };
+                    Node::button(nid, name, rect)
+                }
+                Part::Password => Node::new(nid, Role::Edit, "Network security key", rect).with_value("", true).with_focus(true),
+                Part::Row(i) => match page {
+                    Page::Wifi => {
+                        let Some(n) = wlan.networks.get(i) else { continue };
+                        let name =
+                            format!("{}, {}, signal {}%", n.name, security_text(n.security, n.connected, n.profile.is_some()), n.signal);
+                        Node::item(nid, Role::ListItem, name, rect).with_expanded(expanded == Some(i))
+                    }
+                    Page::Sound => {
+                        let Some(o) = outputs.get(i) else { continue };
+                        Node::item(nid, Role::ListItem, o.name.clone(), rect).with_selected(o.default)
+                    }
+                    Page::Project => {
+                        let tp = Topology::ALL[i.min(3)];
+                        Node::item(nid, Role::ListItem, tp.label(), rect).with_selected(topology == Some(tp))
+                    }
+                    Page::Main => continue,
+                },
+                Part::RowButton(i) => {
+                    let connected = wlan.networks.get(i).is_some_and(|n| n.connected);
+                    Node::button(nid, if connected { "Disconnect" } else { "Connect" }, rect)
+                }
+            };
+            t.add(0, node);
+        }
+        Some(t)
+    }
+
+    pub fn quick_a11y_act(&mut self, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        let Some(part) = node_part(node) else { return };
+        let Some((_, r)) = self.quick_parts().into_iter().find(|(p, _)| *p == part) else { return };
+        match (action, part) {
+            (Action::SetRange(v), Part::VolumeTrack) => self.flyout_set_level((v / 100.0) as f32),
+            (Action::SetRange(v), Part::BrightnessTrack) => self.set_brightness((v / 100.0) as f32),
+            (Action::SetValue(text), Part::Password) => {
+                if let Some(tb) = self.flyout.as_mut().and_then(|f| f.password.as_mut()) {
+                    tb.edit.set_text(&text);
+                }
+                self.refresh_flyout();
+            }
+            (_, Part::VolumeTrack | Part::BrightnessTrack | Part::Password) => {}
+            (Action::Invoke | Action::Toggle | Action::Select | Action::Expand | Action::Collapse, _) => {
+                self.quick_click(part, Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0))
+            }
+            _ => {}
+        }
+    }
+}

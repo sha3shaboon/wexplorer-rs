@@ -1,5 +1,6 @@
 //! The Windows shell application.
 
+mod a11y;
 mod appbarhost;
 mod apphost;
 mod apps;
@@ -37,6 +38,7 @@ mod selftest;
 mod selftest_apps;
 mod selftest_desk;
 mod selftest_files;
+mod selftest_m8;
 mod selftest_quick;
 mod selftest_switch;
 mod shell;
@@ -55,6 +57,7 @@ mod testclient;
 mod toastpop;
 mod tracker;
 mod trayhost;
+mod uiaclient;
 mod vdesk;
 mod watch;
 mod winkey;

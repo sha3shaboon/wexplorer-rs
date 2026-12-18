@@ -382,3 +382,47 @@ impl Shell {
         Some(LRESULT(0))
     }
 }
+
+impl Shell {
+    pub fn run_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let r = self.run.as_ref()?;
+        let origin = wex_win::window::window_rect(r.hwnd);
+        let scale = r.surface.scale();
+        let px = |x: Rect| super::a11y::to_px(origin, scale, x);
+        let mut t = Tree::new(Role::Window, "Run", origin);
+        t.add(
+            0,
+            Node::new(
+                id(1, 0),
+                Role::Text,
+                "Type the name of a program, folder, document or Internet resource, and Windows will open it for you.",
+                px(Rect::new(MARGIN, 16.0, W - 2.0 * MARGIN, 48.0)),
+            ),
+        );
+        t.add(0, Node::new(id(2, 0), Role::Edit, "Open", px(input_rect())).with_value(r.textbox.edit.text(), true).with_focus(r.focused));
+        if let Some(e) = &r.error {
+            t.add(0, Node::new(id(3, 0), Role::Text, e.clone(), px(Rect::new(MARGIN, 110.0, W - 2.0 * MARGIN, 20.0))));
+        }
+        t.add(0, Node::button(id(4, 0), "OK", px(button_rect(Button::Ok))).disabled(r.busy));
+        t.add(0, Node::button(id(4, 1), "Cancel", px(button_rect(Button::Cancel))));
+        Some(t)
+    }
+
+    pub fn run_a11y_act(&mut self, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        match (wex_core::a11y::split_id(node), action) {
+            ((2, _), Action::SetValue(text)) => {
+                if let Some(r) = self.run.as_mut() {
+                    r.textbox.edit.set_text(&text);
+                    r.error = None;
+                }
+                self.run_update_completion();
+                self.paint_run();
+            }
+            ((4, 0), Action::Invoke) => self.run_submit(false),
+            ((4, 1), Action::Invoke) => self.close_run(),
+            _ => {}
+        }
+    }
+}

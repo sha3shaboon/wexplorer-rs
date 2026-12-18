@@ -14,6 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use wex_core::a11y::{Action, Tree};
 use wex_core::clock::ms_until_next_minute;
 use wex_core::config::{Config, Edge, Indicator, MiddleClick};
 use wex_core::geom::PxRect;
@@ -26,6 +27,7 @@ use wex_win::util::{from_wide, x_of, y_of, WM_MOUSEHOVER, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 use wex_win::{backdrop, icons};
 
+use super::a11y::{center_of, first_line};
 use super::indicators::{Content, IndicatorView};
 use super::launch::Origin;
 use super::popup::{AnchorKind, Purpose};
@@ -1186,4 +1188,134 @@ fn letter_icon(p: &mut Painter, r: Rect, name: &str, cfg: &Config) {
     let ch: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
     let st = TextStyle::new(&cfg.theme.font_family, (r.h * 0.55).max(8.0)).align(Align::Center).weight(Weight::SemiBold);
     p.text(&ch, r, &st, cfg.theme.foreground);
+}
+
+/// UI Automation ids of the taskbar's parts.
+mod ax {
+    pub const START: u32 = 1;
+    pub const BUTTON: u32 = 2;
+    pub const OVERFLOW: u32 = 3;
+    pub const CHEVRON: u32 = 4;
+    pub const TRAY: u32 = 5;
+    pub const INDICATOR: u32 = 6;
+    pub const CLOCK: u32 = 7;
+    pub const SHOW_DESKTOP: u32 = 8;
+    pub const SECTION: u32 = 9;
+}
+
+impl Shell {
+    /// The taskbar's accessibility tree, from its last frame.
+    pub fn taskbar_a11y(&mut self) -> Option<Tree> {
+        use wex_core::a11y::{id, Node, Role};
+        let layout = self.taskbar.last_layout.clone()?;
+        let groups = self.taskbar.last_groups.clone();
+        let name = if self.taskbar.monitor.is_some() { "Taskbar (other monitor)" } else { "Taskbar" };
+        let mut t = Tree::new(Role::Pane, name, self.taskbar.rect);
+        let (origin, scale) = (self.taskbar.rect, self.taskbar.scale());
+        let px = move |r: Rect| super::a11y::to_px(origin, scale, r);
+        t.add(0, Node::button(id(ax::START, 0), "Start", px(layout.launcher)).with_expanded(self.start_visible()).with_shortcut("Win"));
+        let n = layout.buttons.len().min(groups.len());
+        if n > 0 {
+            let span = layout.buttons[..n].iter().copied().reduce(|a, b| a.union(b)).unwrap_or_default();
+            let bar = t.add(0, Node::new(id(ax::SECTION, 0), Role::ToolBar, "Running applications", px(span)));
+            let active = self.model.active();
+            for (i, g) in groups.iter().take(n).enumerate() {
+                let label = self.group_label(g);
+                let state = match g.windows.len() {
+                    0 => "pinned".to_string(),
+                    1 => "1 window".to_string(),
+                    k => format!("{k} windows"),
+                };
+                let is_active = active.is_some_and(|a| g.windows.contains(&a));
+                let help = if is_active { format!("{state}, active") } else { state };
+                let label = if label.is_empty() { self.group_name(g) } else { label };
+                t.add(bar, Node::button(id(ax::BUTTON, i), label, px(layout.buttons[i])).with_help(help));
+            }
+            if let Some(r) = layout.overflow {
+                t.add(bar, Node::button(id(ax::OVERFLOW, 0), "More windows", px(r)));
+            }
+        }
+        if layout.tray_chevron.is_some() || !layout.tray.is_empty() {
+            let span = layout.tray.iter().copied().chain(layout.tray_chevron).reduce(|a, b| a.union(b)).unwrap_or_default();
+            let area = t.add(0, Node::new(id(ax::SECTION, 1), Role::ToolBar, "Notification area", px(span)));
+            if let Some(r) = layout.tray_chevron {
+                t.add(area, Node::button(id(ax::CHEVRON, 0), "Show hidden icons", px(r)));
+            }
+            let icons = self.tray.model.icons();
+            for (slot, r) in layout.tray.iter().enumerate() {
+                let tip = self.taskbar.last_tray.get(slot).and_then(|&i| icons.get(i)).map(|ic| first_line(&ic.tip)).unwrap_or_default();
+                let tip = if tip.is_empty() { "Notification icon".to_string() } else { tip };
+                t.add(area, Node::button(id(ax::TRAY, slot), tip, px(*r)));
+            }
+        }
+        let flyout = self.flyout_is_open();
+        for (i, r) in layout.indicators.iter().enumerate() {
+            let Some(v) = self.taskbar.last_indicators.get(i) else { continue };
+            let tip = first_line(&v.tooltip);
+            let name = if tip.is_empty() { format!("{:?}", v.kind) } else { tip };
+            let node = Node::button(id(ax::INDICATOR, i), name, px(*r)).with_help(v.tooltip.replace('\n', ", "));
+            let node = if v.kind == Indicator::Language { node } else { node.with_expanded(flyout).with_shortcut("Win+A") };
+            t.add(0, node);
+        }
+        if !layout.clock.is_empty() && !self.taskbar.clock.0.is_empty() {
+            let (time, date) = self.taskbar.clock.clone();
+            t.add(
+                0,
+                Node::button(id(ax::CLOCK, 0), format!("Clock {time} {date}"), px(layout.clock))
+                    .with_help(date_text(DATE_LONGDATE))
+                    .with_expanded(self.center_is_open())
+                    .with_shortcut("Win+N"),
+            );
+        }
+        t.add(0, Node::button(id(ax::SHOW_DESKTOP, 0), "Show desktop", px(layout.show_desktop)).with_shortcut("Win+D"));
+        Some(t)
+    }
+
+    pub fn taskbar_a11y_act(&mut self, node: u32, action: Action) {
+        let (cat, i) = wex_core::a11y::split_id(node);
+        let hit = match cat {
+            ax::START => Hit::Launcher,
+            ax::BUTTON => Hit::Button(i),
+            ax::OVERFLOW => Hit::Overflow,
+            ax::CHEVRON => Hit::TrayChevron,
+            ax::TRAY => Hit::Tray(i),
+            ax::INDICATOR => Hit::Indicator(i),
+            ax::CLOCK => Hit::Clock,
+            ax::SHOW_DESKTOP => Hit::ShowDesktop,
+            _ => return,
+        };
+        let open = match hit {
+            Hit::Launcher => self.start_visible(),
+            Hit::Clock => self.center_is_open(),
+            Hit::Indicator(_) => self.flyout_is_open(),
+            _ => false,
+        };
+        let click = match action {
+            Action::Invoke | Action::Toggle | Action::Select => true,
+            Action::Expand => !open,
+            Action::Collapse => open,
+            Action::Focus | Action::SetValue(_) | Action::SetRange(_) => false,
+        };
+        if !click {
+            return;
+        }
+        let at = self
+            .taskbar
+            .last_layout
+            .as_ref()
+            .and_then(|l| match hit {
+                Hit::Launcher => Some(l.launcher),
+                Hit::Button(i) => l.buttons.get(i).copied(),
+                Hit::Overflow => l.overflow,
+                Hit::TrayChevron => l.tray_chevron,
+                Hit::Tray(i) => l.tray.get(i).copied(),
+                Hit::Indicator(i) => l.indicators.get(i).copied(),
+                Hit::Clock => Some(l.clock),
+                Hit::ShowDesktop => Some(l.show_desktop),
+                Hit::Empty => None,
+            })
+            .map(|r| center_of(self.taskbar.to_screen(r)))
+            .unwrap_or_else(cursor_pos);
+        self.taskbar_click(hit, BTN_LEFT, at);
+    }
 }

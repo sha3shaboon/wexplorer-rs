@@ -729,3 +729,131 @@ impl Shell {
         self.quick.center.as_ref().map(|c| c.list.iter().map(|n| n.id).collect()).unwrap_or_default()
     }
 }
+
+/// UI Automation ids of the center's parts.
+mod ax {
+    pub const CLEAR_ALL: u32 = 1;
+    pub const FOCUS: u32 = 2;
+    pub const GROUP: u32 = 3;
+    pub const GROUP_CLEAR: u32 = 4;
+    pub const CARD: u32 = 5;
+    pub const CARD_CLOSE: u32 = 6;
+    /// Card index * 8 + action index.
+    pub const ACTION: u32 = 7;
+    pub const PREV: u32 = 8;
+    pub const NEXT: u32 = 9;
+    pub const DATE_HEADER: u32 = 10;
+    pub const DAY: u32 = 11;
+    pub const SECTION: u32 = 12;
+}
+
+impl Shell {
+    pub fn center_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let c = self.quick.center.as_ref()?;
+        let origin = wex_win::window::window_rect(c.hwnd);
+        let scale = c.surface.scale();
+        let (w, _) = c.surface.size_dip();
+        let px = |r: Rect| super::a11y::to_px(origin, scale, r);
+        let cal_top = c.calendar_top();
+        // Cards scrolled out of the list are there but off screen.
+        let list_view = Rect::new(0.0, NOTIF_HEADER_H, w, cal_top - NOTIF_HEADER_H);
+        let shown = |r: Rect| {
+            let r = Rect::new(r.x, r.y - c.scroll, r.w, r.h);
+            if r.y >= list_view.y && r.bottom() <= list_view.bottom() {
+                px(r)
+            } else {
+                PxRect::default()
+            }
+        };
+        let mut t = Tree::new(Role::Window, "Notification center", origin);
+        let notes = t.add(0, Node::new(id(ax::SECTION, 0), Role::List, "Notifications", px(list_view)));
+        t.add(
+            0,
+            Node::new(id(ax::FOCUS, 0), Role::ToggleButton, "Do not disturb", px(Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0)))
+                .with_toggle(self.quick.focus)
+                .with_focus(false),
+        );
+        if !c.list.is_empty() {
+            t.add(
+                0,
+                Node::button(id(ax::CLEAR_ALL, 0), "Clear all notifications", px(Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 12.0, 76.0, 24.0))),
+            );
+        }
+        let mut k = 0;
+        for (gi, grp) in c.lay.groups.iter().enumerate() {
+            let span = grp.cards.iter().map(|c| c.rect).fold(grp.header, |a, b| a.union(b));
+            let g = t.add(notes, Node::new(id(ax::GROUP, gi), Role::Group, grp.name.clone(), shown(span)));
+            t.add(
+                g,
+                Node::button(
+                    id(ax::GROUP_CLEAR, gi),
+                    format!("Clear notifications from {}", grp.name),
+                    shown(Rect::new(grp.header.right() - 28.0, grp.header.y + 2.0, 28.0, 28.0)),
+                ),
+            );
+            for card in &grp.cards {
+                let name = [card.title.as_str(), card.body.as_str(), card.age.as_str()]
+                    .iter()
+                    .filter(|s| !s.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(". ");
+                let cn = t.add(g, Node::item(id(ax::CARD, k), Role::ListItem, name, shown(card.rect)));
+                t.add(cn, Node::button(id(ax::CARD_CLOSE, k), "Dismiss", shown(close_rect(card.rect))));
+                for (a, (ar, label)) in card.actions.iter().enumerate().take(8) {
+                    t.add(cn, Node::button(id(ax::ACTION, k * 8 + a), label.clone(), shown(*ar)));
+                }
+                k += 1;
+            }
+        }
+        let (dh, prev, next) = c.nav_rects();
+        let cal = t.add(
+            0,
+            Node::new(
+                id(ax::SECTION, 1),
+                Role::Calendar,
+                format_date(Date::new(c.month.0, c.month.1, 1), "MMMM yyyy"),
+                px(Rect::new(0.0, cal_top, w, CAL_H)),
+            ),
+        );
+        t.add(cal, Node::button(id(ax::DATE_HEADER, 0), format!("Today, {}", format_date(c.today, "dddd, MMMM d")), px(dh)));
+        t.add(cal, Node::button(id(ax::PREV, 0), "Previous month", px(prev)));
+        t.add(cal, Node::button(id(ax::NEXT, 0), "Next month", px(next)));
+        for (i, (r, cell)) in c.day_cells().into_iter().enumerate() {
+            let mut name = format_date(cell.date, "dddd, MMMM d, yyyy");
+            if cell.date == c.today {
+                name.push_str(", today");
+            }
+            let n = Node::item(id(ax::DAY, i), Role::DataItem, name, px(r)).with_selected(c.selected == Some(cell.date)).disabled(false);
+            t.add(cal, n);
+        }
+        Some(t)
+    }
+
+    pub fn center_a11y_act(&mut self, node: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::Action;
+        if matches!(action, Action::Focus | Action::SetValue(_) | Action::SetRange(_) | Action::Collapse) {
+            return;
+        }
+        let Some(c) = self.quick.center.as_ref() else { return };
+        let (cat, i) = wex_core::a11y::split_id(node);
+        let card_id = |k: usize| c.lay.groups.iter().flat_map(|g| g.cards.iter()).nth(k).map(|c| c.id);
+        let part = match cat {
+            ax::CLEAR_ALL => Some(CPart::ClearAll),
+            ax::FOCUS => Some(CPart::Focus),
+            ax::GROUP_CLEAR => Some(CPart::GroupClear(i)),
+            ax::CARD => card_id(i).map(CPart::Card),
+            ax::CARD_CLOSE => card_id(i).map(CPart::CardClose),
+            ax::ACTION => card_id(i / 8).map(|id| CPart::Action(id, i % 8)),
+            ax::PREV => Some(CPart::PrevMonth),
+            ax::NEXT => Some(CPart::NextMonth),
+            ax::DATE_HEADER => Some(CPart::DateHeader),
+            ax::DAY => c.day_cells().get(i).map(|(_, cell)| CPart::Day(cell.date)),
+            _ => None,
+        };
+        if let Some(p) = part {
+            self.center_click(p);
+        }
+    }
+}

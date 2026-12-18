@@ -198,7 +198,7 @@ impl SelfTest {
         }
     }
 
-    fn start_client(&mut self, kind: &str) {
+    pub(super) fn start_client(&mut self, kind: &str) {
         let exe = std::env::current_exe().unwrap_or_default();
         match std::process::Command::new(exe).arg("--test-client").arg(kind).arg(&self.dir).spawn() {
             Ok(c) => self.clients.push(c),
@@ -206,7 +206,7 @@ impl SelfTest {
         }
     }
 
-    fn client_log(&self, kind: &str) -> String {
+    pub(super) fn client_log(&self, kind: &str) -> String {
         std::fs::read_to_string(self.dir.join(format!("{kind}-client.txt"))).unwrap_or_default()
     }
 
@@ -449,6 +449,8 @@ pub(super) const APPS: u32 = 400;
 pub(super) const SWITCH: u32 = 500;
 /// Quick settings, notifications and the calendar (selftest_quick), after window switching.
 pub(super) const QUICK: u32 = 600;
+/// UI Automation, other monitors' taskbars and accessibility (selftest_m8), after quick settings.
+pub(super) const M8: u32 = 700;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -1014,6 +1016,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= M8 => super::selftest_m8::step(sh, st),
         n if n >= QUICK => super::selftest_quick::step(sh, st),
         n if n >= SWITCH => super::selftest_switch::step(sh, st),
         n if n >= APPS => super::selftest_apps::step(sh, st),

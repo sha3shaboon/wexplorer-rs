@@ -6,6 +6,7 @@
 //! callback it gets to `DIR\tray-client.txt` and removes the icon on `WM_CLOSE`.
 //! `wexplorer --test-client appbar DIR` docks a 100 px bar on the left and logs
 //! what the shell gave it to `DIR\appbar-client.txt`.
+//! `wexplorer --test-client uia DIR` is a UI Automation client: see [`super::uiaclient`].
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -214,6 +215,9 @@ fn pump() {
 
 pub fn run(kind: &str, dir: &Path) -> u32 {
     let _ = std::fs::create_dir_all(dir);
+    if kind == "uia" {
+        return super::uiaclient::run(dir);
+    }
     let log = dir.join(format!("{kind}-client.txt"));
     let _ = std::fs::remove_file(&log);
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };

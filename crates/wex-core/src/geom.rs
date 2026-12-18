@@ -43,6 +43,17 @@ impl Rect {
         self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
     }
 
+    /// The smallest rect holding both (an empty one adds nothing).
+    pub fn union(&self, o: Rect) -> Rect {
+        if self.is_empty() {
+            return o;
+        }
+        if o.is_empty() {
+            return *self;
+        }
+        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
+        Rect::new(x, y, self.right().max(o.right()) - x, self.bottom().max(o.bottom()) - y)
+    }
     pub fn inset(&self, dx: f32, dy: f32) -> Rect {
         let w = (self.w - 2.0 * dx).max(0.0);
         let h = (self.h - 2.0 * dy).max(0.0);
