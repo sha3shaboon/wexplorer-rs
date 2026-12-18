@@ -212,7 +212,13 @@ pub const ROW_H: f32 = 28.0;
 /// Padding around the item area.
 pub const PAD: f32 = 4.0;
 
+/// Height of a group's header row ("Devices and drives (3)").
+pub const GROUP_H: f32 = 40.0;
+
 /// Where items go, for one view mode, item count and viewport.
+///
+/// Items may be split into groups: each starts on a new row under a
+/// header. Without groups the items form one run with no header.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     pub mode: ViewMode,
@@ -228,6 +234,17 @@ pub struct Layout {
     /// Vertical and horizontal scroll offsets.
     pub scroll_y: f32,
     pub scroll_x: f32,
+    /// First item of each group, ascending; empty for no groups.
+    pub groups: Vec<usize>,
+}
+
+/// A run of items laid out together: items `start..end`, the run's top
+/// (its header's, if any) in content coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Section {
+    start: usize,
+    end: usize,
+    top: f32,
 }
 
 impl Layout {
@@ -241,26 +258,68 @@ impl Layout {
             ViewMode::ExtraLargeIcons => (276.0, 312.0),
         };
         let cols = if mode.grid() { (((view_w - 2.0 * PAD) / cell_w).floor() as usize).max(1) } else { 1 };
-        let mut l = Layout { mode, count, view_w, view_h, cell_w, cell_h, cols, scroll_y: 0.0, scroll_x: 0.0 };
+        let mut l = Layout { mode, count, view_w, view_h, cell_w, cell_h, cols, scroll_y: 0.0, scroll_x: 0.0, groups: Vec::new() };
         l.clamp_scroll();
         l
     }
 
-    /// The same view with a new size or count, keeping the scroll where it can.
+    /// The same view with a new size or count, keeping the scroll where it
+    /// can (and the groups, while the count is the same).
     pub fn resized(&self, count: usize, view_w: f32, view_h: f32, row_w: f32) -> Layout {
         let mut l = Layout::new(self.mode, count, view_w, view_h, row_w);
+        if count == self.count {
+            l.groups = self.groups.clone();
+        }
         l.scroll_y = self.scroll_y;
         l.scroll_x = self.scroll_x;
         l.clamp_scroll();
         l
     }
 
+    /// Split the items into groups starting at `starts` (ascending; the
+    /// first group starts at 0). One group or none shows no header.
+    pub fn with_groups(mut self, starts: Vec<usize>) -> Layout {
+        self.groups = if starts.len() > 1 { starts } else { Vec::new() };
+        self.clamp_scroll();
+        self
+    }
+
+    fn header_h(&self) -> f32 {
+        if self.groups.is_empty() {
+            0.0
+        } else {
+            GROUP_H
+        }
+    }
+
+    fn sections(&self) -> Vec<Section> {
+        let starts: &[usize] = if self.groups.is_empty() { &[0] } else { &self.groups };
+        let mut out = Vec::with_capacity(starts.len());
+        let mut top = PAD;
+        for (k, &start) in starts.iter().enumerate() {
+            let end = starts.get(k + 1).copied().unwrap_or(self.count).min(self.count);
+            if start >= end {
+                continue;
+            }
+            out.push(Section { start, end, top });
+            top += self.header_h() + (end - start).div_ceil(self.cols) as f32 * self.cell_h;
+        }
+        out
+    }
+
+    fn section_of(&self, i: usize) -> Option<Section> {
+        self.sections().into_iter().find(|s| (s.start..s.end).contains(&i))
+    }
+
+    /// Item rows, all groups together.
     pub fn rows(&self) -> usize {
-        self.count.div_ceil(self.cols)
+        self.sections().iter().map(|s| (s.end - s.start).div_ceil(self.cols)).sum()
     }
 
     pub fn content_h(&self) -> f32 {
-        self.rows() as f32 * self.cell_h + 2.0 * PAD
+        self.sections()
+            .last()
+            .map_or(2.0 * PAD, |s| s.top + self.header_h() + (s.end - s.start).div_ceil(self.cols) as f32 * self.cell_h + PAD)
     }
 
     pub fn content_w(&self) -> f32 {
@@ -296,8 +355,10 @@ impl Layout {
 
     /// Item `i` in content coordinates.
     pub fn content_rect(&self, i: usize) -> Rect {
-        let (row, col) = (i / self.cols, i % self.cols);
-        Rect::new(PAD + col as f32 * self.cell_w, PAD + row as f32 * self.cell_h, self.cell_w, self.cell_h)
+        let s = self.section_of(i).unwrap_or(Section { start: 0, end: usize::MAX, top: PAD });
+        let local = i - s.start;
+        let (row, col) = (local / self.cols, local % self.cols);
+        Rect::new(PAD + col as f32 * self.cell_w, s.top + self.header_h() + row as f32 * self.cell_h, self.cell_w, self.cell_h)
     }
 
     /// Item `i` in view coordinates (after scrolling).
@@ -306,30 +367,58 @@ impl Layout {
         Rect::new(r.x - self.scroll_x, r.y - self.scroll_y, r.w, r.h)
     }
 
+    /// Group headers in view coordinates, with each group's first item.
+    pub fn group_headers(&self) -> Vec<(usize, Rect)> {
+        if self.groups.is_empty() {
+            return Vec::new();
+        }
+        let w = (self.content_w() - 2.0 * PAD).max(0.0);
+        self.sections().iter().map(|s| (s.start, Rect::new(PAD - self.scroll_x, s.top - self.scroll_y, w, GROUP_H))).collect()
+    }
+
+    /// Rows of section `s` (local indices) that touch content y range `y0..y1`.
+    fn rows_in(&self, s: &Section, y0: f32, y1: f32) -> Option<(usize, usize)> {
+        let rows = (s.end - s.start).div_ceil(self.cols);
+        let items_top = s.top + self.header_h();
+        let bottom = items_top + rows as f32 * self.cell_h;
+        if y1 <= items_top || y0 >= bottom {
+            return None;
+        }
+        let first = ((y0 - items_top).max(0.0) / self.cell_h).floor() as usize;
+        let last = (((y1 - items_top) / self.cell_h).ceil() as usize).min(rows);
+        (first < last).then_some((first, last))
+    }
+
     /// The items at least partly visible: the only ones to draw.
     pub fn visible(&self) -> Range<usize> {
-        if self.count == 0 {
-            return 0..0;
+        let (y0, y1) = (self.scroll_y, self.scroll_y + self.view_h);
+        let mut out: Option<Range<usize>> = None;
+        for s in self.sections() {
+            let Some((r0, r1)) = self.rows_in(&s, y0, y1) else { continue };
+            let start = s.start + r0 * self.cols;
+            let end = (s.start + r1 * self.cols).min(s.end);
+            out = Some(match out {
+                Some(o) => o.start..end,
+                None => start..end,
+            });
         }
-        let first_row = ((self.scroll_y - PAD).max(0.0) / self.cell_h).floor() as usize;
-        let last_row = ((self.scroll_y + self.view_h - PAD).max(0.0) / self.cell_h).ceil() as usize;
-        let start = (first_row * self.cols).min(self.count);
-        let end = (last_row * self.cols).min(self.count);
-        start..end.max(start)
+        out.unwrap_or(0..0)
     }
 
     /// The item at a point in view coordinates.
     pub fn hit(&self, p: Point) -> Option<usize> {
-        let (x, y) = (p.x + self.scroll_x - PAD, p.y + self.scroll_y - PAD);
-        if x < 0.0 || y < 0.0 {
+        let (x, y) = (p.x + self.scroll_x - PAD, p.y + self.scroll_y);
+        if x < 0.0 {
             return None;
         }
-        let (col, row) = ((x / self.cell_w) as usize, (y / self.cell_h) as usize);
+        let col = (x / self.cell_w) as usize;
         if col >= self.cols {
             return None;
         }
-        let i = row * self.cols + col;
-        (i < self.count).then_some(i)
+        let s = self.sections().into_iter().rev().find(|s| y >= s.top + self.header_h())?;
+        let row = ((y - s.top - self.header_h()) / self.cell_h) as usize;
+        let i = s.start + row * self.cols + col;
+        (i < s.end).then_some(i)
     }
 
     /// Items touching a rubber band given in content coordinates.
@@ -337,30 +426,36 @@ impl Layout {
         if self.count == 0 || band.is_empty() {
             return Vec::new();
         }
-        let row0 = ((band.y - PAD).max(0.0) / self.cell_h).floor() as usize;
-        let row1 = ((band.bottom() - PAD).max(0.0) / self.cell_h).floor() as usize;
         let col0 = ((band.x - PAD).max(0.0) / self.cell_w).floor() as usize;
         let col1 = ((band.right() - PAD).max(0.0) / self.cell_w).floor() as usize;
         let mut out = Vec::new();
-        for row in row0..=row1.min(self.rows().saturating_sub(1)) {
-            for col in col0..=col1.min(self.cols - 1) {
-                let i = row * self.cols + col;
-                if i < self.count && self.content_rect(i).intersects(&band) {
-                    out.push(i);
+        for s in self.sections() {
+            let Some((r0, r1)) = self.rows_in(&s, band.y, band.bottom()) else { continue };
+            for row in r0..r1 {
+                for col in col0..=col1.min(self.cols - 1) {
+                    let i = s.start + row * self.cols + col;
+                    if i < s.end && self.content_rect(i).intersects(&band) {
+                        out.push(i);
+                    }
                 }
             }
         }
         out
     }
 
-    /// Scroll so that item `i` is fully visible, moving as little as possible.
+    /// Scroll so that item `i` is fully visible, moving as little as
+    /// possible (the first row of a group brings its header along).
     pub fn ensure_visible(&mut self, i: usize) {
         if i >= self.count {
             return;
         }
         let r = self.content_rect(i);
-        if r.y - PAD < self.scroll_y {
-            self.scroll_y = r.y - PAD;
+        let top = match self.section_of(i) {
+            Some(s) if i - s.start < self.cols && !self.groups.is_empty() => s.top,
+            _ => r.y,
+        };
+        if top - PAD < self.scroll_y {
+            self.scroll_y = top - PAD;
         } else if r.bottom() + PAD > self.scroll_y + self.view_h {
             self.scroll_y = r.bottom() + PAD - self.view_h;
         }
@@ -381,12 +476,24 @@ impl Layout {
         };
         let cols = self.cols;
         let page = self.page_rows() * cols;
+        let sections = self.sections();
+        let k = sections.iter().position(|s| (s.start..s.end).contains(&f)).unwrap_or(0);
+        let s = sections[k];
+        let (local, col) = (f - s.start, (f - s.start) % cols);
         Some(match key {
-            NavKey::Up => f.checked_sub(cols).unwrap_or(f),
-            NavKey::Down if f + cols <= last => f + cols,
-            // The last row may be short: Down from above it goes to the last item.
-            NavKey::Down if f / cols < last / cols => last,
-            NavKey::Down => f,
+            NavKey::Up if local >= cols => f - cols,
+            NavKey::Up => match k.checked_sub(1).map(|p| sections[p]) {
+                // Into the last row of the group above, same column if it has one.
+                Some(p) => (p.start + ((p.end - p.start - 1) / cols) * cols + col).min(p.end - 1),
+                None => f,
+            },
+            NavKey::Down if f + cols < s.end => f + cols,
+            // The last row may be short: Down from above it goes to its last item.
+            NavKey::Down if local / cols < (s.end - s.start - 1) / cols => s.end - 1,
+            NavKey::Down => match sections.get(k + 1) {
+                Some(n) => (n.start + col).min(n.end - 1),
+                None => f,
+            },
             NavKey::Left if self.mode.grid() => f.saturating_sub(1),
             NavKey::Right if self.mode.grid() => (f + 1).min(last),
             NavKey::Left | NavKey::Right => f,
@@ -519,6 +626,47 @@ mod tests {
         assert_eq!(d.step(Some(1), NavKey::Right), Some(1));
         assert_eq!(d.step(Some(1), NavKey::Down), Some(2));
         assert!(Layout::new(ViewMode::Details, 0, 1.0, 1.0, 1.0).step(None, NavKey::Down).is_none());
+    }
+
+    #[test]
+    fn groups() {
+        // 3 folders then 2 drives, 4 per row.
+        let l = Layout::new(ViewMode::MediumIcons, 5, 400.0, 600.0, 0.0).with_groups(vec![0, 3]);
+        assert_eq!(l.rows(), 2);
+        assert_eq!(l.content_rect(0), Rect::new(PAD, PAD + GROUP_H, 96.0, 104.0));
+        assert_eq!(l.content_rect(2).x, PAD + 2.0 * 96.0);
+        // The second group starts a new row under its own header.
+        let second = PAD + GROUP_H + 104.0;
+        assert_eq!(l.content_rect(3), Rect::new(PAD, second + GROUP_H, 96.0, 104.0));
+        assert_eq!(l.content_h(), second + GROUP_H + 104.0 + PAD);
+        let h = l.group_headers();
+        assert_eq!(h.len(), 2);
+        assert_eq!((h[0].0, h[1].0), (0, 3));
+        assert_eq!(h[1].1.y, second);
+        assert_eq!(l.hit(Point::new(PAD + 10.0, PAD + 10.0)), None, "a header is no item");
+        assert_eq!(l.hit(Point::new(PAD + 10.0, PAD + GROUP_H + 10.0)), Some(0));
+        assert_eq!(l.hit(Point::new(PAD + 300.0, PAD + GROUP_H + 10.0)), None, "past the group's last item");
+        assert_eq!(l.hit(Point::new(PAD + 100.0, second + GROUP_H + 10.0)), Some(4));
+        assert_eq!(l.visible(), 0..5);
+        assert_eq!(l.in_band(Rect::new(PAD + 10.0, PAD + 50.0, 150.0, second)), [0, 1, 3, 4]);
+        assert_eq!(l.step(Some(2), NavKey::Down), Some(4), "same column, or the group's last");
+        assert_eq!(l.step(Some(0), NavKey::Down), Some(3));
+        assert_eq!(l.step(Some(4), NavKey::Up), Some(1));
+        assert_eq!(l.step(Some(3), NavKey::Right), Some(4));
+        // One group: no header at all.
+        let one = Layout::new(ViewMode::MediumIcons, 5, 400.0, 600.0, 0.0).with_groups(vec![0]);
+        assert!(one.group_headers().is_empty());
+        assert_eq!(one.content_rect(0).y, PAD);
+        // A short view scrolls to show the header with the first row.
+        let mut s = Layout::new(ViewMode::Details, 40, 400.0, 200.0, 300.0).with_groups(vec![0, 20]);
+        s.ensure_visible(25);
+        assert!(s.rect(25).bottom() <= 200.0);
+        s.ensure_visible(20);
+        assert!(s.group_headers()[1].1.y >= 0.0, "{:?}", s.group_headers());
+        s.scroll_y = s.max_scroll_y();
+        assert_eq!(s.visible().end, 40);
+        assert_eq!(s.resized(40, 400.0, 300.0, 300.0).groups, vec![0, 20]);
+        assert!(s.resized(41, 400.0, 300.0, 300.0).groups.is_empty());
     }
 
     #[test]

@@ -294,8 +294,47 @@ pub fn explorer_args(params: &str) -> ExplorerArgs {
     out
 }
 
+/// The groups This PC shows its items in, in order.
+pub const THIS_PC_GROUPS: [&str; 3] = ["Folders", "Devices and drives", "Network locations"];
+
+/// Which of [`THIS_PC_GROUPS`] an item of This PC (by its key) goes in.
+pub fn this_pc_group(key: &str) -> usize {
+    let b = key.as_bytes();
+    if b.len() == 3 && b[0].is_ascii_alphabetic() && &b[1..] == b":\\" {
+        1
+    } else if key.starts_with("\\\\") {
+        2
+    } else {
+        0
+    }
+}
+
+/// Where each group starts in a list already ordered by group.
+pub fn group_starts(groups: impl IntoIterator<Item = usize>) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut last = None;
+    for (i, g) in groups.into_iter().enumerate() {
+        if last != Some(g) {
+            out.push(i);
+            last = Some(g);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn this_pc_groups() {
+        use super::{group_starts, this_pc_group};
+        assert_eq!(this_pc_group("C:\\"), 1);
+        assert_eq!(this_pc_group("C:\\Users\\me\\Desktop"), 0);
+        assert_eq!(this_pc_group("\\\\nas\\share"), 2);
+        assert_eq!(this_pc_group("::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"), 0);
+        assert_eq!(group_starts([0, 0, 0, 1, 1, 2]), [0, 3, 5]);
+        assert!(group_starts([]).is_empty());
+    }
+
     use super::*;
 
     #[test]

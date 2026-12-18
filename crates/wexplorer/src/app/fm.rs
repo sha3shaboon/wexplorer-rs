@@ -653,6 +653,8 @@ pub struct FolderWindow {
     pub drive_labels: HashMap<String, String>,
     /// Free and total bytes of drives shown in This PC (None: unknown).
     pub drive_space: HashMap<String, Option<(u64, u64)>>,
+    /// The view to go back to on leaving This PC, which opens as tiles.
+    pub mode_outside_pc: Option<ViewMode>,
     pub utc_offset_min: i64,
     watcher: Option<Watcher>,
     pub stats: FmStats,
@@ -694,7 +696,7 @@ impl FolderWindow {
             t.layout = if t.layout.mode == mode {
                 t.layout.resized(t.shown.len(), vw, vh, row_w)
             } else {
-                Layout::new(mode, t.shown.len(), vw, vh, row_w)
+                Layout::new(mode, t.shown.len(), vw, vh, row_w).with_groups(t.layout.groups.clone())
             };
         }
     }
@@ -714,12 +716,19 @@ impl FolderWindow {
         let filter = Filter::new(&t.filter);
         let mut shown: Vec<usize> = (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && filter.matches(&t.all[i].name)).collect();
         shown.sort_unstable_by(|&a, &b| wex_core::files::entry::compare(&t.all[a], &t.all[b], sort));
+        // This PC groups its items: folders, then drives, then network places.
+        let groups = if t.loc == THIS_PC {
+            shown.sort_by_key(|&i| nav::this_pc_group(&t.all[i].key));
+            nav::group_starts(shown.iter().map(|&i| nav::this_pc_group(&t.all[i].key)))
+        } else {
+            Vec::new()
+        };
         t.shown = shown;
         let all = &t.all;
         let shown_ref = &t.shown;
         t.sel = Selection::restore(t.shown.len(), &keep, |i| all[shown_ref[i]].key.clone());
         let scroll = t.layout.scroll_y;
-        t.layout = Layout::new(mode, t.shown.len(), vw, vh, row_w);
+        t.layout = Layout::new(mode, t.shown.len(), vw, vh, row_w).with_groups(groups);
         t.layout.scroll_y = scroll;
         if let Some(y) = t.scroll_to.filter(|_| !t.loading) {
             t.layout.scroll_y = y;
@@ -1104,6 +1113,7 @@ impl Shell {
             progress: None,
             drive_labels: HashMap::new(),
             drive_space: HashMap::new(),
+            mode_outside_pc: None,
             op: None,
             utc_offset_min: utc_offset_min(),
             watcher: None,
@@ -1174,6 +1184,18 @@ impl Shell {
             fw.focus = Focus::Items;
         }
         fw.preview = None;
+        // This PC reads best as tiles (with how full each drive is); the
+        // details view comes back on leaving it.
+        if loc == THIS_PC && fw.mode == ViewMode::Details {
+            fw.mode_outside_pc = Some(fw.mode);
+            fw.mode = ViewMode::Tiles;
+            fw.relayout();
+        } else if loc != THIS_PC {
+            if let Some(m) = fw.mode_outside_pc.take() {
+                fw.mode = m;
+                fw.relayout();
+            }
+        }
         fw.rebuild();
         let hide = fw.prefs.hide_extensions;
         folder::spawn_list(hwnd, gen, loc.clone(), hide);
@@ -1656,6 +1678,8 @@ impl Shell {
         }
         let focus = fw.tab().sel.focus;
         fw.mode = mode;
+        // A view picked here is kept.
+        fw.mode_outside_pc = None;
         fw.last_wanted.clear();
         fw.relayout();
         if let Some(f) = focus {

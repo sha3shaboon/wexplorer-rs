@@ -517,6 +517,25 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles) 
     let spaces = &fw.drive_space;
     let t = fw.tabs.current();
     let line_h = p.gfx.measure("Ag", &st.text).1;
+    // Group headers: "Devices and drives (3)" and a rule to the right.
+    let headers = t.layout.group_headers();
+    let head_style = st.text.clone().weight(Weight::SemiBold);
+    for (k, &(first, hr)) in headers.iter().enumerate() {
+        let r = Rect::new(f.items.x + hr.x, f.items.y + hr.y, hr.w, hr.h);
+        if r.bottom() < f.items.y || r.y > f.items.bottom() {
+            continue;
+        }
+        let end = headers.get(k + 1).map_or(t.layout.count, |h| h.0);
+        let group = t.entry(first).map_or(0, |e| wex_core::files::nav::this_pc_group(&e.key));
+        let label = format!("{} ({})", wex_core::files::nav::THIS_PC_GROUPS[group], end - first);
+        let tw = p.gfx.measure(&label, &head_style).0;
+        let tr = Rect::new(r.x + 8.0, r.y + 8.0, tw + 4.0, r.h - 8.0);
+        p.text(&label, tr, &head_style, th.foreground);
+        let ly = (tr.y + tr.h / 2.0).round() + 0.5;
+        if tr.right() + 12.0 < r.right() - 8.0 {
+            p.line(tr.right() + 12.0, ly, r.right() - 8.0, ly, th.tokens.divider, 1.0);
+        }
+    }
     for i in t.layout.visible() {
         let Some(e) = t.entry(i) else { continue };
         let lr = t.layout.rect(i);
