@@ -66,7 +66,10 @@ $code = Invoke-Setup $setup @('--status')
 Check 'status' (($code -eq 0) -and ("$lastOut" -like '*For everyone*')) "exit $code"
 
 # --- Update while wexplorer runs from the install folder ------------------------------
-# (A dev-mode shell next to explorer.exe, as on a PC where it is in use.)
+# (A dev-mode shell next to explorer.exe, as on a PC where it is in use.) The
+# installed copy is made an "older version" first: a byte appended after the PE
+# image, which still runs. Identical files are left alone by setup.
+[IO.File]::AppendAllText("$pf\wexplorer.exe", 'x')
 $running = Start-Process "$pf\wexplorer.exe" -ArgumentList '--dev' -PassThru
 Start-Sleep -Seconds 4
 Check 'installed wexplorer running' (-not $running.HasExited)
