@@ -172,7 +172,7 @@ impl Tokens {
                 content: hex("#1C1C1C"),
                 chrome: Color::rgba(0.10, 0.10, 0.10, 0.55),
                 toolbar: Color::rgba(0.17, 0.17, 0.17, 0.92),
-                pane: Color::rgba(0.12, 0.12, 0.12, 0.70),
+                pane: white(0.035),
                 card: white(0.05),
                 card_hover: white(0.08),
                 smoke: black(0.30),
@@ -208,7 +208,7 @@ impl Tokens {
                 content: hex("#FFFFFF"),
                 chrome: Color::rgba(0.93, 0.93, 0.93, 0.60),
                 toolbar: Color::rgba(0.98, 0.98, 0.98, 0.92),
-                pane: Color::rgba(0.96, 0.96, 0.96, 0.75),
+                pane: white(0.40),
                 card: white(0.70),
                 card_hover: white(0.90),
                 smoke: black(0.30),
@@ -270,8 +270,9 @@ impl Tokens {
 
     /// Surfaces made opaque ("Transparency effects" off in Windows).
     pub fn opaque(mut self) -> Tokens {
+        let back = if self.dark { hex("#202020") } else { hex("#E8E8E8") };
         for c in [&mut self.base, &mut self.flyout, &mut self.chrome, &mut self.toolbar, &mut self.pane] {
-            c.a = 1.0;
+            *c = c.over(back);
         }
         self
     }

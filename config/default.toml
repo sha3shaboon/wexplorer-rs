@@ -33,7 +33,7 @@ dock_margin = 8.0            # gap between the dock and the screen edge
 indicator_style = "dot"      # running windows: "dot" or "line"
 search_button = true         # a search button next to Start
 height = 48.0
-backdrop = "acrylic"         # "none", "blur", "acrylic" or "mica" (opaque when Windows' transparency effects are off)
+backdrop = "acrylic"         # "none", "blur", "acrylic", "mica" or "mica_alt" (opaque when Windows' transparency effects are off)
 show_labels = false          # window titles next to icons (bar style only)
 combine = "always"           # "always": one button per app; "never": one per window
 button_max_width = 220.0
@@ -101,6 +101,7 @@ sort_descending = false
 columns = ""                 # e.g. "name:280,modified:170,type:150,size:100"; empty = default
 preview = false              # show the preview pane
 open_folders = true          # Win+E, desktop folders and explorer.exe PATH open wexplorer's own windows
+backdrop = "acrylic"         # through the navigation pane: "acrylic", "mica", "mica_alt" or "none"
 
 [switcher]                   # shell mode: these take over Windows' own shortcuts
 alt_tab = true               # Alt+Tab switcher with live previews

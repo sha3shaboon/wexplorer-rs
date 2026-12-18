@@ -85,6 +85,11 @@ pub const SCROLL_W: f32 = 12.0;
 pub const PREVIEW_W: f32 = 320.0;
 pub const NAV_ROW: f32 = 32.0;
 pub const TAB_MIN: f32 = 90.0;
+/// Our own minimize, maximize and close buttons.
+pub const CAPTION_W: f32 = 46.0;
+pub const CAPTION_H: f32 = 32.0;
+/// The Settings row at the foot of the navigation pane.
+pub const SETTINGS_H: f32 = 44.0;
 pub const TAB_MAX: f32 = 240.0;
 const SEARCH_W: f32 = 260.0;
 
@@ -153,10 +158,52 @@ impl CmdButton {
     }
 }
 
+/// Folder windows draw their own title bar: the client area takes the
+/// caption's place (the side and bottom resize borders stay, invisible).
+pub fn nc_calc_size(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    if wp.0 == 0 || lp.0 == 0 {
+        return None;
+    }
+    unsafe {
+        let p = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
+        let top = p.rgrc[0].top;
+        let r = DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
+        p.rgrc[0].top = top;
+        if IsZoomed(hwnd).as_bool() {
+            // A maximized window hangs over the screen edge by its frame.
+            p.rgrc[0].top += resize_border(hwnd);
+        }
+        Some(r)
+    }
+}
+
+/// The resize frame's thickness in pixels.
+fn resize_border(hwnd: HWND) -> i32 {
+    use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
+    let dpi = window::dpi_of_window(hwnd);
+    unsafe { GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) }
+}
+
+/// The material behind a folder window's navigation pane.
+pub fn folder_backdrop(cfg: &wex_core::config::Config) -> wex_core::config::Backdrop {
+    if cfg.theme.high_contrast {
+        wex_core::config::Backdrop::None
+    } else {
+        cfg.files.backdrop
+    }
+}
+
 /// Where everything is, for the current window size.
 #[derive(Debug, Clone, Default)]
 pub struct Frame {
     pub w: f32,
+    /// "File Explorer" above the navigation pane (part of the title bar).
+    pub nav_header: Rect,
+    /// Its "⋮" options button.
+    pub nav_more: Rect,
+    /// Minimize, maximize/restore, close.
+    pub caption: [Rect; 3],
+    pub settings: Rect,
     pub tabs: Rect,
     pub back: Rect,
     pub forward: Rect,
@@ -175,20 +222,32 @@ pub struct Frame {
 
 pub fn frame(w: f32, h: f32, nav_w: f32, preview: bool, details: bool) -> Frame {
     let mut f = Frame { w, ..Default::default() };
-    f.tabs = Rect::new(0.0, 0.0, w, TAB_H);
+    // The navigation pane runs the full height on the left, under the
+    // window's name; tabs, toolbar, commands and items sit to its right.
+    let nav_w = nav_w.min(w * 0.4).round();
+    f.nav_header = Rect::new(0.0, 0.0, nav_w, TAB_H);
+    f.nav_more = Rect::new(nav_w - 38.0, 6.0, 30.0, TAB_H - 12.0);
+    f.settings = Rect::new(0.0, (h - SETTINGS_H).max(TAB_H), nav_w, SETTINGS_H);
+    f.nav = Rect::new(0.0, TAB_H, nav_w, (f.settings.y - TAB_H).max(0.0));
+    let x0 = nav_w;
+    for (k, r) in f.caption.iter_mut().enumerate() {
+        *r = Rect::new(w - (3 - k) as f32 * CAPTION_W, 0.0, CAPTION_W, CAPTION_H);
+    }
+    f.tabs = Rect::new(x0, 0.0, (w - x0 - 3.0 * CAPTION_W).max(0.0), TAB_H);
     let ty = TAB_H;
     let b = 36.0;
     let by = ty + (TOOL_H - b) / 2.0;
-    f.back = Rect::new(8.0, by, b, b);
-    f.forward = Rect::new(8.0 + b + 2.0, by, b, b);
-    f.up = Rect::new(8.0 + 2.0 * (b + 2.0), by, b, b);
-    f.refresh = Rect::new(8.0 + 3.0 * (b + 2.0), by, b, b);
+    let bx = x0 + 8.0;
+    f.back = Rect::new(bx, by, b, b);
+    f.forward = Rect::new(bx + b + 2.0, by, b, b);
+    f.up = Rect::new(bx + 2.0 * (b + 2.0), by, b, b);
+    f.refresh = Rect::new(bx + 3.0 * (b + 2.0), by, b, b);
     let ax = f.refresh.right() + 8.0;
     let sw = SEARCH_W.min((w - ax) * 0.35).max(120.0);
     f.search = Rect::new(w - 8.0 - sw, by, sw, b);
     f.address = Rect::new(ax, by, (f.search.x - 8.0 - ax).max(40.0), b);
     let cy = ty + TOOL_H;
-    let mut x = 8.0;
+    let mut x = bx;
     for c in CmdButton::ALL {
         let bw = c.width();
         f.cmds.push((c, Rect::new(x, cy + 5.0, bw, CMD_H - 10.0)));
@@ -196,18 +255,44 @@ pub fn frame(w: f32, h: f32, nav_w: f32, preview: bool, details: bool) -> Frame 
     }
     let body_y = cy + CMD_H;
     let body_h = (h - body_y - STATUS_H).max(0.0);
-    let nav_w = nav_w.min(w * 0.4);
-    f.nav = Rect::new(0.0, body_y, nav_w, body_h);
-    let pw = if preview { PREVIEW_W.min((w - nav_w) * 0.45) } else { 0.0 };
+    let pw = if preview { PREVIEW_W.min((w - x0) * 0.45) } else { 0.0 };
     f.preview = Rect::new(w - pw, body_y, pw, body_h);
-    let main_x = nav_w + 1.0;
+    let main_x = x0;
     let main_w = (w - pw - main_x).max(0.0);
     let header_h = if details { HEADER_H } else { 0.0 };
     f.header = Rect::new(main_x, body_y, (main_w - SCROLL_W).max(0.0), header_h);
     f.items = Rect::new(main_x, body_y + header_h, (main_w - SCROLL_W).max(0.0), (body_h - header_h).max(0.0));
     f.scrollbar = Rect::new(main_x + main_w - SCROLL_W, body_y + header_h, SCROLL_W, f.items.h);
-    f.status = Rect::new(0.0, h - STATUS_H, w, STATUS_H);
+    f.status = Rect::new(x0, h - STATUS_H, (w - x0).max(0.0), STATUS_H);
     f
+}
+
+impl Frame {
+    /// Width of each tab when there are `n`.
+    pub fn tab_w(&self, n: usize) -> f32 {
+        wex_core::files::tabs::tab_width(n, self.tabs.w - 60.0, TAB_MIN, TAB_MAX)
+    }
+
+    fn tab_x(&self, i: usize, tw: f32) -> f32 {
+        self.tabs.x + 8.0 + i as f32 * tw
+    }
+
+    pub fn tab_rect(&self, i: usize, tw: f32) -> Rect {
+        Rect::new(self.tab_x(i, tw), 6.0, tw - 2.0, TAB_H - 10.0)
+    }
+
+    pub fn tab_close(&self, i: usize, tw: f32) -> Rect {
+        Rect::new(self.tab_x(i + 1, tw) - 32.0, 9.0, 24.0, 24.0)
+    }
+
+    pub fn new_tab(&self, n: usize, tw: f32) -> Rect {
+        Rect::new(self.tab_x(n, tw) + 4.0, 7.0, 30.0, 28.0)
+    }
+
+    /// The tab under `x`, if any.
+    pub fn tab_at(&self, x: f32, n: usize, tw: f32) -> Option<usize> {
+        wex_core::files::tabs::tab_at(x - self.tabs.x - 8.0, n, tw, 0.0)
+    }
 }
 
 // ---------------------------------------------------------------- state
@@ -326,6 +411,13 @@ pub enum Hit {
     Scrollbar,
     Preview,
     Status,
+    /// Minimize (0), maximize/restore (1), close (2).
+    Caption(usize),
+    /// The "⋮" in the navigation pane's header.
+    NavMore,
+    /// Collapse or expand a group of the navigation pane.
+    NavToggle(usize),
+    Settings,
 }
 
 #[derive(Debug, Clone)]
@@ -345,6 +437,57 @@ pub struct NavEntry {
     /// A gap above it (a new group).
     pub gap: bool,
     pub glyph: char,
+    /// Part of a collapsible group (Quick access, This PC).
+    pub group: Option<NavGroup>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NavGroup {
+    pub id: u8,
+    /// The group's own row (with the chevron); the others are its children.
+    pub header: bool,
+}
+
+impl NavEntry {
+    fn new(label: impl Into<String>, loc: impl Into<String>, glyph: char) -> NavEntry {
+        NavEntry { label: label.into(), loc: loc.into(), gap: false, glyph, group: None }
+    }
+
+    fn gap(mut self) -> NavEntry {
+        self.gap = true;
+        self
+    }
+
+    fn in_group(mut self, id: u8, header: bool) -> NavEntry {
+        self.group = Some(NavGroup { id, header });
+        self
+    }
+
+    pub fn is_child(&self) -> bool {
+        self.group.is_some_and(|g| !g.header)
+    }
+}
+
+const GROUP_QUICK: u8 = 1;
+const GROUP_PC: u8 = 2;
+
+/// The navigation pane's rows that show (children of collapsed groups do
+/// not), with where they are.
+pub fn nav_rows(fw: &FolderWindow) -> Vec<(usize, Rect)> {
+    let f = &fw.frame;
+    let mut y = f.nav.y + 4.0 - fw.nav_scroll;
+    let mut out = Vec::with_capacity(fw.nav.len());
+    for (i, n) in fw.nav.iter().enumerate() {
+        if n.group.is_some_and(|g| !g.header && fw.nav_collapsed.contains(&g.id)) {
+            continue;
+        }
+        if n.gap {
+            y += 12.0;
+        }
+        out.push((i, Rect::new(f.nav.x, y, f.nav.w, NAV_ROW)));
+        y += NAV_ROW;
+    }
+    out
 }
 
 pub struct Rename {
@@ -398,6 +541,8 @@ pub struct FolderWindow {
     pub nav_w: f32,
     pub nav: Vec<NavEntry>,
     pub nav_scroll: f32,
+    /// Navigation pane groups folded away.
+    pub nav_collapsed: HashSet<u8>,
     pub preview_on: bool,
     pub preview: Option<PreviewState>,
     /// Icons by `folder::icon_key`; None: there is none (do not ask again).
@@ -536,16 +681,17 @@ fn nav_entries() -> Vec<NavEntry> {
         (&FOLDERID_Music, "Music", '\u{EC4F}'),
         (&FOLDERID_Videos, "Videos", '\u{E714}'),
     ];
-    out.push(NavEntry { label: "Home".into(), loc: super::paths::user_profile().display().to_string(), gap: false, glyph: '\u{E80F}' });
+    let home = super::paths::user_profile().display().to_string();
+    out.push(NavEntry::new("Quick access", home, '\u{E734}').in_group(GROUP_QUICK, true));
     for (id, label, glyph) in known {
         if let Ok(p) = unsafe { SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None) } {
             let path = unsafe { super::shellitem::take_string(p) };
             if !path.is_empty() {
-                out.push(NavEntry { label: label.into(), loc: path, gap: false, glyph });
+                out.push(NavEntry::new(label, path, glyph).in_group(GROUP_QUICK, false));
             }
         }
     }
-    out.push(NavEntry { label: "This PC".into(), loc: THIS_PC.into(), gap: true, glyph: '\u{E7F8}' });
+    out.push(NavEntry::new("This PC", THIS_PC, '\u{E7F8}').gap().in_group(GROUP_PC, true));
     let mask = unsafe { GetLogicalDrives() };
     for i in 0..26u32 {
         if mask & (1 << i) == 0 {
@@ -564,9 +710,13 @@ fn nav_entries() -> Vec<NavEntry> {
             5 => '\u{E958}',
             _ => '\u{EDA2}',
         };
-        out.push(NavEntry { label: root.trim_end_matches('\\').to_owned(), loc: root, gap: false, glyph });
+        out.push(NavEntry::new(root.trim_end_matches('\\'), root.clone(), glyph).in_group(GROUP_PC, false));
     }
-    out.push(NavEntry { label: "Recycle Bin".into(), loc: nav::RECYCLE_BIN.into(), gap: true, glyph: '\u{E74D}' });
+    // OneDrive, when it is set up.
+    if let Some(od) = std::env::var_os("OneDrive").map(|v| v.to_string_lossy().into_owned()).filter(|p| std::path::Path::new(p).is_dir()) {
+        out.push(NavEntry::new("OneDrive", od, '\u{E753}').gap());
+    }
+    out.push(NavEntry::new("Recycle Bin", nav::RECYCLE_BIN, '\u{E74D}').gap());
     out
 }
 
@@ -820,7 +970,7 @@ impl Shell {
                 return None;
             }
         };
-        wex_win::backdrop::apply(hwnd, wex_core::config::Backdrop::Mica, self.cfg.theme.menu_background, self.cfg.theme.files.dark);
+        wex_win::backdrop::apply_window(hwnd, folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
         set_window_icon(hwnd);
         let theme = &self.cfg.theme;
         let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
@@ -840,6 +990,7 @@ impl Shell {
             nav_w: 220.0,
             nav: nav_entries(),
             nav_scroll: 0.0,
+            nav_collapsed: HashSet::new(),
             preview_on: self.cfg.files.preview,
             preview: None,
             icons: HashMap::new(),
@@ -1616,15 +1767,24 @@ impl Shell {
 
     fn fm_hit(&self, fw: &FolderWindow, p: Point) -> Hit {
         let f = &fw.frame;
+        for (k, r) in f.caption.iter().enumerate() {
+            if r.contains(p) {
+                return Hit::Caption(k);
+            }
+        }
+        if f.nav_more.contains(p) {
+            return Hit::NavMore;
+        }
+        if f.settings.contains(p) {
+            return Hit::Settings;
+        }
         if f.tabs.contains(p) {
             let n = fw.tabs.len();
-            let tw = wex_core::files::tabs::tab_width(n, f.w - 60.0, TAB_MIN, TAB_MAX);
-            if let Some(i) = wex_core::files::tabs::tab_at(p.x - 8.0, n, tw, 0.0) {
-                let close = Rect::new(8.0 + (i as f32 + 1.0) * tw - 30.0, 8.0, 24.0, 24.0);
-                return if close.contains(p) { Hit::TabClose(i) } else { Hit::Tab(i) };
+            let tw = f.tab_w(n);
+            if let Some(i) = f.tab_at(p.x, n, tw) {
+                return if f.tab_close(i, tw).contains(p) { Hit::TabClose(i) } else { Hit::Tab(i) };
             }
-            let plus = Rect::new(8.0 + n as f32 * tw + 4.0, 6.0, 32.0, 28.0);
-            return if plus.contains(p) { Hit::NewTab } else { Hit::None };
+            return if f.new_tab(n, tw).contains(p) { Hit::NewTab } else { Hit::None };
         }
         for (r, h) in [(f.back, Hit::Back), (f.forward, Hit::Forward), (f.up, Hit::Up), (f.refresh, Hit::Refresh), (f.search, Hit::Search)]
         {
@@ -1646,15 +1806,11 @@ impl Shell {
             }
         }
         if f.nav.contains(p) {
-            let mut y = f.nav.y + 8.0 - fw.nav_scroll;
-            for (i, n) in fw.nav.iter().enumerate() {
-                if n.gap {
-                    y += 12.0;
+            for (i, r) in nav_rows(fw) {
+                if r.contains(p) {
+                    let toggle = fw.nav[i].group.is_some_and(|g| g.header) && p.x >= r.right() - 34.0;
+                    return if toggle { Hit::NavToggle(i) } else { Hit::Nav(i) };
                 }
-                if p.y >= y && p.y < y + NAV_ROW {
-                    return Hit::Nav(i);
-                }
-                y += NAV_ROW;
             }
             return Hit::None;
         }
@@ -1718,6 +1874,9 @@ impl Shell {
     pub fn folder_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         if !self.is_folder_window(hwnd) {
             return None;
+        }
+        if msg == WM_NCHITTEST {
+            return Some(self.fm_nc_hit(hwnd, lp));
         }
         let scale = self.fm(hwnd).map(|f| f.scale()).unwrap_or(1.0);
         let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
@@ -1907,7 +2066,9 @@ impl Shell {
                     }
                     let p = Point::new(screen.x as f32 / scale, screen.y as f32 / scale);
                     if fw.frame.nav.contains(p) {
-                        let max = (fw.nav.len() as f32 * NAV_ROW + 40.0 - fw.frame.nav.h).max(0.0);
+                        let rows = nav_rows(fw);
+                        let content = rows.last().map(|(_, r)| r.bottom() + fw.nav_scroll - fw.frame.nav.y).unwrap_or(0.0);
+                        let max = (content + 8.0 - fw.frame.nav.h).max(0.0);
                         fw.nav_scroll = (fw.nav_scroll - delta * 3.0 * NAV_ROW).clamp(0.0, max);
                     } else {
                         let step = if fw.mode == ViewMode::Details { 3.0 * wex_core::files::view::ROW_H } else { fw.tab().layout.cell_h };
@@ -2180,7 +2341,11 @@ impl Shell {
             | Hit::Refresh
             | Hit::Crumb(_)
             | Hit::Cmd(_)
-            | Hit::Nav(_)) => fw.press = Some(Press::Button(h)),
+            | Hit::Nav(_)
+            | Hit::NavToggle(_)
+            | Hit::NavMore
+            | Hit::Settings
+            | Hit::Caption(_)) => fw.press = Some(Press::Button(h)),
             _ => {}
         }
         shell::invalidate(hwnd);
@@ -2218,10 +2383,10 @@ impl Shell {
             Some(Press::Tab { i, start_x }) => {
                 // Dropped somewhere else in the strip: move it there.
                 let n = fw.tabs.len();
-                let tw = wex_core::files::tabs::tab_width(n, fw.frame.w - 60.0, TAB_MIN, TAB_MAX);
+                let tw = fw.frame.tab_w(n);
                 if (pt.x - start_x).abs() > tw / 2.0 {
-                    let center = 8.0 + i as f32 * tw + tw / 2.0 + (pt.x - start_x);
-                    let to = wex_core::files::tabs::drop_slot(center - 8.0, n, tw, 0.0);
+                    let center = fw.frame.tab_rect(i, tw).x + tw / 2.0 + (pt.x - start_x);
+                    let to = wex_core::files::tabs::drop_slot(center - fw.frame.tabs.x - 8.0, n, tw, 0.0);
                     fw.tabs.move_tab(i, to);
                 }
             }
@@ -2255,10 +2420,101 @@ impl Shell {
                     self.fm_go(hwnd, &loc, None);
                 }
                 Hit::Cmd(c) => self.fm_cmd_button(hwnd, c),
+                Hit::NavToggle(i) => {
+                    let fw = &mut self.folders[idx];
+                    if let Some(g) = fw.nav.get(i).and_then(|n| n.group) {
+                        if !fw.nav_collapsed.remove(&g.id) {
+                            fw.nav_collapsed.insert(g.id);
+                        }
+                    }
+                }
+                Hit::NavMore => self.fm_chrome(hwnd, 0),
+                Hit::Settings => self.fm_chrome(hwnd, 1),
+                Hit::Caption(k) => self.fm_chrome(hwnd, 2 + k),
                 _ => {}
             },
             _ => {}
         }
+    }
+
+    /// Where the window can be dragged and resized from: the top edge, and
+    /// the empty parts of the title row (tab strip, the pane's header).
+    fn fm_nc_hit(&self, hwnd: HWND, lp: LPARAM) -> LRESULT {
+        let def = unsafe { DefWindowProcW(hwnd, WM_NCHITTEST, WPARAM(0), lp) };
+        if def.0 != HTCLIENT as isize {
+            return def;
+        }
+        let mut pt = POINT { x: x_of(lp), y: y_of(lp) };
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
+        }
+        let border = resize_border(hwnd);
+        if !unsafe { IsZoomed(hwnd).as_bool() } && pt.y < border {
+            let (w, _) = window::client_size(hwnd);
+            let corner = 2 * border;
+            let ht = if pt.x < corner {
+                HTTOPLEFT
+            } else if pt.x >= w as i32 - corner {
+                HTTOPRIGHT
+            } else {
+                HTTOP
+            };
+            return LRESULT(ht as isize);
+        }
+        let Some(fw) = self.folders.iter().find(|f| f.hwnd == hwnd) else { return def };
+        let s = fw.scale();
+        let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
+        let f = &fw.frame;
+        let title_row = f.nav_header.contains(p) || f.tabs.contains(p) || (p.y < TAB_H && p.x >= f.tabs.right());
+        if title_row && self.fm_hit(fw, p) == Hit::None {
+            LRESULT(HTCAPTION as isize)
+        } else {
+            def
+        }
+    }
+
+    /// The window's own controls: 0 options, 1 settings, 2 minimize,
+    /// 3 maximize/restore, 4 close.
+    fn fm_chrome(&mut self, hwnd: HWND, k: usize) {
+        unsafe {
+            match k {
+                0 => self.fm_options_menu(hwnd),
+                1 => self.edit_config(),
+                2 => {
+                    let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                }
+                3 => {
+                    let _ = ShowWindow(hwnd, if IsZoomed(hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
+                }
+                _ => {
+                    let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+        }
+    }
+
+    /// "⋮" in the navigation pane: window and view options.
+    fn fm_options_menu(&mut self, hwnd: HWND) {
+        use cmd::*;
+        let Some(fw) = self.fm(hwnd) else { return };
+        let r = fw.frame.nav_more;
+        let s = fw.scale();
+        let mut pt = POINT { x: (r.x * s) as i32, y: (r.bottom() * s) as i32 };
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt);
+        }
+        let items = vec![
+            MenuItem::action(NEW_TAB, "New &tab").hint("Ctrl+T"),
+            MenuItem::action(OPEN_NEW_WINDOW, "New &window").hint("Ctrl+N"),
+            MenuItem::action(TERMINAL_HERE, "Open in &Terminal"),
+            MenuItem::Separator,
+            MenuItem::action(PREVIEW, "&Preview pane").checked(fw.preview_on).hint("Alt+P"),
+            MenuItem::action(SHOW_HIDDEN, "&Hidden items").checked(fw.prefs.show_hidden),
+            MenuItem::action(SHOW_EXTENSIONS, "File name &extensions").checked(!fw.prefs.hide_extensions),
+        ];
+        let raw = hwnd.0 as isize;
+        let loc = fw.tab().loc.clone();
+        self.show_menu(Purpose::FolderBackground(raw, loc), items, (pt.x, pt.y), super::popup::AnchorKind::AtPoint);
     }
 
     fn fm_cmd_button(&mut self, hwnd: HWND, c: CmdButton) {
@@ -2546,6 +2802,8 @@ mod fax {
     pub const ITEM: u32 = 8;
     pub const SECTION: u32 = 9;
     pub const STATUS: u32 = 10;
+    /// Options, Settings, minimize, maximize, close.
+    pub const CHROME: u32 = 11;
 }
 
 impl Shell {
@@ -2561,22 +2819,15 @@ impl Shell {
         let mut tree = Tree::new(Role::Window, format!("{} - File Explorer", t.title), wex_win::window::window_rect(hwnd));
         // Tabs.
         let n = fw.tabs.len();
-        let tw = wex_core::files::tabs::tab_width(n, f.w - 60.0, TAB_MIN, TAB_MAX);
+        let tw = f.tab_w(n);
         let strip = tree.add(0, Node::new(id(fax::SECTION, 0), Role::Tab, "Tabs", px(f.tabs)));
         let current = fw.tabs.active;
         for (i, tab) in fw.tabs.list.iter().enumerate() {
-            let r = Rect::new(8.0 + i as f32 * tw, 4.0, tw, f.tabs.h - 4.0);
+            let r = f.tab_rect(i, tw);
             let item = tree.add(strip, Node::item(id(fax::TAB, i), Role::TabItem, tab.title.clone(), px(r)).with_selected(i == current));
-            tree.add(
-                item,
-                Node::button(
-                    id(fax::TAB_CLOSE, i),
-                    format!("Close {}", tab.title),
-                    px(Rect::new(8.0 + (i as f32 + 1.0) * tw - 30.0, 8.0, 24.0, 24.0)),
-                ),
-            );
+            tree.add(item, Node::button(id(fax::TAB_CLOSE, i), format!("Close {}", tab.title), px(f.tab_close(i, tw))));
         }
-        tree.add(strip, Node::button(id(fax::NEW_TAB, 0), "New tab", px(Rect::new(8.0 + n as f32 * tw + 4.0, 6.0, 32.0, 28.0))));
+        tree.add(strip, Node::button(id(fax::NEW_TAB, 0), "New tab", px(f.new_tab(n, tw))));
         for (k, (r, name, keys)) in
             [(f.back, "Back", "Alt+Left"), (f.forward, "Forward", "Alt+Right"), (f.up, "Up", "Alt+Up"), (f.refresh, "Refresh", "F5")]
                 .into_iter()
@@ -2617,15 +2868,29 @@ impl Shell {
             tree.add(bar, node);
         }
         let pane = tree.add(0, Node::new(id(fax::SECTION, 2), Role::Tree, "Navigation pane", px(f.nav)));
-        let mut y = f.nav.y + 8.0 - fw.nav_scroll;
-        for (i, e) in fw.nav.iter().enumerate() {
-            if e.gap {
-                y += 12.0;
-            }
-            let r = Rect::new(f.nav.x, y, f.nav.w, NAV_ROW);
+        let mut parent = pane;
+        for (i, r) in nav_rows(fw) {
+            let e = &fw.nav[i];
             let r = if r.y >= f.nav.y && r.bottom() <= f.nav.bottom() { px(r) } else { PxRect::default() };
-            tree.add(pane, Node::item(id(fax::NAV, i), Role::TreeItem, e.label.clone(), r).with_selected(e.loc == t.loc));
-            y += NAV_ROW;
+            let mut node = Node::item(id(fax::NAV, i), Role::TreeItem, e.label.clone(), r).with_selected(e.loc == t.loc);
+            match e.group {
+                Some(g) if g.header => {
+                    node = node.with_expanded(!fw.nav_collapsed.contains(&g.id));
+                    parent = tree.add(pane, node);
+                }
+                Some(_) => {
+                    tree.add(parent, node);
+                }
+                None => {
+                    parent = pane;
+                    tree.add(pane, node);
+                }
+            }
+        }
+        tree.add(0, Node::button(id(fax::CHROME, 0), "Options", px(f.nav_more)));
+        tree.add(0, Node::button(id(fax::CHROME, 1), "Settings", px(f.settings)));
+        for (k, name) in ["Minimize", "Maximize", "Close"].into_iter().enumerate() {
+            tree.add(0, Node::button(id(fax::CHROME, 2 + k), name, px(f.caption[k])));
         }
         let list = tree.add(0, Node::new(id(fax::SECTION, 3), Role::List, "Items View", px(f.items)));
         for i in t.layout.visible() {
@@ -2684,6 +2949,18 @@ impl Shell {
                     self.fm_cmd_button(hwnd, c);
                 }
             }
+            (fax::NAV, a @ (Action::Expand | Action::Collapse)) => {
+                let fw = &mut self.folders[idx];
+                if let Some(g) = fw.nav.get(i).and_then(|n| n.group).filter(|g| g.header) {
+                    if a == Action::Expand {
+                        fw.nav_collapsed.remove(&g.id);
+                    } else {
+                        fw.nav_collapsed.insert(g.id);
+                    }
+                    shell::invalidate(hwnd);
+                }
+            }
+            (fax::CHROME, Action::Invoke) => self.fm_chrome(hwnd, i),
             (fax::NAV, Action::Invoke | Action::Select) => {
                 if let Some(loc) = self.folders[idx].nav.get(i).map(|n| n.loc.clone()) {
                     self.fm_go(hwnd, &loc, None);

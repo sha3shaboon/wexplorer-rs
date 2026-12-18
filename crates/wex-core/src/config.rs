@@ -224,7 +224,7 @@ pub enum Edge {
 
 /// How the window behind a surface shows through its transparent parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Backdrop {
     /// Plain alpha blending over whatever is behind.
     None,
@@ -234,6 +234,8 @@ pub enum Backdrop {
     Acrylic,
     /// Windows 11 Mica (wallpaper-tinted). Ignored where unsupported.
     Mica,
+    /// Mica with a stronger wallpaper tint (Windows 11 tabbed windows).
+    MicaAlt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -521,6 +523,9 @@ pub struct FilesConfig {
     /// Open folders (Win+E, desktop icons, `explorer.exe PATH`) in wexplorer's
     /// own windows rather than starting explorer.exe.
     pub open_folders: bool,
+    /// What shows through the navigation pane: acrylic (blur of what is
+    /// behind), mica, mica_alt or none.
+    pub backdrop: Backdrop,
 }
 
 impl Default for FilesConfig {
@@ -532,6 +537,7 @@ impl Default for FilesConfig {
             columns: String::new(),
             preview: false,
             open_folders: true,
+            backdrop: Backdrop::Acrylic,
         }
     }
 }

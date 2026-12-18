@@ -221,6 +221,11 @@ fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
     } else if msg == WM_NCDESTROY {
         super::a11y::forget(hwnd);
+    } else if msg == WM_NCCALCSIZE && kind == Kind::Folder {
+        // Needs no state, and comes while the window is being created.
+        if let Some(r) = super::fm::nc_calc_size(hwnd, wp, lp) {
+            return r;
+        }
     }
     let r = SHELL.with(|cell| match cell.try_borrow_mut() {
         Ok(mut g) => g.as_mut().map(|sh| sh.handle(kind, hwnd, msg, wp, lp)),
@@ -1213,10 +1218,10 @@ impl Shell {
         if let Some(d) = &mut self.desktop {
             d.reload_wallpaper(&self.cfg);
         }
-        let files = &self.cfg.theme;
+        let (kind, dark) = (super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
         for f in &self.folders {
-            // Light/dark of the title bar parts and the Mica tint can change.
-            wex_win::backdrop::apply(f.hwnd, wex_core::config::Backdrop::Mica, files.menu_background, files.files.dark);
+            // The material and its light/dark variant can change.
+            wex_win::backdrop::apply_window(f.hwnd, kind, dark);
             invalidate(f.hwnd);
         }
         self.desk_invalidate();

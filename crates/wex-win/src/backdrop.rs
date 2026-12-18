@@ -68,12 +68,31 @@ pub fn apply(hwnd: HWND, kind: Backdrop, tint: Color, dark: bool) -> bool {
         }
         Backdrop::Blur => set_accent(hwnd, ACCENT_ENABLE_BLURBEHIND, tint.with_alpha(0.0)),
         Backdrop::Acrylic => set_accent(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, tint.with_alpha(0.01)),
-        Backdrop::Mica => unsafe {
-            let m = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
-            let _ = DwmExtendFrameIntoClientArea(hwnd, &m);
-            set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, 2) // DWMSBT_MAINWINDOW
-        },
+        Backdrop::Mica => system_backdrop(hwnd, 2),    // DWMSBT_MAINWINDOW
+        Backdrop::MicaAlt => system_backdrop(hwnd, 4), // DWMSBT_TABBEDWINDOW
     }
+}
+
+fn system_backdrop(hwnd: HWND, kind: u32) -> bool {
+    let m = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+    unsafe {
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &m);
+    }
+    set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, kind)
+}
+
+/// A backdrop for an ordinary (movable, resizable) window: DWM's own
+/// materials only, which keep up while the window moves (the blur-behind
+/// accent of [`apply`] lags behind a dragged window).
+pub fn apply_window(hwnd: HWND, kind: Backdrop, dark: bool) -> bool {
+    set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32);
+    let sbt = match kind {
+        Backdrop::None => 1,                     // DWMSBT_NONE
+        Backdrop::Blur | Backdrop::Acrylic => 3, // DWMSBT_TRANSIENTWINDOW
+        Backdrop::Mica => 2,
+        Backdrop::MicaAlt => 4,
+    };
+    system_backdrop(hwnd, sbt)
 }
 
 /// Ask DWM to round the window's corners (Windows 11; ignored elsewhere).

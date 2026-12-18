@@ -9,16 +9,13 @@ use windows::Win32::Foundation::HWND;
 use wex_core::config::Theme;
 use wex_core::files::entry::{civil, format_datetime, size_kb, status_text};
 use wex_core::files::nav::{self, Crumb};
-use wex_core::files::tabs::tab_width;
 use wex_core::files::view::{HeaderHit, PAD};
 use wex_core::files::{Column, Entry, ViewMode};
-use wex_core::{Point, Rect};
+use wex_core::{Color, Point, Rect};
 use wex_win::gfx::{Align, Gfx, Painter, TextStyle, Weight};
 
 use super::fileops;
-use super::fm::{
-    breadcrumbs, fm_rename_rect, CmdButton, Focus, FolderWindow, Hit, Press, PreviewContent, NAV_ROW, TAB_H, TAB_MAX, TAB_MIN,
-};
+use super::fm::{breadcrumbs, fm_rename_rect, CmdButton, Focus, FolderWindow, Hit, Press, PreviewContent, NAV_ROW};
 use super::folder::icon_key;
 use super::shell::{self, Shell};
 
@@ -139,15 +136,21 @@ impl Shell {
 
 fn paint(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles, crumbs: &[Crumb], can_paste: bool) {
     let f = fw.frame.clone();
-    p.fill_rect(Rect::new(0.0, 0.0, f.w, TAB_H), th.tokens.chrome);
-    p.fill_rect(Rect::new(0.0, TAB_H, f.w, f.nav.y - TAB_H), th.tokens.toolbar);
+    let h = f.status.bottom();
+    let x0 = f.nav.right();
+    // Glass on the left (the window's backdrop shows through), solid content on the right.
+    p.clear(Color::TRANSPARENT);
+    p.fill_rect(Rect::new(0.0, 0.0, x0, h), th.tokens.pane);
+    p.fill_rect(Rect::new(x0, 0.0, f.w - x0, h), th.tokens.content);
+    p.line(x0 + 0.5, 0.0, x0 + 0.5, h, th.tokens.divider, 1.0);
+    paint_nav_header(p, fw, th, st);
+    paint_caption(p, fw, th, st);
     paint_tabs(p, fw, th, st);
     paint_toolbar(p, fw, th, st, crumbs);
     paint_commands(p, fw, th, st, can_paste);
-    p.line(0.0, f.nav.y - 0.5, f.w, f.nav.y - 0.5, th.tokens.divider, 1.0);
+    p.line(x0, f.header.y - 0.5, f.w, f.header.y - 0.5, th.tokens.divider, 1.0);
     paint_nav(p, fw, th, st);
-    let main = Rect::new(f.header.x, f.header.y, f.scrollbar.right() - f.header.x, f.items.bottom() - f.header.y);
-    p.fill_rect(main, th.tokens.content);
+    paint_settings(p, fw, th, st);
     if fw.mode == ViewMode::Details {
         paint_header(p, fw, th, st);
     }
@@ -175,21 +178,68 @@ fn pressed(fw: &FolderWindow, h: Hit) -> bool {
     matches!(&fw.press, Some(Press::Button(b)) if *b == h)
 }
 
+/// "File Explorer" and the options button over the navigation pane.
+fn paint_nav_header(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
+    let f = &fw.frame;
+    let r = f.nav_header;
+    p.text("\u{EC50}", Rect::new(r.x + 12.0, r.y, 24.0, r.h), &st.glyph, th.accent);
+    p.text("File Explorer", Rect::new(r.x + 42.0, r.y, (f.nav_more.x - r.x - 46.0).max(0.0), r.h), &st.text, th.foreground);
+    button(p, f.nav_more, '\u{E712}', true, (fw.hover == Hit::NavMore, pressed(fw, Hit::NavMore)), th, st);
+}
+
+/// Minimize, maximize/restore and close in the top right corner.
+fn paint_caption(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
+    let zoomed = unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(fw.hwnd).as_bool() };
+    let glyphs = ['\u{E921}', if zoomed { '\u{E923}' } else { '\u{E922}' }, '\u{E8BB}'];
+    for (k, r) in fw.frame.caption.iter().enumerate() {
+        let (hover, down) = (fw.hover == Hit::Caption(k), pressed(fw, Hit::Caption(k)));
+        let close = k == 2;
+        let fg = if close && (hover || down) {
+            p.fill_rect(*r, if down { th.tokens.critical.with_alpha(0.8) } else { Color::rgba(0.77, 0.17, 0.11, 1.0) });
+            Color::WHITE
+        } else {
+            if down {
+                p.fill_rect(*r, th.tokens.subtle_pressed);
+            } else if hover {
+                p.fill_rect(*r, th.tokens.subtle_hover);
+            }
+            if fw.focused {
+                th.foreground
+            } else {
+                th.foreground_dim
+            }
+        };
+        p.text(&glyphs[k].to_string(), *r, &st.glyph_small, fg);
+    }
+}
+
+/// Settings at the foot of the navigation pane.
+fn paint_settings(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
+    let f = &fw.frame;
+    let r = f.settings.inset(6.0, 6.0);
+    if fw.hover == Hit::Settings {
+        p.fill_round(r, 4.0, if pressed(fw, Hit::Settings) { th.tokens.subtle_pressed } else { th.tokens.subtle_hover });
+    }
+    p.line(f.settings.x + 14.0, f.settings.y + 0.5, f.settings.right() - 14.0, f.settings.y + 0.5, th.tokens.divider, 1.0);
+    p.text("\u{E713}", Rect::new(r.x + 8.0, r.y, 24.0, r.h), &st.glyph, th.foreground_dim);
+    p.text("Settings", Rect::new(r.x + 38.0, r.y, (r.w - 42.0).max(0.0), r.h), &st.text, th.foreground);
+}
+
 fn paint_tabs(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let f = &fw.frame;
     let n = fw.tabs.len();
-    let tw = tab_width(n, f.w - 60.0, TAB_MIN, TAB_MAX);
+    let tw = f.tab_w(n);
+    p.push_clip(f.tabs);
     for (i, t) in fw.tabs.list.iter().enumerate() {
-        let r = Rect::new(8.0 + i as f32 * tw, 6.0, tw - 2.0, TAB_H - 6.0);
+        let r = f.tab_rect(i, tw);
         let active = i == fw.tabs.active;
         let hover = matches!(fw.hover, Hit::Tab(j) | Hit::TabClose(j) if j == i);
         if active {
-            // Runs into the toolbar below, which has the same color.
-            p.fill_round(Rect::new(r.x, r.y, r.w, r.h + 8.0), 7.0, th.tokens.toolbar);
+            p.fill_round(r, 6.0, th.tokens.subtle_selected);
         } else if hover {
-            p.fill_round(Rect::new(r.x, r.y + 2.0, r.w, r.h - 6.0), 6.0, th.tokens.subtle_hover);
+            p.fill_round(r, 6.0, th.tokens.subtle_hover);
         } else if i + 1 != fw.tabs.active && i + 1 < n {
-            p.line(r.right() + 0.5, r.y + 8.0, r.right() + 0.5, r.bottom() - 10.0, th.tokens.divider, 1.0);
+            p.line(r.right() + 1.5, r.y + 7.0, r.right() + 1.5, r.bottom() - 7.0, th.tokens.divider, 1.0);
         }
         let fg = if active { th.foreground } else { th.foreground_dim };
         let glyph = if t.loading { '\u{E895}' } else { '\u{E8B7}' };
@@ -199,15 +249,16 @@ fn paint_tabs(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
         let title = if t.title.is_empty() { "…" } else { t.title.as_str() };
         p.text(title, Rect::new(r.x + 32.0, r.y, title_w.max(0.0), r.h - 2.0), &st.text, fg);
         if close {
-            let c = Rect::new(8.0 + (i as f32 + 1.0) * tw - 30.0, 8.0, 24.0, 24.0);
+            let c = f.tab_close(i, tw);
             if fw.hover == Hit::TabClose(i) {
                 p.fill_round(c, 4.0, if pressed(fw, Hit::TabClose(i)) { th.tokens.subtle_pressed } else { th.tokens.subtle_hover });
             }
             p.text("\u{E711}", c, &st.glyph_small, fg);
         }
     }
-    let plus = Rect::new(8.0 + n as f32 * tw + 4.0, 6.0, 32.0, 28.0);
+    let plus = f.new_tab(n, tw);
     button(p, plus, '\u{E710}', true, (fw.hover == Hit::NewTab, pressed(fw, Hit::NewTab)), th, st);
+    p.pop_clip();
 }
 
 fn paint_toolbar(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles, crumbs: &[Crumb]) {
@@ -297,35 +348,50 @@ fn paint_commands(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles, c
 
 fn paint_nav(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let f = &fw.frame;
-    p.fill_rect(f.nav, th.tokens.pane);
     p.push_clip(f.nav);
     let cur = fw.tab().loc.trim_end_matches('\\').to_lowercase();
     let npx = (16.0 * fw.scale()).round() as u32;
-    let mut y = f.nav.y + 8.0 - fw.nav_scroll;
-    for (i, n) in fw.nav.iter().enumerate() {
-        if n.gap {
-            p.line(f.nav.x + 14.0, y + 5.5, f.nav.right() - 14.0, y + 5.5, th.tokens.divider, 1.0);
-            y += 12.0;
+    for (i, row) in super::fm::nav_rows(fw) {
+        let n = &fw.nav[i];
+        if row.bottom() < f.nav.y || row.y > f.nav.bottom() {
+            continue;
         }
-        let r = Rect::new(f.nav.x + 6.0, y + 1.0, f.nav.w - 12.0, NAV_ROW - 2.0);
+        if n.gap {
+            p.line(f.nav.x + 14.0, row.y - 6.5, f.nav.right() - 14.0, row.y - 6.5, th.tokens.divider, 1.0);
+        }
+        let r = Rect::new(f.nav.x + 6.0, row.y + 1.0, f.nav.w - 12.0, NAV_ROW - 2.0);
         let here = n.loc.trim_end_matches('\\').to_lowercase() == cur;
         if here {
             p.fill_round(r, 4.0, th.tokens.subtle_selected);
+            p.stroke_round(r.inset(0.5, 0.5), 4.0, th.tokens.stroke, 1.0);
             p.fill_round(Rect::new(r.x, r.y + (r.h - 16.0) / 2.0, 3.0, 16.0), 1.5, th.accent);
-        } else if fw.hover == Hit::Nav(i) {
+        } else if fw.hover == Hit::Nav(i) || fw.hover == Hit::NavToggle(i) {
             p.fill_round(r, 4.0, if pressed(fw, Hit::Nav(i)) { th.tokens.subtle_pressed } else { th.tokens.subtle_hover });
         }
+        let indent = if n.is_child() { 16.0 } else { 0.0 };
+        let icon = Rect::new(r.x + 10.0 + indent, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0);
         let e = Entry { key: n.loc.clone(), file_name: n.loc.clone(), folder: true, attrs: 0x1, ..Default::default() };
-        let icon = Rect::new(r.x + 12.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0);
-        match fw.icons.get(&icon_key(&e, npx, false)) {
+        let header = n.group.is_some_and(|g| g.header);
+        match fw.icons.get(&icon_key(&e, npx, false)).filter(|_| !header || n.loc == wex_core::files::nav::THIS_PC) {
             Some(Some(b)) => p.bitmap(b, icon, 1.0),
-            _ => p.text(&n.glyph.to_string(), icon.inset(-4.0, -4.0), &st.glyph, th.foreground_dim),
+            _ => {
+                let c = if header && n.glyph == '\u{E734}' { th.tokens.caution } else { th.foreground_dim };
+                p.text(&n.glyph.to_string(), icon.inset(-4.0, -4.0), &st.glyph, c)
+            }
         }
-        p.text(&n.label, Rect::new(r.x + 38.0, r.y, r.w - 42.0, r.h), &st.text, th.foreground);
-        y += NAV_ROW;
+        let text_x = icon.right() + 12.0;
+        let tail = if header { 30.0 } else { 6.0 };
+        p.text(&n.label, Rect::new(text_x, r.y, (r.right() - tail - text_x).max(0.0), r.h), &st.text, th.foreground);
+        if let Some(g) = n.group.filter(|g| g.header) {
+            let open = !fw.nav_collapsed.contains(&g.id);
+            let c = Rect::new(r.right() - 28.0, r.y + 2.0, 24.0, r.h - 4.0);
+            if fw.hover == Hit::NavToggle(i) {
+                p.fill_round(c, 4.0, th.tokens.subtle_hover);
+            }
+            p.text(if open { "\u{E70D}" } else { "\u{E76C}" }, c, &st.glyph_small, th.foreground_dim);
+        }
     }
     p.pop_clip();
-    p.line(f.nav.right() + 0.5, f.nav.y, f.nav.right() + 0.5, f.nav.bottom(), th.tokens.divider, 1.0);
 }
 
 fn paint_header(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
@@ -605,8 +671,8 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
 
 fn paint_status(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
     let f = &fw.frame;
-    p.fill_rect(f.status, th.tokens.toolbar);
-    p.line(0.0, f.status.y + 0.5, f.w, f.status.y + 0.5, th.tokens.divider, 1.0);
+    p.line(f.status.x, f.status.y + 0.5, f.w, f.status.y + 0.5, th.tokens.divider, 1.0);
+    let x0 = f.status.x;
     let t = fw.tab();
     let n = t.sel.count();
     let bytes = if n > 0 {
@@ -620,10 +686,10 @@ fn paint_status(p: &mut Painter, fw: &FolderWindow, th: &Theme, st: &Styles) {
         left.push_str("  ·  loading…");
     }
     let lw = p.gfx.measure(&left, &st.dim).0;
-    p.text(&left, Rect::new(14.0, f.status.y, lw + 4.0, f.status.h), &st.dim, th.foreground_dim);
-    let mut x = 14.0 + lw + 24.0;
+    p.text(&left, Rect::new(x0 + 14.0, f.status.y, lw + 4.0, f.status.h), &st.dim, th.foreground_dim);
+    let mut x = x0 + 14.0 + lw + 24.0;
     if !right.is_empty() {
-        if x > 14.0 + 24.0 {
+        if x > x0 + 14.0 + 24.0 {
             p.line(x - 12.0, f.status.y + 8.0, x - 12.0, f.status.bottom() - 8.0, th.tokens.divider, 1.0);
         }
         let rw = p.gfx.measure(&right, &st.dim).0;
