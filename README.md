@@ -8,10 +8,10 @@ on Direct2D, DirectWrite and DirectComposition. There's no web view, no
 XAML and no UI framework. The goal is a shell that starts instantly, answers
 on the next frame, and uses no CPU while you're not touching it.
 
-**Status: milestones 1 to 7 of 9 done** (shell foundation; grouped
+**Status: milestones 1 to 8 of 9 done** (shell foundation; grouped
 taskbar, tray and session plumbing; Start and search; desktop icons and
 context menus; the file manager; window switching; quick settings and
-notifications). See [docs/ROADMAP.md](docs/ROADMAP.md).
+notifications; multiple monitors and accessibility). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![wexplorer as the real shell on a CI VM: a folder of 20,000 files with the preview pane](docs/img/m5-files.png)
 
@@ -49,6 +49,12 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   media). Win+N notification center over a calendar, reading Windows' own
   notification store, with toast pop-ups, volume/media keys and a volume
   OSD, all without explorer.exe.
+- **Multiple monitors and accessibility.** A taskbar on every monitor,
+  with window buttons on all bars or only on the window's own monitor.
+  Every surface is visible to UI Automation, so Narrator, NVDA and voice
+  access can read and use it. High contrast themes, right-to-left layout
+  and open animations in DirectComposition follow Windows, and animations
+  turn off when animation effects are off.
 - **Context menus** with other apps' entries (Open with, Send to, 7-Zip…),
   built in a separate process so a bad shell extension can't hang or crash
   the shell.
@@ -134,8 +140,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M3-TEST-PLAN.md](docs/M3-TEST-PLAN.md),
 [docs/M4-TEST-PLAN.md](docs/M4-TEST-PLAN.md),
 [docs/M5-TEST-PLAN.md](docs/M5-TEST-PLAN.md),
-[docs/M6-TEST-PLAN.md](docs/M6-TEST-PLAN.md) and
-[docs/M7-TEST-PLAN.md](docs/M7-TEST-PLAN.md) for the manual test checklists.
+[docs/M6-TEST-PLAN.md](docs/M6-TEST-PLAN.md),
+[docs/M7-TEST-PLAN.md](docs/M7-TEST-PLAN.md) and
+[docs/M8-TEST-PLAN.md](docs/M8-TEST-PLAN.md) for the manual test checklists.
 
 ## License
 

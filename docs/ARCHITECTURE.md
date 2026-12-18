@@ -293,6 +293,53 @@ explorer.exe. wexplorer draws all of them itself.
   OSD) and sends media commands to the current media session. In dev mode
   it leaves them to explorer.
 
+## Multiple monitors
+
+Every monitor gets its own taskbar when `all_monitors` is on. The main
+taskbar is `Shell.taskbar`; the others are in `Shell.bars`. A message for
+another bar swaps it into `Shell.taskbar` for the length of the call
+(`with_bar`), so the taskbar code has one bar to think about.
+`sync_bars` adds and removes bars when monitors come and go
+(`WM_DISPLAYCHANGE`), and each bar reserves its own work area.
+`buttons_on` decides where a window's button shows: on every bar (`all`),
+on the main bar and the bar of its monitor (`main_and_own`), or only on its
+monitor's bar (`own`). A button follows its window when the window moves
+to another monitor. The CI VM has one monitor, so the
+self-test adds a *simulated* bar over part of it.
+
+## Accessibility
+
+- **UI Automation.** Each surface describes what it last drew as a
+  `wex_core::a11y::Tree`: roles, names, screen rectangles, focus and state
+  (invokable, toggled, expanded, a value or range, selected). It uses the
+  same geometry that its hit-testing uses. `wex_win::uia` holds one generic
+  provider. It answers `WM_GETOBJECT` and serves fragments, patterns
+  (Invoke, Toggle, ExpandCollapse, Value, RangeValue, SelectionItem) and
+  `ElementProviderFromPoint` from that tree. UIA calls a provider on its own
+  threads, so each read is handed to the window's thread with a sent
+  `WM_WEX_UIA_CALL`. The tree is cached for 40 ms, which covers a screen
+  reader's burst of property reads. Actions (invoke, toggle, set value)
+  are queued and posted as `WM_WEX_UIA`, so they run like a click would and
+  never inside a UIA call. Keyboard moves raise focus events. The
+  self-test reads the trees from another process, as Narrator does, and
+  compares them with the trees built in-process.
+- **High contrast.** It follows `SPI_GETHIGHCONTRAST`, or `high_contrast`
+  in `[accessibility]`. The effective config (`wex_core::access::effective`)
+  replaces the theme with the system colors (`GetSysColor`). It makes the
+  taskbar opaque and drops acrylic and mica. `WM_SYSCOLORCHANGE` and
+  `WM_SETTINGCHANGE` apply a change straight away.
+- **Right to left.** It follows the display language's reading layout, or
+  `direction`. The taskbar layout is mirrored, menus open leftwards with
+  mirrored items, Start aligned "left" opens at the right, and DirectWrite
+  lays text out right to left.
+- **Motion.** Start, quick settings, the notification center, menus,
+  toasts, the OSD and task view open with DirectComposition animations
+  (offset and opacity with an ease-out cubic). They run in the compositor,
+  so the UI thread is free as soon as the first frame is drawn. They are
+  off when Windows' animation effects are off, in high contrast, or with
+  `animations = "off"`. Alt-Tab never animates, because its live previews
+  are DWM thumbnails outside the visual tree.
+
 ## Shell registration (shell mode)
 
 - **Store apps** (Settings, the Store, Calculator, Photos…) need the

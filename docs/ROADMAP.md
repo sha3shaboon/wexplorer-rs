@@ -275,12 +275,40 @@ and OSD checks are skipped there and need the manual plan.
 
 Manual checklist: [M7-TEST-PLAN.md](M7-TEST-PLAN.md).
 
-## M8 — Multi-monitor, accessibility, polish ⏳
+## M8 — Multi-monitor, accessibility, polish ✅
 
-- Taskbar on each monitor, with options for where window buttons appear.
-- UI Automation providers for every surface (screen readers, voice access).
-- Right-to-left layout, high contrast, reduced-motion mode, animations
-  through DirectComposition.
+- **A taskbar on every monitor**, each with its own work area, Start,
+  clock (`clock_on_all`) and fullscreen handling. The tray stays on the
+  main bar. `buttons_on` places window buttons on every bar, on the main
+  bar and the window's own monitor, or only on the window's own monitor.
+  Buttons follow windows between monitors, and bars come and go with
+  monitors.
+- **UI Automation for every surface:** the taskbar, Start, menus, quick
+  settings, the notification center, toasts, the OSD, Alt-Tab, Task View,
+  the run box, folder windows and desktop icons. Screen readers and voice
+  access get names, roles, positions, keyboard focus and the Invoke,
+  Toggle, ExpandCollapse, Value, RangeValue and SelectionItem patterns.
+  One generic provider serves trees that each surface builds from what it
+  drew.
+- **High contrast** with the system's colors, **right-to-left** mirroring
+  (taskbar, menus, Start, text) and **open animations** in
+  DirectComposition. They follow Windows (contrast themes, display
+  language, animation effects) or the `[accessibility]` config section.
+  Animations are off in reduce-motion mode and in high contrast.
+- Deferred: UIA text pattern for the text boxes (they expose Value), UIA
+  for the file manager's preview pane contents, per-monitor taskbar
+  positions, and a mirrored file manager.
+
+The CI self-test drives an out-of-process UIA client, as a screen reader
+would. It walks the taskbar, Start, quick settings and a context menu, and
+compares each tree with the one built in-process. It finds Start by screen
+point, opens Start with Invoke, searches with Value and toggles a tile with
+Toggle. A simulated second monitor checks each button placement mode and a
+window moving between monitors. High contrast, right-to-left and
+animations are forced through the config and checked against the system
+palette, a mirrored layout and the animations that played.
+
+Manual checklist: [M8-TEST-PLAN.md](M8-TEST-PLAN.md).
 
 ## M9 — Deployment and ISO ⏳
 
@@ -301,6 +329,7 @@ Manual checklist: [M7-TEST-PLAN.md](M7-TEST-PLAN.md).
 | Run dialog, Win+X, "Open with" chooser | explorer/shell32 | ✅ M1/M3/M5 |
 | Task Manager | taskmgr.exe | ✅ possible as a separate app (later) |
 | Volume/brightness pop-ups | explorer / shell | ✅ M7 (suppress native OSD 🔬) |
+| Taskbars on other monitors, UIA for the shell | explorer.exe | ✅ M8 |
 | Lock screen, logon UI | LogonUI.exe | 🔬 credential providers only; full UI not replaceable |
 | UAC prompt | consent.exe | ❌ secure desktop, not replaceable |
 | Window frames and title bars | DWM | ❌ only by injecting into every process; out of scope |
