@@ -14,6 +14,9 @@ font_size = 12.0
 corner_radius = 6.0
 glass = 0.75                 # how see-through surfaces are over their blur: 0 solid, 1 the most
 transparency = "on"          # "on" (glass even with Windows' Transparency effects off), "auto" (follow it), "off"
+glass_source = "wallpaper"   # "wallpaper": glass over a blurred copy of the wallpaper, drawn by wexplorer (works
+                             # on any PC); "system": Windows blurs what is behind (needs Transparency effects,
+                             # uses the backdrop settings below)
 # Colors follow light/dark mode and the Windows accent color. Uncomment a
 # line to fix that color whatever the mode:
 # accent = "#4CC2FF"
@@ -35,7 +38,7 @@ dock_margin = 8.0            # gap between the dock and the screen edge
 indicator_style = "dot"      # running windows: "dot" or "line"
 search_button = true         # a search button next to Start
 height = 48.0
-backdrop = "acrylic"         # "none", "blur", "acrylic", "mica" or "mica_alt"
+backdrop = "acrylic"         # with glass_source = "system": "none", "blur", "acrylic", "mica" or "mica_alt"
 show_labels = false          # window titles next to icons (bar style only)
 combine = "always"           # "always": one button per app; "never": one per window
 button_max_width = 220.0
@@ -103,7 +106,7 @@ sort_descending = false
 columns = ""                 # e.g. "name:280,modified:170,type:150,size:100"; empty = default
 preview = false              # show the preview pane
 open_folders = true          # Win+E, desktop folders and explorer.exe PATH open wexplorer's own windows
-backdrop = "blur"            # behind folder windows: "blur" (glass, also when inactive), "acrylic", "mica", "mica_alt" or "none"
+backdrop = "blur"            # with glass_source = "system", behind folder windows: "blur" (glass, also when inactive), "acrylic", "mica", "mica_alt" or "none"
 
 [switcher]                   # shell mode: these take over Windows' own shortcuts
 alt_tab = true               # Alt+Tab switcher with live previews

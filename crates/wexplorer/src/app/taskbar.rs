@@ -560,6 +560,7 @@ impl Shell {
             } else {
                 // Glass across the screen: lit along the edge that faces the desktop.
                 let bar = Rect::new(0.0, 0.0, w, bar_h);
+                p.backdrop(bar, 0.0);
                 p.fill_rect(bar, tc.background);
                 let bottom = tc.position == Edge::Bottom;
                 let (top, end) = if bottom {

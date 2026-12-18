@@ -574,6 +574,7 @@ impl Shell {
                 if let Some(d) = &mut self.desktop {
                     d.reload_wallpaper(&self.cfg);
                 }
+                self.reload_glass();
                 self.resync_windows();
                 self.desk_rescan();
             }

@@ -56,6 +56,15 @@ fn system_wallpaper() -> String {
     from_wide(&buf)
 }
 
+/// The picture the desktop shows: the configured one, else Windows' own.
+pub fn wallpaper_file(cfg: &Config) -> String {
+    if cfg.desktop.wallpaper.is_empty() {
+        system_wallpaper()
+    } else {
+        wex_win::util::expand_env(&cfg.desktop.wallpaper)
+    }
+}
+
 impl Desktop {
     pub fn create(gfx: &Rc<Gfx>, cfg: &Config) -> Result<Desktop> {
         let vs = window::virtual_screen();
@@ -100,7 +109,7 @@ impl Desktop {
     /// picture appears when ready. The image is decoded at screen size, not
     /// at its full resolution.
     pub fn reload_wallpaper(&mut self, cfg: &Config) {
-        let path = if cfg.desktop.wallpaper.is_empty() { system_wallpaper() } else { wex_win::util::expand_env(&cfg.desktop.wallpaper) };
+        let path = wallpaper_file(cfg);
         self.generation += 1;
         self.wallpaper_path = path.clone();
         if path.is_empty() {

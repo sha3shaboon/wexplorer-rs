@@ -91,6 +91,20 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     super::fm::folder_backdrop(&sh.cfg)
                 ),
             );
+            // The blur is wexplorer's own: a blurred copy of the wallpaper under every
+            // surface, so glass shows even where Windows' blur is off (as on CI).
+            let picture = sh.gfx.glass.borrow().as_ref().map(|g| {
+                let s = unsafe { g.bitmap.GetPixelSize() };
+                (s.width, s.height, g.pieces.len())
+            });
+            st.check(
+                "glass_over_blurred_wallpaper",
+                t.wallpaper_glass
+                    && sh.glass_ready
+                    && picture.is_some_and(|(w, h, n)| w > 1 && h > 1 && n > 0)
+                    && sh.cfg.taskbar.backdrop == wex_core::config::Backdrop::None,
+                format!("picture {picture:?}, ready {}, system backdrop {:?}", sh.glass_ready, sh.cfg.taskbar.backdrop),
+            );
             sh.fm_go(h, THIS_PC, None);
             st.next();
         }

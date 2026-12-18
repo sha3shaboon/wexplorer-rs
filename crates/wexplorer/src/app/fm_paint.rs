@@ -138,8 +138,14 @@ fn paint(p: &mut Painter, fw: &mut FolderWindow, th: &Theme, st: &Styles, crumbs
     let f = fw.frame.clone();
     let h = f.status.bottom();
     let x0 = f.nav.right();
-    // Glass on the left (the window's backdrop shows through), solid content on the right.
+    // Glass on the left over the blurred wallpaper (or the window's system
+    // backdrop), more solid content on the right.
     p.clear(Color::TRANSPARENT);
+    if p.backdrop(Rect::new(0.0, 0.0, f.w, h), 0.0) {
+        // Like Mica: the wallpaper's colours, toned towards the mode so text reads.
+        let veil = if th.tokens.dark { Color::rgba(0.125, 0.125, 0.125, 0.6) } else { Color::rgba(0.953, 0.953, 0.953, 0.5) };
+        p.fill_rect(Rect::new(0.0, 0.0, f.w, h), veil);
+    }
     p.fill_rect(Rect::new(0.0, 0.0, x0, h), th.tokens.pane);
     let content = Rect::new(x0, 0.0, f.w - x0, h);
     p.fill_rect(content, th.tokens.content);

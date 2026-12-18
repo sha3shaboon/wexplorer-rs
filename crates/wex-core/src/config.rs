@@ -175,6 +175,10 @@ pub struct Theme {
     /// See-through surfaces: "on" even with Windows' Transparency effects
     /// off, "auto" follows that setting, "off" makes every surface solid.
     pub transparency: Follow,
+    /// What shows through glass: "wallpaper" draws a blurred copy of the
+    /// wallpaper behind every surface (works whatever Windows' settings
+    /// are), "system" leaves the blur to Windows (DWM).
+    pub glass_source: GlassSource,
     pub menu_background: Color,
     pub menu_border: Color,
     pub menu_hover: Color,
@@ -191,6 +195,9 @@ pub struct Theme {
     /// Every surface is solid (transparency off; worked out, not configured).
     #[serde(skip)]
     pub solid: bool,
+    /// Surfaces draw the blurred wallpaper behind their glass (worked out).
+    #[serde(skip)]
+    pub wallpaper_glass: bool,
     /// The shell's colors by role (worked out from the mode and the accent).
     #[serde(skip)]
     pub tokens: crate::design::Tokens,
@@ -211,6 +218,7 @@ impl Default for Theme {
             corner_radius: 6.0,
             glass: 0.75,
             transparency: Follow::On,
+            glass_source: GlassSource::Wallpaper,
             menu_background: Color::parse("#2C2C2CF8").unwrap(),
             menu_border: Color::parse("#FFFFFF24").unwrap(),
             menu_hover: Color::parse("#FFFFFF18").unwrap(),
@@ -221,6 +229,7 @@ impl Default for Theme {
             rtl: false,
             high_contrast: false,
             solid: false,
+            wallpaper_glass: false,
             tokens: Default::default(),
             files: Default::default(),
         }
@@ -232,6 +241,17 @@ impl Default for Theme {
 pub enum Edge {
     Bottom,
     Top,
+}
+
+/// What glass surfaces show through them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum GlassSource {
+    /// A blurred copy of the wallpaper, drawn by the shell (like Mica).
+    #[default]
+    Wallpaper,
+    /// Whatever Windows' compositor blurs (needs Transparency effects).
+    System,
 }
 
 /// How the window behind a surface shows through its transparent parts.

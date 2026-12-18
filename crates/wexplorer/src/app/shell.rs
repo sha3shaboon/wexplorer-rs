@@ -190,6 +190,10 @@ pub struct Shell {
     pub desktop_shown: Vec<WindowId>,
     pub selftest: Option<SelfTest>,
     pub started: Instant,
+    /// Bumped whenever the glass picture is remade (see `glass.rs`).
+    pub glass_generation: u64,
+    /// The wallpaper's glass picture has been made at least once.
+    pub glass_ready: bool,
     pub stats: Stats,
     pub exit_code: Option<u32>,
     _hooks: Hooks,
@@ -535,6 +539,8 @@ pub fn run(opts: Options) -> u32 {
         desktop_shown: Vec::new(),
         selftest,
         started,
+        glass_generation: 0,
+        glass_ready: false,
         stats: Stats::default(),
         exit_code: None,
         _hooks: hooks,
@@ -641,6 +647,7 @@ impl Shell {
         if let Some(d) = &mut self.desktop {
             d.show(&self.cfg);
         }
+        self.reload_glass();
         self.position_taskbar();
         self.sync_bars();
         self.resync_windows();
@@ -668,6 +675,10 @@ impl Shell {
         if msg == wex_win::uia::WM_WEX_UIA {
             self.a11y_actions();
             return Some(LRESULT(0));
+        }
+        // Glass shows the wallpaper under the window: moved, it shows another piece.
+        if msg == WM_MOVE && kind != Kind::Desktop && self.cfg.theme.wallpaper_glass {
+            invalidate(hwnd);
         }
         match kind {
             Kind::Controller => self.controller_message(hwnd, msg, wp, lp),
@@ -776,6 +787,11 @@ impl Shell {
             }
             WM_WEX_LATE_INIT => {
                 self.late_init();
+                Some(LRESULT(0))
+            }
+            super::glass::WM_WEX_GLASS => {
+                let made = unsafe { Box::from_raw(lp.0 as *mut super::glass::Made) };
+                self.glass_made(*made);
                 Some(LRESULT(0))
             }
             WM_WEX_AUDIO => {
@@ -908,6 +924,7 @@ impl Shell {
                         if let Some(d) = &mut self.desktop {
                             d.reload_wallpaper(&self.cfg);
                         }
+                        self.reload_glass();
                     }
                     x if x == SPI_SETWORKAREA.0 && self.mode == Mode::Shell => {
                         self.position_taskbar();
@@ -936,6 +953,7 @@ impl Shell {
                 self.position_taskbar();
                 self.sync_bars();
                 self.desk_layout();
+                self.reload_glass();
                 None
             }
             super::apphost::WM_WEX_APPHOST_EXIT => {
@@ -1218,6 +1236,7 @@ impl Shell {
         if let Some(d) = &mut self.desktop {
             d.reload_wallpaper(&self.cfg);
         }
+        self.reload_glass();
         let (kind, dark) = (super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
         for f in &self.folders {
             // The material and its light/dark variant can change.

@@ -490,7 +490,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         75 if st.waited(600) => {
             st.check(
                 "accessibility_settings_restored",
-                !sh.cfg.theme.high_contrast && !sh.cfg.theme.rtl && sh.cfg.taskbar.backdrop != Backdrop::None,
+                !sh.cfg.theme.high_contrast
+                    && !sh.cfg.theme.rtl
+                    && (sh.cfg.theme.wallpaper_glass || sh.cfg.taskbar.backdrop != Backdrop::None),
                 "",
             );
             st.goto(super::selftest::M10);

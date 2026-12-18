@@ -44,6 +44,9 @@ pub struct Gfx {
     pub res_ctx: ID2D1DeviceContext,
     /// True when running on the WARP software rasterizer (no GPU, e.g. CI VMs).
     pub software: bool,
+    /// The blurred wallpaper glass surfaces draw behind their tint (see
+    /// [`Painter::backdrop`]); None leaves glass to Windows' blur.
+    pub glass: RefCell<Option<GlassPicture>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
     /// Text reads right to left (leading alignment is then the right edge).
     rtl: std::cell::Cell<bool>,
@@ -155,6 +158,7 @@ impl Gfx {
                 res_ctx,
                 software,
                 formats: RefCell::new(HashMap::new()),
+                glass: RefCell::new(None),
                 rtl: std::cell::Cell::new(false),
             }))
         }
@@ -299,6 +303,14 @@ impl Gfx {
     }
 }
 
+/// The blurred wallpaper behind glass, with where it lies on screen.
+pub struct GlassPicture {
+    pub bitmap: ID2D1Bitmap1,
+    /// Shown where the wallpaper does not reach (the desktop's colour).
+    pub background: Color,
+    pub pieces: Vec<wex_core::glass::Piece>,
+}
+
 /// Premultiplied BGRA pixels decoded off the UI thread.
 pub struct DecodedImage {
     pub width: u32,
@@ -388,6 +400,7 @@ unsafe fn create_d3d(driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
 #[derive(Clone)]
 pub struct Surface {
     pub gfx: Rc<Gfx>,
+    hwnd: HWND,
     swapchain: IDXGISwapChain1,
     ctx: ID2D1DeviceContext,
     brush: ID2D1SolidColorBrush,
@@ -434,7 +447,8 @@ impl Surface {
             target.SetRoot(&visual)?;
             gfx.dcomp.Commit()?;
 
-            let s = Surface { gfx: gfx.clone(), swapchain, ctx, brush, _target: target, _visual: visual, width, height, dpi: dpi as f32 };
+            let s =
+                Surface { gfx: gfx.clone(), hwnd, swapchain, ctx, brush, _target: target, _visual: visual, width, height, dpi: dpi as f32 };
             s.bind_target()?;
             Ok(s)
         }
@@ -521,7 +535,10 @@ impl Surface {
     pub fn draw(&mut self, f: impl FnOnce(&mut Painter)) -> Result<()> {
         unsafe {
             self.ctx.BeginDraw();
-            let mut p = Painter { ctx: &self.ctx, brush: &self.brush, gfx: &self.gfx };
+            // Where the surface is on screen, for the glass behind it.
+            let mut at = windows::Win32::Foundation::POINT::default();
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &mut at);
+            let mut p = Painter { ctx: &self.ctx, brush: &self.brush, gfx: &self.gfx, origin: (at.x, at.y), scale: self.scale() };
             p.clear(Color::TRANSPARENT);
             f(&mut p);
             self.ctx.EndDraw(None, None)?;
@@ -536,6 +553,9 @@ pub struct Painter<'a> {
     ctx: &'a ID2D1DeviceContext,
     brush: &'a ID2D1SolidColorBrush,
     pub gfx: &'a Gfx,
+    /// The surface's top-left corner on screen (pixels) and its DPI scale.
+    origin: (i32, i32),
+    scale: f32,
 }
 
 impl Painter<'_> {
@@ -611,10 +631,68 @@ impl Painter<'_> {
         unsafe { self.ctx.DrawRoundedRectangle(&rr, &b, width, None) }
     }
 
-    /// Frosted glass over the window's blurred backdrop: a thin `tint`, a
-    /// sheen of light fading down from the top, and a rim lit at the top
+    /// A screen rect (pixels) in this surface's coordinates (DIPs).
+    fn screen_to_local(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        let s = self.scale.max(0.01);
+        Rect::new((x - self.origin.0 as f32) / s, (y - self.origin.1 as f32) / s, w / s, h / s)
+    }
+
+    /// Fill the rounded rect `r` with the blurred wallpaper that lies under
+    /// it on screen ([`Gfx::glass`]). Returns false (drawing nothing) when
+    /// there is none, and glass is left to Windows' blur.
+    pub fn backdrop(&mut self, r: Rect, radius: f32) -> bool {
+        let glass = self.gfx.glass.borrow();
+        let Some(g) = glass.as_ref() else { return false };
+        if r.is_empty() {
+            return true;
+        }
+        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
+            extendModeX: D2D1_EXTEND_MODE_CLAMP,
+            extendModeY: D2D1_EXTEND_MODE_CLAMP,
+            interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
+        };
+        unsafe {
+            self.ctx.FillRoundedRectangle(&rr, self.brush(g.background.with_alpha(1.0)));
+            let size = g.bitmap.GetSize();
+            if size.width <= 0.0 || size.height <= 0.0 {
+                return true;
+            }
+            let Ok(brush) = self.ctx.CreateBitmapBrush(&g.bitmap, Some(&props), None) else { return true };
+            let several = g.pieces.len() > 1;
+            for piece in &g.pieces {
+                let m = piece.monitor;
+                let mon = self.screen_to_local(m.left as f32, m.top as f32, m.width() as f32, m.height() as f32);
+                if several && !mon.intersects(&r) {
+                    continue;
+                }
+                let img = self.screen_to_local(piece.image.x, piece.image.y, piece.image.w, piece.image.h);
+                brush.SetTransform(&windows_numerics::Matrix3x2 {
+                    m11: img.w / size.width,
+                    m12: 0.0,
+                    m21: 0.0,
+                    m22: img.h / size.height,
+                    m31: img.x,
+                    m32: img.y,
+                });
+                if several {
+                    self.ctx.PushAxisAlignedClip(&rect_f(mon), D2D1_ANTIALIAS_MODE_ALIASED);
+                }
+                self.ctx.FillRoundedRectangle(&rr, &brush);
+                if several {
+                    self.ctx.PopAxisAlignedClip();
+                }
+            }
+        }
+        true
+    }
+
+    /// Frosted glass: the blurred wallpaper under it (when the shell draws
+    /// glass itself; otherwise Windows' blur shows through), a thin `tint`,
+    /// a sheen of light fading down from the top, and a rim lit at the top
     /// (`rim`) that fades into `edge` at the bottom.
     pub fn glass(&mut self, r: Rect, radius: f32, tint: Color, rim: Color, edge: Color, sheen: f32) {
+        self.backdrop(r, radius);
         self.fill_round(r, radius, tint);
         if sheen > 0.0 {
             let h = (r.h * 0.6).min(160.0);

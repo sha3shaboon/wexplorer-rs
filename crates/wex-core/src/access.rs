@@ -1,7 +1,7 @@
 //! Accessibility settings applied to the configuration: high contrast
 //! colors, right-to-left layout and open animations.
 
-use crate::config::{Backdrop, Config, Explicit, Follow, Theme, ThemeMode};
+use crate::config::{Backdrop, Config, Explicit, Follow, GlassSource, Theme, ThemeMode};
 use crate::design::{AccentPalette, Tokens};
 use crate::geom::Rect;
 use crate::Color;
@@ -129,7 +129,10 @@ pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
     set("taskbar.item_active", &mut b.item_active, tokens.subtle_pressed);
     set("taskbar.item_flash", &mut b.item_flash, tokens.caution.with_alpha(0.65));
     set("taskbar.indicator", &mut b.indicator, tokens.accent);
-    if solid && !x.has("taskbar.backdrop") {
+    // Glass over the wallpaper is drawn by the shell: no system blur under it.
+    let wallpaper_glass = !solid && raw.theme.glass_source == GlassSource::Wallpaper;
+    cfg.theme.wallpaper_glass = wallpaper_glass;
+    if wallpaper_glass || (solid && !x.has("taskbar.backdrop")) {
         b.backdrop = Backdrop::None;
     }
 }
@@ -169,6 +172,7 @@ pub fn files_theme(cfg: &Config) -> Theme {
 pub fn apply_high_contrast(cfg: &mut Config, p: &HcPalette) {
     let t = &mut cfg.theme;
     t.high_contrast = true;
+    t.wallpaper_glass = false;
     t.tokens = Tokens::high_contrast(p);
     t.files = t.tokens;
     t.foreground = p.window_text;
@@ -244,12 +248,19 @@ mod tests {
         let solid = SystemAccess { look: SystemLook { no_transparency: true, ..Default::default() }, ..Default::default() };
         let g = effective(&raw, &solid);
         assert!(g.taskbar.background.a < 0.6 && g.theme.menu_background.a < 0.7, "{:?}", g.taskbar.background);
-        assert_ne!(g.taskbar.backdrop, Backdrop::None);
+        assert!(g.theme.wallpaper_glass);
+        assert_eq!(g.taskbar.backdrop, Backdrop::None, "the shell draws the blur itself");
+        // glass_source = "system" leaves the blur to Windows.
+        let sys_glass = Config::from_toml("[theme]\nglass_source = \"system\"\n").unwrap();
+        let y = effective(&sys_glass, &solid);
+        assert!(!y.theme.wallpaper_glass);
+        assert_ne!(y.taskbar.backdrop, Backdrop::None);
         // transparency = "auto" follows that setting: opaque, no backdrop.
         let auto = Config::from_toml("[theme]\ntransparency = \"auto\"\n").unwrap();
         let s = effective(&auto, &solid);
         assert_eq!(s.taskbar.background.a, 1.0);
         assert_eq!(s.taskbar.backdrop, Backdrop::None);
+        assert!(!s.theme.wallpaper_glass);
         assert!(effective(&auto, &light).taskbar.background.a < 0.6);
         // "off" is solid whatever Windows says; glass = 0 keeps the tints.
         let off = Config::from_toml("[theme]\ntransparency = \"off\"\n").unwrap();
@@ -286,6 +297,7 @@ mod tests {
         let hc = effective(&raw, &on);
         assert!(hc.theme.high_contrast);
         assert_eq!(hc.taskbar.backdrop, Backdrop::None);
+        assert!(!hc.theme.wallpaper_glass);
         assert_eq!(hc.theme.foreground, HcPalette::black().window_text);
         assert_eq!(hc.taskbar.background.a, 1.0);
         assert!(animations(&raw, &off));
