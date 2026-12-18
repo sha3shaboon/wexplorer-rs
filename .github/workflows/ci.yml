@@ -41,6 +41,9 @@ jobs:
           $env:WEX_EMBED_EXE = (Resolve-Path target\release\wexplorer.exe).Path
           cargo build --release -p wexplorer-setup
           Get-Item target\release\wexplorer.exe, target\release\wexplorer-setup.exe | Format-Table Name, Length
+      - name: Release package (and its scripts find wexplorer.exe)
+        shell: pwsh
+        run: ci\package.ps1
       - name: Image tools (offline Windows, generated ISOs through the patcher)
         shell: pwsh
         run: ci\image-test.ps1
@@ -136,11 +139,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: wexplorer-windows-x64
-          path: |
-            target/release/wexplorer.exe
-            target/release/wexplorer-setup.exe
-            scripts/*.ps1
-            deploy/*.ps1
-            deploy/*.cmd
-            deploy/autounattend.xml
-            config/default.toml
+          path: dist/

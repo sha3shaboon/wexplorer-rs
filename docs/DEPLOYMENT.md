@@ -5,7 +5,7 @@ complete:
 
 | Way | For | Undo |
 |---|---|---|
-| `scripts\try-now.ps1` | Trying it in your current session. Nothing is changed for good. | Sign out, or *Switch to Windows Explorer* in the taskbar menu |
+| `scripts\try-now.cmd` (double-click) or `try-now.ps1` | Trying it in your current session. Nothing is changed for good. | Sign out, or *Switch to Windows Explorer* in the taskbar menu |
 | **`wexplorer-setup.exe`** | A Windows that is already installed and running: you, or every account, get wexplorer at the next sign-in | Settings > Apps > wexplorer > Uninstall, or `wexplorer-setup --uninstall` |
 | **`deploy\wexplorer-iso.cmd`** (`Build-WexplorerIso.ps1`) | New installs: patch any Windows 11 ISO so the Windows it installs starts with wexplorer from the first sign-in | The same Settings > Apps entry |
 | `deploy\Add-Wexplorer.ps1` | Any offline Windows: a mounted WIM or VHD, another disk, an MDT or ConfigMgr step | The same Settings > Apps entry |

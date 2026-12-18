@@ -126,7 +126,7 @@ pick one:
 |---|---|---|
 | `wexplorer-setup.exe` | Installs it for everyone or just for you, from a dialog; it starts at your next sign-in | Settings > Apps > wexplorer > Uninstall |
 | `deploy\wexplorer-iso.cmd` | Patches a Windows 11 ISO, so the Windows it installs starts with wexplorer | The same, on that Windows |
-| `scripts\try-now.ps1` | Asks explorer.exe to exit and starts wexplorer in this session. Changes no settings. | Right-click the taskbar → *Switch to Windows Explorer*, or sign out |
+| `scripts\try-now.cmd` (double-click) or `try-now.ps1` | Asks explorer.exe to exit and starts wexplorer in this session. Changes no settings. | Right-click the taskbar → *Switch to Windows Explorer*, or sign out |
 | `scripts\install-shell.ps1` | Sets wexplorer as your shell (per user, `-Scope Machine` for everyone). Takes effect at next sign-in. | `scripts\uninstall-shell.ps1`, then sign out |
 | `wexplorer.exe --dev` | Runs next to explorer, docked as an app bar. Good for poking around (no tray icons, startup apps or Win key in this mode). | Right-click the taskbar → *Exit wexplorer* |
 

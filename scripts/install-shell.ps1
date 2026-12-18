@@ -14,18 +14,24 @@
 
 .PARAMETER Scope
   User (HKCU, no admin needed) or Machine (HKLM, all users, needs admin).
+
+.PARAMETER CheckOnly
+  Only say which wexplorer.exe would be installed; change nothing.
 #>
 param(
     [ValidateSet('User', 'Machine')][string]$Scope = 'User',
-    [string]$Exe
+    [string]$Exe,
+    [switch]$CheckOnly
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $Exe) {
-    $candidates = @("$PSScriptRoot\wexplorer.exe", "$PSScriptRoot\..\target\release\wexplorer.exe")
+    # Next to this script, the release package (scripts\ under it), then the cargo build.
+    $candidates = @("$PSScriptRoot\wexplorer.exe", "$PSScriptRoot\..\wexplorer.exe", "$PSScriptRoot\..\target\release\wexplorer.exe")
     $Exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $Exe -or -not (Test-Path $Exe)) { throw "wexplorer.exe not found; pass -Exe <path>" }
+if ($CheckOnly) { "would use $((Resolve-Path $Exe).Path)"; return }
 
 if ($Scope -eq 'Machine') {
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)

@@ -13,19 +13,24 @@
 
 .PARAMETER Exe
   Path to wexplorer.exe. Defaults to the one next to this script, then the
-  cargo release build.
+  one in the folder above (the release package), then the cargo build.
 
 .PARAMETER NoAdmin
   Never ask for administrator rights (explorer may then come back).
+
+.PARAMETER CheckOnly
+  Only say which wexplorer.exe would start; change nothing.
 #>
-param([string]$Exe, [switch]$NoAdmin)
+param([string]$Exe, [switch]$NoAdmin, [switch]$CheckOnly)
 
 $ErrorActionPreference = 'Stop'
 if (-not $Exe) {
-    $candidates = @("$PSScriptRoot\wexplorer.exe", "$PSScriptRoot\..\target\release\wexplorer.exe")
+    # Next to this script, the release package (scripts\ under it), then the cargo build.
+    $candidates = @("$PSScriptRoot\wexplorer.exe", "$PSScriptRoot\..\wexplorer.exe", "$PSScriptRoot\..\target\release\wexplorer.exe")
     $Exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $Exe -or -not (Test-Path $Exe)) { throw "wexplorer.exe not found; pass -Exe <path>" }
+if ($CheckOnly) { "would use $((Resolve-Path $Exe).Path)"; return }
 $Exe = (Resolve-Path $Exe).Path
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
