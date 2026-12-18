@@ -25,11 +25,15 @@ use wex_win::gfx::{Align, Gfx, Surface, TextStyle, Weight};
 use wex_win::util::{from_wide, loword, wide, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
-use super::flyout::on_color;
 use super::log;
+use super::mat;
 use super::motion::OpenMotion;
 use super::notify;
 use super::shell::{self, Shell, CLASS_CENTER};
+use wex_core::motion::{stagger, Easing, Tween, Tweens};
+use wex_core::shape::Shape;
+use wex_core::symbols;
+use wex_core::Color;
 
 const W: f32 = 380.0;
 const PAD: f32 = 16.0;
@@ -88,6 +92,11 @@ pub struct Center {
     list: Vec<Notification>,
     names: Vec<String>,
     lay: ListLayout,
+    /// How many arrived since the center was last open ("3 new").
+    fresh: usize,
+    /// Each notification's app mark and key, by id.
+    marks: std::collections::HashMap<i64, (mat::Mark, String)>,
+    tweens: Tweens,
 }
 
 pub fn today() -> Date {
@@ -132,8 +141,8 @@ fn weekday_names() -> [String; 7] {
 }
 
 fn list_layout(gfx: &Gfx, list: &[Notification], names: &[String], font: &str, size: f32) -> ListLayout {
-    let body_st = TextStyle::new(font, size).wrapped();
-    let inner = W - 2.0 * PAD - 24.0;
+    let body_st = TextStyle::new(font, size - 1.5).wrapped();
+    let inner = W - 2.0 * PAD - 72.0;
     let mut y = NOTIF_HEADER_H;
     let mut groups = Vec::new();
     // Group by app, keeping the order of each app's newest notification.
@@ -158,13 +167,14 @@ fn list_layout(gfx: &Gfx, list: &[Notification], names: &[String], font: &str, s
                 body = if body.is_empty() { a.clone() } else { format!("{body}\n{a}") };
             }
             let body_h = if body.is_empty() { 0.0 } else { gfx.measure_wrapped(&body, &body_st, inner).1.min(size * 1.35 * 4.0) };
-            let mut h = 12.0 + 20.0 + if body_h > 0.0 { body_h + 4.0 } else { 0.0 } + 12.0;
+            let mut h = 12.0 + 18.0 + 22.0 + if body_h > 0.0 { body_h + 4.0 } else { 0.0 } + 14.0;
+            let h0 = h;
             let mut actions = Vec::new();
             let acts: Vec<_> = t.actions.iter().take(3).collect();
             if !acts.is_empty() {
                 let bw = (inner - 8.0 * (acts.len() - 1) as f32) / acts.len() as f32;
                 for (k, a) in acts.iter().enumerate() {
-                    actions.push((Rect::new(PAD + 12.0 + k as f32 * (bw + 8.0), y + h - 4.0, bw, 32.0), a.content.clone()));
+                    actions.push((Rect::new(PAD + 60.0 + k as f32 * (bw + 8.0), y + h0 - 4.0, bw, 32.0), a.content.clone()));
                 }
                 h += 40.0;
             }
@@ -191,7 +201,7 @@ fn list_layout(gfx: &Gfx, list: &[Notification], names: &[String], font: &str, s
 }
 
 fn close_rect(card: Rect) -> Rect {
-    Rect::new(card.right() - 34.0, card.y + 6.0, 28.0, 28.0)
+    Rect::new(card.right() - 38.0, card.y + 8.0, 28.0, 28.0)
 }
 
 impl Center {
@@ -294,10 +304,22 @@ impl Shell {
             today,
             selected: None,
             first_weekday: first_weekday(),
+            marks: self.center_marks(&list, &names),
             list,
             names,
             lay,
+            fresh: self.quick.unread,
+            tweens: Tweens::default(),
         });
+        if self.animations {
+            let now = mat::now();
+            if let Some(c) = &mut self.quick.center {
+                let n: usize = c.lay.groups.iter().map(|g| g.cards.len()).sum();
+                for i in 0..n {
+                    c.tweens.set(i as u32, Tween::new(now, 0.0, 1.0, 0.5, Easing::SPRING).after(0.05 + stagger(i, 0.05, 0.3)));
+                }
+            }
+        }
         self.quick.unread = 0;
         self.close_all_toasts();
         self.taskbar.invalidate();
@@ -311,6 +333,26 @@ impl Shell {
             let _ = SetFocus(Some(hwnd));
         }
         log::info(&format!("notification center open in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
+    }
+
+    /// What stands for each notification's app: its symbol, else its icon.
+    fn center_marks(&mut self, list: &[Notification], names: &[String]) -> std::collections::HashMap<i64, (mat::Mark, String)> {
+        let symbols_on = self.cfg.theme.app_icons == wex_core::config::AppIcons::Symbols;
+        let gfx = self.gfx.clone();
+        list.iter()
+            .zip(names)
+            .map(|(n, name)| {
+                let picture = if symbols_on && symbols::for_app(name, &n.app).is_some() {
+                    None
+                } else {
+                    self.catalog
+                        .index_of(&n.app)
+                        .and_then(|i| self.catalog.apps.get(i).map(|a| a.id.clone()))
+                        .and_then(|id| self.catalog.bitmap(&gfx, &id))
+                };
+                (n.id, (mat::mark(symbols_on, name, &n.app, picture), name.to_lowercase()))
+            })
+            .collect()
     }
 
     /// The notifications to show and their apps' names.
@@ -337,7 +379,9 @@ impl Shell {
         }
         let (list, names) = self.center_data();
         let lay = list_layout(&self.gfx, &list, &names, &self.cfg.theme.font_family, self.cfg.theme.font_size);
+        let marks = self.center_marks(&list, &names);
         if let Some(c) = &mut self.quick.center {
+            c.marks = marks;
             c.list = list;
             c.names = names;
             c.lay = lay;
@@ -347,7 +391,6 @@ impl Shell {
 
     fn paint_center(&mut self) {
         let theme = self.cfg.theme.clone();
-        let glyph_font = self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into());
         let week_numbers = self.cfg.quick.week_numbers;
         let focus = self.quick.focus;
         let Some(c) = &mut self.quick.center else { return };
@@ -363,109 +406,149 @@ impl Shell {
         let wd_names = weekday_names();
         let order = calendar::weekday_order(c.first_weekday);
         let empty = c.list.is_empty();
+        let fresh = c.fresh;
+        let tweens = &c.tweens;
+        let now = mat::now();
+        let get = |k: u32, d: f32| tweens.get(k, now, d);
+        let t = &theme.tokens;
+        let m = &t.m;
+        let family = theme.font_family.as_str();
+        let fs = theme.font_size;
+        let s = |ch: char| ch.to_string();
+        let marks = &c.marks;
         let r = c.surface.draw(|p| {
-            p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
-            let g = |size: f32| TextStyle::new(&glyph_font, size).align(Align::Center);
-            let text = TextStyle::new(&theme.font_family, theme.font_size);
-            let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
-            let semi = text.clone().weight(Weight::SemiBold);
-            let hover_bg = theme.foreground.with_alpha(0.07);
+            let bounds = Rect::new(0.0, 0.0, w, h);
+            let big = wex_core::design::shape::SURFACE;
+            let tint = if p.backdrop(bounds, big) { t.flyout } else { t.solid(t.flyout) };
+            p.fill_round(bounds, big, tint);
+            let text = mat::text(family, fs, Weight::Normal);
+            let small = mat::text(family, fs - 1.5, Weight::Normal);
+            let medium = mat::text(family, fs, Weight::Medium);
             let is_hover = |part: CPart| hover == Some(part);
-            // Notifications.
-            p.text(
-                "Notifications",
-                Rect::new(PAD, 8.0, 200.0, 32.0),
-                &TextStyle::new(&theme.font_family, theme.font_size + 2.0).weight(Weight::SemiBold),
-                theme.foreground,
-            );
+            let layer = |on: Color, part: CPart| if is_hover(part) { on.with_alpha(0.08) } else { Color::TRANSPARENT };
+            // Header: the title, an "n new" chip, clear all, do not disturb.
+            p.text("Notifications", Rect::new(PAD + 4.0, 8.0, 200.0, 32.0), &mat::text(family, 20.0, Weight::Medium), m.on_surface);
             let focus_r = Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0);
-            if is_hover(CPart::Focus) || focus {
-                p.fill_round(focus_r, 6.0, if focus { theme.accent.with_alpha(0.25) } else { hover_bg });
-            }
-            p.text(&char::from_u32(if focus { 0xE7ED } else { 0xEA8F }).unwrap_or('?').to_string(), focus_r, &g(14.0), theme.foreground);
+            let (fb, ff) = if focus { (m.tertiary, m.on_tertiary) } else { (m.surface_container_highest, m.on_surface) };
+            p.fill_circle(focus_r.x + 16.0, focus_r.y + 16.0, 16.0, fb);
+            p.fill_circle(focus_r.x + 16.0, focus_r.y + 16.0, 16.0, layer(ff, CPart::Focus));
+            let icon = if focus { symbols::DO_NOT_DISTURB_ON } else { symbols::NOTIFICATIONS };
+            p.text(&s(icon), focus_r, &mat::sym_filled(18.0), ff);
             if !empty {
-                let clear = Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 12.0, 76.0, 24.0);
-                if is_hover(CPart::ClearAll) {
-                    p.fill_round(clear, 4.0, hover_bg);
+                let clear = Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 10.0, 76.0, 28.0);
+                p.fill_round(clear, 14.0, m.secondary_container);
+                p.fill_round(clear, 14.0, layer(m.on_secondary_container, CPart::ClearAll));
+                p.text("Clear all", clear, &mat::text(family, fs - 1.5, Weight::Medium).align(Align::Center), m.on_secondary_container);
+                if fresh > 0 {
+                    let label = format!("{fresh} new");
+                    let st = mat::text(family, fs - 2.0, Weight::Medium);
+                    let cw = p.gfx.measure(&label, &st).0 + 34.0;
+                    let chip = Rect::new(clear.x - 8.0 - cw, 12.0, cw, 24.0);
+                    p.fill_round(chip, 12.0, m.inverse_surface);
+                    p.text(
+                        &s(symbols::NOTIFICATIONS),
+                        Rect::new(chip.x + 6.0, chip.y, 16.0, chip.h),
+                        &mat::sym_filled(14.0),
+                        m.inverse_on_surface,
+                    );
+                    p.text(&label, Rect::new(chip.x + 24.0, chip.y, cw - 28.0, chip.h), &st, m.inverse_on_surface);
                 }
-                p.text("Clear all", clear, &small.clone().align(Align::Center), theme.foreground);
             }
             p.push_clip(Rect::new(0.0, NOTIF_HEADER_H, w, cal_top - NOTIF_HEADER_H));
             if empty {
                 let msg = if focus { "Do not disturb is on" } else { "No new notifications" };
-                p.text(msg, Rect::new(0.0, NOTIF_HEADER_H, w, EMPTY_H - 16.0), &text.clone().align(Align::Center), theme.foreground_dim);
+                p.text(msg, Rect::new(0.0, NOTIF_HEADER_H, w, EMPTY_H - 16.0), &text.clone().align(Align::Center), m.on_surface_variant);
             }
+            let mut n = 0usize;
             for (gi, grp) in lay.groups.iter().enumerate() {
                 let hr = Rect::new(grp.header.x, grp.header.y - scroll, grp.header.w, grp.header.h);
                 p.text(
                     &grp.name,
-                    Rect::new(hr.x + 4.0, hr.y, hr.w - 40.0, hr.h),
-                    &small.clone().weight(Weight::SemiBold),
-                    theme.foreground_dim,
+                    Rect::new(hr.x + 6.0, hr.y, hr.w - 40.0, hr.h),
+                    &mat::text(family, fs - 1.5, Weight::Medium),
+                    m.on_surface_variant,
                 );
                 let gx = Rect::new(hr.right() - 28.0, hr.y + 2.0, 28.0, 28.0);
-                if is_hover(CPart::GroupClear(gi)) {
-                    p.fill_round(gx, 4.0, hover_bg);
-                }
-                p.text(&char::from_u32(0xE711).unwrap_or('x').to_string(), gx, &g(10.0), theme.foreground_dim);
+                p.fill_circle(gx.x + 14.0, gx.y + 14.0, 14.0, layer(m.on_surface, CPart::GroupClear(gi)));
+                p.text(&s(symbols::CLOSE), gx, &mat::sym(16.0), m.on_surface_variant);
                 for card in &grp.cards {
-                    let r = Rect::new(card.rect.x, card.rect.y - scroll, card.rect.w, card.rect.h);
+                    // Cards slide in from the right, one after another.
+                    let e = get(n as u32, 1.0);
+                    n += 1;
+                    if e <= 0.001 {
+                        continue;
+                    }
+                    let a = e.clamp(0.0, 1.0);
+                    let dx = (1.0 - e) * 40.0;
+                    let r = Rect::new(card.rect.x + dx, card.rect.y - scroll, card.rect.w, card.rect.h);
                     let hot = is_hover(CPart::Card(card.id))
                         || is_hover(CPart::CardClose(card.id))
                         || card.actions.iter().enumerate().any(|(k, _)| is_hover(CPart::Action(card.id, k)));
-                    p.fill_round(r, 8.0, theme.foreground.with_alpha(if hot { 0.09 } else { 0.05 }));
-                    p.stroke_round(r, 8.0, theme.menu_border, 1.0);
-                    let tr = Rect::new(r.x + 12.0, r.y + 12.0, r.w - 24.0 - 64.0, 20.0);
-                    p.text(&card.title, tr, &semi, theme.foreground);
+                    p.fill_round(r, 22.0, m.surface_container_high.with_alpha(a));
+                    if hot {
+                        p.fill_round(r, 22.0, m.on_surface.with_alpha(0.04));
+                    }
+                    // The app: its symbol in a tonal square.
+                    let ir = Rect::new(r.x + 12.0, r.y + 14.0, 36.0, 36.0);
+                    let (mark, key) = marks.get(&card.id).cloned().unwrap_or((mat::Mark::Symbol(symbols::NOTIFICATIONS), String::new()));
+                    let tint = mat::tint_of(t, &key);
+                    match &mark {
+                        mat::Mark::Picture(b) => {
+                            p.fill_round(ir, 11.0, m.surface_container_highest.with_alpha(a));
+                            p.bitmap(b, ir.inset(7.0, 7.0), a);
+                        }
+                        mat::Mark::Symbol(c) => {
+                            p.fill_round(ir, 11.0, tint.container.with_alpha(a));
+                            p.text(&s(*c), ir, &mat::sym_filled(20.0), tint.on_container.with_alpha(a));
+                        }
+                        mat::Mark::Letter(l) => {
+                            p.fill_round(ir, 11.0, tint.container.with_alpha(a));
+                            p.text(l, ir, &mat::text(family, 16.0, Weight::Medium).align(Align::Center), tint.on_container.with_alpha(a));
+                        }
+                    }
+                    let tx = r.x + 60.0;
+                    let tw = r.right() - 12.0 - tx;
+                    p.text(
+                        &format!("{} \u{00B7} {}", grp.name, card.age),
+                        Rect::new(tx, r.y + 12.0, tw - 30.0, 18.0),
+                        &small,
+                        m.on_surface_variant.with_alpha(a),
+                    );
+                    p.text(&card.title, Rect::new(tx, r.y + 30.0, tw, 22.0), &medium, m.on_surface.with_alpha(a));
                     if hot {
                         let cr = close_rect(r);
-                        if is_hover(CPart::CardClose(card.id)) {
-                            p.fill_round(cr, 4.0, hover_bg);
-                        }
-                        p.text(&char::from_u32(0xE711).unwrap_or('x').to_string(), cr, &g(10.0), theme.foreground);
-                    } else {
-                        p.text(
-                            &card.age,
-                            Rect::new(r.right() - 12.0 - 64.0, r.y + 12.0, 64.0, 20.0),
-                            &small.clone().align(Align::Trailing),
-                            theme.foreground_dim,
-                        );
+                        p.fill_circle(cr.x + 14.0, cr.y + 14.0, 14.0, layer(m.on_surface, CPart::CardClose(card.id)));
+                        p.text(&s(symbols::CLOSE), cr, &mat::sym(16.0), m.on_surface_variant);
                     }
                     if card.body_h > 0.0 {
-                        p.text(
-                            &card.body,
-                            Rect::new(r.x + 12.0, r.y + 36.0, r.w - 24.0, card.body_h + 2.0),
-                            &text.clone().wrapped(),
-                            theme.foreground_dim,
-                        );
+                        let br = Rect::new(tx, r.y + 54.0, tw, card.body_h + 2.0);
+                        p.text(&card.body, br, &small.clone().wrapped(), m.on_surface_variant.with_alpha(a));
                     }
                     for (k, (ar, label)) in card.actions.iter().enumerate() {
-                        let ar = Rect::new(ar.x, ar.y - scroll, ar.w, ar.h);
-                        p.fill_round(ar, 4.0, theme.foreground.with_alpha(if is_hover(CPart::Action(card.id, k)) { 0.14 } else { 0.08 }));
-                        p.text(label, ar, &small.clone().align(Align::Center), theme.foreground);
+                        let ar = Rect::new(ar.x + dx, ar.y - scroll, ar.w, ar.h);
+                        let (bg, fg) = if k == 0 { (m.primary, m.on_primary) } else { (m.secondary_container, m.on_secondary_container) };
+                        p.fill_round(ar, ar.h / 2.0, bg.with_alpha(a));
+                        p.fill_round(ar, ar.h / 2.0, layer(fg, CPart::Action(card.id, k)));
+                        p.text(label, ar, &mat::text(family, fs - 1.5, Weight::Medium).align(Align::Center), fg.with_alpha(a));
                     }
                 }
             }
             p.pop_clip();
-            // Calendar.
-            p.line(0.0, cal_top, w, cal_top, theme.menu_border, 1.0);
-            p.fill_rect(Rect::new(0.0, cal_top + 1.0, w, CAL_H), theme.foreground.with_alpha(0.02));
-            if is_hover(CPart::DateHeader) {
-                p.fill_round(date_header, 4.0, hover_bg);
-            }
+            // The calendar, on its own tonal card.
+            let cal = Rect::new(PAD - 4.0, cal_top + 4.0, w - 2.0 * PAD + 8.0, CAL_H - PAD);
+            p.fill_round(cal, 24.0, m.surface_container_high);
+            p.fill_round(date_header, 12.0, layer(m.on_surface, CPart::DateHeader));
             p.text(
                 &format_date(today, "dddd, MMMM d"),
-                Rect::new(date_header.x + 4.0, date_header.y, date_header.w, date_header.h),
-                &semi,
-                theme.foreground,
+                Rect::new(date_header.x + 6.0, date_header.y, date_header.w, date_header.h),
+                &medium,
+                m.on_surface,
             );
             let first = Date::new(month.0, month.1, 1);
-            p.text(&format_date(first, "MMMM yyyy"), Rect::new(PAD + 4.0, prev.y, 200.0, prev.h), &text, theme.foreground);
-            for (r, code, part) in [(prev, 0xE70E, CPart::PrevMonth), (next, 0xE70D, CPart::NextMonth)] {
-                if is_hover(part) {
-                    p.fill_round(r, 4.0, hover_bg);
-                }
-                p.text(&char::from_u32(code).unwrap_or('^').to_string(), r, &g(11.0), theme.foreground);
+            p.text(&format_date(first, "MMMM yyyy"), Rect::new(PAD + 6.0, prev.y, 200.0, prev.h), &text, m.on_surface_variant);
+            for (r, icon, part) in [(prev, symbols::CHEVRON_LEFT, CPart::PrevMonth), (next, symbols::CHEVRON_RIGHT, CPart::NextMonth)] {
+                p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, 16.0, layer(m.on_surface, part));
+                p.text(&s(icon), r, &mat::sym(20.0), m.on_surface);
             }
             let x0 = cells.first().map(|c| c.0.x).unwrap_or(0.0);
             let wy = cal_top + 108.0;
@@ -474,7 +557,7 @@ impl Shell {
                     &wd_names[*wd as usize],
                     Rect::new(x0 + k as f32 * CELL, wy - 24.0, CELL, 20.0),
                     &small.clone().align(Align::Center),
-                    theme.foreground_dim,
+                    m.on_surface_variant,
                 );
             }
             for (i, (r, cell)) in cells.iter().enumerate() {
@@ -483,25 +566,31 @@ impl Shell {
                         &cell.date.add_days(3).iso_week().to_string(),
                         Rect::new(r.x - 30.0, r.y, 26.0, r.h),
                         &small.clone().align(Align::Center),
-                        theme.foreground_dim.with_alpha(0.6),
+                        m.on_surface_variant.with_alpha(0.6),
                     );
                 }
                 let center = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-                let mut fg = if cell.in_month { theme.foreground } else { theme.foreground_dim.with_alpha(0.55) };
+                let mut fg = if cell.in_month { m.on_surface } else { m.on_surface_variant.with_alpha(0.55) };
                 if cell.date == today {
-                    p.fill_circle(center.0, center.1, 16.0, theme.accent);
-                    fg = on_color(theme.accent);
+                    // Today in a soft cookie.
+                    p.fill_shape(Rect::new(center.0 - 18.0, center.1 - 18.0, 36.0, 36.0), Shape::Cookie9, m.primary, 0.0);
+                    fg = m.on_primary;
                 } else if Some(cell.date) == selected {
-                    p.fill_circle(center.0, center.1, 16.0, theme.accent.with_alpha(0.25));
+                    p.fill_circle(center.0, center.1, 16.0, m.secondary_container);
+                    fg = m.on_secondary_container;
                 } else if is_hover(CPart::Day(cell.date)) {
-                    p.fill_circle(center.0, center.1, 16.0, hover_bg);
+                    p.fill_circle(center.0, center.1, 16.0, m.on_surface.with_alpha(0.08));
                 }
                 p.text(&cell.date.day.to_string(), *r, &text.clone().align(Align::Center), fg);
             }
-            p.stroke_round(Rect::new(0.0, 0.0, w, h), 8.0, theme.menu_border, 1.0);
+            p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
         });
+        let moving = c.tweens.running(now);
+        let hwnd = c.hwnd;
         if let Err(e) = r {
             self.render_failed("notification center", &e);
+        } else if moving {
+            shell::invalidate(hwnd);
         }
     }
 

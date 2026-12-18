@@ -242,7 +242,6 @@ impl Shell {
 
     fn paint_toast(&mut self, hwnd: HWND) {
         let theme = self.cfg.theme.clone();
-        let glyph_font = self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into());
         let Some(t) = self.quick.toasts.iter_mut().find(|t| t.hwnd == hwnd) else { return };
         shell::validate_paint(hwnd);
         let actions = action_rects(t);
@@ -253,36 +252,49 @@ impl Shell {
         let app = t.app.clone();
         let body_h = t.body_h;
         let labels: Vec<String> = t.n.toast.actions.iter().map(|a| a.content.clone()).collect();
+        let aumid = t.n.app.clone();
         let r = t.surface.draw(|p| {
-            p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
+            use super::mat;
+            use wex_core::symbols;
+            let tk = &theme.tokens;
+            let m = &tk.m;
+            let family = theme.font_family.as_str();
+            let fs = theme.font_size;
+            let bounds = Rect::new(0.0, 0.0, w, h);
+            let big = 24.0;
+            let tint = if p.backdrop(bounds, big) { tk.flyout } else { tk.solid(tk.flyout) };
+            p.fill_round(bounds, big, tint);
             if hover == Some(TPart::Body) {
-                p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.foreground.with_alpha(0.03));
+                p.fill_round(bounds, big, m.on_surface.with_alpha(0.03));
             }
-            let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
-            p.text(&app, Rect::new(12.0, 10.0, w - 60.0, 20.0), &small, theme.foreground_dim);
+            // The app: its symbol in a small tonal square, then its name.
+            let at = mat::tint_of(tk, &app.to_lowercase());
+            let ir = Rect::new(12.0, 9.0, 22.0, 22.0);
+            p.fill_round(ir, 7.0, at.container);
+            let sym = symbols::for_app(&app, &aumid).unwrap_or(symbols::NOTIFICATIONS);
+            p.text(&sym.to_string(), ir, &mat::sym_filled(14.0), at.on_container);
+            let small = mat::text(family, fs - 1.5, Weight::Normal);
+            p.text(&app, Rect::new(42.0, 10.0, w - 90.0, 20.0), &small, m.on_surface_variant);
             let cr = close_rect();
             if hover.is_some() {
                 if hover == Some(TPart::Close) {
-                    p.fill_round(cr, 4.0, theme.foreground.with_alpha(0.08));
+                    p.fill_circle(cr.x + cr.w / 2.0, cr.y + cr.h / 2.0, cr.w / 2.0, m.on_surface.with_alpha(0.08));
                 }
-                p.text("\u{E711}", cr, &TextStyle::new(&glyph_font, 10.0).align(Align::Center), theme.foreground);
+                p.text(&symbols::CLOSE.to_string(), cr, &mat::sym(16.0), m.on_surface_variant);
             }
-            let st = TextStyle::new(&theme.font_family, theme.font_size + 1.0).weight(Weight::SemiBold);
-            p.text(&title, Rect::new(12.0, 36.0, w - 24.0, 20.0), &st, theme.foreground);
+            p.text(&title, Rect::new(12.0, 36.0, w - 24.0, 20.0), &mat::text(family, fs + 1.0, Weight::Medium), m.on_surface);
             if body_h > 0.0 {
-                p.text(
-                    &body,
-                    Rect::new(12.0, 60.0, w - 24.0, body_h + 2.0),
-                    &TextStyle::new(&theme.font_family, theme.font_size).wrapped(),
-                    theme.foreground_dim,
-                );
+                p.text(&body, Rect::new(12.0, 60.0, w - 24.0, body_h + 2.0), &TextStyle::new(family, fs).wrapped(), m.on_surface_variant);
             }
             for (k, r) in actions.iter().enumerate() {
-                let a = if hover == Some(TPart::Action(k)) { 0.14 } else { 0.08 };
-                p.fill_round(*r, 4.0, theme.foreground.with_alpha(a));
-                p.text(&labels[k], *r, &small.clone().align(Align::Center), theme.foreground);
+                let (bg, fg) = if k == 0 { (m.primary, m.on_primary) } else { (m.secondary_container, m.on_secondary_container) };
+                p.fill_round(*r, r.h / 2.0, bg);
+                if hover == Some(TPart::Action(k)) {
+                    p.fill_round(*r, r.h / 2.0, fg.with_alpha(0.08));
+                }
+                p.text(&labels[k], *r, &mat::text(family, fs - 1.5, Weight::Medium).align(Align::Center), fg);
             }
-            p.stroke_round(Rect::new(0.0, 0.0, w, h), 8.0, theme.menu_border, 1.0);
+            p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if tk.dark { 0.35 } else { 0.5 }), 1.0);
         });
         if let Err(e) = r {
             self.render_failed("toast", &e);
