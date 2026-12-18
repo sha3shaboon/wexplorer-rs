@@ -306,7 +306,17 @@ point, opens Start with Invoke, searches with Value and toggles a tile with
 Toggle. A simulated second monitor checks each button placement mode and a
 window moving between monitors. High contrast, right-to-left and
 animations are forced through the config and checked against the system
-palette, a mirrored layout and the animations that played.
+palette, a mirrored layout and the animations that played. A full walk
+of the taskbar from the other process (12 elements, every property) takes
+**23 ms**, and Start's 20 take 34 ms. Each provider call is answered on
+the window's own thread. The shell's first frame is still **46 ms** after
+start, with 0% idle CPU, and all 201 shell-mode checks pass.
+
+![A simulated second monitor with its own taskbar, showing only the Notepad on it ("own" mode)](img/m8-second-taskbar.png)
+
+![High contrast (forced through the config): system colors, an opaque taskbar, no acrylic](img/m8-high-contrast.png)
+
+![Right to left (forced): Start and the buttons on the right, the clock on the left. On an English system the time reads "AM 5:03", because DirectWrite applies Unicode bidi ordering to it.](img/m8-right-to-left.png)
 
 Manual checklist: [M8-TEST-PLAN.md](M8-TEST-PLAN.md).
 
