@@ -441,6 +441,8 @@ Screenshots: `m10-*.png`. Manual checklist: [M10-TEST-PLAN.md](M10-TEST-PLAN.md)
 
 ![This PC in dark mode, from the CI self-test](img/m10-dark.png)
 
+![Start over the blurred wallpaper, from the CI self-test](img/m10-glass.png)
+
 ## M11 — Settings app ⏳
 
 wexplorer's own settings, in a window instead of `config.toml`; the folder
