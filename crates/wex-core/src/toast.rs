@@ -268,7 +268,7 @@ impl Toast {
     }
 }
 
-fn binding<'a>(visual: &'a Element) -> Option<&'a Element> {
+fn binding(visual: &Element) -> Option<&Element> {
     // ToastGeneric first, then any (legacy ToastText02 etc.).
     visual
         .elements()
