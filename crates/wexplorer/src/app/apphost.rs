@@ -178,17 +178,18 @@ impl AppHost {
 
     fn start(&mut self) {
         let Some(path) = self.path.clone() else { return };
-        match spawn(&path) {
-            Some(pid) => {
+        // Starting a process takes 50-150 ms: not in front of our first frame.
+        // If it fails, the poll gives up after READY_LIMIT and we take the shell window.
+        self.pid = 0;
+        self.state = State::Starting(Instant::now());
+        std::thread::spawn(move || {
+            use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+            // ShellExecuteEx wants COM on its thread.
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+            if let Some(pid) = spawn(&path) {
                 log::info(&format!("started {EXE} (pid {pid}) to host Store apps"));
-                self.pid = pid;
-                self.state = State::Starting(Instant::now());
             }
-            None => {
-                self.note = format!("{EXE} did not start");
-                self.state = State::Off;
-            }
-        }
+        });
     }
 
     /// Whether we must own the shell window ourselves.
@@ -198,7 +199,7 @@ impl AppHost {
 
     /// Once the controller exists: watch the process and poll until ready.
     pub fn attach(&self, controller: HWND) {
-        if self.pid != 0 && self.state != State::Off {
+        if self.pid != 0 && self.state == State::Ready {
             watch(self.pid, controller);
         }
         if matches!(self.state, State::Starting(_)) {
@@ -222,6 +223,7 @@ impl AppHost {
             self.state = State::Ready;
             self.ready_ms = Some(ms);
             self.kill_timer(controller);
+            watch(pid, controller);
             return false;
         }
         if t0.elapsed() > READY_LIMIT {
