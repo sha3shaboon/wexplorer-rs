@@ -175,7 +175,11 @@ pub fn outputs() -> Vec<Output> {
     let run = || -> Result<Vec<Output>> {
         unsafe {
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)?;
-            let default_id = en.GetDefaultAudioEndpoint(eRender, eConsole).and_then(|d| d.GetId()).map(|p| p.to_string().unwrap_or_default()).unwrap_or_default();
+            let default_id = en
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .and_then(|d| d.GetId())
+                .map(|p| p.to_string().unwrap_or_default())
+                .unwrap_or_default();
             let list = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
             let mut out = Vec::new();
             for i in 0..list.GetCount()? {

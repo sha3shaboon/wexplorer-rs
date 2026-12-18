@@ -54,9 +54,10 @@ fn read(s: &Session) -> Option<MediaSnapshot> {
     let props = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()).ok();
     let info = s.GetPlaybackInfo().ok()?;
     let controls = info.Controls().ok();
-    let flag = |f: fn(&windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackControls) -> windows::core::Result<bool>| {
-        controls.as_ref().and_then(|c| f(c).ok()).unwrap_or(false)
-    };
+    let flag =
+        |f: fn(&windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackControls) -> windows::core::Result<bool>| {
+            controls.as_ref().and_then(|c| f(c).ok()).unwrap_or(false)
+        };
     Some(MediaSnapshot {
         app: s.SourceAppUserModelId().map(|h| h.to_string_lossy()).unwrap_or_default(),
         title: props.as_ref().and_then(|p| p.Title().ok()).map(|h| h.to_string_lossy()).unwrap_or_default(),

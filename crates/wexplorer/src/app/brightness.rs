@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use windows::core::{BSTR, PCWSTR};
 use windows::Win32::Devices::Display::{
-    DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR, SetMonitorBrightness,
-    PHYSICAL_MONITOR,
+    DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
+    SetMonitorBrightness, PHYSICAL_MONITOR,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY};
@@ -50,7 +50,9 @@ pub struct Brightness {
 fn int_variant(vt: windows::Win32::System::Variant::VARENUM, v: i32) -> VARIANT {
     let inner = if vt == VT_UI1 { VARIANT_0_0_0 { bVal: v as u8 } } else { VARIANT_0_0_0 { lVal: v } };
     VARIANT {
-        Anonymous: VARIANT_0 { Anonymous: ManuallyDrop::new(VARIANT_0_0 { vt, wReserved1: 0, wReserved2: 0, wReserved3: 0, Anonymous: inner }) },
+        Anonymous: VARIANT_0 {
+            Anonymous: ManuallyDrop::new(VARIANT_0_0 { vt, wReserved1: 0, wReserved2: 0, wReserved3: 0, Anonymous: inner }),
+        },
     }
 }
 
@@ -81,9 +83,11 @@ struct Wmi {
 impl Wmi {
     fn connect() -> Option<Wmi> {
         let loc: IWbemLocator = unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }.ok()?;
-        let services = unsafe { loc.ConnectServer(&BSTR::from(r"ROOT\WMI"), &BSTR::new(), &BSTR::new(), &BSTR::new(), 0, &BSTR::new(), None) }.ok()?;
+        let services =
+            unsafe { loc.ConnectServer(&BSTR::from(r"ROOT\WMI"), &BSTR::new(), &BSTR::new(), &BSTR::new(), 0, &BSTR::new(), None) }.ok()?;
         unsafe {
-            let _ = CoSetProxyBlanket(&services, 10, 0, PCWSTR::null(), RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE);
+            let _ =
+                CoSetProxyBlanket(&services, 10, 0, PCWSTR::null(), RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE);
         }
         let w = Wmi { services };
         w.get().map(|_| w)
@@ -98,7 +102,11 @@ impl Wmi {
         let Some(inst) = first(&self.services, "SELECT * FROM WmiMonitorBrightnessMethods WHERE Active=TRUE") else { return false };
         let Some(path) = get(&inst, "__PATH").and_then(|v| BSTR::try_from(&v).ok()) else { return false };
         let mut class = None;
-        if unsafe { self.services.GetObject(&BSTR::from("WmiMonitorBrightnessMethods"), WBEM_GENERIC_FLAG_TYPE(0), None, Some(&mut class), None) }.is_err() {
+        if unsafe {
+            self.services.GetObject(&BSTR::from("WmiMonitorBrightnessMethods"), WBEM_GENERIC_FLAG_TYPE(0), None, Some(&mut class), None)
+        }
+        .is_err()
+        {
             return false;
         }
         let Some(class) = class else { return false };
@@ -113,7 +121,8 @@ impl Wmi {
             let _ = params.Put(PCWSTR(t.as_ptr()), 0, &int_variant(VT_I4, 0), 0);
             let _ = params.Put(PCWSTR(b.as_ptr()), 0, &int_variant(VT_UI1, pct.min(100) as i32), 0);
         }
-        unsafe { self.services.ExecMethod(&path, &BSTR::from("WmiSetBrightness"), WBEM_GENERIC_FLAG_TYPE(0), None, &params, None, None) }.is_ok()
+        unsafe { self.services.ExecMethod(&path, &BSTR::from("WmiSetBrightness"), WBEM_GENERIC_FLAG_TYPE(0), None, &params, None, None) }
+            .is_ok()
     }
 }
 

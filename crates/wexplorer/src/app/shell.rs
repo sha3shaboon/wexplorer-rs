@@ -91,6 +91,9 @@ pub enum Kind {
     Switch,
     TaskView,
     Snap,
+    Center,
+    Toast,
+    Osd,
 }
 
 #[derive(Debug, Default)]
@@ -127,6 +130,9 @@ pub struct Shell {
     pub tip: Option<Bubble>,
     pub balloon: Option<Bubble>,
     pub flyout: Option<Flyout>,
+    /// Quick settings' and notifications' backends, the notification
+    /// center, pop-ups and the volume OSD.
+    pub quick: super::quickhost::QuickHost,
     late_init_done: bool,
     pub taskbar: Taskbar,
     pub desktop: Option<Desktop>,
@@ -250,6 +256,9 @@ wndproc!(taskview_proc, Kind::TaskView);
 wndproc!(snap_proc, Kind::Snap);
 wndproc!(start_proc, Kind::Start);
 wndproc!(folder_proc, Kind::Folder);
+wndproc!(center_proc, Kind::Center);
+wndproc!(toast_proc, Kind::Toast);
+wndproc!(osd_proc, Kind::Osd);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -273,9 +282,12 @@ pub const CLASS_SNAP: &str = "WexSnapLayouts";
 pub const CLASS_TRAY_NOTIFY: &str = "TrayNotifyWnd";
 pub const CLASS_START: &str = "WexStart";
 pub const CLASS_FOLDER: &str = "WexFolder";
+pub const CLASS_CENTER: &str = "WexNotificationCenter";
+pub const CLASS_TOAST: &str = "WexToast";
+pub const CLASS_OSD: &str = "WexOsd";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 14] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 17] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -290,6 +302,9 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_SWITCHER, Some(switch_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKVIEW, Some(taskview_proc), WNDCLASS_STYLES(0)),
         (CLASS_SNAP, Some(snap_proc), CS_DROPSHADOW),
+        (CLASS_CENTER, Some(center_proc), CS_DROPSHADOW),
+        (CLASS_TOAST, Some(toast_proc), CS_DROPSHADOW),
+        (CLASS_OSD, Some(osd_proc), WNDCLASS_STYLES(0)),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -426,6 +441,7 @@ pub fn run(opts: Options) -> u32 {
         tip: None,
         balloon: None,
         flyout: None,
+        quick: super::quickhost::QuickHost { focus: super::flyout::load_focus(), ..Default::default() },
         late_init_done: false,
         taskbar,
         desktop,
@@ -596,6 +612,9 @@ impl Shell {
             Kind::Switch => self.switch_message(hwnd, msg, wp, lp),
             Kind::TaskView => self.task_view_message(hwnd, msg, wp, lp),
             Kind::Snap => self.snap_message(hwnd, msg, wp, lp),
+            Kind::Center => self.center_message(hwnd, msg, wp, lp),
+            Kind::Toast => self.toast_message(hwnd, msg, wp, lp),
+            Kind::Osd => self.osd_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -664,6 +683,8 @@ impl Shell {
             };
             self.winkey = winkey::install(self.controller, flags);
         }
+        let state_dir = if self.selftest.is_some() { self.opts.selftest.clone() } else { Some(paths::state_dir()) };
+        self.quick.start_notifications(self.controller, state_dir.as_deref());
         if self.mode == Mode::Shell && self.cfg.shell.run_startup_apps && self.selftest.is_none() && startup::first_run_this_session() {
             startup::spawn(None);
         }
@@ -684,6 +705,20 @@ impl Shell {
                 if self.indicators.as_mut().is_some_and(|i| i.on_audio(wp.0)) {
                     self.taskbar.invalidate();
                     self.refresh_flyout();
+                }
+                Some(LRESULT(0))
+            }
+            super::quickhost::WM_WEX_QUICK => {
+                if wp.0 == super::quickhost::CHANGED_NOTIFY {
+                    self.on_notifications_changed();
+                } else {
+                    self.refresh_flyout();
+                }
+                Some(LRESULT(0))
+            }
+            super::notify::WM_WEX_WPN => {
+                if let Some(n) = &self.quick.notifications {
+                    n.store_changed();
                 }
                 Some(LRESULT(0))
             }
@@ -967,6 +1002,7 @@ impl Shell {
         const HSHELL_GETMINRECT: u32 = 5;
         const HSHELL_REDRAW: u32 = 6;
         const HSHELL_LANGUAGE: u32 = 8;
+        const HSHELL_APPCOMMAND: u32 = 12;
         const HSHELL_HIGHBIT: u32 = 0x8000;
         const HSHELL_FLASH: u32 = HSHELL_REDRAW | HSHELL_HIGHBIT;
         const HSHELL_RUDEAPPACTIVATED: u32 = HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT;
@@ -1000,6 +1036,7 @@ impl Shell {
             }
             HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED => self.on_foreground(HWND(lp.0 as *mut _)),
             HSHELL_LANGUAGE => self.refresh_keyboard_layout(),
+            HSHELL_APPCOMMAND => return Some(LRESULT(self.on_app_command(lp) as isize)),
             _ => {}
         }
         Some(LRESULT(0))

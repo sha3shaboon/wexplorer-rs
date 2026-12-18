@@ -18,7 +18,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, 
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use super::log;
-use super::quickhost::{WM_WEX_QUICK, CHANGED_RADIOS};
+use super::quickhost::{CHANGED_RADIOS, WM_WEX_QUICK};
 
 #[allow(non_snake_case, dead_code)]
 mod rm {
@@ -94,8 +94,12 @@ impl Radios {
             let manager: Option<rm::IRadioManager> = unsafe { CoCreateInstance(&rm::CLSID_RADIO_MANAGEMENT, None, CLSCTX_ALL) }
                 .map_err(|e| log::info(&format!("airplane mode unavailable: {e}")))
                 .ok();
-            let names: Vec<String> = radios.iter().map(|r| format!("{:?} {:?}", r.Kind().unwrap_or_default(), r.State().unwrap_or_default())).collect();
-            log::info(&format!("radios: access {access:?}; {names:?}; airplane mode {}", if manager.is_some() { "available" } else { "unavailable" }));
+            let names: Vec<String> =
+                radios.iter().map(|r| format!("{:?} {:?}", r.Kind().unwrap_or_default(), r.State().unwrap_or_default())).collect();
+            log::info(&format!(
+                "radios: access {access:?}; {names:?}; airplane mode {}",
+                if manager.is_some() { "available" } else { "unavailable" }
+            ));
             let read = |kind: RadioKind| -> Option<bool> {
                 let mut found = None;
                 for r in radios.iter().filter(|r| r.Kind().ok() == Some(kind)) {

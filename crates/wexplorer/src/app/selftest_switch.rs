@@ -22,13 +22,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::launch::{self, Origin};
-use super::selftest::{click_at, key_event, send, SelfTest, SWITCH};
+use super::selftest::{click_at, key_event, send, SelfTest, QUICK, SWITCH};
 use super::selftest_desk::uncover_desktop;
 use super::shell::{Mode, Shell};
 use super::sysactions::bring_to_front;
 use super::tracker;
 
-const AFTER: u32 = 35;
+const AFTER: u32 = QUICK;
 const ALT_TAB: u32 = 5;
 const TASK_VIEW: u32 = 11;
 const DESKTOPS: u32 = 14;

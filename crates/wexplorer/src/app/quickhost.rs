@@ -47,6 +47,19 @@ impl Backends {
 pub struct QuickHost {
     pub backends: Option<Backends>,
     pub notifications: Option<Notifications>,
+    /// Focus ("do not disturb"): no notification pop-ups.
+    pub focus: bool,
+    /// The notification center and calendar, when open.
+    pub center: Option<super::center::Center>,
+    /// Notification pop-ups on screen, newest last.
+    pub toasts: Vec<super::toastpop::ToastPopup>,
+    /// Notifications already seen (shown, popped up or there at start).
+    pub seen: std::collections::HashSet<i64>,
+    /// Notifications that arrived since the center was last opened.
+    pub unread: usize,
+    /// The first store read has been taken as "already seen".
+    pub primed: bool,
+    pub osd: Option<super::osd::Osd>,
 }
 
 impl QuickHost {

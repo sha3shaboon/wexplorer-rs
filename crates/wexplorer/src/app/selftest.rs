@@ -442,6 +442,8 @@ pub(super) const AFTER_DESK: u32 = FILES;
 pub(super) const APPS: u32 = 400;
 /// Window switching (selftest_switch), after the Store apps.
 pub(super) const SWITCH: u32 = 500;
+/// Quick settings, notifications and the calendar (selftest_quick), after window switching.
+pub(super) const QUICK: u32 = 600;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -809,8 +811,12 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         17 if st.waited(700) => {
-            st.check("volume_flyout_opens", sh.flyout_is_open(), format!("{:?}", sh.indicators.as_ref().and_then(|i| i.volume)));
-            st.shot(sh, "09-volume-flyout");
+            st.check(
+                "quick_settings_opens_from_indicator",
+                sh.flyout_is_open(),
+                format!("{:?}", sh.indicators.as_ref().and_then(|i| i.volume)),
+            );
+            st.shot(sh, "09-quick-settings");
             key(VK_ESCAPE);
             st.next();
         }
@@ -1003,6 +1009,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= QUICK => super::selftest_quick::step(sh, st),
         n if n >= SWITCH => super::selftest_switch::step(sh, st),
         n if n >= APPS => super::selftest_apps::step(sh, st),
         n if n >= FILES => super::selftest_files::step(sh, st),

@@ -89,7 +89,11 @@ fn read_networks(h: HANDLE, iface: &GUID) -> Vec<Network> {
                 ssid,
                 profile: (it.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE != 0 && !profile.is_empty()).then_some(profile),
                 signal: it.wlanSignalQuality,
-                security: if it.bSecurityEnabled.as_bool() { Security::from_auth_algorithm(it.dot11DefaultAuthAlgorithm.0) } else { Security::Open },
+                security: if it.bSecurityEnabled.as_bool() {
+                    Security::from_auth_algorithm(it.dot11DefaultAuthAlgorithm.0)
+                } else {
+                    Security::Open
+                },
                 connected: it.dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED != 0,
             };
             // One row per network: the list has an entry per profile too.
@@ -129,7 +133,15 @@ impl Wlan {
             }
             let ctx = Box::into_raw(Box::new(Ctx { tx: ctx_tx }));
             unsafe {
-                let _ = WlanRegisterNotification(h, WLAN_NOTIFICATION_SOURCE_ACM, true, Some(on_notification), Some(ctx as *const _), None, None);
+                let _ = WlanRegisterNotification(
+                    h,
+                    WLAN_NOTIFICATION_SOURCE_ACM,
+                    true,
+                    Some(on_notification),
+                    Some(ctx as *const _),
+                    None,
+                    None,
+                );
             }
             let iface = || -> Option<GUID> {
                 let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
@@ -178,7 +190,8 @@ impl Wlan {
                                 Some(xml) => {
                                     let x = wide(&xml);
                                     let mut reason = 0u32;
-                                    let r = unsafe { WlanSetProfile(h, &g, 0, PCWSTR(x.as_ptr()), PCWSTR::null(), true, None, &mut reason) };
+                                    let r =
+                                        unsafe { WlanSetProfile(h, &g, 0, PCWSTR(x.as_ptr()), PCWSTR::null(), true, None, &mut reason) };
                                     if r == 0 {
                                         Some(net.name.clone())
                                     } else {

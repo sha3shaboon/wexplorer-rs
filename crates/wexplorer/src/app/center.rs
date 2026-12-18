@@ -1,0 +1,731 @@
+//! The notification center and calendar, opened by a click on the clock,
+//! Win+N or Win+Alt+D. Notifications come from Windows' own store (see
+//! [`super::notify`]), grouped by app, newest first; a click opens what the
+//! notification points to, a button runs its action, × dismisses it. Under
+//! them, a month calendar.
+
+use std::time::Instant;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, SYSTEMTIME, WPARAM};
+use windows::Win32::Globalization::{GetDateFormatEx, GetLocaleInfoEx, ENUM_DATE_FORMATS_FLAGS, LOCALE_IFIRSTDAYOFWEEK};
+use windows::Win32::Graphics::Gdi::{MonitorFromPoint, ScreenToClient, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VIRTUAL_KEY, VK_ESCAPE, VK_NEXT, VK_PRIOR,
+};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use wex_core::calendar::{self, Date};
+use wex_core::config::Edge;
+use wex_core::geom::PxRect;
+use wex_core::toast::{self, Notification};
+use wex_core::{Point, Rect};
+use wex_win::backdrop;
+use wex_win::gfx::{Align, Gfx, Surface, TextStyle, Weight};
+use wex_win::util::{from_wide, loword, wide, x_of, y_of, WM_MOUSELEAVE};
+use wex_win::window::{self, CreateSpec};
+
+use super::flyout::on_color;
+use super::log;
+use super::notify;
+use super::shell::{self, Shell, CLASS_CENTER};
+
+const W: f32 = 380.0;
+const PAD: f32 = 16.0;
+const NOTIF_HEADER_H: f32 = 48.0;
+const CAL_H: f32 = 372.0;
+const CELL: f32 = 44.0;
+const EMPTY_H: f32 = 72.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CPart {
+    ClearAll,
+    Focus,
+    GroupClear(usize),
+    Card(i64),
+    CardClose(i64),
+    Action(i64, usize),
+    PrevMonth,
+    NextMonth,
+    DateHeader,
+    Day(Date),
+}
+
+struct CardGeom {
+    id: i64,
+    rect: Rect,
+    title: String,
+    body: String,
+    body_h: f32,
+    age: String,
+    actions: Vec<(Rect, String)>,
+}
+
+struct GroupGeom {
+    name: String,
+    header: Rect,
+    cards: Vec<CardGeom>,
+}
+
+/// The notification list, in content coordinates (before scrolling).
+struct ListLayout {
+    groups: Vec<GroupGeom>,
+    height: f32,
+}
+
+pub struct Center {
+    pub hwnd: HWND,
+    surface: Surface,
+    hover: Option<CPart>,
+    tracking: bool,
+    scroll: f32,
+    /// The month shown (year, month).
+    month: (i32, u32),
+    today: Date,
+    selected: Option<Date>,
+    first_weekday: u32,
+    list: Vec<Notification>,
+    names: Vec<String>,
+    lay: ListLayout,
+}
+
+pub fn today() -> Date {
+    let st = unsafe { GetLocalTime() };
+    Date::new(st.wYear as i32, st.wMonth as u32, st.wDay as u32)
+}
+
+fn first_weekday() -> u32 {
+    let mut buf = [0u16; 8];
+    let n = unsafe { GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_IFIRSTDAYOFWEEK, Some(&mut buf)) };
+    let v = from_wide(&buf[..(n.max(0) as usize).min(buf.len())]).trim().parse().unwrap_or(6);
+    calendar::first_weekday_from_locale(v)
+}
+
+fn format_date(d: Date, pattern: &str) -> String {
+    let st = SYSTEMTIME {
+        wYear: d.year as u16,
+        wMonth: d.month as u16,
+        wDay: d.day as u16,
+        wDayOfWeek: d.weekday() as u16,
+        ..Default::default()
+    };
+    let pat = wide(pattern);
+    let mut buf = [0u16; 128];
+    let n = unsafe {
+        GetDateFormatEx(
+            windows::core::PCWSTR::null(),
+            ENUM_DATE_FORMATS_FLAGS(0),
+            Some(&st),
+            windows::core::PCWSTR(pat.as_ptr()),
+            Some(&mut buf),
+            windows::core::PCWSTR::null(),
+        )
+    };
+    from_wide(&buf[..(n.max(1) as usize - 1).min(buf.len())])
+}
+
+/// Short weekday names in the user's language, Sunday first.
+fn weekday_names() -> [String; 7] {
+    // 2023-01-01 was a Sunday.
+    std::array::from_fn(|i| format_date(Date::new(2023, 1, 1 + i as u32), "ddd").chars().take(2).collect())
+}
+
+fn list_layout(gfx: &Gfx, list: &[Notification], names: &[String], font: &str, size: f32) -> ListLayout {
+    let body_st = TextStyle::new(font, size).wrapped();
+    let inner = W - 2.0 * PAD - 24.0;
+    let mut y = NOTIF_HEADER_H;
+    let mut groups = Vec::new();
+    // Group by app, keeping the order of each app's newest notification.
+    let mut order: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, n) in list.iter().enumerate() {
+        match order.iter_mut().find(|(a, _)| *a == n.app) {
+            Some((_, v)) => v.push(i),
+            None => order.push((n.app.clone(), vec![i])),
+        }
+    }
+    let now = notify::now_filetime();
+    for (_, idxs) in order {
+        let header = Rect::new(PAD, y, W - 2.0 * PAD, 32.0);
+        y += 34.0;
+        let mut cards = Vec::new();
+        for i in idxs {
+            let n = &list[i];
+            let t = &n.toast;
+            let title = if t.title.is_empty() { names[i].clone() } else { t.title.clone() };
+            let mut body = t.body.join("\n");
+            if let Some(a) = &t.attribution {
+                body = if body.is_empty() { a.clone() } else { format!("{body}\n{a}") };
+            }
+            let body_h = if body.is_empty() { 0.0 } else { gfx.measure_wrapped(&body, &body_st, inner).1.min(size * 1.35 * 4.0) };
+            let mut h = 12.0 + 20.0 + if body_h > 0.0 { body_h + 4.0 } else { 0.0 } + 12.0;
+            let mut actions = Vec::new();
+            let acts: Vec<_> = t.actions.iter().take(3).collect();
+            if !acts.is_empty() {
+                let bw = (inner + 24.0 - 12.0 - 8.0 * (acts.len() - 1) as f32) / acts.len() as f32;
+                for (k, a) in acts.iter().enumerate() {
+                    actions.push((Rect::new(PAD + 12.0 + k as f32 * (bw + 8.0), y + h - 4.0, bw, 32.0), a.content.clone()));
+                }
+                h += 40.0;
+            }
+            cards.push(CardGeom {
+                id: n.id,
+                rect: Rect::new(PAD, y, W - 2.0 * PAD, h),
+                title,
+                body,
+                body_h,
+                age: toast::age_text(now, n.arrival),
+                actions,
+            });
+            y += h + 8.0;
+        }
+        groups.push(GroupGeom {
+            name: names.get(list.iter().position(|n| n.id == cards[0].id).unwrap_or(0)).cloned().unwrap_or_default(),
+            header,
+            cards,
+        });
+        y += 6.0;
+    }
+    let height = if groups.is_empty() { NOTIF_HEADER_H + EMPTY_H } else { y + 4.0 };
+    ListLayout { groups, height }
+}
+
+fn close_rect(card: Rect) -> Rect {
+    Rect::new(card.right() - 34.0, card.y + 6.0, 28.0, 28.0)
+}
+
+impl Center {
+    fn calendar_top(&self) -> f32 {
+        self.surface.size_dip().1 - CAL_H
+    }
+
+    fn day_cells(&self) -> Vec<(Rect, calendar::Cell)> {
+        let top = self.calendar_top();
+        let grid = calendar::month_grid(self.month.0, self.month.1, self.first_weekday);
+        let x0 = (W - 7.0 * CELL) / 2.0;
+        let y0 = top + 104.0;
+        grid.into_iter()
+            .enumerate()
+            .map(|(i, c)| (Rect::new(x0 + (i % 7) as f32 * CELL, y0 + (i / 7) as f32 * CELL, CELL, CELL), c))
+            .collect()
+    }
+
+    fn nav_rects(&self) -> (Rect, Rect, Rect) {
+        let top = self.calendar_top();
+        let date_header = Rect::new(PAD, top + 8.0, W - 2.0 * PAD, 36.0);
+        let prev = Rect::new(W - PAD - 76.0, top + 52.0, 36.0, 32.0);
+        let next = Rect::new(W - PAD - 36.0, top + 52.0, 36.0, 32.0);
+        (date_header, prev, next)
+    }
+}
+
+impl Shell {
+    pub fn center_is_open(&self) -> bool {
+        self.quick.center.is_some()
+    }
+
+    pub fn toggle_center(&mut self) {
+        if self.close_center() {
+            return;
+        }
+        self.open_center();
+    }
+
+    pub fn open_center(&mut self) {
+        let t0 = Instant::now();
+        self.close_menu();
+        self.close_flyout();
+        self.hide_start();
+        self.close_center();
+        let tb = self.taskbar.rect;
+        let Some(mon) = window::monitor_info(unsafe {
+            MonitorFromPoint(POINT { x: tb.right - 4, y: (tb.top + tb.bottom) / 2 }, MONITOR_DEFAULTTONEAREST)
+        }) else {
+            return;
+        };
+        let s = mon.dpi as f32 / 96.0;
+        let gap = (12.0 * s) as i32;
+        let w = (W * s).ceil() as i32;
+        let max_h = mon.work.bottom - mon.work.top - 2 * gap;
+        let (list, names) = self.center_data();
+        let lay = list_layout(&self.gfx, &list, &names, &self.cfg.theme.font_family, self.cfg.theme.font_size);
+        let want = ((lay.height.max(NOTIF_HEADER_H + EMPTY_H) + CAL_H) * s).ceil() as i32;
+        let h = want.min(max_h).max((CAL_H * s) as i32);
+        let x = mon.bounds.right.min(tb.right) - gap - w;
+        let y = match self.cfg.taskbar.position {
+            Edge::Bottom => tb.top - gap - h,
+            Edge::Top => tb.bottom + gap,
+        };
+        let rect = PxRect::new(x, y.max(mon.work.top), x + w, y.max(mon.work.top) + h);
+        let hwnd = match window::create_window(&CreateSpec {
+            class: CLASS_CENTER,
+            title: "Notification center",
+            style: WS_POPUP,
+            ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+            rect,
+            owner: None,
+        }) {
+            Ok(h) => h,
+            Err(e) => {
+                log::error(&format!("notification center window: {e}"));
+                return;
+            }
+        };
+        let surface = match Surface::new(&self.gfx, hwnd, w as u32, h as u32, mon.dpi) {
+            Ok(s) => s,
+            Err(e) => {
+                log::error(&format!("notification center surface: {e}"));
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                return;
+            }
+        };
+        backdrop::round_corners(hwnd, false);
+        backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background);
+        let today = today();
+        self.quick.center = Some(Center {
+            hwnd,
+            surface,
+            hover: None,
+            tracking: false,
+            scroll: 0.0,
+            month: (today.year, today.month),
+            today,
+            selected: None,
+            first_weekday: first_weekday(),
+            list,
+            names,
+            lay,
+        });
+        self.quick.unread = 0;
+        self.close_all_toasts();
+        self.taskbar.invalidate();
+        self.paint_center();
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = SetForegroundWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+        }
+        log::info(&format!("notification center open in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
+    }
+
+    /// The notifications to show and their apps' names.
+    fn center_data(&self) -> (Vec<Notification>, Vec<String>) {
+        let list = self.quick.notifications.as_ref().map(|n| n.visible()).unwrap_or_default();
+        let names = list.iter().map(|n| notify::app_display_name(&n.app, &self.catalog.apps)).collect();
+        (list, names)
+    }
+
+    pub fn close_center(&mut self) -> bool {
+        match self.quick.center.take() {
+            Some(c) => {
+                unsafe {
+                    let _ = DestroyWindow(c.hwnd);
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The store changed while the center is open.
+    pub fn refresh_center(&mut self) {
+        if self.quick.center.is_none() {
+            return;
+        }
+        let (list, names) = self.center_data();
+        let lay = list_layout(&self.gfx, &list, &names, &self.cfg.theme.font_family, self.cfg.theme.font_size);
+        if let Some(c) = &mut self.quick.center {
+            c.list = list;
+            c.names = names;
+            c.lay = lay;
+            shell::invalidate(c.hwnd);
+        }
+    }
+
+    fn paint_center(&mut self) {
+        let theme = self.cfg.theme.clone();
+        let glyph_font = self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into());
+        let week_numbers = self.cfg.quick.week_numbers;
+        let focus = self.quick.focus;
+        let Some(c) = &mut self.quick.center else { return };
+        shell::validate_paint(c.hwnd);
+        let lay = &c.lay;
+        let cal_top = c.calendar_top();
+        let cells = c.day_cells();
+        let (date_header, prev, next) = c.nav_rects();
+        let (w, h) = c.surface.size_dip();
+        let hover = c.hover;
+        let scroll = c.scroll;
+        let (month, today, selected) = (c.month, c.today, c.selected);
+        let wd_names = weekday_names();
+        let order = calendar::weekday_order(c.first_weekday);
+        let empty = c.list.is_empty();
+        let r = c.surface.draw(|p| {
+            p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.menu_background);
+            let g = |size: f32| TextStyle::new(&glyph_font, size).align(Align::Center);
+            let text = TextStyle::new(&theme.font_family, theme.font_size);
+            let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
+            let semi = text.clone().weight(Weight::SemiBold);
+            let hover_bg = theme.foreground.with_alpha(0.07);
+            let is_hover = |part: CPart| hover == Some(part);
+            // Notifications.
+            p.text(
+                "Notifications",
+                Rect::new(PAD, 8.0, 200.0, 32.0),
+                &TextStyle::new(&theme.font_family, theme.font_size + 2.0).weight(Weight::SemiBold),
+                theme.foreground,
+            );
+            let focus_r = Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0);
+            if is_hover(CPart::Focus) || focus {
+                p.fill_round(focus_r, 6.0, if focus { theme.accent.with_alpha(0.25) } else { hover_bg });
+            }
+            p.text(&char::from_u32(if focus { 0xE7ED } else { 0xEA8F }).unwrap_or('?').to_string(), focus_r, &g(14.0), theme.foreground);
+            if !empty {
+                let clear = Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 12.0, 76.0, 24.0);
+                if is_hover(CPart::ClearAll) {
+                    p.fill_round(clear, 4.0, hover_bg);
+                }
+                p.text("Clear all", clear, &small.clone().align(Align::Center), theme.foreground);
+            }
+            p.push_clip(Rect::new(0.0, NOTIF_HEADER_H, w, cal_top - NOTIF_HEADER_H));
+            if empty {
+                let msg = if focus { "Do not disturb is on" } else { "No new notifications" };
+                p.text(msg, Rect::new(0.0, NOTIF_HEADER_H, w, EMPTY_H - 16.0), &text.clone().align(Align::Center), theme.foreground_dim);
+            }
+            for (gi, grp) in lay.groups.iter().enumerate() {
+                let hr = Rect::new(grp.header.x, grp.header.y - scroll, grp.header.w, grp.header.h);
+                p.text(
+                    &grp.name,
+                    Rect::new(hr.x + 4.0, hr.y, hr.w - 40.0, hr.h),
+                    &small.clone().weight(Weight::SemiBold),
+                    theme.foreground_dim,
+                );
+                let gx = Rect::new(hr.right() - 28.0, hr.y + 2.0, 28.0, 28.0);
+                if is_hover(CPart::GroupClear(gi)) {
+                    p.fill_round(gx, 4.0, hover_bg);
+                }
+                p.text(&char::from_u32(0xE711).unwrap_or('x').to_string(), gx, &g(10.0), theme.foreground_dim);
+                for card in &grp.cards {
+                    let r = Rect::new(card.rect.x, card.rect.y - scroll, card.rect.w, card.rect.h);
+                    let hot = is_hover(CPart::Card(card.id))
+                        || is_hover(CPart::CardClose(card.id))
+                        || card.actions.iter().enumerate().any(|(k, _)| is_hover(CPart::Action(card.id, k)));
+                    p.fill_round(r, 8.0, theme.foreground.with_alpha(if hot { 0.09 } else { 0.05 }));
+                    p.stroke_round(r, 8.0, theme.menu_border, 1.0);
+                    let tr = Rect::new(r.x + 12.0, r.y + 12.0, r.w - 24.0 - 64.0, 20.0);
+                    p.text(&card.title, tr, &semi, theme.foreground);
+                    if hot {
+                        let cr = close_rect(r);
+                        if is_hover(CPart::CardClose(card.id)) {
+                            p.fill_round(cr, 4.0, hover_bg);
+                        }
+                        p.text(&char::from_u32(0xE711).unwrap_or('x').to_string(), cr, &g(10.0), theme.foreground);
+                    } else {
+                        p.text(
+                            &card.age,
+                            Rect::new(r.right() - 12.0 - 64.0, r.y + 12.0, 64.0, 20.0),
+                            &small.clone().align(Align::Trailing),
+                            theme.foreground_dim,
+                        );
+                    }
+                    if card.body_h > 0.0 {
+                        p.text(
+                            &card.body,
+                            Rect::new(r.x + 12.0, r.y + 36.0, r.w - 24.0, card.body_h + 2.0),
+                            &text.clone().wrapped(),
+                            theme.foreground_dim,
+                        );
+                    }
+                    for (k, (ar, label)) in card.actions.iter().enumerate() {
+                        let ar = Rect::new(ar.x, ar.y - scroll, ar.w, ar.h);
+                        p.fill_round(ar, 4.0, theme.foreground.with_alpha(if is_hover(CPart::Action(card.id, k)) { 0.14 } else { 0.08 }));
+                        p.text(label, ar, &small.clone().align(Align::Center), theme.foreground);
+                    }
+                }
+            }
+            p.pop_clip();
+            // Calendar.
+            p.line(0.0, cal_top, w, cal_top, theme.menu_border, 1.0);
+            p.fill_rect(Rect::new(0.0, cal_top + 1.0, w, CAL_H), theme.foreground.with_alpha(0.02));
+            if is_hover(CPart::DateHeader) {
+                p.fill_round(date_header, 4.0, hover_bg);
+            }
+            p.text(
+                &format_date(today, "dddd, MMMM d"),
+                Rect::new(date_header.x + 4.0, date_header.y, date_header.w, date_header.h),
+                &semi,
+                theme.foreground,
+            );
+            let first = Date::new(month.0, month.1, 1);
+            p.text(&format_date(first, "MMMM yyyy"), Rect::new(PAD + 4.0, prev.y, 200.0, prev.h), &text, theme.foreground);
+            for (r, code, part) in [(prev, 0xE70E, CPart::PrevMonth), (next, 0xE70D, CPart::NextMonth)] {
+                if is_hover(part) {
+                    p.fill_round(r, 4.0, hover_bg);
+                }
+                p.text(&char::from_u32(code).unwrap_or('^').to_string(), r, &g(11.0), theme.foreground);
+            }
+            let x0 = cells.first().map(|c| c.0.x).unwrap_or(0.0);
+            let wy = cal_top + 92.0;
+            for (k, wd) in order.iter().enumerate() {
+                p.text(
+                    &wd_names[*wd as usize],
+                    Rect::new(x0 + k as f32 * CELL, wy - 24.0, CELL, 20.0),
+                    &small.clone().align(Align::Center),
+                    theme.foreground_dim,
+                );
+            }
+            for (i, (r, cell)) in cells.iter().enumerate() {
+                if week_numbers && i % 7 == 0 {
+                    p.text(
+                        &cell.date.add_days(3).iso_week().to_string(),
+                        Rect::new(r.x - 30.0, r.y, 26.0, r.h),
+                        &small.clone().align(Align::Center),
+                        theme.foreground_dim.with_alpha(0.6),
+                    );
+                }
+                let center = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+                let mut fg = if cell.in_month { theme.foreground } else { theme.foreground_dim.with_alpha(0.55) };
+                if cell.date == today {
+                    p.fill_circle(center.0, center.1, 16.0, theme.accent);
+                    fg = on_color(theme.accent);
+                } else if Some(cell.date) == selected {
+                    p.fill_circle(center.0, center.1, 16.0, theme.accent.with_alpha(0.25));
+                } else if is_hover(CPart::Day(cell.date)) {
+                    p.fill_circle(center.0, center.1, 16.0, hover_bg);
+                }
+                p.text(&cell.date.day.to_string(), *r, &text.clone().align(Align::Center), fg);
+            }
+            p.stroke_round(Rect::new(0.0, 0.0, w, h), 8.0, theme.menu_border, 1.0);
+        });
+        if let Err(e) = r {
+            self.render_failed("notification center", &e);
+        }
+    }
+
+    fn hit_center(&self, pt: Point) -> Option<CPart> {
+        let c = self.quick.center.as_ref()?;
+        let (w, _) = c.surface.size_dip();
+        let cal_top = c.calendar_top();
+        if pt.y >= cal_top {
+            let (dh, prev, next) = c.nav_rects();
+            if prev.contains(pt) {
+                return Some(CPart::PrevMonth);
+            }
+            if next.contains(pt) {
+                return Some(CPart::NextMonth);
+            }
+            if dh.contains(pt) {
+                return Some(CPart::DateHeader);
+            }
+            return c.day_cells().into_iter().find(|(r, _)| r.contains(pt)).map(|(_, cell)| CPart::Day(cell.date));
+        }
+        if Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0).contains(pt) {
+            return Some(CPart::Focus);
+        }
+        if !c.list.is_empty() && Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 12.0, 76.0, 24.0).contains(pt) {
+            return Some(CPart::ClearAll);
+        }
+        if pt.y < NOTIF_HEADER_H {
+            return None;
+        }
+        let lay = &c.lay;
+        let p = Point::new(pt.x, pt.y + c.scroll);
+        for (gi, grp) in lay.groups.iter().enumerate() {
+            if Rect::new(grp.header.right() - 28.0, grp.header.y + 2.0, 28.0, 28.0).contains(p) {
+                return Some(CPart::GroupClear(gi));
+            }
+            for card in &grp.cards {
+                if !card.rect.contains(p) {
+                    continue;
+                }
+                if close_rect(card.rect).contains(p) {
+                    return Some(CPart::CardClose(card.id));
+                }
+                for (k, (ar, _)) in card.actions.iter().enumerate() {
+                    if ar.contains(p) {
+                        return Some(CPart::Action(card.id, k));
+                    }
+                }
+                return Some(CPart::Card(card.id));
+            }
+        }
+        None
+    }
+
+    pub fn dismiss_ids(&mut self, ids: &[i64]) {
+        let list: Vec<Notification> =
+            self.quick.center.as_ref().map(|c| c.list.iter().filter(|n| ids.contains(&n.id)).cloned().collect()).unwrap_or_default();
+        if let Some(n) = &mut self.quick.notifications {
+            n.dismiss(&list);
+        }
+        self.close_toasts_of(ids);
+        self.refresh_center();
+        self.clamp_center_scroll();
+    }
+
+    fn clamp_center_scroll(&mut self) {
+        let Some(c) = &mut self.quick.center else { return };
+        let visible = c.calendar_top() - NOTIF_HEADER_H;
+        {
+            c.scroll = c.scroll.clamp(0.0, (c.lay.height - NOTIF_HEADER_H - visible).max(0.0));
+            shell::invalidate(c.hwnd);
+        }
+    }
+
+    fn center_click(&mut self, part: CPart) {
+        match part {
+            CPart::ClearAll => {
+                let ids: Vec<i64> = self.quick.center.as_ref().map(|c| c.list.iter().map(|n| n.id).collect()).unwrap_or_default();
+                self.dismiss_ids(&ids);
+            }
+            CPart::Focus => {
+                let on = !self.quick.focus;
+                self.set_focus_mode(on);
+                if let Some(c) = &self.quick.center {
+                    shell::invalidate(c.hwnd);
+                }
+            }
+            CPart::GroupClear(gi) => {
+                let ids: Vec<i64> = self
+                    .quick
+                    .center
+                    .as_ref()
+                    .map(|c| c.lay.groups.get(gi).map(|g| g.cards.iter().map(|k| k.id).collect()).unwrap_or_default())
+                    .unwrap_or_default();
+                self.dismiss_ids(&ids);
+            }
+            CPart::CardClose(id) => self.dismiss_ids(&[id]),
+            CPart::Card(id) | CPart::Action(id, _) => {
+                let n = self.quick.center.as_ref().and_then(|c| c.list.iter().find(|n| n.id == id).cloned());
+                let Some(n) = n else { return };
+                let button = match part {
+                    CPart::Action(_, k) => n.toast.actions.get(k).map(|a| (a.arguments.clone(), a.activation)),
+                    _ => None,
+                };
+                self.close_center();
+                notify::activate_async(n.clone(), button);
+                // Opening a notification takes it out of the center, as in Windows.
+                if let Some(store) = &mut self.quick.notifications {
+                    store.dismiss(std::slice::from_ref(&n));
+                }
+            }
+            CPart::PrevMonth | CPart::NextMonth => {
+                if let Some(c) = &mut self.quick.center {
+                    let d = Date::new(c.month.0, c.month.1, 1).add_months(if part == CPart::PrevMonth { -1 } else { 1 });
+                    c.month = (d.year, d.month);
+                    shell::invalidate(c.hwnd);
+                }
+            }
+            CPart::DateHeader => {
+                if let Some(c) = &mut self.quick.center {
+                    c.month = (c.today.year, c.today.month);
+                    c.selected = None;
+                    shell::invalidate(c.hwnd);
+                }
+            }
+            CPart::Day(d) => {
+                if let Some(c) = &mut self.quick.center {
+                    c.selected = Some(d);
+                    if d.month != c.month.1 || d.year != c.month.0 {
+                        c.month = (d.year, d.month);
+                    }
+                    shell::invalidate(c.hwnd);
+                }
+            }
+        }
+    }
+
+    pub fn center_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if self.quick.center.as_ref().map(|c| c.hwnd) != Some(hwnd) {
+            return None;
+        }
+        let scale = self.quick.center.as_ref().map(|c| c.surface.scale()).unwrap_or(1.0);
+        let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
+        match msg {
+            WM_PAINT => self.paint_center(),
+            WM_LBUTTONDOWN => {
+                if let Some(part) = self.hit_center(pt) {
+                    self.center_click(part);
+                }
+            }
+            WM_MOUSEMOVE => {
+                let part = self.hit_center(pt);
+                if let Some(c) = &mut self.quick.center {
+                    if !c.tracking {
+                        let mut tme = TRACKMOUSEEVENT {
+                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 0,
+                        };
+                        unsafe {
+                            let _ = TrackMouseEvent(&mut tme);
+                        }
+                        c.tracking = true;
+                    }
+                    if c.hover != part {
+                        c.hover = part;
+                        shell::invalidate(hwnd);
+                    }
+                }
+            }
+            WM_MOUSELEAVE => {
+                if let Some(c) = &mut self.quick.center {
+                    c.tracking = false;
+                    if c.hover.take().is_some() {
+                        shell::invalidate(hwnd);
+                    }
+                }
+            }
+            WM_MOUSEWHEEL => {
+                let delta = (wp.0 >> 16) as u16 as i16 as f32 / 120.0;
+                let mut p = POINT { x: x_of(lp), y: y_of(lp) };
+                unsafe {
+                    let _ = ScreenToClient(hwnd, &mut p);
+                }
+                let y = p.y as f32 / scale;
+                let over_calendar = self.quick.center.as_ref().is_some_and(|c| y >= c.calendar_top());
+                if over_calendar {
+                    self.center_month(if delta > 0.0 { -1 } else { 1 });
+                } else {
+                    if let Some(c) = &mut self.quick.center {
+                        c.scroll -= delta * 60.0;
+                    }
+                    self.clamp_center_scroll();
+                }
+            }
+            WM_KEYDOWN => match VIRTUAL_KEY(wp.0 as u16) {
+                VK_ESCAPE => {
+                    self.close_center();
+                }
+                VK_PRIOR => self.center_month(-1),
+                VK_NEXT => self.center_month(1),
+                _ => {}
+            },
+            WM_ACTIVATE if loword(wp) == WA_INACTIVE => {
+                self.close_center();
+            }
+            _ => return None,
+        }
+        Some(LRESULT(0))
+    }
+
+    fn center_month(&mut self, delta: i32) {
+        if let Some(c) = &mut self.quick.center {
+            let d = Date::new(c.month.0, c.month.1, 1).add_months(delta);
+            c.month = (d.year, d.month);
+            shell::invalidate(c.hwnd);
+        }
+    }
+
+    /// The month the calendar shows (for the self-test).
+    pub fn center_month_shown(&self) -> Option<(i32, u32)> {
+        self.quick.center.as_ref().map(|c| c.month)
+    }
+
+    /// The notification ids the center lists (for the self-test).
+    pub fn center_ids(&self) -> Vec<i64> {
+        self.quick.center.as_ref().map(|c| c.list.iter().map(|n| n.id).collect()).unwrap_or_default()
+    }
+}

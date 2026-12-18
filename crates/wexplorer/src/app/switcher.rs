@@ -188,7 +188,8 @@ impl Shell {
             Command::MoveMonitor(a) => self.move_foreground_to_monitor(a),
             Command::SnapLayouts => self.toggle_snap_layouts(),
             Command::WinAlone => {}
-            Command::QuickSettings | Command::Calendar => {}
+            Command::QuickSettings => self.toggle_quick_settings(),
+            Command::Calendar => self.toggle_center(),
         }
     }
 

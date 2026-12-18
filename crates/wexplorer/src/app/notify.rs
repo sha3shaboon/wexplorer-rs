@@ -62,19 +62,22 @@ impl Sqlite {
         unsafe {
             let lib: HMODULE = LoadLibraryW(windows::core::w!("winsqlite3.dll")).ok()?;
             macro_rules! f {
-                ($name:literal) => {
-                    std::mem::transmute(GetProcAddress(lib, windows::core::PCSTR(concat!($name, "\0").as_ptr()))?)
+                ($name:literal, $t:ty) => {
+                    std::mem::transmute::<unsafe extern "system" fn() -> isize, $t>(GetProcAddress(
+                        lib,
+                        windows::core::PCSTR(concat!($name, "\0").as_ptr()),
+                    )?)
                 };
             }
             Some(Sqlite {
-                open: f!("sqlite3_open_v2"),
-                prepare: f!("sqlite3_prepare_v2"),
-                step: f!("sqlite3_step"),
-                int64: f!("sqlite3_column_int64"),
-                blob: f!("sqlite3_column_blob"),
-                bytes: f!("sqlite3_column_bytes"),
-                finalize: f!("sqlite3_finalize"),
-                close: f!("sqlite3_close"),
+                open: f!("sqlite3_open_v2", OpenV2),
+                prepare: f!("sqlite3_prepare_v2", PrepareV2),
+                step: f!("sqlite3_step", Step),
+                int64: f!("sqlite3_column_int64", ColInt64),
+                blob: f!("sqlite3_column_blob", ColBlob),
+                bytes: f!("sqlite3_column_bytes", ColBytes),
+                finalize: f!("sqlite3_finalize", Finalize),
+                close: f!("sqlite3_close", Close),
             })
         }
     }
@@ -232,9 +235,11 @@ impl Notifications {
                 }
                 *shared.lock().unwrap_or_else(|e| e.into_inner()) = snap;
                 post();
-                // Wait for a change, then let a burst of writes settle.
-                if rx.recv().is_err() {
-                    break;
+                // Wait for a change (or, in case a write slipped past the
+                // folder watch, a minute), then let a burst of writes settle.
+                match rx.recv_timeout(Duration::from_secs(60)) {
+                    Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
                 }
                 loop {
                     match rx.recv_timeout(Duration::from_millis(150)) {
@@ -309,9 +314,15 @@ fn remove_from_history(n: &Notification) {
 /// from the id.
 pub fn registered_name(aumid: &str) -> Option<String> {
     for root in [HKEY_CURRENT_USER, HKEY_CLASSES_ROOT] {
-        let path = if root == HKEY_CURRENT_USER { format!(r"Software\Classes\AppUserModelId\{aumid}") } else { format!(r"AppUserModelId\{aumid}") };
+        let path = if root == HKEY_CURRENT_USER {
+            format!(r"Software\Classes\AppUserModelId\{aumid}")
+        } else {
+            format!(r"AppUserModelId\{aumid}")
+        };
         let Some(k) = reg::open(root, &path, KEY_READ) else { continue };
-        let Some(raw) = k.values().into_iter().find(|v| v.name.eq_ignore_ascii_case("DisplayName")).and_then(|v| v.string()) else { continue };
+        let Some(raw) = k.values().into_iter().find(|v| v.name.eq_ignore_ascii_case("DisplayName")).and_then(|v| v.string()) else {
+            continue;
+        };
         if raw.starts_with('@') {
             let src = wide(&raw);
             let mut buf = vec![0u16; 512];
@@ -330,11 +341,37 @@ pub fn registered_name(aumid: &str) -> Option<String> {
     None
 }
 
+thread_local! {
+    static NAMES: std::cell::RefCell<std::collections::HashMap<String, String>> = Default::default();
+}
+
+/// The name to show for an app's notifications or media: the Start
+/// catalog's, else the `AppUserModelId` registration's, else one made from
+/// the id.
+pub fn app_display_name(aumid: &str, catalog: &[wex_core::catalog::App]) -> String {
+    if aumid.is_empty() {
+        return "Media".into();
+    }
+    if let Some(a) = catalog.iter().find(|a| a.id.eq_ignore_ascii_case(aumid)) {
+        return a.name.clone();
+    }
+    NAMES.with(|c| {
+        c.borrow_mut()
+            .entry(aumid.to_owned())
+            .or_insert_with(|| registered_name(aumid).unwrap_or_else(|| wex_core::toast::fallback_app_name(aumid)))
+            .clone()
+    })
+}
+
 /// The COM activator an unpackaged app registered for its toasts.
 fn custom_activator(aumid: &str) -> Option<windows::core::GUID> {
-    for (root, path) in [(HKEY_CURRENT_USER, format!(r"Software\Classes\AppUserModelId\{aumid}")), (HKEY_CLASSES_ROOT, format!(r"AppUserModelId\{aumid}"))] {
+    for (root, path) in
+        [(HKEY_CURRENT_USER, format!(r"Software\Classes\AppUserModelId\{aumid}")), (HKEY_CLASSES_ROOT, format!(r"AppUserModelId\{aumid}"))]
+    {
         let Some(k) = reg::open(root, &path, KEY_READ) else { continue };
-        let Some(s) = k.values().into_iter().find(|v| v.name.eq_ignore_ascii_case("CustomActivator")).and_then(|v| v.string()) else { continue };
+        let Some(s) = k.values().into_iter().find(|v| v.name.eq_ignore_ascii_case("CustomActivator")).and_then(|v| v.string()) else {
+            continue;
+        };
         let w = wide(&s);
         if let Ok(g) = unsafe { windows::Win32::System::Com::CLSIDFromString(PCWSTR(w.as_ptr())) } {
             return Some(g);
@@ -393,4 +430,15 @@ pub fn activate(n: &Notification, button: Option<(&str, Activation)>) -> Activat
     } else {
         Activated::Failed
     }
+}
+
+/// [`activate`] on a worker thread (launching can block for a while).
+pub fn activate_async(n: Notification, button: Option<(String, Activation)>) {
+    std::thread::spawn(move || {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        }
+        let r = activate(&n, button.as_ref().map(|(a, k)| (a.as_str(), *k)));
+        log::info(&format!("notification {} from {} opened: {r:?}", n.id, n.app));
+    });
 }

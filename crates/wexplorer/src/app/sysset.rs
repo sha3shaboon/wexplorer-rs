@@ -27,7 +27,15 @@ pub fn set_dark_mode(on: bool) -> bool {
     let ok = k.set_dword("AppsUseLightTheme", v) && k.set_dword("SystemUsesLightTheme", v);
     // Broadcast off the UI thread: a hung window would hold it for the timeout.
     std::thread::spawn(|| unsafe {
-        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None);
+        let _ = SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(w!("ImmersiveColorSet").as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            1000,
+            None,
+        );
     });
     log::info(&format!("dark mode {}: {ok}", if on { "on" } else { "off" }));
     ok
@@ -58,4 +66,73 @@ pub fn energy_saver() -> (bool, bool) {
         return (false, false);
     }
     (s.SystemStatusFlag == 1, s.BatteryFlag != 128 && s.BatteryFlag != 255)
+}
+
+/// How the displays are used (the Project page).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Topology {
+    PcOnly,
+    Duplicate,
+    Extend,
+    SecondOnly,
+}
+
+impl Topology {
+    pub const ALL: [Topology; 4] = [Topology::PcOnly, Topology::Duplicate, Topology::Extend, Topology::SecondOnly];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Topology::PcOnly => "PC screen only",
+            Topology::Duplicate => "Duplicate",
+            Topology::Extend => "Extend",
+            Topology::SecondOnly => "Second screen only",
+        }
+    }
+
+    pub fn glyph(self) -> u32 {
+        match self {
+            Topology::PcOnly => 0xE7F4,
+            Topology::Duplicate => 0xE7F9,
+            Topology::Extend => 0xE7FB,
+            Topology::SecondOnly => 0xE7FA,
+        }
+    }
+}
+
+/// The current display topology (None: unknown, or one display).
+pub fn topology() -> Option<Topology> {
+    use windows::Win32::Devices::Display::*;
+    unsafe {
+        let (mut np, mut nm) = (0u32, 0u32);
+        if GetDisplayConfigBufferSizes(QDC_DATABASE_CURRENT, &mut np, &mut nm).is_err() {
+            return None;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
+        let mut topo = DISPLAYCONFIG_TOPOLOGY_ID(0);
+        if QueryDisplayConfig(QDC_DATABASE_CURRENT, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), Some(&mut topo)).is_err() {
+            return None;
+        }
+        match topo {
+            DISPLAYCONFIG_TOPOLOGY_INTERNAL => Some(Topology::PcOnly),
+            DISPLAYCONFIG_TOPOLOGY_CLONE => Some(Topology::Duplicate),
+            DISPLAYCONFIG_TOPOLOGY_EXTEND => Some(Topology::Extend),
+            DISPLAYCONFIG_TOPOLOGY_EXTERNAL => Some(Topology::SecondOnly),
+            _ => None,
+        }
+    }
+}
+
+/// Switch the display topology (what Win+P does).
+pub fn set_topology(t: Topology) -> bool {
+    use windows::Win32::Devices::Display::*;
+    let flag = match t {
+        Topology::PcOnly => SDC_TOPOLOGY_INTERNAL,
+        Topology::Duplicate => SDC_TOPOLOGY_CLONE,
+        Topology::Extend => SDC_TOPOLOGY_EXTEND,
+        Topology::SecondOnly => SDC_TOPOLOGY_EXTERNAL,
+    };
+    let rc = unsafe { SetDisplayConfig(None, None, SDC_APPLY | flag) };
+    log::info(&format!("display topology {t:?}: {rc}"));
+    rc == 0
 }

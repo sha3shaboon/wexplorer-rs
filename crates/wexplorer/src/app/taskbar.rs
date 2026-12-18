@@ -424,6 +424,8 @@ impl Shell {
         let pressed = tb.pressed.map(|(h, _)| h);
         let start_open = self.start.as_ref().is_some_and(|s| s.visible);
         let clock = tb.clock.clone();
+        let unread = self.quick.unread;
+        let focus = self.quick.focus;
         let theme = &cfg.theme;
         let tc = &cfg.taskbar;
         let radius = theme.corner_radius;
@@ -554,6 +556,24 @@ impl Shell {
                 p.text(&clock.0, Rect::new(c.x, c.y + 2.0, c.w, half - 2.0), &cs, theme.foreground);
                 p.text(&clock.1, Rect::new(c.x, c.y + half, c.w, half - 2.0), &cs, theme.foreground);
             }
+            // Unread notifications: a count in the clock's corner (a moon with focus on).
+            if unread > 0 || focus {
+                let (bx, by) = (c.right() - 7.0, c.y + 8.0);
+                if focus {
+                    p.text(
+                        "\u{E708}",
+                        Rect::new(bx - 7.0, by - 7.0, 14.0, 14.0),
+                        &TextStyle::new(&glyph.family, 9.0).align(Align::Center),
+                        theme.foreground_dim,
+                    );
+                } else {
+                    let label = if unread > 9 { "9+".to_owned() } else { unread.to_string() };
+                    let rw = if unread > 9 { 18.0 } else { 14.0 };
+                    p.fill_round(Rect::new(bx - rw / 2.0, by - 7.0, rw, 14.0), 7.0, theme.accent);
+                    let st = TextStyle::new(&theme.font_family, 9.0).align(Align::Center);
+                    p.text(&label, Rect::new(bx - rw / 2.0, by - 7.0, rw, 14.0), &st, super::flyout::on_color(theme.accent));
+                }
+            }
 
             let sd = layout.show_desktop;
             if let Some(bg) = state_bg(Hit::ShowDesktop) {
@@ -654,14 +674,17 @@ impl Shell {
                     (Some(m), Hit::TrayChevron) => matches!(m.purpose, Purpose::TrayOverflow(_)),
                     _ => false,
                 };
-                let flyout_toggle =
-                    self.flyout_is_open() && matches!(hit, Hit::Indicator(i) if self.indicator_kind(i) == Some(Indicator::Volume));
+                let flyout_toggle = self.flyout_is_open()
+                    && matches!(hit, Hit::Indicator(i) if matches!(self.indicator_kind(i), Some(Indicator::Volume | Indicator::Network | Indicator::Battery)));
+                let center_toggle = self.center_is_open() && hit == Hit::Clock;
                 let closed_menu = self.close_menu();
                 let closed_flyout = self.close_flyout();
+                let closed_center = self.close_center();
                 // The taskbar never takes the focus, so Start does not see this click: close it here.
                 let closed_start = self.hide_start();
                 self.taskbar.swallow_release = (closed_menu && reopening_same)
                     || (closed_flyout && flyout_toggle)
+                    || (closed_center && center_toggle)
                     || (closed_start && hit == Hit::Launcher && button == BTN_LEFT);
                 self.taskbar.pressed = Some((hit, button));
                 unsafe { SetCapture(hwnd) };
@@ -827,6 +850,7 @@ impl Shell {
                 }
             }
             (Hit::TrayChevron, BTN_LEFT) => self.open_tray_overflow_menu(),
+            (Hit::Clock, BTN_LEFT) => self.open_center(),
             (Hit::Indicator(i), BTN_LEFT) => self.click_indicator(i),
             (Hit::Indicator(i), BTN_RIGHT) if self.indicator_kind(i) == Some(Indicator::Volume) => self.open_volume_menu(screen),
             (Hit::Overflow, BTN_LEFT) => self.open_overflow_menu(),
@@ -839,15 +863,16 @@ impl Shell {
     pub fn click_indicator(&mut self, i: usize) {
         let Some(kind) = self.indicator_kind(i) else { return };
         match kind {
-            Indicator::Volume => {
-                let anchor =
-                    self.taskbar.last_layout.as_ref().and_then(|l| l.indicators.get(i).copied()).map(|r| self.taskbar.to_screen(r));
-                if let Some(a) = anchor {
-                    self.open_volume_flyout(a);
-                }
+            Indicator::Volume | Indicator::Network | Indicator::Battery => {
+                // The indicators sit together: quick settings hangs from the last of them.
+                let anchor = self
+                    .taskbar
+                    .last_layout
+                    .as_ref()
+                    .and_then(|l| l.indicators.iter().copied().reduce(|a, b| if b.right() > a.right() { b } else { a }))
+                    .map(|r| self.taskbar.to_screen(r));
+                self.open_quick_settings(anchor, super::flyout::Page::Main);
             }
-            Indicator::Network => self.launch_simple("ms-settings:network-status", "", Origin::Menu),
-            Indicator::Battery => self.launch_simple("ms-settings:batterysaver", "", Origin::Menu),
             Indicator::Language => self.open_language_menu(i),
         }
     }
