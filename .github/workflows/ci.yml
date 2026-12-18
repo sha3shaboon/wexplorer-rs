@@ -53,6 +53,12 @@ jobs:
           "exit code: $($p.ExitCode)"
           exit $p.ExitCode
 
+      - name: Probe notifications (explorer running)
+        if: always()
+        timeout-minutes: 3
+        shell: powershell
+        run: scripts\ci\probe-notifications.ps1 -Out probe-dev
+
       # 2) The real thing: explorer.exe gone, wexplorer becomes the shell.
       - name: Stop explorer.exe for good
         shell: pwsh
@@ -88,6 +94,17 @@ jobs:
           if ($r.mode -ne 'shell') { "expected shell mode, got $($r.mode)"; exit 1 }
           exit $p.ExitCode
 
+      - name: Probe notifications (wexplorer is the shell)
+        if: always()
+        timeout-minutes: 3
+        shell: powershell
+        run: |
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--shell' -PassThru
+          Start-Sleep -Seconds 12
+          scripts\ci\probe-notifications.ps1 -Out probe-shell
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+
       - name: Supervisor restarts a crashed shell and falls back to explorer
         shell: pwsh
         run: |
@@ -116,6 +133,8 @@ jobs:
           path: |
             selftest-dev
             selftest-shell
+            probe-dev
+            probe-shell
           if-no-files-found: warn
 
       - name: Upload build
