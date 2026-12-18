@@ -88,3 +88,10 @@ sort_descending = false
 columns = ""                 # e.g. "name:280,modified:170,type:150,size:100"; empty = default
 preview = false              # show the preview pane
 open_folders = true          # Win+E, desktop folders and explorer.exe PATH open wexplorer's own windows
+
+[switcher]                   # shell mode: these take over Windows' own shortcuts
+alt_tab = true               # Alt+Tab switcher with live previews
+show_delay_ms = 120          # a quicker Alt+Tab just switches back without drawing the switcher
+task_view = true             # Win+Tab: every window, and your virtual desktops
+virtual_desktops = true      # Win+Ctrl+Left/Right/D/F4
+snap = true                  # Win+arrows and Win+Z (snap layouts)

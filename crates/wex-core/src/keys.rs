@@ -1,0 +1,485 @@
+//! The shell's keyboard shortcuts, decided from the raw key stream that a
+//! low-level keyboard hook sees: Win alone (Start), Alt+Tab (the switcher),
+//! Win+Tab (Task View), Win+Ctrl+Left/Right/D/F4 (virtual desktops),
+//! Win+arrows and Win+Z (snapping).
+//!
+//! The router says for each key whether to let it through, swallow it, or
+//! swallow it and replay it behind an unassigned "mask" key. The mask is
+//! for the release of Win or Alt after we swallowed a key pressed with it:
+//! otherwise Windows sees Win alone (and opens its own Start) or Alt alone
+//! (and opens the app's menu bar).
+
+pub const VK_TAB: u32 = 0x09;
+pub const VK_RETURN: u32 = 0x0D;
+pub const VK_SHIFT: u32 = 0x10;
+pub const VK_CONTROL: u32 = 0x11;
+pub const VK_MENU: u32 = 0x12;
+pub const VK_ESCAPE: u32 = 0x1B;
+pub const VK_LEFT: u32 = 0x25;
+pub const VK_UP: u32 = 0x26;
+pub const VK_RIGHT: u32 = 0x27;
+pub const VK_DOWN: u32 = 0x28;
+pub const VK_DELETE: u32 = 0x2E;
+pub const VK_D: u32 = 0x44;
+pub const VK_Z: u32 = 0x5A;
+pub const VK_LWIN: u32 = 0x5B;
+pub const VK_RWIN: u32 = 0x5C;
+pub const VK_F4: u32 = 0x73;
+pub const VK_LSHIFT: u32 = 0xA0;
+pub const VK_RSHIFT: u32 = 0xA1;
+pub const VK_LCONTROL: u32 = 0xA2;
+pub const VK_RCONTROL: u32 = 0xA3;
+pub const VK_LMENU: u32 = 0xA4;
+pub const VK_RMENU: u32 = 0xA5;
+/// Unassigned; used as the mask key.
+pub const VK_MASK: u32 = 0xE8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrow {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl Arrow {
+    fn from_vk(vk: u32) -> Option<Arrow> {
+        match vk {
+            VK_LEFT => Some(Arrow::Left),
+            VK_RIGHT => Some(Arrow::Right),
+            VK_UP => Some(Arrow::Up),
+            VK_DOWN => Some(Arrow::Down),
+            _ => None,
+        }
+    }
+}
+
+/// Keys for the open switcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwitcherKey {
+    Next,
+    Prev,
+    Move(Arrow),
+    /// Close the selected window (Delete).
+    Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopKey {
+    Left,
+    Right,
+    New,
+    Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// Win pressed and released alone.
+    WinAlone,
+    /// Alt+Tab (with Shift: backwards).
+    SwitcherOpen {
+        back: bool,
+    },
+    Switcher(SwitcherKey),
+    /// Alt released or Enter: switch to the selection.
+    SwitcherCommit,
+    /// Esc.
+    SwitcherCancel,
+    /// Win+Tab.
+    TaskView,
+    /// Win+Ctrl+Left/Right/D/F4.
+    Desktop(DesktopKey),
+    /// Win+arrow.
+    Snap(Arrow),
+    /// Win+Shift+Left/Right: to the next monitor.
+    MoveMonitor(Arrow),
+    /// Win+Z.
+    SnapLayouts,
+}
+
+impl Command {
+    /// A number for a window message's `wParam`.
+    pub fn code(self) -> usize {
+        let arrow = |a: Arrow| a as usize;
+        match self {
+            Command::WinAlone => 1,
+            Command::SwitcherOpen { back } => 2 + back as usize,
+            Command::Switcher(SwitcherKey::Next) => 10,
+            Command::Switcher(SwitcherKey::Prev) => 11,
+            Command::Switcher(SwitcherKey::Close) => 12,
+            Command::Switcher(SwitcherKey::Move(a)) => 20 + arrow(a),
+            Command::SwitcherCommit => 30,
+            Command::SwitcherCancel => 31,
+            Command::TaskView => 40,
+            Command::Desktop(d) => 50 + d as usize,
+            Command::Snap(a) => 60 + arrow(a),
+            Command::MoveMonitor(a) => 70 + arrow(a),
+            Command::SnapLayouts => 80,
+        }
+    }
+
+    pub fn from_code(c: usize) -> Option<Command> {
+        let arrow = |n: usize| [Arrow::Left, Arrow::Right, Arrow::Up, Arrow::Down].get(n).copied();
+        let desk = |n: usize| [DesktopKey::Left, DesktopKey::Right, DesktopKey::New, DesktopKey::Close].get(n).copied();
+        Some(match c {
+            1 => Command::WinAlone,
+            2 | 3 => Command::SwitcherOpen { back: c == 3 },
+            10 => Command::Switcher(SwitcherKey::Next),
+            11 => Command::Switcher(SwitcherKey::Prev),
+            12 => Command::Switcher(SwitcherKey::Close),
+            20..=23 => Command::Switcher(SwitcherKey::Move(arrow(c - 20)?)),
+            30 => Command::SwitcherCommit,
+            31 => Command::SwitcherCancel,
+            40 => Command::TaskView,
+            50..=53 => Command::Desktop(desk(c - 50)?),
+            60..=63 => Command::Snap(arrow(c - 60)?),
+            70..=73 => Command::MoveMonitor(arrow(c - 70)?),
+            80 => Command::SnapLayouts,
+            _ => return None,
+        })
+    }
+}
+
+/// What to do with the key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Pass,
+    Swallow,
+    /// Swallow this release, then send the mask key and this release again.
+    ReplayMasked,
+}
+
+/// Which shortcuts are ours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyFlags {
+    pub win_alone: bool,
+    pub alt_tab: bool,
+    pub task_view: bool,
+    pub desktops: bool,
+    pub snap: bool,
+}
+
+impl KeyFlags {
+    pub const ALL: KeyFlags = KeyFlags { win_alone: true, alt_tab: true, task_view: true, desktops: true, snap: true };
+}
+
+#[derive(Debug, Clone)]
+pub struct Router {
+    flags: KeyFlags,
+    win: bool,
+    /// Win is down and nothing else was pressed since.
+    alone: bool,
+    alt: bool,
+    ctrl: bool,
+    shift: bool,
+    /// The switcher is open (Alt+Tab until Alt goes up).
+    switching: bool,
+    mask_win: bool,
+    mask_alt: bool,
+    /// Keys whose press we swallowed: their release is swallowed too.
+    swallowed: [bool; 256],
+}
+
+impl Router {
+    pub fn new(flags: KeyFlags) -> Router {
+        Router {
+            flags,
+            win: false,
+            alone: false,
+            alt: false,
+            ctrl: false,
+            shift: false,
+            switching: false,
+            mask_win: false,
+            mask_alt: false,
+            swallowed: [false; 256],
+        }
+    }
+
+    pub fn switching(&self) -> bool {
+        self.switching
+    }
+
+    /// A mouse click while Win is held (Win+click) is not "Win alone".
+    pub fn mouse_click(&mut self) {
+        if self.win {
+            self.alone = false;
+        }
+    }
+
+    pub fn key(&mut self, vk: u32, down: bool) -> (Verdict, Option<Command>) {
+        let vk = vk & 0xFF;
+        match vk {
+            VK_LWIN | VK_RWIN => return self.win_key(down),
+            VK_LMENU | VK_RMENU | VK_MENU => return self.alt_key(down),
+            VK_LSHIFT | VK_RSHIFT | VK_SHIFT => {
+                self.shift = down;
+                return (Verdict::Pass, None);
+            }
+            VK_LCONTROL | VK_RCONTROL | VK_CONTROL => {
+                self.ctrl = down;
+                return (Verdict::Pass, None);
+            }
+            _ => {}
+        }
+        if !down {
+            let swallowed = std::mem::take(&mut self.swallowed[vk as usize]);
+            return (if swallowed { Verdict::Swallow } else { Verdict::Pass }, None);
+        }
+        if self.win {
+            self.alone = false;
+        }
+        if self.switching {
+            let cmd = match vk {
+                VK_TAB => Some(Command::Switcher(if self.shift { SwitcherKey::Prev } else { SwitcherKey::Next })),
+                VK_DELETE => Some(Command::Switcher(SwitcherKey::Close)),
+                VK_ESCAPE => {
+                    self.switching = false;
+                    self.mask_alt = true;
+                    Some(Command::SwitcherCancel)
+                }
+                VK_RETURN => {
+                    self.switching = false;
+                    self.mask_alt = true;
+                    Some(Command::SwitcherCommit)
+                }
+                _ => Arrow::from_vk(vk).map(|a| Command::Switcher(SwitcherKey::Move(a))),
+            };
+            return self.swallow(vk, cmd);
+        }
+        if vk == VK_TAB && self.alt && !self.win && self.flags.alt_tab {
+            self.switching = true;
+            return self.swallow(vk, Some(Command::SwitcherOpen { back: self.shift }));
+        }
+        if self.win {
+            let f = self.flags;
+            let arrow = Arrow::from_vk(vk);
+            let cmd = match (vk, self.ctrl, self.shift) {
+                (VK_TAB, false, _) if f.task_view => Some(Command::TaskView),
+                (VK_LEFT, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::Left)),
+                (VK_RIGHT, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::Right)),
+                (VK_D, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::New)),
+                (VK_F4, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::Close)),
+                (VK_Z, false, false) if f.snap => Some(Command::SnapLayouts),
+                (_, false, false) if f.snap && arrow.is_some() => arrow.map(Command::Snap),
+                (VK_LEFT | VK_RIGHT, false, true) if f.snap => arrow.map(Command::MoveMonitor),
+                _ => None,
+            };
+            if cmd.is_some() {
+                self.mask_win = true;
+                return self.swallow(vk, cmd);
+            }
+        }
+        (Verdict::Pass, None)
+    }
+
+    fn swallow(&mut self, vk: u32, cmd: Option<Command>) -> (Verdict, Option<Command>) {
+        self.swallowed[vk as usize] = true;
+        (Verdict::Swallow, cmd)
+    }
+
+    fn win_key(&mut self, down: bool) -> (Verdict, Option<Command>) {
+        if down {
+            // Auto-repeat keeps the state.
+            if !self.win {
+                self.win = true;
+                self.alone = true;
+            }
+            return (Verdict::Pass, None);
+        }
+        self.win = false;
+        let alone = std::mem::take(&mut self.alone);
+        let mask = std::mem::take(&mut self.mask_win);
+        if alone && self.flags.win_alone {
+            (Verdict::ReplayMasked, Some(Command::WinAlone))
+        } else if mask {
+            (Verdict::ReplayMasked, None)
+        } else {
+            (Verdict::Pass, None)
+        }
+    }
+
+    fn alt_key(&mut self, down: bool) -> (Verdict, Option<Command>) {
+        if down {
+            self.alt = true;
+            return (Verdict::Pass, None);
+        }
+        self.alt = false;
+        let mut cmd = None;
+        if std::mem::take(&mut self.switching) {
+            cmd = Some(Command::SwitcherCommit);
+            self.mask_alt = true;
+        }
+        let verdict = if std::mem::take(&mut self.mask_alt) { Verdict::ReplayMasked } else { Verdict::Pass };
+        (verdict, cmd)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(r: &mut Router, keys: &[(u32, bool)]) -> Vec<(Verdict, Option<Command>)> {
+        keys.iter().map(|&(vk, down)| r.key(vk, down)).collect()
+    }
+
+    const D: bool = true;
+    const U: bool = false;
+
+    #[test]
+    fn win_alone_opens_start_and_is_masked() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LWIN, D), (VK_LWIN, U)]);
+        assert_eq!(out[0], (Verdict::Pass, None));
+        assert_eq!(out[2], (Verdict::ReplayMasked, Some(Command::WinAlone)));
+    }
+
+    #[test]
+    fn win_with_other_keys_passes() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LWIN, D), (0x45, D), (0x45, U), (VK_LWIN, U)]);
+        assert!(out.iter().all(|o| *o == (Verdict::Pass, None)), "{out:?}");
+        // A click also cancels "alone".
+        r.key(VK_LWIN, D);
+        r.mouse_click();
+        assert_eq!(r.key(VK_LWIN, U), (Verdict::Pass, None));
+    }
+
+    #[test]
+    fn win_alone_off_passes() {
+        let mut r = Router::new(KeyFlags { win_alone: false, ..KeyFlags::ALL });
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LWIN, U)]);
+        assert_eq!(out[1], (Verdict::Pass, None));
+    }
+
+    #[test]
+    fn alt_tab_session() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(
+            &mut r,
+            &[
+                (VK_LMENU, D),
+                (VK_TAB, D),
+                (VK_TAB, U),
+                (VK_TAB, D),
+                (VK_TAB, U),
+                (VK_LSHIFT, D),
+                (VK_TAB, D),
+                (VK_TAB, U),
+                (VK_LSHIFT, U),
+                (VK_RIGHT, D),
+                (VK_RIGHT, U),
+                (VK_DELETE, D),
+                (VK_DELETE, U),
+                (0x41, D),
+                (0x41, U),
+                (VK_LMENU, U),
+            ],
+        );
+        assert_eq!(out[0], (Verdict::Pass, None));
+        assert_eq!(out[1], (Verdict::Swallow, Some(Command::SwitcherOpen { back: false })));
+        assert_eq!(out[2], (Verdict::Swallow, None));
+        assert_eq!(out[3], (Verdict::Swallow, Some(Command::Switcher(SwitcherKey::Next))));
+        assert_eq!(out[6], (Verdict::Swallow, Some(Command::Switcher(SwitcherKey::Prev))));
+        assert_eq!(out[9], (Verdict::Swallow, Some(Command::Switcher(SwitcherKey::Move(Arrow::Right)))));
+        assert_eq!(out[11], (Verdict::Swallow, Some(Command::Switcher(SwitcherKey::Close))));
+        // Other keys are swallowed while it is open.
+        assert_eq!(out[13], (Verdict::Swallow, None));
+        assert_eq!(out[14], (Verdict::Swallow, None));
+        assert_eq!(out[15], (Verdict::ReplayMasked, Some(Command::SwitcherCommit)));
+        assert!(!r.switching());
+        // Next Alt alone is untouched.
+        assert_eq!(run(&mut r, &[(VK_LMENU, D), (VK_LMENU, U)]), vec![(Verdict::Pass, None); 2]);
+    }
+
+    #[test]
+    fn shift_alt_tab_opens_backwards() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LSHIFT, D), (VK_LMENU, D), (VK_TAB, D)]);
+        assert_eq!(out[2], (Verdict::Swallow, Some(Command::SwitcherOpen { back: true })));
+    }
+
+    #[test]
+    fn escape_cancels_and_alt_release_is_still_masked() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LMENU, D), (VK_TAB, D), (VK_TAB, U), (VK_ESCAPE, D), (VK_ESCAPE, U), (VK_TAB, D), (VK_LMENU, U)]);
+        assert_eq!(out[3], (Verdict::Swallow, Some(Command::SwitcherCancel)));
+        assert_eq!(out[4], (Verdict::Swallow, None));
+        // Alt still held: Tab opens it again.
+        assert_eq!(out[5], (Verdict::Swallow, Some(Command::SwitcherOpen { back: false })));
+        assert_eq!(out[6], (Verdict::ReplayMasked, Some(Command::SwitcherCommit)));
+    }
+
+    #[test]
+    fn enter_commits() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LMENU, D), (VK_TAB, D), (VK_RETURN, D), (VK_RETURN, U), (VK_LMENU, U)]);
+        assert_eq!(out[2], (Verdict::Swallow, Some(Command::SwitcherCommit)));
+        assert_eq!(out[3], (Verdict::Swallow, None));
+        assert_eq!(out[4], (Verdict::ReplayMasked, None));
+    }
+
+    #[test]
+    fn alt_tab_off_passes() {
+        let mut r = Router::new(KeyFlags { alt_tab: false, ..KeyFlags::ALL });
+        let out = run(&mut r, &[(VK_LMENU, D), (VK_TAB, D), (VK_TAB, U), (VK_LMENU, U)]);
+        assert!(out.iter().all(|o| *o == (Verdict::Pass, None)));
+    }
+
+    #[test]
+    fn win_combos() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_TAB, D), (VK_TAB, U), (VK_LWIN, U)]);
+        assert_eq!(out[1], (Verdict::Swallow, Some(Command::TaskView)));
+        assert_eq!(out[2], (Verdict::Swallow, None));
+        // Not "alone", but masked so Windows' Start does not open.
+        assert_eq!(out[3], (Verdict::ReplayMasked, None));
+
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LCONTROL, D), (VK_RIGHT, D), (VK_RIGHT, U), (VK_D, D), (VK_D, U), (VK_F4, D)]);
+        assert_eq!(out[2].1, Some(Command::Desktop(DesktopKey::Right)));
+        assert_eq!(out[4].1, Some(Command::Desktop(DesktopKey::New)));
+        assert_eq!(out[6].1, Some(Command::Desktop(DesktopKey::Close)));
+        run(&mut r, &[(VK_F4, U), (VK_LCONTROL, U)]);
+        let out = run(&mut r, &[(VK_LEFT, D), (VK_LEFT, U), (VK_Z, D), (VK_Z, U), (VK_LSHIFT, D), (VK_RIGHT, D)]);
+        assert_eq!(out[0].1, Some(Command::Snap(Arrow::Left)));
+        assert_eq!(out[2].1, Some(Command::SnapLayouts));
+        assert_eq!(out[5].1, Some(Command::MoveMonitor(Arrow::Right)));
+        // Win+D (no Ctrl) is a registered hotkey, not ours: it passes.
+        run(&mut r, &[(VK_RIGHT, U), (VK_LSHIFT, U)]);
+        assert_eq!(r.key(VK_D, D), (Verdict::Pass, None));
+        assert_eq!(r.key(VK_D, U), (Verdict::Pass, None));
+        assert_eq!(r.key(VK_LWIN, U), (Verdict::ReplayMasked, None));
+    }
+
+    #[test]
+    fn disabled_win_combos_pass() {
+        let mut r = Router::new(KeyFlags { task_view: false, desktops: false, snap: false, ..KeyFlags::ALL });
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_TAB, D), (VK_TAB, U), (VK_LEFT, D), (VK_LEFT, U), (VK_LWIN, U)]);
+        assert!(out.iter().all(|o| *o == (Verdict::Pass, None)), "{out:?}");
+    }
+
+    #[test]
+    fn command_codes_round_trip() {
+        let all = [
+            Command::WinAlone,
+            Command::SwitcherOpen { back: false },
+            Command::SwitcherOpen { back: true },
+            Command::Switcher(SwitcherKey::Next),
+            Command::Switcher(SwitcherKey::Prev),
+            Command::Switcher(SwitcherKey::Close),
+            Command::Switcher(SwitcherKey::Move(Arrow::Down)),
+            Command::SwitcherCommit,
+            Command::SwitcherCancel,
+            Command::TaskView,
+            Command::Desktop(DesktopKey::Close),
+            Command::Snap(Arrow::Up),
+            Command::MoveMonitor(Arrow::Left),
+            Command::SnapLayouts,
+        ];
+        for c in all {
+            assert_eq!(Command::from_code(c.code()), Some(c));
+        }
+        assert_eq!(Command::from_code(0), None);
+        assert_eq!(Command::from_code(99), None);
+    }
+}

@@ -18,6 +18,7 @@ pub struct Config {
     pub desktop: DesktopConfig,
     pub shell: ShellConfig,
     pub files: FilesConfig,
+    pub switcher: SwitcherConfig,
 }
 
 /// Where Start opens along the taskbar.
@@ -266,6 +267,29 @@ impl Default for ShellConfig {
             extension_timeout_ms: 800,
             app_host: true,
         }
+    }
+}
+
+/// Window switching and snapping (shell mode: they take over Windows' own shortcuts).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SwitcherConfig {
+    /// Alt+Tab opens our switcher.
+    pub alt_tab: bool,
+    /// How long Alt must stay down after Tab before the switcher is drawn;
+    /// a quicker Alt+Tab just switches to the previous window.
+    pub show_delay_ms: u64,
+    /// Win+Tab opens Task View.
+    pub task_view: bool,
+    /// Win+Ctrl+Left/Right/D/F4 and the desktops in Task View.
+    pub virtual_desktops: bool,
+    /// Win+arrows and Win+Z snap the active window.
+    pub snap: bool,
+}
+
+impl Default for SwitcherConfig {
+    fn default() -> Self {
+        Self { alt_tab: true, show_delay_ms: 120, task_view: true, virtual_desktops: true, snap: true }
     }
 }
 
