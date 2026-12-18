@@ -166,7 +166,9 @@ pub const HEADER_H: f32 = 28.0;
 pub const CELL_H: f32 = 84.0;
 pub const RECENT_H: f32 = 52.0;
 pub const RECENT_COLS: usize = 2;
-pub const FOOTER_H: f32 = 60.0;
+pub const FOOTER_H: f32 = 72.0;
+/// Folder shortcuts in the footer, left of File Explorer.
+pub const PLACES: usize = 3;
 pub const ROW_H: f32 = 40.0;
 pub const LETTER_H: f32 = 32.0;
 pub const PIN_ROWS: usize = 3;
@@ -181,6 +183,8 @@ pub struct StartLayout {
     pub header: Rect,
     /// "All apps >" (home) or "< Back" (all apps), at the header's right.
     pub header_button: Rect,
+    /// "More >" at the Recommended header's right.
+    pub more_button: Rect,
     pub columns: usize,
     pub pins: Vec<Rect>,
     pub recent_header: Rect,
@@ -191,6 +195,8 @@ pub struct StartLayout {
     pub results_list: Rect,
     pub footer: Rect,
     pub user: Rect,
+    /// Folder shortcuts (Documents, Downloads, Pictures), left to right.
+    pub places: Vec<Rect>,
     pub files: Rect,
     pub settings: Rect,
     pub power: Rect,
@@ -214,6 +220,7 @@ pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
         .map(|i| Rect::new(PAD + (i % columns) as f32 * cell_w, grid_y + (i / columns) as f32 * CELL_H, cell_w, CELL_H))
         .collect::<Vec<_>>();
     let recent_header = Rect::new(PAD, grid_y + pin_rows as f32 * CELL_H + 12.0, inner_w, HEADER_H);
+    let more_button = Rect::new(recent_header.right() - 80.0, recent_header.y + 1.0, 80.0, HEADER_H - 2.0);
     let recent_y = recent_header.bottom() + 4.0;
     let recent_rows = (((footer.y - 8.0 - recent_y) / RECENT_H).max(0.0) as usize).min(3);
     let rw = inner_w / RECENT_COLS as f32;
@@ -223,18 +230,25 @@ pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
     let list_bottom = footer.y - 4.0;
     let apps_list = Rect::new(PAD - 8.0, grid_y, inner_w + 16.0, (list_bottom - grid_y).max(0.0));
     let results_list = Rect::new(PAD - 8.0, header.y, inner_w + 16.0, (list_bottom - header.y).max(0.0));
-    let btn = 40.0;
+    let btn = 36.0;
     let by = footer.y + (FOOTER_H - btn) / 2.0;
     let power = Rect::new(width - PAD - btn, by, btn, btn);
-    let settings = Rect::new(power.x - btn - 4.0, by, btn, btn);
-    let files = Rect::new(settings.x - btn - 4.0, by, btn, btn);
-    let user = Rect::new(PAD, by, (files.x - PAD - 8.0).min(260.0), btn);
+    let settings = Rect::new(power.x - btn - 2.0, by, btn, btn);
+    let files = Rect::new(settings.x - btn - 2.0, by, btn, btn);
+    let user_h = 56.0;
+    let user_x = PAD - 8.0;
+    // Folder shortcuts only where they leave the user's name some room.
+    let fit = (((files.x - 2.0 - user_x - 180.0) / (btn + 2.0)).max(0.0) as usize).min(PLACES);
+    let places: Vec<Rect> = (0..fit).rev().map(|k| Rect::new(files.x - (k + 1) as f32 * (btn + 2.0), by, btn, btn)).collect();
+    let left_of_buttons = places.first().map_or(files.x, |r| r.x);
+    let user = Rect::new(user_x, footer.y + (FOOTER_H - user_h) / 2.0, (left_of_buttons - user_x - 8.0).clamp(0.0, 300.0), user_h);
     StartLayout {
         width,
         height,
         search,
         header,
         header_button,
+        more_button,
         columns,
         pins,
         recent_header,
@@ -243,6 +257,7 @@ pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
         results_list,
         footer,
         user,
+        places,
         files,
         settings,
         power,
@@ -441,6 +456,13 @@ mod tests {
         assert!(l.recent.len() >= 4, "{}", l.recent.len());
         assert!(l.recent.iter().all(|r| r.bottom() <= l.footer.y));
         assert!(l.user.right() < l.files.x && l.files.right() < l.settings.x && l.settings.right() < l.power.x);
+        assert_eq!(l.places.len(), PLACES);
+        assert!(l.user.right() < l.places[0].x && l.places.windows(2).all(|w| w[0].right() < w[1].x));
+        assert!(l.places[PLACES - 1].right() < l.files.x);
+        assert!(l.more_button.right() <= 640.0 - PAD + 0.01 && l.more_button.y >= l.recent_header.y);
+        // Narrow: the folder shortcuts give way to the user's name.
+        let n = layout(400.0, 700.0, 4);
+        assert!(n.places.len() < PLACES && n.user.w >= 150.0, "{:?} {:?}", n.places, n.user);
         assert!(l.apps_list.bottom() <= l.footer.y);
         // Short screens: fewer rows, nothing overlaps the footer.
         let s = layout(640.0, 380.0, 6);

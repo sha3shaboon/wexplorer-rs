@@ -230,7 +230,7 @@ fn scan(target: isize, generation: u64, px: u32, known: &HashSet<String>) {
     post(target, DeskMsg::Done { generation, extracted, ms: t1.elapsed().as_secs_f64() * 1000.0 });
 }
 
-fn known_folder(id: &windows::core::GUID) -> Option<String> {
+pub fn known_folder(id: &windows::core::GUID) -> Option<String> {
     let p = unsafe { SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None) }.ok()?;
     let s = unsafe { super::shellitem::take_string(p) };
     (!s.is_empty()).then_some(s)

@@ -64,8 +64,12 @@ pub enum Target {
     Pin(usize),
     Recent(usize),
     HeaderButton,
+    /// "More >" on the Recommended header.
+    More,
     Row(usize),
     User,
+    /// A folder shortcut in the footer.
+    Place(usize),
     Files,
     Settings,
     Power,
@@ -98,6 +102,23 @@ pub struct StartMenu {
     pub last_open_ms: f64,
     pub last_search_ms: f64,
     pub opens: u32,
+    /// The account picture, once [`account`](super::account) has read it.
+    picture: Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
+    /// Footer folder shortcuts: name, path, glyph.
+    places: Vec<(&'static str, String, &'static str)>,
+}
+
+/// The footer's folder shortcuts: those that exist, in this order.
+fn footer_places() -> Vec<(&'static str, String, &'static str)> {
+    use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Pictures};
+    [
+        (&FOLDERID_Documents, "Documents", "\u{E8A5}"),
+        (&FOLDERID_Downloads, "Downloads", "\u{E896}"),
+        (&FOLDERID_Pictures, "Pictures", "\u{EB9F}"),
+    ]
+    .into_iter()
+    .filter_map(|(id, name, glyph)| super::deskitems::known_folder(id).map(|p| (name, p, glyph)))
+    .collect()
 }
 
 pub fn unix_now() -> u64 {
@@ -217,6 +238,7 @@ impl Shell {
         textbox.placeholder = "Search apps, settings and commands".into();
         let s = dpi as f32 / 96.0;
         let lay = layout(rect.width() as f32 / s, rect.height() as f32 / s, self.cfg.start.columns as usize);
+        super::account::load_in_background((40.0 * s).ceil() as u32);
         self.start = Some(StartMenu {
             hwnd,
             surface,
@@ -241,6 +263,8 @@ impl Shell {
             last_open_ms: 0.0,
             last_search_ms: 0.0,
             opens: 0,
+            picture: None,
+            places: footer_places(),
         });
         // Draw once while hidden: text formats, glyph fonts and icon bitmaps
         // are then ready, and the first open costs no more than later ones.
@@ -495,10 +519,16 @@ impl Shell {
                 return Some(t);
             }
         }
+        if let Some(k) = l.places.iter().take(st.places.len()).position(|r| r.contains(pt)) {
+            return Some(Target::Place(k));
+        }
         match st.view {
             View::Home => {
                 if l.header_button.contains(pt) {
                     return Some(Target::HeaderButton);
+                }
+                if !st.recent.is_empty() && !l.recent.is_empty() && l.more_button.contains(pt) {
+                    return Some(Target::More);
                 }
                 if let Some(i) = l.pins.iter().take(st.pins.len()).position(|r| r.contains(pt)) {
                     return Some(Target::Pin(i));
@@ -528,6 +558,8 @@ impl Shell {
             Target::Pin(i) => *l.pins.get(i)?,
             Target::Recent(i) => *l.recent.get(i)?,
             Target::HeaderButton => l.header_button,
+            Target::More => l.more_button,
+            Target::Place(k) => *l.places.get(k)?,
             Target::User => l.user,
             Target::Files => l.files,
             Target::Settings => l.settings,
@@ -590,7 +622,15 @@ impl Shell {
         let apps = &self.catalog.apps;
         let theme = &self.cfg.theme;
         let user = user_name();
+        let account = super::account::get();
         let Some(st) = self.start.as_mut() else { return };
+        if st.picture.is_none() {
+            if let Some(img) = account.and_then(|a| a.picture.as_ref()) {
+                st.picture = gfx.bitmap_from_pixels(img).ok();
+            }
+        }
+        let picture = st.picture.clone();
+        let places = st.places.clone();
         let l = st.layout.clone();
         let (hover, sel, keyboard, scroll, focused, caret_on) = (st.hover, st.sel, st.keyboard, st.scroll, st.focused, st.caret_on);
         let pins = st.pins.clone();
@@ -632,11 +672,14 @@ impl Shell {
             p.stroke_round(bounds, radius + 2.0, theme.menu_border, 1.0);
             tb.paint(p, l.search, theme, focused, caret_on);
 
-            let header_button = |p: &mut wex_win::gfx::Painter, label: &str| {
-                let bg = if hover == Some(Target::HeaderButton) { theme.tokens.control_hover } else { theme.input_background };
-                p.fill_round(l.header_button, radius, bg);
-                p.text(label, l.header_button, &center, theme.foreground);
+            // "All apps >", "< Back" and "More >": small pills at a header's right.
+            let pill = |p: &mut wex_win::gfx::Painter, t: Target, r: Rect, label: &str| {
+                let bg = if hover == Some(t) { theme.tokens.control_hover } else { theme.tokens.control };
+                p.fill_round(r, radius, bg);
+                p.stroke_round(r.inset(0.5, 0.5), radius, theme.tokens.control_stroke, 1.0);
+                p.text(label, r, &center, theme.foreground);
             };
+            let header_button = |p: &mut wex_win::gfx::Painter, label: &str| pill(p, Target::HeaderButton, l.header_button, label);
 
             match view {
                 View::Home => {
@@ -656,7 +699,8 @@ impl Shell {
                         p.text(name, Rect::new(r.x + 4.0, r.y + 50.0, r.w - 8.0, 22.0), &center, theme.foreground);
                     }
                     if !l.recent.is_empty() && !recent.is_empty() {
-                        p.text("Recent", l.recent_header, &title, theme.foreground);
+                        p.text("Recommended", l.recent_header, &title, theme.foreground);
+                        pill(p, Target::More, l.more_button, "More  \u{203A}");
                         for (k, (&idx, r)) in recent.iter().zip(&l.recent).enumerate() {
                             let home_index = pins.len() + k;
                             if let Some(bg) = highlight(Target::Recent(k), sel == Some(home_index)) {
@@ -734,20 +778,40 @@ impl Shell {
                 }
             }
 
-            // Footer: user, then File Explorer, Settings and power.
-            p.fill_rect(l.footer, theme.input_background.with_alpha(0.04));
+            // Footer: the user (picture, name, account), then folder
+            // shortcuts, File Explorer, Settings and power.
+            p.fill_rect(l.footer, theme.tokens.subtle_hover);
             p.line(0.0, l.footer.y + 0.5, l.width, l.footer.y + 0.5, theme.menu_border, 1.0);
             if hover == Some(Target::User) {
                 p.fill_round(l.user, radius, theme.menu_hover);
             }
-            let (cx, cy) = (l.user.x + 20.0, l.user.y + l.user.h / 2.0);
-            p.fill_circle(cx, cy, 14.0, theme.accent);
-            let ini = TextStyle::new(&theme.font_family, 11.0).align(Align::Center).weight(Weight::SemiBold);
-            p.text(&initials(&user), Rect::new(cx - 14.0, cy - 14.0, 28.0, 28.0), &ini, super::flyout::on_color(theme.accent));
-            p.text(&user, Rect::new(l.user.x + 42.0, l.user.y, l.user.w - 46.0, l.user.h), &body, theme.foreground);
-            for (t, r, g) in
-                [(Target::Files, l.files, "\u{E8B7}"), (Target::Settings, l.settings, "\u{E713}"), (Target::Power, l.power, "\u{E7E8}")]
-            {
+            let d = 40.0;
+            let (cx, cy) = (l.user.x + 8.0 + d / 2.0, l.user.y + l.user.h / 2.0);
+            let pic = Rect::new(cx - d / 2.0, cy - d / 2.0, d, d);
+            match &picture {
+                Some(b) => p.bitmap(b, pic, 1.0),
+                None => {
+                    p.fill_circle(cx, cy, d / 2.0, theme.accent);
+                    let ini = TextStyle::new(&theme.font_family, 14.0).align(Align::Center).weight(Weight::SemiBold);
+                    p.text(&initials(&user), pic, &ini, super::flyout::on_color(theme.accent));
+                }
+            }
+            let tx = pic.right() + 12.0;
+            let tw = (l.user.right() - tx - 4.0).max(0.0);
+            let name_style = body.clone().weight(Weight::SemiBold);
+            match account.map(|a| a.subtitle.as_str()) {
+                Some(sub) => {
+                    p.text(&user, Rect::new(tx, cy - 19.0, tw, 20.0), &name_style, theme.foreground);
+                    p.text(sub, Rect::new(tx, cy + 1.0, tw, 18.0), &small, theme.foreground_dim);
+                }
+                None => p.text(&user, Rect::new(tx, l.user.y, tw, l.user.h), &name_style, theme.foreground),
+            }
+            let buttons = places.iter().zip(&l.places).enumerate().map(|(k, (place, r))| (Target::Place(k), *r, place.2)).chain([
+                (Target::Files, l.files, "\u{EC50}"),
+                (Target::Settings, l.settings, "\u{E713}"),
+                (Target::Power, l.power, "\u{E7E8}"),
+            ]);
+            for (t, r, g) in buttons {
                 if hover == Some(t) {
                     p.fill_round(r, radius, theme.menu_hover);
                 }
@@ -897,6 +961,19 @@ impl Shell {
             Target::Files => {
                 self.hide_start();
                 self.launch_simple("explorer.exe", "", Origin::Start);
+            }
+            Target::Place(k) => {
+                let Some(path) = st.places.get(k).map(|p| p.1.clone()) else { return };
+                self.hide_start();
+                self.open_folder_window(&path);
+            }
+            Target::More => {
+                // Everything recently opened, not just the apps shown here.
+                let recent = super::deskitems::known_folder(&windows::Win32::UI::Shell::FOLDERID_Recent);
+                self.hide_start();
+                if let Some(path) = recent {
+                    self.open_folder_window(&path);
+                }
             }
             Target::Settings => {
                 self.hide_start();
@@ -1233,6 +1310,8 @@ mod ax {
     pub const HEADER: u32 = 6;
     pub const FOOTER: u32 = 7;
     pub const SECTION: u32 = 9;
+    pub const MORE: u32 = 10;
+    pub const PLACE: u32 = 11;
 }
 
 impl Shell {
@@ -1304,6 +1383,9 @@ impl Shell {
                     .iter()
                     .copied()
                     .reduce(|a, b| PxRect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom)));
+                if !st.recent.is_empty() && !st.layout.recent.is_empty() {
+                    t.add(0, Node::button(id(ax::MORE, 0), "More recent items", rect_of(Target::More)));
+                }
                 let g = t.add(0, Node::new(id(ax::SECTION, 1), Role::List, "Recommended", span.unwrap_or_default()));
                 for (i, &a) in st.recent.iter().enumerate() {
                     let n = self.start_found_name(&Found::App(a));
@@ -1343,6 +1425,9 @@ impl Shell {
             let n = if matches!(target, Target::User | Target::Power) { n.with_expanded(false) } else { n };
             t.add(0, n);
         }
+        for (k, place) in st.places.iter().enumerate().take(st.layout.places.len()) {
+            t.add(0, Node::button(id(ax::PLACE, k), place.0, rect_of(Target::Place(k))));
+        }
         Some(t)
     }
 
@@ -1354,6 +1439,8 @@ impl Shell {
             ax::PIN => Target::Pin(i),
             ax::RECENT => Target::Recent(i),
             ax::HEADER_BUTTON => Target::HeaderButton,
+            ax::MORE => Target::More,
+            ax::PLACE => Target::Place(i),
             ax::ROW => Target::Row(i),
             ax::FOOTER => [Target::User, Target::Files, Target::Settings, Target::Power][i.min(3)],
             _ => return,

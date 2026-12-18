@@ -219,9 +219,9 @@ fn draw_slider(p: &mut Painter, t: Rect, level: f32, active: bool, theme: &Theme
     let fill = if active { theme.accent } else { theme.foreground_dim };
     let tx = t.x + t.w * level.clamp(0.0, 1.0);
     p.fill_round(Rect::new(t.x, cy - 2.0, (tx - t.x).max(0.0), 4.0), 2.0, fill);
-    p.fill_circle(tx, cy, 10.0, theme.menu_background.with_alpha(1.0));
-    p.fill_circle(tx, cy, 10.0, theme.foreground.with_alpha(0.12));
-    p.fill_circle(tx, cy, 6.0, fill);
+    // A light thumb in a ring of the fill colour.
+    p.fill_circle(tx, cy, 9.0, fill);
+    p.fill_circle(tx, cy, 6.0, on_color(fill));
 }
 
 fn security_text(sec: Security, connected: bool, saved: bool) -> String {

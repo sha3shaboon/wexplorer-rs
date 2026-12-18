@@ -132,10 +132,27 @@ pub fn shrink_factor(iw: u32, ih: u32, w: u32, h: u32, cover: bool) -> f64 {
     s.min(1.0)
 }
 
+/// How much of pixel (`x`, `y`) a disc filling a `size` x `size` square
+/// covers, 0 to 1, with a one-pixel soft edge (to cut round pictures).
+pub fn disc_coverage(x: u32, y: u32, size: u32) -> f32 {
+    let r = size as f32 / 2.0;
+    let (dx, dy) = (x as f32 + 0.5 - r, y as f32 + 0.5 - r);
+    (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::WallpaperMode;
+
+    #[test]
+    fn disc_edges() {
+        assert_eq!(disc_coverage(32, 32, 64), 1.0);
+        assert_eq!(disc_coverage(0, 0, 64), 0.0);
+        assert_eq!(disc_coverage(63, 63, 64), 0.0);
+        let edge = disc_coverage(0, 32, 64);
+        assert!(edge > 0.0 && edge <= 1.0, "{edge}");
+    }
 
     #[test]
     fn shrink_factor_cases() {
