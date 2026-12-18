@@ -42,5 +42,7 @@ to M10 plans still apply.
 - [ ] ★ In shell mode the desktop shows a big clock with the date, weather and focus chips, a today card, battery (on a laptop) and a focus circle; the icons stay clear of them.
 - [ ] ★ Clicking the focus circle (or chip) starts a 25-minute timer whose ring fills; clicking again stops it. When it ends, Windows beeps and the circle says *Done* for a minute.
 - [ ] The weather chip opens the forecast menu.
+- [ ] ★ With more icons than fit beside the widgets (or after *View > Large icons*), the right column (today, battery, focus) gives way and the icons use the full width under the clock; with more still, the widgets hide. Icons never share a cell.
+- [ ] Before the forecast arrives the today card says "Getting the weather…"; with `weather.enabled = false` it says "Weather is off".
 - [ ] `desktop.widgets = false` hides the widgets and the icons use the whole desktop again. On a screen narrower than 800 DIPs the widgets hide by themselves.
 - [ ] Desktop icons are tonal shapes: folders, drives, This PC, the Recycle Bin, apps and file types; pictures and videos keep their thumbnails.

@@ -481,7 +481,8 @@ app (step 3, M11) follow.
   card. Toast pop-ups match.
 - **Desktop:** a big clock and the date, weather and focus chips, a
   *today* card, battery and a 25-minute focus timer with a progress ring
-  (`desktop.widgets`). Desktop icons are tonal shapes (folders, drives,
+  (`desktop.widgets`). The widgets give way when the icons need the
+  room. Desktop icons are tonal shapes (folders, drives,
   apps, file types); pictures and videos keep their thumbnails.
 - Not reproduced: the concept's lock screen, which belongs to Windows'
   sign-in screen (LogonUI), not the shell.

@@ -242,7 +242,8 @@ fn desktop_widgets(sh: &mut Shell, st: &mut SelfTest) {
     };
     let clear = sh.desk.as_ref().is_some_and(|d| {
         let g = &d.grid;
-        g.origin.y >= w.chips.bottom() && g.origin.x + g.cols as f32 * g.cell_w <= w.today.x + 0.5
+        let beside = !w.column || g.origin.x + g.cols as f32 * g.cell_w <= w.today.x + 0.5;
+        g.origin.y >= w.chips.bottom() && beside && g.capacity() >= d.items.len()
     });
     let was = sh.focus_timer.running();
     sh.widget_click(WPart::Focus);
@@ -663,6 +664,20 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let done = d.px > st.counter && !d.busy() && d.items.iter().all(|i| d.bitmaps.contains_key(&i.stamp));
             if done || st.waited(10_000) {
                 st.check("desktop_large_icons", done, format!("{} px icons, {:.0} ms for all of them", d.px, d.stats.last_total_ms));
+                let mut cells = d.cells.clone();
+                cells.sort_unstable();
+                cells.dedup();
+                let column = sh.widget_layout().map(|w| w.column);
+                st.check(
+                    "desktop_large_icons_one_per_cell",
+                    cells.len() == d.items.len(),
+                    format!(
+                        "{} icons in {} cells ({} in the grid); widget column {column:?}",
+                        d.items.len(),
+                        cells.len(),
+                        d.grid.capacity()
+                    ),
+                );
                 st.shot(sh, "17-desktop-large-icons");
                 sh.desk_command(&Purpose::DeskBackground, cmd::SIZE_MEDIUM);
                 st.next();

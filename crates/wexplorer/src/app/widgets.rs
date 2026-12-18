@@ -64,6 +64,8 @@ pub struct WidgetView {
     pub weekday: String,
     pub month: String,
     pub weather: Option<(String, String, char, String)>,
+    /// The weather is on, though perhaps not fetched yet.
+    pub weather_on: bool,
     pub battery: Option<BatteryState>,
     pub focus_running: bool,
     pub focus_clock: String,
@@ -156,6 +158,9 @@ impl Widgets {
         p.text(&s(symbols::TIMER), Rect::new(r.x + 8.0, r.y, 26.0, r.h), &mat::sym_filled(18.0), fg.with_alpha(e));
         p.text(&v.focus_label, Rect::new(r.x + 36.0, r.y, r.w - 44.0, r.h), &st, fg.with_alpha(e));
         self.chips[1] = r;
+        if !l.column {
+            return;
+        }
 
         // Today: the day, then the weather through it.
         let e = get(3);
@@ -189,7 +194,7 @@ impl Widgets {
                 p.fill_round(Rect::new(r.x + 18.0, r.y + 84.0, 3.0, 40.0), 1.5, m.tertiary.with_alpha(e));
                 p.text("A fresh day", Rect::new(r.x + 30.0, r.y + 84.0, r.w - 46.0, 22.0), &mat::text(family, 14.0, Weight::Medium), on);
                 p.text(
-                    "Weather is off",
+                    if v.weather_on { "Getting the weather…" } else { "Weather is off" },
                     Rect::new(r.x + 30.0, r.y + 104.0, r.w - 46.0, 18.0),
                     &mat::text(family, 12.5, Weight::Normal),
                     dim,
@@ -263,6 +268,9 @@ impl Widgets {
         if self.chips[1].contains(pt) {
             return Some(WPart::FocusChip);
         }
+        if !l.column {
+            return None;
+        }
         if l.today.contains(pt) {
             return Some(WPart::Today);
         }
@@ -284,7 +292,11 @@ impl Shell {
         let Some(v) = self.widget_view() else { return };
         let l = &v.layout;
         let px = |r: Rect| super::a11y::to_px(origin, scale, r);
-        let all = Rect::new(l.clock.x, l.clock.y, l.today.right() - l.clock.x, l.focus.bottom().max(l.chips.bottom()) - l.clock.y);
+        let all = if l.column {
+            Rect::new(l.clock.x, l.clock.y, l.today.right() - l.clock.x, l.focus.bottom().max(l.chips.bottom()) - l.clock.y)
+        } else {
+            Rect::new(l.clock.x, l.clock.y, l.clock.w, l.chips.bottom() - l.clock.y)
+        };
         let g = t.add(0, Node::item(id(A11Y, 0), Role::Group, "Desktop widgets", px(all)));
         t.add(
             g,
@@ -314,6 +326,9 @@ impl Shell {
         }
         let focus = if v.focus_running { format!("Focus: {} left", v.focus_clock) } else { "Start a focus session".to_string() };
         t.add(g, Node::item(id(A11Y, 3), Role::ToggleButton, focus.clone(), px(self.widgets.chips[1])).with_toggle(v.focus_running));
+        if !l.column {
+            return;
+        }
         let today = format!("Today, {}{}", v.date, weather.map(|w| format!(". {w}")).unwrap_or_default());
         t.add(g, Node::item(id(A11Y, 4), Role::Button, today, px(l.today)).with_help("Opens notifications and the calendar"));
         if let (Some(b), Some(r)) = (v.battery, l.battery) {
@@ -361,7 +376,9 @@ impl Shell {
             work.height() as f32 / scale,
         );
         let battery = self.indicators.as_ref().and_then(|i| i.battery).is_some();
-        wex_core::widgets::layout(r, battery)
+        // Every icon needs a cell: the widgets give way when they would not.
+        let (count, size) = self.desk.as_ref().map(|d| (d.items.len(), d.view.size)).unwrap_or((0, Default::default()));
+        wex_core::widgets::fitted(r, battery, |a| wex_core::desktop::Grid::new(a, size).capacity() >= count)
     }
 
     pub fn widget_view(&self) -> Option<WidgetView> {
@@ -382,6 +399,7 @@ impl Shell {
                 .as_ref()
                 .filter(|_| self.cfg.weather.enabled)
                 .map(|w| (format!("{} {}", w.degrees(), w.word()), w.outlook(), w.symbol(), w.range())),
+            weather_on: self.cfg.weather.enabled,
             battery: self.indicators.as_ref().and_then(|i| i.battery),
             focus_running: f.running(),
             focus_clock: f.clock(),

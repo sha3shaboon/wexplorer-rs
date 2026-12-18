@@ -23,6 +23,9 @@ pub struct WidgetLayout {
     pub focus: Rect,
     /// What is left for the desktop icons.
     pub icons: Rect,
+    /// The right column (today, battery, focus) shows. It gives way when the
+    /// desktop icons need its room.
+    pub column: bool,
 }
 
 /// The layout in `work` (DIPs), or None when it is too small.
@@ -41,7 +44,22 @@ pub fn layout(work: Rect, battery: bool) -> Option<WidgetLayout> {
     let battery = battery.then(|| Rect::new(cx, y, SMALL, SMALL));
     let top = chips.bottom() + 20.0;
     let icons = Rect::new(work.x, top, (cx - 16.0 - work.x).max(0.0), (work.bottom() - top).max(0.0));
-    Some(WidgetLayout { clock, date, chips, today, battery, focus, icons })
+    Some(WidgetLayout { clock, date, chips, today, battery, focus, icons, column: true })
+}
+
+/// The layout that leaves the icons enough room (`fits` says whether a rect
+/// holds them all): the whole layer, then the clock and chips alone (the
+/// icons take the full width under them), then nothing, so icons never pile
+/// up in one cell.
+pub fn fitted(work: Rect, battery: bool, fits: impl Fn(Rect) -> bool) -> Option<WidgetLayout> {
+    let mut l = layout(work, battery)?;
+    if fits(l.icons) {
+        return Some(l);
+    }
+    l.column = false;
+    l.battery = None;
+    l.icons = Rect::new(work.x, l.icons.y, work.w, l.icons.h);
+    fits(l.icons).then_some(l)
 }
 
 #[cfg(test)]
@@ -60,5 +78,18 @@ mod tests {
         assert!(l.icons.y > l.chips.bottom() && l.icons.right() < l.today.x);
         assert!(layout(work, false).unwrap().battery.is_none());
         assert!(layout(Rect::new(0.0, 0.0, 700.0, 720.0), true).is_none());
+    }
+
+    #[test]
+    fn widgets_give_way_to_icons() {
+        let work = Rect::new(0.0, 0.0, 1024.0, 720.0);
+        let full = fitted(work, true, |_| true).unwrap();
+        assert!(full.column && full.battery.is_some());
+        // Too many icons for the room left of the column: the column goes.
+        let narrow = full.icons.w;
+        let l = fitted(work, true, |r| r.w > narrow).unwrap();
+        assert!(!l.column && l.battery.is_none() && l.icons.w == work.w && l.icons.y == full.icons.y);
+        // Still too many: no widgets at all.
+        assert!(fitted(work, true, |r| r.h > work.h - 1.0).is_none());
     }
 }
