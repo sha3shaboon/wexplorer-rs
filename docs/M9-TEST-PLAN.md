@@ -23,7 +23,7 @@ DEPLOYMENT.md, *Tested*). The M1 to M8 plans still apply.
 - [ ] ★ A Media Creation Tool ISO or USB stick (`install.esd`): it is converted to install.wim and patched.
 - [ ] ★ Split `install.swm` media are joined and patched.
 - [ ] ★ An ISO patched before is patched again with a newer wexplorer.
-- [ ] With the Windows ADK's Deployment Tools installed it uses oscdimg. ★ Without them it uses IMAPI2 and splits install.wim (★ a 5.6 GB ISO is written).
+- [ ] With the Windows ADK's Deployment Tools installed it uses oscdimg. ★ Without them it uses IMAPI2 (UDF, ★ a 5.6 GB ISO with a 5.6 GB file is written).
 - [ ] ★ The new ISO's boot entries are the source's (for example the 2023-signed `efisys_EX.bin` on recent media). `-NoPrompt` boots without "Press any key".
 - [ ] ★ Windows PowerShell 5.1 (a stock Windows) runs it, as does PowerShell 7.
 - [ ] An ARM64 ISO: the ARM64 editions get `-ExeArm64`, or the x64 build with a warning.

@@ -171,11 +171,9 @@ The ISO boots on UEFI and on legacy BIOS, as the source did.
 - **With the ADK:** if the Windows ADK's Deployment Tools are installed,
   `oscdimg` writes the ISO the way Microsoft writes its own.
 - **Without the ADK:** the script uses IMAPI2, which is built into
-  Windows. IMAPI2's file systems cannot hold a file of 4 GB or more, so
-  the script first splits `install.wim` into `install.swm` parts, which
-  Windows Setup reads as one image. When IMAPI2 refuses a full-size image
-  as too big for one disc type, the script tries larger ones (DVD dual
-  layer, then BD-R, BD-RE).
+  Windows. It writes a UDF-only image, as `oscdimg -u2` does for
+  Microsoft's media, so `install.wim` goes on whole at any size. IMAPI2's
+  ISO 9660 and Joliet file systems refuse any file over about 2 GB.
 
 ### Answer files
 
@@ -224,7 +222,7 @@ the Windows 11 24H2 code base):
 
   Each new ISO is mounted. CI checks its editions, the boot images in its
   catalog, and inside each edition the files and registry values.
-- **A 5.6 GB ISO from IMAPI2**, the size of a full Windows ISO.
+- **A 5.6 GB ISO from IMAPI2** holding one 5.6 GB file, as `install.wim` is on current media.
 - **`wexplorer-setup.exe`:**
   - install for everyone;
   - update while wexplorer runs from the install folder;

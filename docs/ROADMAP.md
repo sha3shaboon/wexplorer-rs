@@ -367,7 +367,7 @@ CI tests it all on every push:
 
   Each result is mounted, and its editions, boot catalog, files and
   registry values are checked.
-- IMAPI2 writes a 5.6 GB ISO.
+- IMAPI2 writes a 5.6 GB ISO holding one 5.6 GB file (UDF, as Microsoft's media are).
 - `wexplorer-setup.exe` installs for everyone on the runner, updates while
   wexplorer runs from the install folder, and uninstalls through the copy
   Settings > Apps runs. Then it does the same for one account. Every file

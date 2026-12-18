@@ -5,7 +5,7 @@
 #     editions picked by name, install.esd, split install.swm (under Windows
 #     PowerShell 5.1), an ISO it already patched, and the source ISO's own boot
 #     images reused.
-#  4. A 5 GB ISO from IMAPI2 (a full Windows ISO's size).
+#  4. A 5.6 GB ISO from IMAPI2 holding one 5.6 GB file (install.wim is over 4 GB).
 param([switch]$SkipLarge)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -244,7 +244,8 @@ if (-not $haveBoot) {
         New-Item -ItemType Directory -Force "$big\boot", "$big\efi\microsoft\boot", "$big\sources" | Out-Null
         Copy-Item $sysBios "$big\boot\etfsboot.com"
         Copy-Item $sysEfi "$big\efi\microsoft\boot\efisys.bin"
-        foreach ($k in 1..2) { fsutil file createnew "$big\sources\install$k.swm" 2800000000 | Out-Null }
+        # One file over 4 GB, as install.wim is on current media.
+        fsutil file createnew "$big\sources\install.wim" 5600000000 | Out-Null
         $bigIso = Join-Path $tmp 'big.iso'
         $t = Measure-Command {
             & (Join-Path $repo 'deploy\New-BootableIso.ps1') -Source $big -OutIso $bigIso -Label BIG -BiosBoot "$big\boot\etfsboot.com" -EfiBoot "$big\efi\microsoft\boot\efisys.bin"
@@ -255,7 +256,7 @@ if (-not $haveBoot) {
             $m = Mount-DiskImage -ImagePath $bigIso -PassThru
             try {
                 $d = ($m | Get-Volume).DriveLetter
-                Check '5.6 GB ISO readable' ((Get-Item "${d}:\sources\install2.swm").Length -eq 2800000000)
+                Check '5.6 GB ISO readable, 5.6 GB file whole' ((Get-Item "${d}:\sources\install.wim").Length -eq 5600000000)
             } finally { Dismount-DiskImage -ImagePath $bigIso | Out-Null }
         }
         Remove-Item -Recurse -Force $big, $bigIso -ErrorAction SilentlyContinue

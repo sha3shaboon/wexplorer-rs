@@ -126,13 +126,17 @@ function Invoke-Reg([string[]]$RegArgs) {
     $out = & reg.exe @RegArgs 2>&1
     if ($LASTEXITCODE -ne 0) { throw "reg $($RegArgs -join ' ') failed: $out" }
 }
-# Set a value, then read it back: a hive that did not take it fails here, not at first boot.
+# Set a value, then read it back: a hive that did not take it fails here, not at
+# first boot. Through .NET, not reg.exe: Windows PowerShell 5.1 passes arguments
+# with quotes in them ("C:\...\x.exe" --open "%1") to native programs mangled.
 $written = New-Object System.Collections.ArrayList
 function Set-Value([string]$Key, [string]$Name, [string]$Type, [string]$Data) {
-    $nameArgs = if ($Name) { @('/v', $Name) } else { @('/ve') }
-    # No /d for an empty value: Windows PowerShell 5.1 drops empty arguments.
-    $dataArgs = if ($Data -ne '') { @('/d', $Data) } else { @() }
-    Invoke-Reg (@('add', $Key) + $nameArgs + @('/t', $Type) + $dataArgs + @('/f'))
+    $sub = $Key -replace '^HKLM\\', ''
+    $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($sub)
+    try {
+        if ($Type -eq 'REG_DWORD') { $k.SetValue($Name, [int]$Data, [Microsoft.Win32.RegistryValueKind]::DWord) }
+        else { $k.SetValue($Name, $Data, [Microsoft.Win32.RegistryValueKind]::String) }
+    } finally { $k.Close() }
     [void]$written.Add([pscustomobject]@{ Key = $Key; Name = $Name; Type = $Type; Data = $Data })
 }
 function Test-Written {

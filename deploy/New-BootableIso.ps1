@@ -4,10 +4,9 @@
   for machines without the Windows ADK's oscdimg.
 
 .DESCRIPTION
-  Every file must be under 4 GB (the ISO 9660 limit); Build-WexplorerIso.ps1
-  splits install.wim first. The ISO gets ISO 9660, Joliet and UDF file
-  systems and two El Torito boot entries: BIOS (boot\etfsboot.com) and UEFI
-  (efi\microsoft\boot\efisys.bin).
+  The ISO has a UDF file system, as Microsoft's own Windows ISOs do, so
+  files of any size fit (install.wim is over 4 GB), and El Torito boot
+  entries for BIOS and UEFI: the boot images passed in.
 #>
 [CmdletBinding()]
 param(
@@ -80,16 +79,11 @@ function New-BootOptions([string]$File, [int]$Platform) {
 $bytes = (Get-ChildItem -Recurse -File -Force $Source | Measure-Object Length -Sum).Sum
 $Source = (Resolve-Path $Source).Path
 
-function New-Image([int]$MediaType, [bool]$SetCapacity) {
+function New-Image([int]$FileSystems) {
     $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
-    $fsi.ChooseImageDefaultsForMediaType($MediaType)
-    $fsi.FileSystemsToCreate = 7 # ISO 9660 + Joliet + UDF
+    $fsi.ChooseImageDefaultsForMediaType(13) # DVD+RW dual layer; the size is not limited by it
+    $fsi.FileSystemsToCreate = $FileSystems
     $fsi.UDFRevision = 0x102
-    if ($SetCapacity) {
-        # The capacity IMAPI2 checks the image against: room for everything,
-        # with 10% plus 64 MB for the file systems' own structures.
-        $fsi.FreeMediaBlocks = [int]([math]::Ceiling($bytes * 1.1 / 2048) + 32768)
-    }
     $fsi.VolumeName = $Label
     $options = @()
     if ($BiosBoot) { $options += New-BootOptions $BiosBoot 0 }
@@ -108,20 +102,15 @@ function New-Image([int]$MediaType, [bool]$SetCapacity) {
     $fsi.CreateResultImage()
 }
 
-# IMAPI2 measures the image against a disc's capacity, and which limits apply
-# depends on the disc type it is told about: a full Windows ISO is "too big"
-# (0xC0AAB132) for some. Try the roomier ones in turn.
-$result = $null
-$tries = @(@(13, $true), @(18, $true), @(19, $false), @(12, $false)) # DVD+RW DL, BD-R, BD-RE, disk
-foreach ($t in $tries) {
-    try {
-        $result = New-Image $t[0] $t[1]
-        break
-    } catch {
-        if ($_.Exception.HResult -ne [int]0xC0AAB132 -and "$($_.Exception.Message)" -notmatch 'C0AAB132') { throw }
-        Write-Host "  IMAPI2: too big as disc type $($t[0]); trying the next"
-    }
+# UDF only, as Microsoft's own Windows ISOs are (oscdimg -u2): IMAPI2's ISO 9660
+# and Joliet refuse any file over about 2 GB as "too big" (0xC0AAB132), and
+# install.wim is bigger. Firmware boots through El Torito, and Windows Setup
+# reads UDF.
+try {
+    $result = New-Image 4
+} catch {
+    Write-Warning "IMAPI2 refused a UDF-only image ($($_.Exception.Message)); trying ISO 9660 + Joliet + UDF (every file must be under 2 GB)"
+    $result = New-Image 7
 }
-if (-not $result) { throw 'IMAPI2 refused the image as too big for every disc type; install the Windows ADK and use oscdimg' }
 [Wex.IsoWriter]::Save($result.ImageStream, [IO.Path]::GetFullPath($OutIso), $result.BlockSize, $result.TotalBlocks)
 Write-Host ("Wrote {0}: {1:n0} blocks" -f $OutIso, $result.TotalBlocks)

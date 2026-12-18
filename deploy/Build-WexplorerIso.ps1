@@ -20,8 +20,8 @@
     it is replaced by the new one.
 
   The new ISO is written with oscdimg (Windows ADK) when it is installed,
-  else with Windows' own IMAPI2 (install.wim then goes on the ISO as
-  install.swm parts under 4 GB, which Setup reads as one image).
+  else with Windows' own IMAPI2. Either way it is UDF, as Microsoft's own
+  ISOs are, so install.wim can be any size.
 
   Needs an elevated PowerShell (DISM), Windows 10 or 11, and free space of
   about three times the ISO's size in -WorkDir. Double-click
@@ -384,11 +384,6 @@ if ($IsoTool -eq 'oscdimg') {
     & $Oscdimg -m -o -u2 -udfver102 "-l$Label" "-bootdata:$($boot.Count)#$($boot -join '#')" $isoDir $OutIso
     if ($LASTEXITCODE -ne 0) { throw "oscdimg failed ($LASTEXITCODE)" }
 } else {
-    if ((Get-Item $wim).Length -ge 4GB - 1MB) {
-        Step 'Splitting install.wim into parts under 4 GB'
-        Split-WindowsImage -ImagePath $wim -SplitImagePath $swm -FileSize 3800 -CheckIntegrity | Out-Null
-        Remove-Item -Force $wim
-    }
     Step 'Writing the ISO with IMAPI2'
     $iso = @{ Source = $isoDir; OutIso = $OutIso; Label = $Label }
     if ($bios) { $iso.BiosBoot = $bios }
