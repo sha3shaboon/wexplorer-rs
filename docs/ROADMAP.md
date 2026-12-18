@@ -383,6 +383,74 @@ QEMU/KVM.
 Manual checklist: [M9-TEST-PLAN.md](M9-TEST-PLAN.md). Guide:
 [DEPLOYMENT.md](DEPLOYMENT.md).
 
+## M10 — Look and feel ✅
+
+The visual pass, after the "Windows 12 Imagined" concept: neutral surfaces,
+frosted glass, a light blue accent and Segoe Fluent Icons. Speed is kept:
+nothing here costs a frame or idle CPU.
+
+- **Design tokens** (`wex_core::design`): text, fill, surface, stroke and
+  state colours for dark and light, made from the accent's palette. Every
+  surface draws with them, and text on the accent picks black or white by
+  contrast. Colours the config sets itself still win.
+- **Follows Windows, live:** light or dark (the shell follows the system
+  mode, folder windows the apps' mode) and the accent colour, as soon as
+  Settings changes them. `theme.mode = "light"` or `"dark"` forces one.
+  Open flyouts restyle in place rather than close.
+- **Taskbar:** icons centred (or left), a search button, dots under running
+  apps (or lines), and a floating **dock** (`taskbar.style = "dock"`): a
+  rounded pill sized to its content, centred over a reserved strip.
+- **Folder windows:**
+  - their own title bar: tabs as chips in the caption row, our own
+    minimise, maximise and close buttons, and Windows' snap layouts and
+    resize edges kept;
+  - a full-height glass navigation pane (acrylic by default, or Mica,
+    Mica Alt, none) with collapsible Quick access and This PC groups,
+    OneDrive, and Settings at the bottom;
+  - labelled command dropdowns (New, Select, View, Sort, More);
+  - This PC opens as tiles, grouped into *Folders*, *Devices and drives*
+    and *Network locations*, with each drive's usage bar ("X free of Y").
+    The user's folders are back in This PC;
+  - a copy and delete progress card: a big percentage, a speed graph,
+    time remaining and Cancel.
+- **Start:** "All apps ›" and "More ›" pills, Recommended in two columns,
+  and a footer with the account picture, the Microsoft account (or "Local
+  account"), and Documents, Downloads, Pictures, File Explorer, Settings
+  and power.
+- **Quick settings:** sliders with a light thumb in an accent ring.
+- Not done: the concept's weather, stocks and news feed (they need an
+  online service). A *Feed & Widgets* panel is planned after M12.
+
+The self-test checks:
+
+- no system caption above a folder window's own title bar;
+- This PC in tiles and groups, with its drives measured;
+- the progress card showing, and its Cancel working;
+- Start's footer shortcuts;
+- the dock floating centred;
+- dark and light reaching the shell and folder windows.
+
+Screenshots: `m10-*.png`. Manual checklist: [M10-TEST-PLAN.md](M10-TEST-PLAN.md).
+
+## M11 — Settings app ⏳
+
+wexplorer's own settings, in a window instead of `config.toml`; the folder
+window's *Settings* row opens it.
+
+## M12 — Task Manager ⏳
+
+A native replacement for `taskmgr.exe`.
+
+## M13 — Deferred items and hardening ⏳
+
+- the taskbar on any edge;
+- a mirrored right-to-left file manager;
+- the UIA text pattern;
+- crash dumps;
+- a soak test.
+
+## M14 — Speed and performance ⏳
+
 ## Beyond Explorer: other replaceable UI
 
 | Surface | Owner today | Feasibility |
@@ -392,7 +460,7 @@ Manual checklist: [M9-TEST-PLAN.md](M9-TEST-PLAN.md). Guide:
 | Quick settings, notifications, clock flyout | ShellExperienceHost | ✅/🔬 M7 |
 | Alt-Tab, Task View | explorer.exe | ✅ M6 |
 | Run dialog, Win+X, "Open with" chooser | explorer/shell32 | ✅ M1/M3/M5 |
-| Task Manager | taskmgr.exe | ✅ possible as a separate app (later) |
+| Task Manager | taskmgr.exe | ⏳ M12, as a separate app |
 | Volume/brightness pop-ups | explorer / shell | ✅ M7 (suppress native OSD 🔬) |
 | Taskbars on other monitors, UIA for the shell | explorer.exe | ✅ M8 |
 | Lock screen, logon UI | LogonUI.exe | 🔬 credential providers only; full UI not replaceable |

@@ -8,7 +8,7 @@ on Direct2D, DirectWrite and DirectComposition. There's no web view, no
 XAML and no UI framework. The goal is a shell that starts instantly, answers
 on the next frame, and uses no CPU while you're not touching it.
 
-**Status: all 9 milestones done**:
+**Status: 10 milestones done**:
 1. shell foundation;
 2. grouped taskbar, tray and session plumbing;
 3. Start and search;
@@ -18,7 +18,13 @@ on the next frame, and uses no CPU while you're not touching it.
 7. quick settings and notifications;
 8. multiple monitors and accessibility;
 9. deployment: a setup for a running Windows, and a patcher for any
-   Windows 11 ISO.
+   Windows 11 ISO;
+10. the look and feel: light and dark following Windows, the accent
+    colour, a centred taskbar or floating dock, and a restyled file
+    manager and Start.
+
+Next: a Settings app (M11), Task Manager (M12), hardening (M13) and
+performance (M14).
 
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -47,6 +53,14 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   thumbnails, and every file operation. Win+E, desktop folders and
   `explorer.exe PATH` open here; `wexplorer --register-folders` makes
   other apps' *Show in folder* open here too.
+- **Look and feel.** Dark and light follow Windows (the shell the system
+  mode, folder windows the apps' mode), as does the accent colour, live.
+  The taskbar is centred (or left) with a search button and dots under
+  running apps, or is a floating dock. Folder windows draw their own
+  title bar with tabs in it, a frosted navigation pane and labelled
+  command menus. This PC is grouped with drive usage, and copies show a
+  progress card with a speed graph. Start has an account footer with
+  folder shortcuts.
 - **Window switching.** Alt+Tab with live previews in most-recently-used
   order (a quick tap switches straight back), Task View (Win+Tab) with
   every window and your virtual desktops, Win+Ctrl+Left/Right/D/F4 for
@@ -163,8 +177,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M5-TEST-PLAN.md](docs/M5-TEST-PLAN.md),
 [docs/M6-TEST-PLAN.md](docs/M6-TEST-PLAN.md),
 [docs/M7-TEST-PLAN.md](docs/M7-TEST-PLAN.md),
-[docs/M8-TEST-PLAN.md](docs/M8-TEST-PLAN.md) and
-[docs/M9-TEST-PLAN.md](docs/M9-TEST-PLAN.md) for the manual test checklists,
+[docs/M8-TEST-PLAN.md](docs/M8-TEST-PLAN.md),
+[docs/M9-TEST-PLAN.md](docs/M9-TEST-PLAN.md) and
+[docs/M10-TEST-PLAN.md](docs/M10-TEST-PLAN.md) for the manual test checklists,
 and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for installing it for good.
 
 ## License
