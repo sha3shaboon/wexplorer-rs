@@ -18,7 +18,7 @@ Copy-Item target\release\wexplorer.exe, target\release\wexplorer-setup.exe, READ
 Copy-Item scripts\*.ps1, scripts\*.cmd "$out\scripts"
 Copy-Item deploy\*.ps1, deploy\*.cmd, deploy\autounattend.xml "$out\deploy"
 Copy-Item config\default.toml "$out\config"
-Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md "$out\docs"
+Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md "$out\docs"
 @"
 wexplorer $version
 
@@ -26,14 +26,16 @@ wexplorer-setup.exe        install on this PC (double-click), for everyone or ju
 scripts\try-now.cmd        try it in this session without installing (double-click)
 deploy\wexplorer-iso.cmd   patch a Windows 11 ISO (double-click, or drop an ISO on it)
 
-Glass: every surface shows a blurred copy of your wallpaper, drawn by
-wexplorer itself (works with Windows' Transparency effects off). In
-%APPDATA%\wexplorer\config.toml, [theme]:
-  glass = 0.75                 0 almost solid, 1 the most see-through
-  transparency = "on"          "off" makes everything solid
-  glass_source = "wallpaper"   "system" uses Windows' own blur instead
+The Material look: colours from your wallpaper, Google Sans and Material
+Symbols built in, taskbar islands with live weather, and desktop widgets.
+In %APPDATA%\wexplorer\config.toml:
+  [theme]    scheme = "tonal_spot"   or "vibrant", "expressive", "fidelity",
+                                     "neutral" (Start's sparkle button cycles them)
+  [taskbar]  style = "islands"       or "bar", "dock"
+  [weather]  city = "Paris, France"  empty: Windows' location; enabled = false hides it
+  [desktop]  widgets = true          the big clock, today card and focus timer
 
-See docs\M10-TEST-PLAN.md and docs\DEPLOYMENT.md.
+See docs\MATERIAL-TEST-PLAN.md, docs\M10-TEST-PLAN.md and docs\DEPLOYMENT.md.
 "@ | Set-Content -Encoding ascii "$out\START-HERE.txt"
 
 # The scripts must find the package's wexplorer.exe, from Windows PowerShell
