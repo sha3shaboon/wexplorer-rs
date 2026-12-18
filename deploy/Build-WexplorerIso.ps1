@@ -281,7 +281,7 @@ function Get-Architecture([string]$Root, $Info) {
             }
         } finally { $fs.Dispose() }
     }
-    if ($Info.Version) {
+    if ($Info.Version -and ([version]$Info.Version).Major -gt 0) {
         switch ([int]$Info.Architecture) { 0 { return 'x86' } 5 { return 'arm' } 9 { return 'x64' } 12 { return 'arm64' } }
     }
     'unknown'
@@ -294,7 +294,8 @@ if ($setupExe) { $add.Setup = $setupExe }
 $report = @()
 foreach ($i in $chosen) {
     $info = Get-WindowsImage -ImagePath $wim -Index $i.ImageIndex
-    $build = if ($info.Version) { [version]$info.Version } else { $null }
+    # Images not captured from a real Windows say 0.0.0.0.
+    $build = if ($info.Version -and ([version]$info.Version).Major -gt 0) { [version]$info.Version } else { $null }
     Step "Edition $($i.ImageIndex): $($i.ImageName)$(if ($build) { " ($build)" }): mounting"
     Mount-WindowsImage -ImagePath $wim -Index $i.ImageIndex -Path $mountDir | Out-Null
     $ok = $false

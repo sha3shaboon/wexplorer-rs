@@ -156,7 +156,11 @@ if (-not $haveBoot) {
         switch ($Kind) {
             'wim' { Copy-Item $srcWim "$t\sources\install.wim" }
             'esd' {
-                foreach ($i in 1, 2) { Export-WindowsImage -SourceImagePath $srcWim -SourceIndex $i -DestinationImagePath "$t\sources\install.esd" -CompressionType recovery | Out-Null }
+                # (Export-WindowsImage has no ESD compression; dism.exe does.)
+                foreach ($i in 1, 2) {
+                    & dism.exe /English /Export-Image "/SourceImageFile:$srcWim" "/SourceIndex:$i" "/DestinationImageFile:$t\sources\install.esd" /Compress:recovery | Out-Null
+                    if ($LASTEXITCODE -ne 0) { throw "dism /Export-Image to ESD failed ($LASTEXITCODE)" }
+                }
             }
             'swm' { Split-WindowsImage -ImagePath $srcWim -SplitImagePath "$t\sources\install.swm" -FileSize 2 | Out-Null }
         }
