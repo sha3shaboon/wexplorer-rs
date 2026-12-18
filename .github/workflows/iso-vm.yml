@@ -6,16 +6,11 @@ name: ISO in a VM
 # first sign-in: wexplorer is the shell, explorer.exe never starts, Active
 # Setup ran, Start, folders, Settings and apps open.
 
+# Manual only (Actions > ISO in a VM > Run workflow): it downloads 5 GB and
+# takes over an hour. The image tools themselves are checked on every push
+# by ci/image-test.ps1 with generated ISOs.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'deploy/**'
-      - 'ci/vm/**'
-      - '.github/workflows/iso-vm.yml'
-      - 'crates/wexplorer/src/app/activesetup.rs'
-      - 'crates/wexplorer/src/app/startup.rs'
-      - 'crates/wexplorer/src/app/shellreg.rs'
 
 env:
   # Windows 11 Enterprise evaluation (24H2, en-US, x64) from the Evaluation Center.

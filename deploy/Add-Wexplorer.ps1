@@ -8,11 +8,16 @@
   mounted VHD. It makes the same changes as install-shell.ps1 -Scope
   Machine, plus what a fresh account needs:
 
-    <root>\Program Files\wexplorer\    wexplorer.exe, uninstall-shell.ps1
+    <root>\Program Files\wexplorer\    wexplorer.exe, wexplorer-setup.exe (when found),
+                                       scripts\*.ps1, VERSION.txt
     <root>\ProgramData\wexplorer\      config.toml (every new user's starting config)
     SOFTWARE hive                      Winlogon\Shell = "C:\Program Files\wexplorer\wexplorer.exe"
                                        Policies\System\EnableFirstLogonAnimation = 0 (unless -KeepFirstLogonAnimation)
+                                       Uninstall\wexplorer (Settings > Apps lists it)
     Default user hive                  folders opened from any app open in wexplorer (unless -NoFolderHandler)
+
+  Every value is read back before the hives are unloaded; a value that did
+  not stick stops the script with an error.
 
   explorer.exe stays in the image. wexplorer's supervisor falls back to it
   if the shell keeps crashing, and uninstall-shell.ps1 -Scope Machine
@@ -29,6 +34,14 @@
 .PARAMETER Config
   A config.toml to give every new user. Defaults to config\default.toml.
 
+.PARAMETER Setup
+  wexplorer-setup.exe to put next to wexplorer.exe (Settings > Apps then
+  uninstalls through it). Defaults to the one next to wexplorer.exe.
+
+.PARAMETER Version
+  The version text for VERSION.txt and Settings > Apps. Default: what
+  wexplorer.exe --version prints, when this machine can run it.
+
 .PARAMETER AddFiles
   More files to put into the image: a hashtable of source path to path
   inside the image, e.g. @{ 'C:\tools\setup.ps1' = 'Setup\setup.ps1' }.
@@ -43,6 +56,8 @@ param(
     [Parameter(Mandatory)][string]$WindowsRoot,
     [string]$Exe,
     [string]$Config,
+    [string]$Setup,
+    [string]$Version,
     [hashtable]$AddFiles = @{},
     [switch]$KeepFirstLogonAnimation,
     [switch]$NoFolderHandler
@@ -62,7 +77,14 @@ if (-not $Exe -or -not (Test-Path $Exe)) { throw 'wexplorer.exe not found; pass 
 if (-not $Config) {
     $Config = Find-First @("$PSScriptRoot\config.toml", "$repo\config\default.toml")
 }
-$uninstall = Find-First @("$repo\scripts\uninstall-shell.ps1", "$PSScriptRoot\uninstall-shell.ps1")
+$scripts = @(Get-ChildItem -File -ErrorAction SilentlyContinue "$repo\scripts\*.ps1", "$PSScriptRoot\scripts\*.ps1", (Join-Path (Split-Path $Exe -Parent) 'scripts\*.ps1') |
+    Sort-Object Name -Unique)
+if (-not $Setup) { $Setup = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wexplorer-setup.exe'), "$repo\target\release\wexplorer-setup.exe") }
+if (-not $Version) {
+    $Version = try { (& $Exe --version 2>$null | Select-Object -First 1) } catch { $null }
+}
+if (-not $Version) { $Version = 'wexplorer' }
+$numeric = if ($Version -match '(\d+(\.\d+)+)') { $Matches[1] } else { '0' }
 
 $WindowsRoot = (Resolve-Path $WindowsRoot).Path
 $software = Join-Path $WindowsRoot 'Windows\System32\config\SOFTWARE'
@@ -73,13 +95,23 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) { throw 'Loading the image''s registry needs an elevated PowerShell.' }
 
 # Paths as the installed system will see them (it always boots as C:).
-$target = 'C:\Program Files\wexplorer\wexplorer.exe'
+$installDir = 'C:\Program Files\wexplorer'
+$target = "$installDir\wexplorer.exe"
 
 Write-Host "Copying wexplorer into $WindowsRoot"
 $programDir = Join-Path $WindowsRoot 'Program Files\wexplorer'
 New-Item -ItemType Directory -Force -Path $programDir | Out-Null
 Copy-Item -Force $Exe (Join-Path $programDir 'wexplorer.exe')
-if ($uninstall) { Copy-Item -Force $uninstall $programDir }
+if ($Setup) { Copy-Item -Force $Setup (Join-Path $programDir 'wexplorer-setup.exe') }
+if ($scripts) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $programDir 'scripts') | Out-Null
+    $scripts | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $programDir 'scripts') }
+}
+Set-Content -Encoding UTF8 -Path (Join-Path $programDir 'VERSION.txt') -Value @(
+    $Version
+    "Added to this image on $((Get-Date).ToString('yyyy-MM-dd HH:mm')) by Add-Wexplorer.ps1"
+)
+$size = [int]((Get-ChildItem -Recurse -File $programDir | Measure-Object Length -Sum).Sum / 1KB)
 $dataDir = Join-Path $WindowsRoot 'ProgramData\wexplorer'
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 if ($Config) { Copy-Item -Force $Config (Join-Path $dataDir 'config.toml') }
@@ -94,6 +126,27 @@ function Invoke-Reg([string[]]$RegArgs) {
     $out = & reg.exe @RegArgs 2>&1
     if ($LASTEXITCODE -ne 0) { throw "reg $($RegArgs -join ' ') failed: $out" }
 }
+# Set a value, then read it back: a hive that did not take it fails here, not at first boot.
+$written = New-Object System.Collections.ArrayList
+function Set-Value([string]$Key, [string]$Name, [string]$Type, [string]$Data) {
+    $nameArgs = if ($Name) { @('/v', $Name) } else { @('/ve') }
+    # No /d for an empty value: Windows PowerShell 5.1 drops empty arguments.
+    $dataArgs = if ($Data -ne '') { @('/d', $Data) } else { @() }
+    Invoke-Reg (@('add', $Key) + $nameArgs + @('/t', $Type) + $dataArgs + @('/f'))
+    [void]$written.Add([pscustomobject]@{ Key = $Key; Name = $Name; Type = $Type; Data = $Data })
+}
+function Test-Written {
+    foreach ($w in $written) {
+        $path = 'Registry::' + ($w.Key -replace '^HKLM\\', 'HKEY_LOCAL_MACHINE\')
+        $item = Get-Item -LiteralPath $path
+        $actual = $item.GetValue($(if ($w.Name) { $w.Name } else { '' }), $null, 'DoNotExpandEnvironmentNames')
+        $item.Close()
+        if ($null -eq $actual -or "$actual" -ne $w.Data) {
+            throw "the image did not keep $($w.Key)\$($w.Name) (wrote '$($w.Data)', read '$actual')"
+        }
+    }
+    Write-Host "  checked $($written.Count) registry values"
+}
 
 # Loaded hives must be unloaded whatever happens, or the image cannot be saved.
 $mounted = @()
@@ -101,23 +154,39 @@ try {
     Invoke-Reg @('load', 'HKLM\WEX_SOFTWARE', $software)
     $mounted += 'HKLM\WEX_SOFTWARE'
     $winlogon = 'HKLM\WEX_SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
-    Invoke-Reg @('add', $winlogon, '/v', 'Shell', '/t', 'REG_SZ', '/d', "`"$target`"", '/f')
+    Set-Value $winlogon 'Shell' 'REG_SZ' "`"$target`""
     if (-not $KeepFirstLogonAnimation) {
-        Invoke-Reg @('add', 'HKLM\WEX_SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', '/v', 'EnableFirstLogonAnimation', '/t', 'REG_DWORD', '/d', '0', '/f')
+        Set-Value 'HKLM\WEX_SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableFirstLogonAnimation' 'REG_DWORD' '0'
     }
     Write-Host "  shell for every user: $target"
+
+    # The same entry wexplorer-setup.exe writes, so either can remove it.
+    $entry = 'HKLM\WEX_SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer'
+    $uninstallCmd = "`"$installDir\wexplorer-setup.exe`" --uninstall"
+    if (-not $Setup) { $uninstallCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$installDir\scripts\uninstall-shell.ps1`" -Scope Machine" }
+    Set-Value $entry 'DisplayName' 'REG_SZ' 'wexplorer'
+    Set-Value $entry 'DisplayVersion' 'REG_SZ' $numeric
+    Set-Value $entry 'Publisher' 'REG_SZ' 'wexplorer'
+    Set-Value $entry 'DisplayIcon' 'REG_SZ' "$target,0"
+    Set-Value $entry 'InstallLocation' 'REG_SZ' $installDir
+    Set-Value $entry 'UninstallString' 'REG_SZ' $uninstallCmd
+    Set-Value $entry 'NoModify' 'REG_DWORD' '1'
+    Set-Value $entry 'NoRepair' 'REG_DWORD' '1'
+    Set-Value $entry 'EstimatedSize' 'REG_DWORD' "$size"
+    Write-Host "  Settings > Apps: wexplorer $numeric"
 
     if (-not $NoFolderHandler -and (Test-Path $defaultUser)) {
         Invoke-Reg @('load', 'HKLM\WEX_DEFAULTUSER', $defaultUser)
         $mounted += 'HKLM\WEX_DEFAULTUSER'
         foreach ($class in 'Folder', 'Directory', 'Drive') {
             $verb = "HKLM\WEX_DEFAULTUSER\Software\Classes\$class\shell\open"
-            Invoke-Reg @('add', $verb, '/v', 'wexplorer', '/t', 'REG_SZ', '/d', '1', '/f')
-            Invoke-Reg @('add', "$verb\command", '/ve', '/t', 'REG_SZ', '/d', "`"$target`" --open `"%1`"", '/f')
-            Invoke-Reg @('add', "$verb\command", '/v', 'DelegateExecute', '/t', 'REG_SZ', '/d', '', '/f')
+            Set-Value $verb 'wexplorer' 'REG_SZ' '1'
+            Set-Value "$verb\command" '' 'REG_SZ' "`"$target`" --open `"%1`""
+            Set-Value "$verb\command" 'DelegateExecute' 'REG_SZ' ''
         }
         Write-Host '  new users: folders open in wexplorer'
     }
+    Test-Written
 } finally {
     [GC]::Collect()
     [GC]::WaitForPendingFinalizers()
@@ -130,4 +199,4 @@ try {
         if ($LASTEXITCODE -ne 0) { Write-Warning "could not unload $h" }
     }
 }
-Write-Host 'Done.'
+Write-Host "Done: $Version"

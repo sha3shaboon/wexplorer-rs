@@ -75,6 +75,10 @@ pub fn main() -> u32 {
             return 2;
         }
     };
+    if opts.version {
+        show_usage_error(&format!("wexplorer {}", env!("CARGO_PKG_VERSION")));
+        return 0;
+    }
     if opts.help {
         show_usage_error(args::USAGE);
         return 0;
@@ -115,7 +119,25 @@ fn install_panic_hook() {
 fn show_usage_error(msg: &str) {
     use wex_win::util::wide;
     use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK, FILE_TYPE_PIPE};
+    use windows::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+    // Output captured by a script (`wexplorer --version` in a pipe or to a
+    // file) goes there; a message box would wait for a click nobody makes.
+    let redirected = unsafe {
+        GetStdHandle(STD_OUTPUT_HANDLE)
+            .ok()
+            .filter(|h| !h.is_invalid() && !h.0.is_null())
+            .map(|h| matches!(GetFileType(h), FILE_TYPE_PIPE | FILE_TYPE_DISK))
+            .unwrap_or(false)
+    };
+    if redirected {
+        use std::io::Write;
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "{msg}");
+        let _ = out.flush();
+        return;
+    }
     let text = wide(msg);
     let title = wide("wexplorer");
     unsafe {

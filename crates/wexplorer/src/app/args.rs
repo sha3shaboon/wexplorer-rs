@@ -36,6 +36,7 @@ pub struct Options {
     /// Take over (true) or give back (false) "open" on folders.
     pub register_folders: Option<bool>,
     pub help: bool,
+    pub version: bool,
 }
 
 impl Options {
@@ -90,7 +91,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--register-folders" => o.register_folders = Some(true),
             "--unregister-folders" => o.register_folders = Some(false),
             "--help" | "-h" | "/?" => o.help = true,
-            "--version" | "-V" => return Err(format!("wexplorer {}", env!("CARGO_PKG_VERSION"))),
+            "--version" | "-V" => o.version = true,
             other => return Err(format!("unknown argument {other:?}\n\n{USAGE}")),
         }
     }

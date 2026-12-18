@@ -28,14 +28,20 @@ jobs:
   windows:
     name: Build and end-to-end self-test (Windows)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
       - run: cargo build --release
-      - name: Image tools (fake offline Windows, IMAPI2 ISO)
+      - name: One-file setup (wexplorer.exe built into it)
+        shell: pwsh
+        run: |
+          $env:WEX_EMBED_EXE = (Resolve-Path target\release\wexplorer.exe).Path
+          cargo build --release -p wexplorer-setup
+          Get-Item target\release\wexplorer.exe, target\release\wexplorer-setup.exe | Format-Table Name, Length
+      - name: Image tools (offline Windows, generated ISOs through the patcher)
         shell: pwsh
         run: ci\image-test.ps1
       - name: Environment
@@ -111,6 +117,10 @@ jobs:
           "fallback explorer.exe running (pid $($explorer.Id))"
           Stop-Process -Id $sup.Id -Force -ErrorAction SilentlyContinue
 
+      - name: Setup on this running Windows (install, update in use, uninstall)
+        shell: pwsh
+        run: ci\setup-test.ps1
+
       - name: Upload self-test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -128,7 +138,9 @@ jobs:
           name: wexplorer-windows-x64
           path: |
             target/release/wexplorer.exe
+            target/release/wexplorer-setup.exe
             scripts/*.ps1
             deploy/*.ps1
+            deploy/*.cmd
             deploy/autounattend.xml
             config/default.toml

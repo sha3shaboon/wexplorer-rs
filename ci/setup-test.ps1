@@ -1,0 +1,109 @@
+# CI only: wexplorer-setup.exe on this running Windows. Install for everyone,
+# update while wexplorer runs from the install folder, uninstall through the
+# copy Settings > Apps would run, then the same for one account.
+$ErrorActionPreference = 'Stop'
+$failed = 0
+function Check([string]$name, [bool]$ok, [string]$detail = '') {
+    Write-Host ("{0} {1} {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail)
+    if (-not $ok) { $script:failed++ }
+}
+$repo = Split-Path $PSScriptRoot -Parent
+$built = Join-Path $repo 'target\release\wexplorer.exe'
+# Alone in a folder: the wexplorer.exe it installs must be the one built into it.
+$tmp = Join-Path $env:RUNNER_TEMP 'setuptest'
+Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $tmp | Out-Null
+$setup = Join-Path $tmp 'wexplorer-setup.exe'
+Copy-Item (Join-Path $repo 'target\release\wexplorer-setup.exe') $setup
+
+function Invoke-Setup([string]$Exe, [string[]]$SetupArgs) {
+    # Captured output: setup writes to the pipe, and PowerShell waits for it.
+    $o = & $Exe @SetupArgs 2>&1
+    $code = $LASTEXITCODE
+    $o | ForEach-Object { Write-Host "    | $_" }
+    $code
+}
+function Get-Value([string]$Path, [string]$Name) {
+    (Get-ItemProperty -LiteralPath $Path -ErrorAction SilentlyContinue).$Name
+}
+function Test-DefaultHive([bool]$Expect) {
+    $hive = Join-Path (& { $d = Get-Value 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' 'Default'; [Environment]::ExpandEnvironmentVariables($d) }) 'NTUSER.DAT'
+    reg load HKLM\WEXCHK_DEF $hive | Out-Null
+    try {
+        $cmd = Get-Value 'HKLM:\WEXCHK_DEF\Software\Classes\Folder\shell\open\command' '(default)'
+        if ($Expect) { Check 'new accounts: folder handler' ($cmd -like '*wexplorer.exe" --open "%1"') "$cmd" }
+        else { Check 'new accounts: folder handler removed' (-not $cmd) "$cmd" }
+    } finally {
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+        reg unload HKLM\WEXCHK_DEF | Out-Null
+    }
+}
+
+$pf = Join-Path $env:ProgramFiles 'wexplorer'
+$winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+$entry = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer'
+$before = Get-Value $winlogon 'Shell'
+Write-Host "Shell before: $before"
+
+# --- For everyone ------------------------------------------------------------------
+$code = Invoke-Setup $setup @('--install', '--all-users', '--quiet')
+Check 'install for everyone' ($code -eq 0) "exit $code"
+Check 'exe installed (the built one)' ((Get-FileHash "$pf\wexplorer.exe").Hash -eq (Get-FileHash $built).Hash)
+Check 'setup copied' (Test-Path "$pf\wexplorer-setup.exe")
+Check 'scripts' (Test-Path "$pf\scripts\uninstall-shell.ps1")
+Check 'VERSION.txt' ((Get-Content "$pf\VERSION.txt" | Select-Object -First 1) -like 'wexplorer *')
+Check 'machine config' (Test-Path "$env:ProgramData\wexplorer\config.toml")
+$shell = Get-Value $winlogon 'Shell'
+Check 'Winlogon shell' ($shell -eq "`"$pf\wexplorer.exe`"") $shell
+Check 'previous shell kept' ((Get-Value 'HKLM:\SOFTWARE\wexplorer' 'PreviousShell') -eq $before)
+Check 'Settings > Apps entry' ((Get-Value $entry 'UninstallString') -eq "`"$pf\wexplorer-setup.exe`" --uninstall") (Get-Value $entry 'DisplayVersion')
+$cmd = Get-Value 'HKCU:\Software\Classes\Folder\shell\open\command' '(default)'
+Check 'this account: folder handler' ($cmd -eq "`"$pf\wexplorer.exe`" --open `"%1`"") "$cmd"
+Test-DefaultHive $true
+$out = & $setup --status
+Check 'status' (($LASTEXITCODE -eq 0) -and ("$out" -like '*For everyone*')) "$out"
+
+# --- Update while wexplorer runs from the install folder ------------------------------
+# (A dev-mode shell next to explorer.exe, as on a PC where it is in use.)
+$running = Start-Process "$pf\wexplorer.exe" -ArgumentList '--dev' -PassThru
+Start-Sleep -Seconds 4
+Check 'installed wexplorer running' (-not $running.HasExited)
+$code = Invoke-Setup $setup @('--install', '--quiet')
+Check 'update while running' ($code -eq 0) "exit $code"
+Check 'running exe set aside' (@(Get-ChildItem "$pf\wexplorer.exe.old*").Count -ge 1)
+Check 'new exe in place' (Test-Path "$pf\wexplorer.exe")
+Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe'" | Where-Object { $_.ExecutablePath -like "$pf\*" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Seconds 2
+
+# --- Uninstall, as Settings > Apps runs it ---------------------------------------------
+$code = Invoke-Setup "$pf\wexplorer-setup.exe" @('--uninstall', '--quiet')
+Check 'uninstall' ($code -eq 0) "exit $code"
+$shell = Get-Value $winlogon 'Shell'
+Check 'shell restored' ($shell -eq $before) "$shell"
+Check 'entry removed' (-not (Test-Path $entry))
+Check 'state removed' (-not (Test-Path 'HKLM:\SOFTWARE\wexplorer'))
+Check 'this account: folder handler removed' (-not (Test-Path 'HKCU:\Software\Classes\Folder\shell\open\command'))
+Test-DefaultHive $false
+Check 'files removed (setup itself goes at restart)' (-not (Test-Path "$pf\wexplorer.exe"))
+Check 'unchanged machine config removed' (-not (Test-Path "$env:ProgramData\wexplorer\config.toml"))
+
+# --- For one account -------------------------------------------------------------------
+$ud = Join-Path $env:LOCALAPPDATA 'Programs\wexplorer'
+$code = Invoke-Setup $setup @('--install', '--user', '--quiet')
+Check 'install for me' ($code -eq 0) "exit $code"
+Check 'per-account files' (Test-Path "$ud\wexplorer.exe")
+$ushell = Get-Value 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' 'Shell'
+Check 'per-account shell' ($ushell -eq "`"$ud\wexplorer.exe`"") "$ushell"
+Check 'per-account entry' (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer')
+Check 'machine shell untouched' ((Get-Value $winlogon 'Shell') -eq $before)
+$code = Invoke-Setup $setup @('--uninstall', '--quiet')
+Check 'uninstall for me' ($code -eq 0) "exit $code"
+Check 'per-account shell removed' (-not (Get-Value 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' 'Shell'))
+Check 'per-account files removed' (-not (Test-Path "$ud\wexplorer.exe"))
+Check 'per-account entry removed' (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer'))
+$out = & $setup --status
+Check 'status: not installed' ($LASTEXITCODE -eq 3) "$out"
+
+if ($failed) { throw "$failed setup checks failed" }
+Write-Host 'setup: all checks passed'

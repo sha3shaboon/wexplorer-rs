@@ -1,0 +1,408 @@
+//! Installing, updating and removing wexplorer on the running Windows.
+
+use std::borrow::Cow;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command as Process;
+
+use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+use super::{files, reg, Out};
+use crate::plan::{self, Scope};
+
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
+}
+
+const DEFAULT_HIVE_MOUNT: &str = "WEX_SETUP_DEFAULTUSER";
+
+fn env_dir(var: &str, fallback: &str) -> PathBuf {
+    PathBuf::from(std::env::var(var).unwrap_or_else(|_| fallback.to_owned()))
+}
+
+pub fn machine_dir() -> PathBuf {
+    let pf = std::env::var("ProgramW6432").or_else(|_| std::env::var("ProgramFiles")).unwrap_or_else(|_| r"C:\Program Files".into());
+    PathBuf::from(pf).join("wexplorer")
+}
+
+pub fn user_dir() -> PathBuf {
+    env_dir("LOCALAPPDATA", r"C:\Users\Default\AppData\Local").join("Programs").join("wexplorer")
+}
+
+fn machine_data_dir() -> PathBuf {
+    env_dir("ProgramData", r"C:\ProgramData").join("wexplorer")
+}
+
+fn s(p: &Path) -> String {
+    p.display().to_string()
+}
+
+/// The wexplorer.exe to install: built into this setup, or next to it.
+fn wexplorer_exe() -> Result<Cow<'static, [u8]>, String> {
+    if let Some(bytes) = embedded::EXE {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let next = me.with_file_name("wexplorer.exe");
+    fs::read(&next)
+        .map(Cow::Owned)
+        .map_err(|_| format!("wexplorer.exe is not built into this setup and not next to it ({})", next.display()))
+}
+
+/// What is installed where (for the dialog and --status).
+pub struct Installed {
+    pub machine: Option<String>,
+    pub user: Option<String>,
+    /// The Winlogon shell each scope names, when it is a wexplorer.
+    pub machine_shell: bool,
+    pub user_shell: bool,
+}
+
+pub fn installed() -> Installed {
+    let version = |root: HKEY| {
+        reg::open(root, plan::UNINSTALL_KEY).map(|k| {
+            let v = k.string("DisplayVersion").unwrap_or_default();
+            let at = k.string("InstallLocation").unwrap_or_default();
+            format!("{v} in {at}")
+        })
+    };
+    let shell =
+        |root: HKEY| reg::open(root, plan::WINLOGON_KEY).and_then(|k| k.string("Shell")).map(|v| plan::is_ours(&v)).unwrap_or(false);
+    Installed {
+        machine: version(HKEY_LOCAL_MACHINE),
+        user: version(HKEY_CURRENT_USER),
+        machine_shell: shell(HKEY_LOCAL_MACHINE),
+        user_shell: shell(HKEY_CURRENT_USER),
+    }
+}
+
+impl Installed {
+    pub fn any(&self) -> bool {
+        self.machine.is_some() || self.user.is_some() || self.machine_shell || self.user_shell
+    }
+
+    pub fn machine_any(&self) -> bool {
+        self.machine.is_some() || self.machine_shell
+    }
+
+    pub fn describe(&self) -> String {
+        let mut v = Vec::new();
+        match (&self.machine, self.machine_shell) {
+            (Some(m), true) => v.push(format!("For everyone: {m}")),
+            (Some(m), false) => v.push(format!("For everyone: {m} (not the shell: Winlogon names another)")),
+            (None, true) => v.push("For everyone: the shell is a wexplorer that setup did not install".to_owned()),
+            (None, false) => {}
+        }
+        match (&self.user, self.user_shell) {
+            (Some(u), _) => v.push(format!("For this account: {u}")),
+            (None, true) => v.push("For this account: the shell is a wexplorer that setup did not install".to_owned()),
+            (None, false) => {}
+        }
+        if v.is_empty() {
+            "wexplorer is not installed.".to_owned()
+        } else {
+            v.join("\n")
+        }
+    }
+}
+
+/// wexplorer.exe, this setup, the scripts and VERSION.txt into `dir`.
+fn write_files(dir: &Path, out: &mut Out) -> Result<PathBuf, String> {
+    files::sweep(dir);
+    let exe = dir.join("wexplorer.exe");
+    files::put(&exe, &wexplorer_exe()?)?;
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let setup = dir.join("wexplorer-setup.exe");
+    let same = fs::canonicalize(&me).ok().zip(fs::canonicalize(&setup).ok()).map(|(a, b)| a == b).unwrap_or(false);
+    if !same {
+        let bytes = fs::read(&me).map_err(|e| format!("cannot read {}: {e}", me.display()))?;
+        files::put(&setup, &bytes)?;
+    }
+    for (name, text) in plan::SCRIPTS {
+        files::put(&dir.join("scripts").join(name), text.as_bytes())?;
+    }
+    files::put(&dir.join("VERSION.txt"), format!("wexplorer {}\r\nInstalled by wexplorer-setup\r\n", plan::VERSION).as_bytes())?;
+    out.note(format!("Files: {}", dir.display()));
+    Ok(exe)
+}
+
+fn write_entry(root: HKEY, dir: &Path) -> Result<(), String> {
+    let k = reg::create(root, plan::UNINSTALL_KEY)?;
+    for (name, value) in plan::uninstall_entry(&s(dir), files::size_kb(dir)) {
+        match value {
+            plan::EntryValue::Str(v) => k.set_string(name, &v)?,
+            plan::EntryValue::Dword(v) => k.set_dword(name, v)?,
+        }
+    }
+    Ok(())
+}
+
+/// Folders, drives and directories opened from any app open in `exe`,
+/// under `root\prefix` (HKCU, or a loaded Default user hive).
+fn register_folders(root: HKEY, prefix: &str, exe: &Path) -> Result<(), String> {
+    let command = format!("{} --open \"%1\"", plan::quote(&s(exe)));
+    for class in plan::FOLDER_CLASSES {
+        let verb = format!(r"{prefix}Software\Classes\{class}\shell\open");
+        reg::create(root, &verb)?.set_string(plan::FOLDER_MARKER, "1")?;
+        let cmd = reg::create(root, &format!(r"{verb}\command"))?;
+        cmd.set_string("", &command)?;
+        // An empty DelegateExecute hides the system's COM handler for the verb.
+        cmd.set_string("DelegateExecute", "")?;
+    }
+    Ok(())
+}
+
+fn unregister_folders(root: HKEY, prefix: &str) -> bool {
+    let mut ok = true;
+    for class in plan::FOLDER_CLASSES {
+        let verb = format!(r"{prefix}Software\Classes\{class}\shell\open");
+        let ours = reg::open(root, &verb).and_then(|k| k.get(plan::FOLDER_MARKER)).is_some();
+        if ours {
+            ok &= reg::delete_tree(root, &verb);
+        }
+    }
+    ok
+}
+
+fn notify_associations() {
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+}
+
+/// `%SystemDrive%\Users\Default` -> `C:\Users\Default`
+fn expand(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find('%') {
+            Some(j) => {
+                let name = &after[..j];
+                out.push_str(&std::env::var(name).unwrap_or_else(|_| format!("%{name}%")));
+                rest = &after[j + 1..];
+            }
+            None => {
+                out.push_str(&rest[i..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn reg_exe(args: &[&str]) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let o = Process::new("reg.exe").args(args).creation_flags(CREATE_NO_WINDOW).output().map_err(|e| format!("reg.exe: {e}"))?;
+    if o.status.success() {
+        Ok(())
+    } else {
+        Err(format!("reg {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim()))
+    }
+}
+
+/// Run `f` on the Default user hive (what every new account starts from),
+/// loaded under HKLM; it is unloaded afterwards whatever `f` returns.
+fn with_default_hive<T>(f: impl FnOnce(&str) -> Result<T, String>) -> Result<T, String> {
+    let dir = reg::open(HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows NT\CurrentVersion\ProfileList")
+        .and_then(|k| k.string("Default"))
+        .map(|d| expand(&d))
+        .unwrap_or_else(|| expand(r"%SystemDrive%\Users\Default"));
+    let hive = Path::new(&dir).join("NTUSER.DAT");
+    if !hive.exists() {
+        return Err(format!("no Default user hive at {}", hive.display()));
+    }
+    let mount = format!(r"HKLM\{DEFAULT_HIVE_MOUNT}");
+    // A mount left by a run that stopped half-way.
+    let _ = reg_exe(&["unload", &mount]);
+    reg_exe(&["load", &mount, &s(&hive)])?;
+    let r = f(&format!(r"{DEFAULT_HIVE_MOUNT}\"));
+    let mut unloaded = Err(String::new());
+    for _ in 0..10 {
+        unloaded = reg_exe(&["unload", &mount]);
+        if unloaded.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    let r = r?;
+    unloaded.map_err(|e| format!("could not unload the Default user hive: {e}"))?;
+    Ok(r)
+}
+
+// ---------------------------------------------------------------------------
+// Install
+
+/// The machine-wide half (elevated): files, ProgramData config, Winlogon shell
+/// for every account, folder handler for new accounts, Settings > Apps.
+pub fn install_machine(folders: bool, out: &mut Out) -> Result<(), String> {
+    let dir = machine_dir();
+    let exe = write_files(&dir, out)?;
+
+    let config = machine_data_dir().join("config.toml");
+    if !config.exists() {
+        files::put(&config, wex_core::config::DEFAULT_CONFIG_TOML.as_bytes())?;
+        out.note(format!("Starting settings for new accounts: {}", config.display()));
+    }
+
+    let winlogon = reg::create(HKEY_LOCAL_MACHINE, plan::WINLOGON_KEY)?;
+    let previous = winlogon.string("Shell").unwrap_or_default();
+    if !plan::is_ours(&previous) {
+        reg::create(HKEY_LOCAL_MACHINE, plan::STATE_KEY)?.set_string("PreviousShell", &previous)?;
+    }
+    winlogon.set_string("Shell", &plan::quote(&s(&exe)))?;
+    out.note(format!("Shell for every account: {}", exe.display()));
+
+    if folders {
+        match with_default_hive(|prefix| register_folders(HKEY_LOCAL_MACHINE, prefix, &exe)) {
+            Ok(()) => out.note("New accounts: folders open in wexplorer"),
+            Err(e) => out.warn(format!("New accounts keep the system folder handler: {e}")),
+        }
+    }
+    write_entry(HKEY_LOCAL_MACHINE, &dir)?;
+    out.note(format!("Settings > Apps: wexplorer {}", plan::VERSION));
+    Ok(())
+}
+
+/// The current account's half of a machine-wide install.
+pub fn install_machine_user_part(folders: bool, out: &mut Out) -> Result<(), String> {
+    let exe = machine_dir().join("wexplorer.exe");
+    if let Some(k) = reg::open(HKEY_CURRENT_USER, plan::WINLOGON_KEY) {
+        match k.string("Shell") {
+            // An older per-account wexplorer would win over the machine one.
+            Some(v) if plan::is_ours(&v) => {
+                k.delete("Shell");
+                out.note("Removed this account's own shell setting, so it uses the one for everyone");
+            }
+            Some(v) if !v.trim().is_empty() => {
+                out.warn(format!("This account has its own shell ({v}), which Windows starts in place of wexplorer"))
+            }
+            _ => {}
+        }
+    }
+    if folders {
+        register_folders(HKEY_CURRENT_USER, "", &exe)?;
+        notify_associations();
+        out.note("This account: folders open in wexplorer");
+    }
+    Ok(())
+}
+
+/// Install for the current account only (no elevation).
+pub fn install_user(folders: bool, out: &mut Out) -> Result<(), String> {
+    let dir = user_dir();
+    let exe = write_files(&dir, out)?;
+    reg::create(HKEY_CURRENT_USER, plan::WINLOGON_KEY)?.set_string("Shell", &plan::quote(&s(&exe)))?;
+    out.note(format!("Shell for this account: {}", exe.display()));
+    if folders {
+        register_folders(HKEY_CURRENT_USER, "", &exe)?;
+        notify_associations();
+        out.note("Folders open in wexplorer");
+    }
+    write_entry(HKEY_CURRENT_USER, &dir)?;
+    out.note(format!("Settings > Apps: wexplorer {}", plan::VERSION));
+    Ok(())
+}
+
+pub fn install(scope: Scope, folders: bool, out: &mut Out) -> Result<(), String> {
+    match scope {
+        Scope::User => install_user(folders, out),
+        Scope::Machine => {
+            super::elevated(
+                &if folders { "--elevated-install".to_owned() } else { "--elevated-install --no-folders".to_owned() },
+                out,
+                |out| install_machine(folders, out),
+            )?;
+            install_machine_user_part(folders, out)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Uninstall
+
+/// The machine-wide half (elevated).
+pub fn uninstall_machine(out: &mut Out) -> Result<(), String> {
+    let previous = reg::open(HKEY_LOCAL_MACHINE, plan::STATE_KEY).and_then(|k| k.string("PreviousShell"));
+    let shell = plan::restore_shell(previous.as_deref());
+    let winlogon = reg::create(HKEY_LOCAL_MACHINE, plan::WINLOGON_KEY)?;
+    if winlogon.string("Shell").map(|v| plan::is_ours(&v)).unwrap_or(true) {
+        winlogon.set_string("Shell", &shell)?;
+        out.note(format!("Shell for every account: {shell}"));
+    }
+    reg::delete_tree(HKEY_LOCAL_MACHINE, plan::STATE_KEY);
+
+    match with_default_hive(|prefix| Ok(unregister_folders(HKEY_LOCAL_MACHINE, prefix))) {
+        Ok(true) => out.note("New accounts: the system folder handler again"),
+        Ok(false) => out.warn("New accounts: the folder handler could not be fully removed"),
+        Err(e) => out.warn(e),
+    }
+
+    let dir = reg::open(HKEY_LOCAL_MACHINE, plan::UNINSTALL_KEY)
+        .and_then(|k| k.string("InstallLocation"))
+        .filter(|d| !d.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(machine_dir);
+    if files::remove_dir(&dir) {
+        out.note(format!("{} is in use; what is left goes at the next restart", dir.display()));
+    } else {
+        out.note(format!("Removed {}", dir.display()));
+    }
+    let data = machine_data_dir();
+    let config = data.join("config.toml");
+    if fs::read_to_string(&config).map(|t| plan::same_text(&t, wex_core::config::DEFAULT_CONFIG_TOML)).unwrap_or(false) {
+        let _ = fs::remove_file(&config);
+    }
+    if fs::remove_dir(&data).is_err() && data.exists() {
+        out.note(format!("Kept {} (changed settings)", data.display()));
+    }
+    reg::delete_tree(HKEY_LOCAL_MACHINE, plan::UNINSTALL_KEY);
+    Ok(())
+}
+
+/// The current account's half: its shell setting, its folder handler and a
+/// per-account install.
+pub fn uninstall_user(out: &mut Out) -> Result<(), String> {
+    if let Some(k) = reg::open(HKEY_CURRENT_USER, plan::WINLOGON_KEY) {
+        if k.string("Shell").map(|v| plan::is_ours(&v)).unwrap_or(false) {
+            k.delete("Shell");
+            out.note("This account's shell setting removed");
+        }
+    }
+    if unregister_folders(HKEY_CURRENT_USER, "") {
+        notify_associations();
+    } else {
+        out.warn("This account's folder handler could not be fully removed");
+    }
+    if let Some(dir) = reg::open(HKEY_CURRENT_USER, plan::UNINSTALL_KEY)
+        .map(|k| k.string("InstallLocation").filter(|d| !d.trim().is_empty()).map(PathBuf::from).unwrap_or_else(user_dir))
+    {
+        if files::remove_dir(&dir) {
+            // Without administrator rights nothing can be deleted at restart;
+            // the next sign-in does it instead.
+            let cmd = format!("cmd.exe /c rd /s /q {}", plan::quote(&s(&dir)));
+            reg::create(HKEY_CURRENT_USER, plan::RUN_ONCE_KEY)?.set_string("wexplorer-cleanup", &cmd)?;
+            out.note(format!("{} is in use; the rest goes at the next sign-in", dir.display()));
+        } else {
+            out.note(format!("Removed {}", dir.display()));
+        }
+        reg::delete_tree(HKEY_CURRENT_USER, plan::UNINSTALL_KEY);
+    }
+    Ok(())
+}
+
+pub fn uninstall(out: &mut Out) -> Result<(), String> {
+    let before = installed();
+    if !before.any() {
+        out.note("wexplorer is not installed.");
+        return Ok(());
+    }
+    uninstall_user(out)?;
+    if before.machine_any() {
+        super::elevated("--elevated-uninstall", out, uninstall_machine)?;
+    }
+    out.note("Sign out and back in to return to explorer.exe.");
+    Ok(())
+}

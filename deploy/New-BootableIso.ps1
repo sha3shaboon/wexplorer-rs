@@ -77,29 +77,51 @@ function New-BootOptions([string]$File, [int]$Platform) {
     $boot
 }
 
-$fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
-$fsi.ChooseImageDefaultsForMediaType(13) # DVD+RW dual layer
-$fsi.FileSystemsToCreate = 7             # ISO 9660 + Joliet + UDF
-$fsi.UDFRevision = 0x102
-# The capacity IMAPI2 checks the image against: room for everything, with
-# 10% plus 64 MB for the file systems' own structures.
 $bytes = (Get-ChildItem -Recurse -File -Force $Source | Measure-Object Length -Sum).Sum
-$fsi.FreeMediaBlocks = [int]([math]::Ceiling($bytes * 1.1 / 2048) + 32768)
-$fsi.VolumeName = $Label
-$options = @()
-if ($BiosBoot) { $options += New-BootOptions $BiosBoot 0 }
-if ($EfiBoot) { $options += New-BootOptions $EfiBoot 0xEF }
-if ($options.Count -gt 1) {
-    try {
-        [Wex.IsoWriter]::SetBootOptions($fsi, [object[]]@($options | ForEach-Object { $_.psobject.BaseObject }))
-    } catch {
-        Write-Warning "two boot entries refused ($($_.Exception.Message)); the ISO boots on UEFI only"
-        $fsi.BootImageOptions = $options[-1]
+$Source = (Resolve-Path $Source).Path
+
+function New-Image([int]$MediaType, [bool]$SetCapacity) {
+    $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
+    $fsi.ChooseImageDefaultsForMediaType($MediaType)
+    $fsi.FileSystemsToCreate = 7 # ISO 9660 + Joliet + UDF
+    $fsi.UDFRevision = 0x102
+    if ($SetCapacity) {
+        # The capacity IMAPI2 checks the image against: room for everything,
+        # with 10% plus 64 MB for the file systems' own structures.
+        $fsi.FreeMediaBlocks = [int]([math]::Ceiling($bytes * 1.1 / 2048) + 32768)
     }
-} elseif ($options.Count -eq 1) {
-    $fsi.BootImageOptions = $options[0]
+    $fsi.VolumeName = $Label
+    $options = @()
+    if ($BiosBoot) { $options += New-BootOptions $BiosBoot 0 }
+    if ($EfiBoot) { $options += New-BootOptions $EfiBoot 0xEF }
+    if ($options.Count -gt 1) {
+        try {
+            [Wex.IsoWriter]::SetBootOptions($fsi, [object[]]@($options | ForEach-Object { $_.psobject.BaseObject }))
+        } catch {
+            Write-Warning "two boot entries refused ($($_.Exception.Message)); the ISO boots on UEFI only"
+            $fsi.BootImageOptions = $options[-1]
+        }
+    } elseif ($options.Count -eq 1) {
+        $fsi.BootImageOptions = $options[0]
+    }
+    $fsi.Root.AddTree($Source, $false)
+    $fsi.CreateResultImage()
 }
-$fsi.Root.AddTree((Resolve-Path $Source).Path, $false)
-$result = $fsi.CreateResultImage()
+
+# IMAPI2 measures the image against a disc's capacity, and which limits apply
+# depends on the disc type it is told about: a full Windows ISO is "too big"
+# (0xC0AAB132) for some. Try the roomier ones in turn.
+$result = $null
+$tries = @(@(13, $true), @(18, $true), @(19, $false), @(12, $false)) # DVD+RW DL, BD-R, BD-RE, disk
+foreach ($t in $tries) {
+    try {
+        $result = New-Image $t[0] $t[1]
+        break
+    } catch {
+        if ($_.Exception.HResult -ne [int]0xC0AAB132 -and "$($_.Exception.Message)" -notmatch 'C0AAB132') { throw }
+        Write-Host "  IMAPI2: too big as disc type $($t[0]); trying the next"
+    }
+}
+if (-not $result) { throw 'IMAPI2 refused the image as too big for every disc type; install the Windows ADK and use oscdimg' }
 [Wex.IsoWriter]::Save($result.ImageStream, [IO.Path]::GetFullPath($OutIso), $result.BlockSize, $result.TotalBlocks)
 Write-Host ("Wrote {0}: {1:n0} blocks" -f $OutIso, $result.TotalBlocks)
