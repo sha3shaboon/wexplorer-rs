@@ -500,6 +500,42 @@ them, the focus timer starts and stops). Manual checklist:
 
 ![Notification center: tonal cards and the calendar card, from the CI self-test](img/material-notifications.png)
 
+## M10.6 — Material redesign, step 2: Files ✅
+
+Folder windows in the same Material look as the shell.
+
+- **A navigation rail** with the *Files* mark, a large *New* button,
+  pill-shaped rows for Home, the pinned places, This PC and the drives,
+  and a storage card at the foot that shows how full the system drive is
+  (click it for This PC).
+- **A round top bar:** back, forward and up as circles, the path as
+  breadcrumbs with the current folder in a tonal pill, a search pill
+  ("Search in Documents") and round window buttons. Tabs show as a strip
+  only once there are two or more (Ctrl+T as before).
+- **The folder in a panel:** a large title with the item count and size,
+  a sort pill, a cards/details toggle, and *View* and *More* buttons.
+- **Filter chips** under the title: All, Folders, Images, Documents,
+  Videos and Music, with *Select all* and *Paste* at the end of the row.
+- **A selection bar:** select something and a tonal bar slides in over
+  the chips with the count, a clear button, and cut, copy, paste, rename
+  and delete (each only when it would work).
+- **The Cards view** (`files.view = "cards"`, the new default): folders
+  first, as tinted cards with a shape mark, then files as cards with a
+  picture (the file's thumbnail, or shapes in its type's colours), the name, and
+  when it changed. Drives in This PC show as cards with a usage bar.
+- **Motion:** hover and selection move on springs, and the items come in
+  staggered when a folder opens or a chip changes. Nothing runs when
+  still, and Windows' animation setting turns it off.
+- The details, tiles and icon views remain, in the new colours.
+
+The self-test checks the Cards view (folders and files in two groups,
+several columns), the chips (all six fit; counts for All, Folders and
+Images), the selection bar (its actions, and that it covers the chips), and the
+existing folder-window checks in the details view. Manual checklist: the
+*Files* section of [MATERIAL-TEST-PLAN.md](MATERIAL-TEST-PLAN.md).
+
+![A folder in the Cards view: the rail, filter chips and file cards with previews, from the CI self-test](img/material-files.png)
+
 ## M11 — Settings app ⏳
 
 wexplorer's own settings, in a window instead of `config.toml`; the folder

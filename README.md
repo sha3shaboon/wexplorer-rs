@@ -25,10 +25,11 @@ on the next frame, and uses no CPU while you're not touching it.
 11. a Material redesign of the shell (step 1): colours from the
     wallpaper, Google Sans and Material Symbols, taskbar islands with live
     weather, a new Start, quick settings and notifications, desktop
-    widgets, and spring animations throughout.
+    widgets, and spring animations throughout;
+12. the file manager in the Material look (step 2): a navigation rail,
+    a round top bar, filter chips and a Cards view with previews.
 
-Next: the file manager in the Material look (step 2), a Settings app
-(M11), Task Manager (M12), hardening (M13) and performance (M14).
+Next: a Settings app (M11), Task Manager (M12), hardening (M13) and performance (M14).
 
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -65,13 +66,13 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   apps, status), Start greets you with a today card and recent files,
   quick settings has pill tiles and a media card, notifications slide in
   as cards, and the desktop shows a big clock with weather, battery and a
-  focus timer.
+  focus timer. Folder windows have a navigation rail with a storage card,
+  filter chips and a Cards view with picture previews.
 - **Look and feel.** Dark and light follow Windows (the shell the system
   mode, folder windows the apps' mode), as does the accent colour, live.
   The taskbar is centred (or left) with a search button and dots under
   running apps, or is a floating dock. Folder windows draw their own
-  title bar with tabs in it, a frosted navigation pane and labelled
-  command menus. This PC is grouped with drive usage, and copies show a
+  title bar. This PC is grouped with drive usage, and copies show a
   progress card with a speed graph. Start has an account footer with
   folder shortcuts.
 - **Window switching.** Alt+Tab with live previews in most-recently-used

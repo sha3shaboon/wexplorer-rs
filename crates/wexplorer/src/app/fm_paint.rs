@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
 use wex_core::config::Theme;
-use wex_core::files::entry::{civil, format_datetime, size_kb, size_short, status_text, UNIX_EPOCH_TICKS};
+use wex_core::files::entry::{civil, format_datetime, group_digits, size_kb, size_short, status_text, UNIX_EPOCH_TICKS};
 use wex_core::files::nav::{self, Crumb};
 use wex_core::files::view::{HeaderHit, PAD};
 use wex_core::files::{Column, Entry, Kind, ViewMode};
@@ -24,7 +24,7 @@ use wex_win::gfx::{Align, Gfx, Painter, TextStyle, Weight};
 
 use super::fileops;
 use super::fm::{breadcrumbs, fm_rename_rect, CmdButton, Focus, FolderWindow, Hit, Press, PreviewContent, NAV_ROW, PANEL_R};
-use super::folder::icon_key;
+use super::folder::{icon_key, icon_only_key};
 use super::mat;
 use super::shell::{self, Shell};
 
@@ -131,6 +131,7 @@ pub fn hit_key(h: Hit) -> Option<u32> {
         Hit::Storage => 5_022,
         Hit::NewTab => 5_023,
         Hit::OpCancel => 5_024,
+        Hit::ClearSel => 5_025,
         Hit::Crumb(i) => 6_000 + i as u32,
         _ => return None,
     })
@@ -227,6 +228,17 @@ impl Shell {
             }
             fw.shown_hover = fw.hover;
         }
+        // The selection bar slides in over the chips.
+        let selecting = fw.tab().sel.count() > 0;
+        if selecting != fw.sel_bar {
+            fw.sel_bar = selecting;
+            let (from, to) = if selecting { (0.0, 1.0) } else { (1.0, 0.0) };
+            let secs = if anim { 0.28 } else { 0.0 };
+            fw.tweens.toward(SELBAR, now, from, to, secs, Easing::SPRING_FAST);
+        }
+        if selecting {
+            fw.sel_last = fw.tab().sel.count();
+        }
         // A folder's first items rise in.
         let t = fw.tab();
         if t.generation != fw.entered_gen && !t.shown.is_empty() {
@@ -277,8 +289,7 @@ fn paint(p: &mut Painter, fw: &mut FolderWindow, l: &Look, crumbs: &[Crumb]) {
     paint_tabs(p, fw, l);
     paint_toolbar(p, fw, l, crumbs);
     paint_panel_head(p, fw, l);
-    paint_chips(p, fw, l);
-    paint_actions(p, fw, l);
+    paint_row(p, fw, l);
     if fw.mode == ViewMode::Details {
         paint_header(p, fw, l);
     }
@@ -554,7 +565,7 @@ fn paint_panel_head(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let files: Vec<&Entry> = t.shown.iter().filter_map(|&k| t.all.get(k)).collect();
     let n = files.len();
     let bytes: u64 = files.iter().filter(|e| !e.folder).map(|e| e.size).sum();
-    let mut sub = format!("{n} item{}", if n == 1 { "" } else { "s" });
+    let mut sub = format!("{} item{}", group_digits(n as u64), if n == 1 { "" } else { "s" });
     if bytes > 0 {
         sub.push_str(&format!(" · {}", size_short(bytes)));
     }
@@ -609,11 +620,58 @@ fn kind_symbol(k: Kind) -> char {
 }
 
 /// The filter chips.
-fn paint_chips(p: &mut Painter, fw: &FolderWindow, l: &Look) {
+/// The tween of the selection bar (0: the chips, 1: the bar).
+const SELBAR: u32 = 7_000;
+
+/// Draw `f` at opacity `o` (nothing when it is clear).
+fn faded(p: &mut Painter, area: Rect, o: f32, f: impl FnOnce(&mut Painter)) {
+    if o <= 0.001 {
+        return;
+    }
+    let layered = o < 0.999 && p.push_round_clip(area, 0.0, o);
+    f(p);
+    if layered {
+        p.pop_layer();
+    }
+}
+
+/// The chips' row. With a selection, a tonal bar with the count and every
+/// action that works takes its place: the two cross-fade as they slide.
+fn paint_row(p: &mut Painter, fw: &FolderWindow, l: &Look) {
+    let f = &fw.frame;
+    let selecting = fw.tab().sel.count() > 0;
+    let k = fw.tweens.get(SELBAR, l.now, if selecting { 1.0 } else { 0.0 }).clamp(0.0, 1.0);
+    let area = Rect::new(f.row.x - 8.0, f.row.y - 8.0, f.row.w + 16.0, f.row.h + 16.0);
+    faded(p, area, 1.0 - k, |p| {
+        paint_chips(p, fw, l, 10.0 * k);
+        if !selecting {
+            paint_actions(p, fw, l, false);
+        }
+    });
+    faded(p, area, k, |p| {
+        let m = l.m;
+        let dy = -10.0 * (1.0 - k);
+        let bar = Rect::new(f.row.x, f.row.y + dy, f.row.w, f.row.h);
+        p.fill_round(bar, bar.h / 2.0, m.secondary_container);
+        let x = Rect::new(f.clear_sel.x, f.clear_sel.y + dy, f.clear_sel.w, f.clear_sel.h);
+        round_button(p, fw, l, x, Hit::ClearSel, symbols::CLOSE, Color::TRANSPARENT, m.on_secondary_container, true);
+        let n = fw.sel_last;
+        let text = format!("{} selected", group_digits(n as u64));
+        let tr = Rect::new(x.right() + 6.0, bar.y, (bar.w * 0.5).max(0.0), bar.h);
+        p.text(&text, tr, &l.st.t(14.0, Weight::Medium), m.on_secondary_container);
+        if selecting {
+            paint_actions(p, fw, l, true);
+        }
+    });
+}
+
+fn paint_chips(p: &mut Painter, fw: &FolderWindow, l: &Look, dy: f32) {
     let m = l.m;
     let cur = fw.tab().kind;
     let style = l.st.t(13.0, Weight::Medium);
+    let compact = fw.frame.compact_chips;
     for (k, r) in &fw.frame.chips {
+        let r = &Rect::new(r.x, r.y + dy, r.w, r.h);
         let on = *k == cur;
         let h = Hit::Chip(*k);
         let v = lift(fw, h, l.now);
@@ -625,7 +683,7 @@ fn paint_chips(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         }
         state(p, *r, radius, m.on_surface, v, false);
         let fg = if on { m.on_secondary_container } else { m.on_surface_variant };
-        let show_icon = on || *k != Kind::All;
+        let show_icon = !compact && (on || *k != Kind::All);
         let sym = if on { symbols::CHECK } else { kind_symbol(*k) };
         let mut x = r.x + 12.0;
         if show_icon {
@@ -638,10 +696,10 @@ fn paint_chips(p: &mut Painter, fw: &FolderWindow, l: &Look) {
 }
 
 /// Select, cut, copy, paste, rename and delete: circles at the end of the
-/// chips' row, shown when they can be used.
-fn paint_actions(p: &mut Painter, fw: &FolderWindow, l: &Look) {
+/// chips' row, shown when they can be used (`on_bar`: over the selection bar).
+fn paint_actions(p: &mut Painter, fw: &FolderWindow, l: &Look, on_bar: bool) {
     let m = l.m;
-    for (c, r) in &fw.frame.cmds {
+    for (c, r) in &fw.actions(l.can_paste) {
         let (sym, danger) = match c {
             CmdButton::Select => (symbols::SELECT_ALL, false),
             CmdButton::Cut => (symbols::CONTENT_CUT, false),
@@ -651,10 +709,11 @@ fn paint_actions(p: &mut Painter, fw: &FolderWindow, l: &Look) {
             CmdButton::Delete => (symbols::DELETE, true),
             _ => continue,
         };
-        if !fw.cmd_enabled(*c, l.can_paste) {
-            continue;
-        }
-        let fg = if danger { m.error } else { m.on_surface_variant };
+        let fg = match (danger, on_bar) {
+            (true, _) => m.error,
+            (false, true) => m.on_secondary_container,
+            (false, false) => m.on_surface_variant,
+        };
         round_button(p, fw, l, *r, Hit::Cmd(*c), sym, Color::TRANSPARENT, fg, true);
     }
 }
@@ -799,7 +858,8 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
         let faded = fw.cut.contains(&e.key.to_lowercase()) || e.hidden();
         let opacity = if faded { 0.5 } else { 1.0 } * rise;
         let fg = m.on_surface.with_alpha(opacity);
-        let icon = fw.icons.get(&icon_key(e, px, thumbs)).and_then(|b| b.as_ref());
+        let key = icon_key(e, px, thumbs);
+        let icon = fw.icons.get(&key).and_then(|b| b.as_ref());
         let draw_icon = |p: &mut Painter, at: Rect| match icon {
             Some(b) => p.bitmap(b, at, opacity),
             None => {
@@ -811,7 +871,9 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
         match mode {
             ViewMode::Cards => {
                 let drive = spaces.get(&e.key).copied().flatten();
-                paint_card(p, fw, l, CardItem { e, r, selected, focus, k, opacity, icon, drive, renaming: is_renaming });
+                // A picture only if it is the file's own (not its type's icon).
+                let picture = icon.filter(|_| thumbs && key.contains("|t|") && !fw.icons.contains_key(&icon_only_key(&key)));
+                paint_card(p, fw, l, CardItem { e, r, selected, focus, k, opacity, picture, drive, renaming: is_renaming });
             }
             ViewMode::Details => {
                 let row = Rect::new(r.x, r.y + 1.0, fw.columns.total().max(f.items.w - 2.0 * PAD), r.h - 2.0);
@@ -942,7 +1004,8 @@ struct CardItem<'a> {
     /// Hover, 0..1.
     k: f32,
     opacity: f32,
-    icon: Option<&'a windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
+    /// The file's thumbnail.
+    picture: Option<&'a windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
     /// Free and total bytes, for a drive.
     drive: Option<(u64, u64)>,
     renaming: bool,
@@ -1005,8 +1068,7 @@ fn paint_card(p: &mut Painter, fw: &FolderWindow, l: &Look, c: CardItem) {
         let top = Rect::new(r.x, r.y, r.w, r.h - foot_h);
         let clipped = p.push_round_clip(r, radius, a);
         p.fill_rect(r, l.raised());
-        let kind = Kind::of(e);
-        match c.icon.filter(|_| matches!(kind, Some(Kind::Images) | Some(Kind::Videos))) {
+        match c.picture {
             Some(b) => p.bitmap_cover(b, top, 1.0),
             None => {
                 p.fill_rect(top, tint.container);

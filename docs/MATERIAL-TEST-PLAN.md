@@ -1,6 +1,7 @@
 # Material shell manual test plan
 
-These checks cover step 1 of the Material redesign: the shell. CI
+These checks cover steps 1 and 2 of the Material redesign: the shell
+and the folder windows. CI
 automates the starred (★) items; its screenshots are in the
 `selftest-results` artifact (`selftest-dev` and `selftest-shell`). The M1
 to M10 plans still apply.
@@ -46,3 +47,16 @@ to M10 plans still apply.
 - [ ] Before the forecast arrives the today card says "Getting the weather…"; with `weather.enabled = false` it says "Weather is off".
 - [ ] `desktop.widgets = false` hides the widgets and the icons use the whole desktop again. On a screen narrower than 800 DIPs the widgets hide by themselves.
 - [ ] Desktop icons are tonal shapes: folders, drives, This PC, the Recycle Bin, apps and file types; pictures and videos keep their thumbnails.
+
+## Files
+- [ ] ★ A folder opens in the Cards view: a rail on the left (the *Files* mark, *New*, places, drives and a storage card), a round top bar with breadcrumbs and a search pill, and the folder in a rounded panel with a large title.
+- [ ] ★ Folders come first as tinted cards, then files; pictures and videos show their thumbnail on the card, and files without one (or whose thumbnail Windows can't make) get shapes in their type's colours, never a cropped icon.
+- [ ] ★ The chips (All, Folders, Images, Documents, Videos, Music) filter the folder; the cards come in staggered when the chip changes.
+- [ ] ★ Selecting an item slides a tonal bar over the chips: "1 selected", a clear (×) button, and cut, copy, rename and delete (rename only for one item; paste only with something on the clipboard). Clearing the selection brings the chips back.
+- [ ] On a narrow window the chips drop their icons before any chip is left out.
+- [ ] The cards/details toggle switches views; *View* still offers tiles and the icon sizes.
+- [ ] Hovering a card or a rail row fades its highlight in; with Windows' animation effects off, nothing moves.
+- [ ] ★ This PC shows the drives in groups with usage bars; the storage card in the rail opens This PC.
+- [ ] The tabs strip appears with a second tab (Ctrl+T) and goes when only one is left.
+- [ ] Dark mode: the rail, panel and cards follow the apps' mode.
+- [ ] Narrator reads the chips and the view toggle as toggle buttons with their state.

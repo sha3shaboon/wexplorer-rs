@@ -349,6 +349,12 @@ pub fn icon_key(e: &Entry, px: u32, thumbnails: bool) -> String {
     format!("{px}|.{ext}")
 }
 
+/// Marks a thumbnail request that got the type's icon instead (the
+/// file has no picture): the Cards view then draws its own preview.
+pub fn icon_only_key(key: &str) -> String {
+    format!("{key}|icon-only")
+}
+
 /// What to make an image of.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IconJob {
@@ -434,13 +440,20 @@ fn icon_thread(target: isize, shared: Arc<(Mutex<Queue>, Condvar)>) {
             if done_px != 0 && done_px != job.px && !done.is_empty() {
                 post(target, FolderMsg::Icons { px: done_px, icons: std::mem::take(&mut done) });
             }
+            let mut icon_only = false;
             let pixels = item_from_parsing_name(&job.item).ok().and_then(|item| unsafe {
                 if job.thumbnail {
-                    icon_pixels(&item, job.px, true, &wic).or_else(|| icon_pixels(&item, job.px, false, &wic))
+                    icon_pixels(&item, job.px, true, &wic).or_else(|| {
+                        icon_only = true;
+                        icon_pixels(&item, job.px, false, &wic)
+                    })
                 } else {
                     icon_pixels(&item, job.px, false, &wic)
                 }
             });
+            if icon_only {
+                done.push((icon_only_key(&job.key), Vec::new()));
+            }
             // An empty image still answers the request (so it is not asked again).
             done.push((job.key, pixels.unwrap_or_default()));
             done_px = job.px;

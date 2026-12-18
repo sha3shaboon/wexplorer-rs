@@ -234,6 +234,12 @@ pub struct Frame {
     pub view_seg: [Rect; 2],
     /// The filter chips (one row; those that do not fit are left out).
     pub chips: Vec<(Kind, Rect)>,
+    /// The chips drop their icons to fit.
+    pub compact_chips: bool,
+    /// The chips' row; with a selection it holds the count and the actions.
+    pub row: Rect,
+    /// Clears the selection (left end of the row, with a selection).
+    pub clear_sel: Rect,
     /// How full the system drive is, at the foot of the rail.
     pub storage: Rect,
     pub header: Rect,
@@ -257,11 +263,16 @@ pub const PANEL_PAD: f32 = 24.0;
 /// The panel's corners.
 pub const PANEL_R: f32 = 28.0;
 
-/// A filter chip's width for its label (the painter centres the text).
-pub fn chip_w(k: Kind) -> f32 {
-    let icon = if k == Kind::All { 0.0 } else { 22.0 };
+/// A filter chip's width for its label (`compact`: without its icon).
+pub fn chip_w(k: Kind, compact: bool) -> f32 {
+    let icon = if k == Kind::All || compact { 0.0 } else { 22.0 };
     (32.0 + icon + 7.4 * k.label().chars().count() as f32).round()
 }
+
+/// An item action's circle.
+pub const ACTION_W: f32 = 36.0;
+/// The actions shown without a selection: select all and paste.
+const IDLE_ACTIONS: usize = 2;
 
 pub fn frame(w: f32, h: f32, nav_w: f32, preview: bool, details: bool, tabs: usize) -> Frame {
     let mut f = Frame { w, ..Default::default() };
@@ -303,26 +314,23 @@ pub fn frame(w: f32, h: f32, nav_w: f32, preview: bool, details: bool, tabs: usi
     f.view_seg = [Rect::new(view.x - 8.0 - 96.0, cy, 48.0, 40.0), Rect::new(view.x - 8.0 - 48.0, cy, 48.0, 40.0)];
     let sort = Rect::new(f.view_seg[0].x - 8.0 - 116.0, cy, 116.0, 40.0);
     f.title = Rect::new(ix, p.y + 18.0, (sort.x - 12.0 - ix).max(0.0), TITLE_H - 22.0);
-    // The chips, then the item actions at the right end of their row.
+    // The chips, leaving room at the right end of their row for select all
+    // and paste (`FolderWindow::actions`).
     let ry = p.y + TITLE_H;
-    let mut ax = ix + iw;
-    let mut actions = Vec::new();
-    for c in [CmdButton::Delete, CmdButton::Rename, CmdButton::Paste, CmdButton::Copy, CmdButton::Cut, CmdButton::Select] {
-        let r = Rect::new(ax - 36.0, ry, 36.0, CHIPS_H);
-        ax = r.x - 4.0;
-        actions.push((c, r));
-    }
+    f.row = Rect::new(ix, ry, iw, CHIPS_H);
+    f.clear_sel = Rect::new(ix, ry, 36.0, CHIPS_H);
+    let room = iw - IDLE_ACTIONS as f32 * (ACTION_W + 4.0) - 12.0;
+    let total = |compact| Kind::ALL.iter().map(|k| chip_w(*k, compact) + 8.0).sum::<f32>() - 8.0;
+    f.compact_chips = total(false) > room;
     let mut x = ix;
     for k in Kind::ALL {
-        let cw = chip_w(k);
-        if x + cw > ax - 12.0 {
+        let cw = chip_w(k, f.compact_chips);
+        if x + cw > ix + room {
             break;
         }
         f.chips.push((k, Rect::new(x, ry, cw, CHIPS_H)));
         x += cw + 8.0;
     }
-    actions.reverse();
-    f.cmds.extend(actions);
     f.cmds.extend([(CmdButton::Sort, sort), (CmdButton::View, view), (CmdButton::More, more)]);
     let body_y = ry + CHIPS_H + 12.0;
     f.status = Rect::new(p.x + 12.0, (p.bottom() - STATUS_H - 6.0).max(body_y), (p.w - 24.0).max(0.0), STATUS_H);
@@ -501,6 +509,8 @@ pub enum Hit {
     ViewSeg(usize),
     /// The drive card at the foot of the rail.
     Storage,
+    /// The "×" before the selection count.
+    ClearSel,
 }
 
 #[derive(Debug, Clone)]
@@ -695,6 +705,10 @@ pub struct FolderWindow {
     pub chip_moved: Option<f64>,
     /// The listing the rise-in was played for.
     pub entered_gen: u64,
+    /// Whether the selection bar is showing, and the count it last showed
+    /// (kept while it fades out).
+    pub sel_bar: bool,
+    pub sel_last: usize,
 }
 
 impl FolderWindow {
@@ -723,6 +737,29 @@ impl FolderWindow {
             CmdButton::Paste => can_paste && !shell_loc,
             _ => true,
         }
+    }
+
+    /// The item actions shown now, packed at the right end of the chips'
+    /// row: with a selection, each one that works; without, select all and
+    /// paste.
+    pub fn actions(&self, can_paste: bool) -> Vec<(CmdButton, Rect)> {
+        use CmdButton::*;
+        let list: &[CmdButton] = if self.tab().sel.count() > 0 { &[Select, Cut, Copy, Paste, Rename, Delete] } else { &[Select, Paste] };
+        let row = self.frame.row;
+        let mut x = row.right();
+        let mut out = Vec::new();
+        for c in list.iter().rev().filter(|c| self.cmd_enabled(**c, can_paste)) {
+            let r = Rect::new(x - ACTION_W, row.y, ACTION_W, row.h);
+            x = r.x - 4.0;
+            out.push((*c, r));
+        }
+        out.reverse();
+        out
+    }
+
+    /// The panel's buttons and the item actions, in reading order.
+    pub fn toolbar(&self, can_paste: bool) -> Vec<(CmdButton, Rect)> {
+        self.frame.cmds.iter().copied().chain(self.actions(can_paste)).collect()
     }
 
     pub fn icon_px(&self) -> u32 {
@@ -1185,6 +1222,8 @@ impl Shell {
             shown_hover: Hit::None,
             chip_moved: None,
             entered_gen: u64::MAX,
+            sel_bar: false,
+            sel_last: 0,
         };
         self.folders.push(fw);
         if let Some(fw) = self.fm(hwnd) {
@@ -2007,7 +2046,7 @@ impl Shell {
 
     // ------------------------------------------------------------ hit testing
 
-    fn fm_hit(&self, fw: &FolderWindow, p: Point) -> Hit {
+    pub(super) fn fm_hit(&self, fw: &FolderWindow, p: Point) -> Hit {
         let f = &fw.frame;
         if fw.op.as_ref().is_some_and(|o| o.shown()) {
             if op_cancel_rect(f).contains(p) {
@@ -2036,9 +2075,20 @@ impl Shell {
                 return Hit::ViewSeg(k);
             }
         }
-        for (k, r) in &f.chips {
-            if r.contains(p) {
-                return Hit::Chip(*k);
+        if f.row.contains(p) {
+            // Paste asks the clipboard only here.
+            for (c, r) in fw.actions(fileops::can_paste()) {
+                if r.contains(p) {
+                    return Hit::Cmd(c);
+                }
+            }
+            if fw.tab().sel.count() > 0 {
+                return if f.clear_sel.contains(p) { Hit::ClearSel } else { Hit::None };
+            }
+            for (k, r) in &f.chips {
+                if r.contains(p) {
+                    return Hit::Chip(*k);
+                }
             }
         }
         if f.tabs.contains(p) {
@@ -2064,8 +2114,7 @@ impl Shell {
             return Hit::Address;
         }
         for (c, r) in &f.cmds {
-            // Hidden while they cannot be used (Paste asks the clipboard only then).
-            if r.contains(p) && fw.cmd_enabled(*c, *c != CmdButton::Paste || fileops::can_paste()) {
+            if r.contains(p) && fw.cmd_enabled(*c, false) {
                 return Hit::Cmd(*c);
             }
         }
@@ -2702,6 +2751,9 @@ impl Shell {
                 Hit::Chip(k) => self.fm_set_kind(hwnd, k),
                 Hit::ViewSeg(k) => self.fm_set_mode(hwnd, if k == 0 { ViewMode::Cards } else { ViewMode::Details }),
                 Hit::Storage => self.fm_go(hwnd, THIS_PC, None),
+                Hit::ClearSel => {
+                    self.fm_command(hwnd, cmd::SELECT_NONE);
+                }
                 Hit::Caption(k) => self.fm_chrome(hwnd, 2 + k),
                 Hit::OpCancel => {
                     if let Some(op) = &mut self.folders[idx].op {
@@ -3088,6 +3140,8 @@ mod fax {
     pub const VIEW: u32 = 13;
     /// The drive card at the foot of the rail.
     pub const STORAGE: u32 = 14;
+    /// Clears the selection.
+    pub const CLEAR_SEL: u32 = 15;
 }
 
 impl Shell {
@@ -3135,9 +3189,10 @@ impl Shell {
                 .with_focus(focus == Some(Focus::Search))
                 .with_shortcut("Ctrl+F"),
         );
-        let span = f.cmds.iter().map(|c| c.1).reduce(|a, b| a.union(b)).unwrap_or_default();
+        let toolbar = fw.toolbar(fileops::can_paste());
+        let span = toolbar.iter().map(|c| c.1).reduce(|a, b| a.union(b)).unwrap_or_default();
         let bar = tree.add(0, Node::new(id(fax::SECTION, 1), Role::ToolBar, "Command bar", px(span)));
-        for (k, (c, r)) in f.cmds.iter().enumerate() {
+        for (k, (c, r)) in toolbar.iter().enumerate() {
             let tip = c.tip();
             let (name, keys) = match tip.split_once(" (") {
                 Some((a, b)) => (a.to_string(), b.trim_end_matches(')').to_string()),
@@ -3150,9 +3205,13 @@ impl Shell {
             };
             tree.add(bar, node);
         }
+        let n_sel = t.sel.count();
+        if n_sel > 0 {
+            tree.add(0, Node::button(id(fax::CLEAR_SEL, 0), format!("Clear selection ({n_sel} selected)"), px(f.clear_sel)));
+        }
         let span = f.chips.iter().map(|c| c.1).reduce(|a, b| a.union(b)).unwrap_or_default();
         let chips = tree.add(0, Node::new(id(fax::SECTION, 4), Role::Group, "Show", px(span)));
-        for (k, r) in &f.chips {
+        for (k, r) in f.chips.iter().filter(|_| n_sel == 0) {
             let i = Kind::ALL.iter().position(|x| x == k).unwrap_or(0);
             tree.add(chips, Node::item(id(fax::CHIP, i), Role::ToggleButton, k.label(), px(*r)).with_toggle(t.kind == *k));
         }
@@ -3241,7 +3300,7 @@ impl Shell {
                 self.fm_text_input(hwnd, TextInput::Changed);
             }
             (fax::CMD, Action::Invoke | Action::Toggle | Action::Expand) => {
-                if let Some(&(c, _)) = self.folders[idx].frame.cmds.get(i) {
+                if let Some(&(c, _)) = self.folders[idx].toolbar(fileops::can_paste()).get(i) {
                     self.fm_cmd_button(hwnd, c);
                 }
             }
@@ -3266,6 +3325,9 @@ impl Shell {
                 self.fm_set_mode(hwnd, if i == 0 { ViewMode::Cards } else { ViewMode::Details });
             }
             (fax::STORAGE, Action::Invoke) => self.fm_go(hwnd, THIS_PC, None),
+            (fax::CLEAR_SEL, Action::Invoke) => {
+                self.fm_command(hwnd, cmd::SELECT_NONE);
+            }
             (fax::NAV, Action::Invoke | Action::Select) => {
                 if let Some(loc) = self.folders[idx].nav.get(i).map(|n| n.loc.clone()) {
                     self.fm_go(hwnd, &loc, None);

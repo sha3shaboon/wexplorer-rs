@@ -16,7 +16,7 @@ use wex_core::config::{Config, TaskbarStyle, ThemeMode};
 use wex_core::files::nav::THIS_PC;
 use wex_core::files::{Kind as WKind, ViewMode};
 
-use super::fm::{op_cancel_rect, op_card_rect, OpCard};
+use super::fm::{op_cancel_rect, op_card_rect, CmdButton, Hit, OpCard};
 use super::selftest::{SelfTest, M10};
 use super::selftest_desk::uncover_desktop;
 use super::shell::{Kind, Shell};
@@ -322,7 +322,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let all = count(sh, WKind::All);
             st.check(
                 "folder_cards_and_chips",
-                mode == ViewMode::Cards && groups == [0, 2] && cols >= 2 && chips >= 4 && n == 6 && images == 1 && folders == 2 && all == 6,
+                mode == ViewMode::Cards && groups == [0, 2] && cols >= 2 && chips == 6 && n == 6 && images == 1 && folders == 2 && all == 6,
                 format!("mode {mode:?}, groups {groups:?}, {cols} columns, {chips} chips, {n} items; images {images}, folders {folders}, all {all}"),
             );
             super::shell::invalidate(h);
@@ -330,7 +330,34 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         11 if st.waited(900) => {
             st.shot(sh, "m10-files-cards");
+            // Select the first file: the selection bar takes the chips' place.
+            let Some((h, fw)) = window(sh) else { return st.goto(M10 + 20) };
+            fw.tab_mut().sel.only(2);
+            let Some(i) = sh.folders.iter().position(|f| f.hwnd == h) else { return st.goto(M10 + 20) };
+            let fw = &sh.folders[i];
+            let actions: Vec<CmdButton> = fw.actions(false).into_iter().map(|a| a.0).collect();
+            let chip = fw.frame.chips.get(1).map(|c| {
+                let r = c.1;
+                wex_core::Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0)
+            });
+            let over_chip = chip.map(|p| sh.fm_hit(fw, p));
+            let clear = sh.fm_hit(fw, {
+                let r = fw.frame.clear_sel;
+                wex_core::Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0)
+            });
+            let want = [CmdButton::Select, CmdButton::Cut, CmdButton::Copy, CmdButton::Rename, CmdButton::Delete];
+            st.check(
+                "folder_selection_bar",
+                want.iter().all(|c| actions.contains(c)) && !matches!(over_chip, Some(Hit::Chip(_))) && clear == Hit::ClearSel,
+                format!("actions {actions:?}; over a chip {over_chip:?}; clear {clear:?}"),
+            );
+            super::shell::invalidate(h);
+            st.next();
+        }
+        12 if st.waited(900) => {
+            st.shot(sh, "m10-files-selected");
             if let Some((h, _)) = window(sh) {
+                sh.fm_command(h, super::fm::cmd::SELECT_NONE);
                 let details = ViewMode::ALL.iter().position(|m| *m == ViewMode::Details).unwrap_or(0) as u32;
                 sh.fm_command(h, super::fm::cmd::VIEW_BASE + details);
             }
