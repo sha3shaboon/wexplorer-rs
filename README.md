@@ -38,6 +38,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md).
 A folder of 20,000 files lists in 39 ms (first items after 8 ms) and scrolls at 15 ms a frame.
 Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% idle CPU.*
 
+![The Material shell: Start with its today card over the taskbar islands, from the CI self-test](docs/img/material-start.png)
+
 ## What works today
 
 - **Real shell replacement.** Registers as the shell (`SetShellWindow`,

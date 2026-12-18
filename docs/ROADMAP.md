@@ -492,6 +492,14 @@ and notification center, and the desktop widgets (the icons keep clear of
 them, the focus timer starts and stops). Manual checklist:
 [MATERIAL-TEST-PLAN.md](MATERIAL-TEST-PLAN.md).
 
+![The desktop: big clock, focus chip, today card and focus timer, with tonal icons, from the CI self-test](img/material-desktop.png)
+
+![Start: greeting, pinned apps as tonal shapes, today card and segmented power, from the CI self-test](img/material-start.png)
+
+![Quick settings in dark mode: pill tiles, sliders, cast and power, from the CI self-test](img/material-quick-settings.png)
+
+![Notification center: tonal cards and the calendar card, from the CI self-test](img/material-notifications.png)
+
 ## M11 — Settings app ⏳
 
 wexplorer's own settings, in a window instead of `config.toml`; the folder
