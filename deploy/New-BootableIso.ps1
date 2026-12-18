@@ -26,8 +26,17 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Reflection;
 namespace Wex {
     public static class IsoWriter {
+        // IMAPI2 wants the boot entries as a SAFEARRAY of VT_DISPATCH
+        // VARIANTs; PowerShell would hand it wrappers it cannot use.
+        public static void SetBootOptions(object fsi, object[] options) {
+            var arr = new object[options.Length];
+            for (int i = 0; i < options.Length; i++) arr[i] = new DispatchWrapper(options[i]);
+            fsi.GetType().InvokeMember("BootImageOptionsArray", BindingFlags.SetProperty, null, fsi, new object[] { arr });
+        }
+
         // Copy IMAPI2's result stream to a file.
         public static void Save(object stream, string path, int blockSize, long blocks) {
             var s = (IStream)stream;
@@ -79,7 +88,7 @@ if ($BiosBoot) { $options += New-BootOptions $BiosBoot 0 }
 if ($EfiBoot) { $options += New-BootOptions $EfiBoot 0xEF }
 if ($options.Count -gt 1) {
     try {
-        $fsi.BootImageOptionsArray = [object[]]$options
+        [Wex.IsoWriter]::SetBootOptions($fsi, [object[]]@($options | ForEach-Object { $_.psobject.BaseObject }))
     } catch {
         Write-Warning "two boot entries refused ($($_.Exception.Message)); the ISO boots on UEFI only"
         $fsi.BootImageOptions = $options[-1]
