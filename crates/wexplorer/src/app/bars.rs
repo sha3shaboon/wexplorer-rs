@@ -110,10 +110,9 @@ impl Shell {
         });
         let mut added = 0;
         for m in want {
-            if !self.bars.iter().any(|b| b.monitor.is_some_and(|bm| bm.bounds == m.bounds)) {
-                if self.add_bar(m).is_some() {
-                    added += 1;
-                }
+            let exists = self.bars.iter().any(|b| b.monitor.is_some_and(|bm| bm.bounds == m.bounds));
+            if !exists && self.add_bar(m).is_some() {
+                added += 1;
             }
         }
         for k in 0..self.bars.len() {
@@ -168,7 +167,11 @@ impl Shell {
 
     /// A secondary bar's monitor's area outside that bar (real monitors).
     pub fn secondary_free_area(&self, bounds: PxRect) -> Option<PxRect> {
-        let b = self.bars.iter().chain(std::iter::once(&self.taskbar)).find(|b| b.monitor.is_some_and(|m| !m.simulated && m.bounds == bounds))?;
+        let b = self
+            .bars
+            .iter()
+            .chain(std::iter::once(&self.taskbar))
+            .find(|b| b.monitor.is_some_and(|m| !m.simulated && m.bounds == bounds))?;
         let r = b.rect;
         Some(match self.cfg.taskbar.position {
             wex_core::config::Edge::Bottom => PxRect::new(bounds.left, bounds.top, bounds.right, r.top.max(bounds.top)),
@@ -179,7 +182,8 @@ impl Shell {
     /// Fullscreen apps: each taskbar steps back only on its own monitor.
     pub fn yield_bars_to_fullscreen(&mut self, fullscreen_on: Option<PxRect>) {
         for b in &mut self.bars {
-            let here = fullscreen_on.is_some_and(|f| b.monitor.is_some_and(|m| m.bounds.contains((f.left + f.right) / 2, (f.top + f.bottom) / 2)));
+            let here =
+                fullscreen_on.is_some_and(|f| b.monitor.is_some_and(|m| m.bounds.contains((f.left + f.right) / 2, (f.top + f.bottom) / 2)));
             b.set_topmost(!here);
         }
     }

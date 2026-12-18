@@ -159,7 +159,11 @@ impl Shell {
         let mon = window::primary_monitor()?;
         let s = mon.dpi as f32 / 96.0;
         // Above the taskbar it was opened from (another monitor's, or the main one).
-        let work = self.taskbar.monitor.map(|m| if m.simulated { PxRect::new(m.bounds.left, m.bounds.top, m.bounds.right, self.taskbar.rect.top) } else { m.work }).unwrap_or(mon.work);
+        let work = self
+            .taskbar
+            .monitor
+            .map(|m| if m.simulated { PxRect::new(m.bounds.left, m.bounds.top, m.bounds.right, self.taskbar.rect.top) } else { m.work })
+            .unwrap_or(mon.work);
         let margin = (12.0 * s).round() as i32;
         let w = ((self.cfg.start.width * s).round() as i32).min(work.width() - 2 * margin).max(100);
         let h = ((self.cfg.start.height * s).round() as i32).min(work.height() - 2 * margin).max(100);
