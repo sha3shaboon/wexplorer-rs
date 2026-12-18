@@ -14,6 +14,7 @@ pub mod clock;
 pub mod cmdline;
 pub mod color;
 pub mod config;
+pub mod design;
 pub mod desktop;
 pub mod envblock;
 pub mod exthost;

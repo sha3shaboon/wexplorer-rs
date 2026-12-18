@@ -910,7 +910,10 @@ impl Shell {
                     }
                     0 if lp.0 != 0 => {
                         let what = unsafe { windows::core::PCWSTR(lp.0 as *const u16).to_string() }.unwrap_or_default();
-                        if what.eq_ignore_ascii_case("Environment") {
+                        if what.eq_ignore_ascii_case("ImmersiveColorSet") {
+                            // Light/dark mode, the accent or transparency changed.
+                            self.access_changed();
+                        } else if what.eq_ignore_ascii_case("Environment") {
                             // Apps we start from now on get the new variables.
                             let (set, removed) = envrefresh::refresh();
                             log::info(&format!("environment refreshed: {set} set, {removed} removed"));
@@ -1150,7 +1153,14 @@ impl Shell {
         if now == self.access {
             return;
         }
-        log::info(&format!("accessibility settings changed: high contrast {}, animations {}", now.high_contrast.is_some(), now.animations));
+        log::info(&format!(
+            "system look changed: high contrast {}, animations {}, light windows/apps {}/{}, transparency {}",
+            now.high_contrast.is_some(),
+            now.animations,
+            now.look.light_system,
+            now.look.light_apps,
+            !now.look.no_transparency
+        ));
         self.access = now;
         let raw = self.cfg_raw.clone();
         self.set_config(raw);

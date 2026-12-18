@@ -5,6 +5,7 @@
 
 use crate::color::Color;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// The documented default config, written out when the user first opens it.
 pub const DEFAULT_CONFIG_TOML: &str = include_str!("../../../config/default.toml");
@@ -21,6 +22,57 @@ pub struct Config {
     pub switcher: SwitcherConfig,
     pub quick: QuickConfig,
     pub accessibility: AccessibilityConfig,
+    /// The theme colors the file sets itself; the others follow light or
+    /// dark mode and the accent (see [`crate::design`]).
+    #[serde(skip)]
+    pub explicit: Explicit,
+}
+
+/// Keys (`"theme.accent"`) a config file sets to a value of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Explicit(BTreeSet<String>);
+
+impl Explicit {
+    pub fn has(&self, key: &str) -> bool {
+        self.0.contains(key)
+    }
+
+    pub fn insert(&mut self, key: &str) {
+        self.0.insert(key.to_owned());
+    }
+}
+
+/// Colors that follow the mode and the accent unless the file sets them,
+/// with the fixed values they had before (written into every config file
+/// made then): a file holding exactly that value has not chosen it.
+pub const THEMED_COLORS: [(&str, &str); 15] = [
+    ("theme.foreground", "#F3F3F3"),
+    ("theme.foreground_dim", "#F3F3F3A0"),
+    ("theme.accent", "#4CC2FF"),
+    ("theme.menu_background", "#2C2C2CF8"),
+    ("theme.menu_border", "#FFFFFF24"),
+    ("theme.menu_hover", "#FFFFFF18"),
+    ("theme.input_background", "#FFFFFF0F"),
+    ("theme.input_border", "#FFFFFF30"),
+    ("theme.selection", "#4CC2FF70"),
+    ("theme.error", "#FF99A4"),
+    ("taskbar.background", "#1C1C1CD0"),
+    ("taskbar.item_hover", "#FFFFFF14"),
+    ("taskbar.item_active", "#FFFFFF26"),
+    ("taskbar.item_flash", "#E8A400A0"),
+    ("taskbar.indicator", "#4CC2FF"),
+];
+
+/// Light or dark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    /// The shell follows Windows' mode, folder windows follow the apps' mode
+    /// (Settings > Personalization > Colors).
+    #[default]
+    Auto,
+    Light,
+    Dark,
 }
 
 /// Follow the system setting, or force it on or off.
@@ -108,6 +160,8 @@ impl Default for StartConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Theme {
+    /// Light or dark: "auto" follows Windows.
+    pub mode: ThemeMode,
     pub font_family: String,
     /// Base font size in DIPs.
     pub font_size: f32,
@@ -128,11 +182,18 @@ pub struct Theme {
     /// High contrast colors are in use (worked out, not configured).
     #[serde(skip)]
     pub high_contrast: bool,
+    /// The shell's colors by role (worked out from the mode and the accent).
+    #[serde(skip)]
+    pub tokens: crate::design::Tokens,
+    /// Folder windows' colors (they follow the apps' mode).
+    #[serde(skip)]
+    pub files: crate::design::Tokens,
 }
 
 impl Default for Theme {
     fn default() -> Self {
         Self {
+            mode: ThemeMode::Auto,
             font_family: "Segoe UI".into(),
             font_size: 12.0,
             foreground: Color::parse("#F3F3F3").unwrap(),
@@ -148,6 +209,8 @@ impl Default for Theme {
             error: Color::parse("#FF99A4").unwrap(),
             rtl: false,
             high_contrast: false,
+            tokens: Default::default(),
+            files: Default::default(),
         }
     }
 }
@@ -439,7 +502,8 @@ impl Config {
     /// Parse a config file. Missing fields take defaults; values are then
     /// clamped to sane ranges so a typo cannot make the shell unusable.
     pub fn from_toml(text: &str) -> Result<Config, String> {
-        let cfg: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        let mut cfg: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        cfg.explicit = explicit_keys(text);
         Ok(cfg.sanitized())
     }
 
@@ -468,6 +532,23 @@ impl Config {
         sh.extension_timeout_ms = sh.extension_timeout_ms.clamp(100, 10_000);
         self
     }
+}
+
+/// The themed colors (and a taskbar backdrop other than the default) a file chooses itself.
+fn explicit_keys(text: &str) -> Explicit {
+    let mut out = Explicit::default();
+    let Ok(table) = text.parse::<toml::Table>() else { return out };
+    for (key, legacy) in THEMED_COLORS {
+        let (section, name) = key.split_once('.').unwrap_or_default();
+        let Some(v) = table.get(section).and_then(|s| s.get(name)).and_then(|v| v.as_str()) else { continue };
+        if Color::parse(v) != Color::parse(legacy) {
+            out.insert(key);
+        }
+    }
+    if table.get("taskbar").and_then(|s| s.get("backdrop")).and_then(|v| v.as_str()).is_some_and(|v| v != "acrylic") {
+        out.insert("taskbar.backdrop");
+    }
+    out
 }
 
 fn clamp_or(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
@@ -507,6 +588,20 @@ mod tests {
         let c = Config::from_toml("[taskbar]\nheight = 5000\nbutton_min_width = 300\nbutton_max_width = 10\n").unwrap();
         assert_eq!(c.taskbar.height, 160.0);
         assert!(c.taskbar.button_max_width >= c.taskbar.button_min_width);
+    }
+
+    #[test]
+    fn explicit_colors() {
+        // The fixed values older files carry do not count as a choice.
+        let old = Config::from_toml("[theme]\naccent = \"#4CC2FF\"\nforeground = \"#f3f3f3\"\n").unwrap();
+        assert!(!old.explicit.has("theme.accent"));
+        assert!(!old.explicit.has("theme.foreground"));
+        let c = Config::from_toml("[theme]\naccent = \"#FF0000\"\n[taskbar]\nbackdrop = \"mica\"\n").unwrap();
+        assert!(c.explicit.has("theme.accent"));
+        assert!(c.explicit.has("taskbar.backdrop"));
+        assert!(!c.explicit.has("taskbar.background"));
+        assert_eq!(c.theme.mode, ThemeMode::Auto);
+        assert_eq!(Config::from_toml("[theme]\nmode = \"light\"\n").unwrap().theme.mode, ThemeMode::Light);
     }
 
     #[test]

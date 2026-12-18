@@ -1,7 +1,8 @@
 //! Accessibility settings applied to the configuration: high contrast
 //! colors, right-to-left layout and open animations.
 
-use crate::config::{Backdrop, Config, Follow};
+use crate::config::{Backdrop, Config, Follow, ThemeMode};
+use crate::design::{AccentPalette, Tokens};
 use crate::geom::Rect;
 use crate::Color;
 
@@ -44,6 +45,21 @@ pub struct SystemAccess {
     pub animations: bool,
     /// The display language reads right to left.
     pub rtl: bool,
+    /// Light or dark mode, the accent color, transparency.
+    pub look: SystemLook,
+}
+
+/// Settings > Personalization > Colors.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SystemLook {
+    /// "Choose your default Windows mode": light (taskbar, Start, flyouts).
+    pub light_system: bool,
+    /// "Choose your default app mode": light (windows).
+    pub light_apps: bool,
+    /// The accent color and its shades; None means Windows' default blue.
+    pub accent: Option<AccentPalette>,
+    /// "Transparency effects" is off.
+    pub no_transparency: bool,
 }
 
 /// The configuration to draw with: `raw` as loaded, with the system's (or
@@ -52,6 +68,7 @@ pub fn effective(raw: &Config, sys: &SystemAccess) -> Config {
     let mut cfg = raw.clone();
     let a = &raw.accessibility;
     cfg.theme.rtl = a.direction.is_rtl(sys.rtl);
+    apply_look(&mut cfg, raw, &sys.look);
     let hc_on = a.high_contrast.resolve(sys.high_contrast.is_some());
     if hc_on {
         apply_high_contrast(&mut cfg, &sys.high_contrast.unwrap_or_else(HcPalette::black));
@@ -71,10 +88,62 @@ pub fn animations(raw: &Config, sys: &SystemAccess) -> bool {
     }
 }
 
+/// The tokens for the configured (or the system's) mode and accent, and the
+/// themed colors the file does not set taken from them.
+pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
+    let (shell_dark, apps_dark) = match raw.theme.mode {
+        ThemeMode::Auto => (!look.light_system, !look.light_apps),
+        ThemeMode::Light => (false, false),
+        ThemeMode::Dark => (true, true),
+    };
+    let palette = look.accent.unwrap_or_default();
+    let accent = raw.explicit.has("theme.accent").then_some(raw.theme.accent);
+    let make = |dark: bool| {
+        let t = Tokens::new(dark, &palette, accent);
+        if look.no_transparency {
+            t.opaque()
+        } else {
+            t
+        }
+    };
+    let tokens = make(shell_dark);
+    cfg.theme.tokens = tokens;
+    cfg.theme.files = make(apps_dark);
+
+    let x = &raw.explicit;
+    let set = |key: &str, slot: &mut crate::Color, value: crate::Color| {
+        if !x.has(key) {
+            *slot = value;
+        }
+    };
+    let t = &mut cfg.theme;
+    set("theme.foreground", &mut t.foreground, tokens.text);
+    set("theme.foreground_dim", &mut t.foreground_dim, tokens.text_secondary);
+    set("theme.accent", &mut t.accent, tokens.accent);
+    set("theme.menu_background", &mut t.menu_background, tokens.flyout);
+    set("theme.menu_border", &mut t.menu_border, tokens.stroke);
+    set("theme.menu_hover", &mut t.menu_hover, tokens.subtle_hover);
+    set("theme.input_background", &mut t.input_background, tokens.control);
+    set("theme.input_border", &mut t.input_border, tokens.control_stroke);
+    set("theme.selection", &mut t.selection, tokens.accent.with_alpha(0.45));
+    set("theme.error", &mut t.error, tokens.critical);
+    let b = &mut cfg.taskbar;
+    set("taskbar.background", &mut b.background, tokens.base);
+    set("taskbar.item_hover", &mut b.item_hover, tokens.subtle_hover);
+    set("taskbar.item_active", &mut b.item_active, tokens.subtle_pressed);
+    set("taskbar.item_flash", &mut b.item_flash, tokens.caution.with_alpha(0.65));
+    set("taskbar.indicator", &mut b.indicator, tokens.accent);
+    if look.no_transparency && !x.has("taskbar.backdrop") {
+        b.backdrop = Backdrop::None;
+    }
+}
+
 /// Opaque system colors everywhere, and no see-through backdrops.
 pub fn apply_high_contrast(cfg: &mut Config, p: &HcPalette) {
     let t = &mut cfg.theme;
     t.high_contrast = true;
+    t.tokens = Tokens::high_contrast(p);
+    t.files = t.tokens;
     t.foreground = p.window_text;
     t.foreground_dim = p.gray_text;
     t.accent = p.highlight;
@@ -120,11 +189,43 @@ mod tests {
     use crate::config::Direction;
 
     #[test]
+    fn look_follows_windows_unless_configured() {
+        let raw = Config::default();
+        let dark = SystemAccess::default();
+        let light = SystemAccess { look: SystemLook { light_system: true, light_apps: false, ..Default::default() }, ..Default::default() };
+        let d = effective(&raw, &dark);
+        assert!(d.theme.tokens.dark && d.theme.files.dark);
+        let l = effective(&raw, &light);
+        assert!(!l.theme.tokens.dark, "the shell follows Windows mode");
+        assert!(l.theme.files.dark, "folder windows follow the apps' mode");
+        assert_eq!(l.theme.foreground, l.theme.tokens.text);
+        assert_eq!(l.taskbar.background, l.theme.tokens.base);
+        // Forced mode wins over Windows.
+        let forced = Config::from_toml("[theme]\nmode = \"dark\"\n").unwrap();
+        assert!(effective(&forced, &light).theme.tokens.dark);
+        // A color the file sets is kept in either mode; the accent drives the tokens.
+        let own = Config::from_toml("[theme]\naccent = \"#E81123\"\nforeground = \"#123456\"\n").unwrap();
+        let o = effective(&own, &light);
+        assert_eq!(o.theme.foreground, Color::parse("#123456").unwrap());
+        assert_eq!(o.theme.tokens.accent, Color::parse("#E81123").unwrap());
+        assert_eq!(o.taskbar.indicator, Color::parse("#E81123").unwrap());
+        // The Windows accent when the file sets none.
+        let purple = AccentPalette::from_base(Color::parse("#881798").unwrap());
+        let sys = SystemAccess { look: SystemLook { accent: Some(purple), ..Default::default() }, ..Default::default() };
+        assert_eq!(effective(&raw, &sys).theme.accent, purple.light2);
+        // Transparency effects off: opaque surfaces, no backdrop.
+        let solid = SystemAccess { look: SystemLook { no_transparency: true, ..Default::default() }, ..Default::default() };
+        let s = effective(&raw, &solid);
+        assert_eq!(s.taskbar.background.a, 1.0);
+        assert_eq!(s.taskbar.backdrop, Backdrop::None);
+    }
+
+    #[test]
     fn high_contrast_follows_system_and_config() {
         let raw = Config::default();
         let off = SystemAccess { animations: true, ..Default::default() };
-        let on = SystemAccess { high_contrast: Some(HcPalette::black()), animations: true, rtl: false };
-        assert_eq!(effective(&raw, &off), raw);
+        let on = SystemAccess { high_contrast: Some(HcPalette::black()), animations: true, ..Default::default() };
+        assert!(!effective(&raw, &off).theme.high_contrast);
         let hc = effective(&raw, &on);
         assert!(hc.theme.high_contrast);
         assert_eq!(hc.taskbar.backdrop, Backdrop::None);

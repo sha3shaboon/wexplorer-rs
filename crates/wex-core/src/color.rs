@@ -60,6 +60,36 @@ impl Color {
         }
     }
 
+    /// This color drawn over `under` (source-over), as an opaque-or-less result.
+    pub fn over(self, under: Color) -> Color {
+        let a = self.a + under.a * (1.0 - self.a);
+        if a <= 0.0 {
+            return Color::TRANSPARENT;
+        }
+        let c = |f: f32, b: f32| (f * self.a + b * under.a * (1.0 - self.a)) / a;
+        Color::rgba(c(self.r, under.r), c(self.g, under.g), c(self.b, under.b), a)
+    }
+
+    /// WCAG relative luminance (alpha ignored).
+    pub fn luminance(self) -> f32 {
+        let lin = |v: f32| {
+            let v = v.clamp(0.0, 1.0);
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b)
+    }
+
+    /// WCAG contrast ratio between two opaque colors (1 to 21).
+    pub fn contrast(self, other: Color) -> f32 {
+        let (a, b) = (self.luminance(), other.luminance());
+        let (hi, lo) = if a > b { (a, b) } else { (b, a) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
     /// `0xAABBGGRR`, the layout `ACCENT_POLICY::GradientColor` wants.
     pub fn to_abgr_u32(self) -> u32 {
         let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
@@ -99,6 +129,15 @@ mod tests {
         for s in ["#1C1C1C", "#0078D4CC", "#FFFFFF"] {
             assert_eq!(Color::parse(s).unwrap().to_hex(), s);
         }
+    }
+
+    #[test]
+    fn contrast_and_over() {
+        assert!((Color::BLACK.contrast(Color::WHITE) - 21.0).abs() < 0.01);
+        assert!((Color::WHITE.contrast(Color::WHITE) - 1.0).abs() < 0.001);
+        let half = Color::WHITE.with_alpha(0.5).over(Color::BLACK);
+        assert!((half.r - 0.5).abs() < 0.001 && half.a == 1.0);
+        assert_eq!(Color::TRANSPARENT.over(Color::TRANSPARENT), Color::TRANSPARENT);
     }
 
     #[test]
