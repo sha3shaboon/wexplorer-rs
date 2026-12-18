@@ -189,12 +189,46 @@ second process are all driven like a user would.
 
 Manual checklist: [M5-TEST-PLAN.md](M5-TEST-PLAN.md).
 
-## M6 — Window switching ⏳
+## M6 — Window switching ✅
 
-- Alt-Tab switcher and Task View with live DWM thumbnails
-  (`DwmRegisterThumbnail`), plus virtual desktops
-  (`IVirtualDesktopManager` + 🔬 internal interfaces).
-- Snap layouts helper (🔬).
+- **Keyboard hook**: one low-level hook routes Alt+Tab, Win+Tab,
+  Win+Ctrl+Left/Right/D/F4, Win+arrows and Win+Z (a pure, unit-tested
+  router in `wex_core::keys`). Releasing Alt or Win after a shortcut is
+  masked, so neither the app's menu bar nor Windows' Start opens.
+- **Alt+Tab**: most recently used first; a quick tap switches straight
+  back; held, a switcher with live DWM thumbnails (`DwmRegisterThumbnail`)
+  that never takes the focus. Tab/Shift+Tab, arrows, Enter, Esc, Delete,
+  hover close buttons and clicks.
+- **Task View** (Win+Tab): every window with live thumbnails in a grid,
+  the desktop strip (switch, new, close), drag a window onto a desktop,
+  and a right-click menu with *Move to*, *Show this window on all
+  desktops* and *Close*.
+- **Virtual desktops** through the 🔬 internal
+  `IVirtualDesktopManagerInternal`, with the vtable layout picked by
+  Windows build (23H2, 24H2 and later) and probed before use. They work
+  without explorer.exe, served by the Store-app host.
+- **Snapping**: Windows 11's Win+arrow rules (halves, quarters, maximize,
+  minimize, next monitor), restore sizes, Win+Shift+arrow between
+  monitors, and a Win+Z snap layouts flyout (six layouts; mouse, digits or
+  arrows).
+- Replaces: explorer's Alt-Tab, Task View and snap UI.
+- Deferred: snap layouts on hovering the maximize button (needs a hook in
+  other processes), snap groups, and Windows' drag-to-edge snap assist
+  suggestions.
+
+Measured by the CI self-test, in both modes; in shell mode the keys are
+real key presses through the hook. The switcher shows in **4.9 ms** once
+Alt has been held for the 120 ms delay, and Task View opens in **19 ms**
+with live thumbnails. Alt+Tab (quick, held, Esc), Task View clicks,
+creating, switching and closing desktops, moving a window between them,
+Win+arrow snapping and the snap layouts flyout are all checked. The
+shell's first frame is still **39 ms** after start, with 0% idle CPU.
+
+![Alt+Tab with live thumbnails, in shell mode on the CI VM](img/m6-alttab.png)
+
+![Task View with the desktop strip](img/m6-taskview.png)
+
+Manual checklist: [M6-TEST-PLAN.md](M6-TEST-PLAN.md).
 
 ## M7 — Quick settings and notifications ⏳
 

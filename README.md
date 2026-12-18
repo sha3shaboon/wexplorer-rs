@@ -8,9 +8,9 @@ on Direct2D, DirectWrite and DirectComposition. There's no web view, no
 XAML and no UI framework. The goal is a shell that starts instantly, answers
 on the next frame, and uses no CPU while you're not touching it.
 
-**Status: milestones 1 to 5 of 9 done** (shell foundation; grouped
+**Status: milestones 1 to 6 of 9 done** (shell foundation; grouped
 taskbar, tray and session plumbing; Start and search; desktop icons and
-context menus; the file manager). See [docs/ROADMAP.md](docs/ROADMAP.md).
+context menus; the file manager; window switching). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![wexplorer as the real shell on a CI VM: a folder of 20,000 files with the preview pane](docs/img/m5-files.png)
 
@@ -37,6 +37,11 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   thumbnails, and every file operation. Win+E, desktop folders and
   `explorer.exe PATH` open here; `wexplorer --register-folders` makes
   other apps' *Show in folder* open here too.
+- **Window switching.** Alt+Tab with live previews in most-recently-used
+  order (a quick tap switches straight back), Task View (Win+Tab) with
+  every window and your virtual desktops, Win+Ctrl+Left/Right/D/F4 for
+  desktops, Win+arrow snapping and a Win+Z snap layouts flyout. Releasing
+  Alt or Win never opens a menu bar or Windows' Start.
 - **Context menus** with other apps' entries (Open with, Send to, 7-Zip…),
   built in a separate process so a bad shell extension can't hang or crash
   the shell.
@@ -63,7 +68,8 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
 - **Run box** (Win+R): history, inline completion, Ctrl+Shift+Enter to run
   as administrator, paths with spaces work without quotes.
 - **Hotkeys** (when explorer isn't running): Win or Ctrl+Esc Start, Win+S
-  search, Win+X power menu, Win+R run, Win+E files, Win+D show desktop.
+  search, Win+X power menu, Win+R run, Win+E files, Win+D show desktop,
+  Alt+Tab, Win+Tab, Win+Ctrl+arrows/D/F4, Win+arrows, Win+Z.
 - **Session:** lock, sign out, restart and shut down from Start or Win+X.
 - **Live config:** `%APPDATA%\wexplorer\config.toml` reloads the moment you
   save it. See [config/default.toml](config/default.toml) for every option.
@@ -111,16 +117,17 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 | Crate | What it does |
 |---|---|
-| `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, the app catalog format, search ranking, Start layout and pins, menus, text editing, history, watchdog policy, desktop icon layout, and the file manager's locations, listings, sorting, search and view layout. Unit-tested on any OS. |
+| `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, the app catalog format, search ranking, Start layout and pins, menus, text editing, history, watchdog policy, desktop icon layout, the file manager's locations, listings, sorting, search and view layout, the shortcut key router, Alt-Tab and Task View layouts, and snap zones. Unit-tested on any OS. |
 | `crates/wex-win` | Native Windows layer: the D3D11/D2D/DirectWrite/DirectComposition renderer, windows and DPI, menu and text box widgets, icons, backdrops, Core Audio, clipboard, capture. |
-| `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, Win key hook, desktop and its icons, drag and drop, file operations, the context-menu host, folder windows, menus, run box, self-test. |
+| `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, keyboard hook, desktop and its icons, drag and drop, file operations, the context-menu host, folder windows, Alt-Tab, Task View, virtual desktops, snapping, menus, run box, self-test. |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M1-TEST-PLAN.md](docs/M1-TEST-PLAN.md),
 [docs/M2-TEST-PLAN.md](docs/M2-TEST-PLAN.md),
 [docs/M3-TEST-PLAN.md](docs/M3-TEST-PLAN.md),
-[docs/M4-TEST-PLAN.md](docs/M4-TEST-PLAN.md) and
-[docs/M5-TEST-PLAN.md](docs/M5-TEST-PLAN.md) for the manual test checklists.
+[docs/M4-TEST-PLAN.md](docs/M4-TEST-PLAN.md),
+[docs/M5-TEST-PLAN.md](docs/M5-TEST-PLAN.md) and
+[docs/M6-TEST-PLAN.md](docs/M6-TEST-PLAN.md) for the manual test checklists.
 
 ## License
 
