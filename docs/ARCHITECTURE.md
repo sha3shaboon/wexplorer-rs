@@ -236,6 +236,63 @@ freeze the shell.
   Rects from before snapping are kept, so restoring gives back the old
   size. Win+Z opens a flyout with the six layouts in `snap::LAYOUTS`.
 
+## Quick settings and notifications
+
+Windows draws quick settings, the notification center, the calendar,
+toast pop-ups and the volume OSD in `ShellExperienceHost.exe`, which needs
+explorer.exe. wexplorer draws all of them itself.
+
+- **Backends.** Each system backend runs on its own worker thread and posts
+  `WM_WEX_QUICK` (wParam says which) when its state changes. The UI thread
+  then reads a snapshot. Wi-Fi and Bluetooth go through
+  `Windows.Devices.Radios`. Airplane mode goes through the radio management
+  service's 🔬 `IRadioManager`. The Wi-Fi list and connecting use the
+  native WLAN API (`wlanapi`), with a profile from `wex_core::wifi` for new
+  networks. Brightness uses WMI (`WmiMonitorBrightness`), and DDC/CI on
+  external monitors. The media card follows
+  `GlobalSystemMediaTransportControlsSessionManager`. Sound outputs come
+  from Core Audio; switching the default output uses the 🔬 `IPolicyConfig`
+  that Windows' own sound settings use. These backends start the first
+  time quick settings opens.
+- **Settings without an API.** Dark mode is the two `Personalize` registry
+  values plus an `ImmersiveColorSet` broadcast. Night light is a 🔬
+  CloudStore blob (`wex_core::nightlight`). The night light service watches
+  that blob and applies a change within a second. Projection uses
+  `SetDisplayConfig` with the `SDC_TOPOLOGY_*` flags, the same call Win+P
+  makes. Focus (do not disturb) is a flag of our own, kept in the state
+  folder.
+- **Notifications.** `UserNotificationListener` refuses apps without
+  package identity, and that refusal was confirmed on the CI VM. Instead,
+  wexplorer reads Windows' notification store,
+  `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`. It holds
+  every app's toasts with their XML. The read uses the SQLite that ships
+  with Windows (`winsqlite3.dll`, loaded at run time) on a copy of the
+  database and its WAL, so the notification service's locks are never
+  touched. A re-read starts when the folder watch fires or when a cheap
+  signature changes: the SQLite WAL-index header (its change counter moves
+  on every commit) and the WAL's size, read through handles every two
+  seconds. The signature is needed because NTFS reports a write to a file
+  that stays open only when the directory entry is updated, which can be
+  much later. Re-reads are debounced. `wex_core::toast` parses the toast XML: text, attribution,
+  buttons, scenario and duration.
+- **Acting on a notification.** Protocol toasts open their URI. Packaged
+  apps are activated by AUMID with the toast's arguments
+  (`IApplicationActivationManager`). Desktop apps that registered a COM
+  activator (`CustomActivator` under `AppUserModelId\<aumid>`) get
+  `INotificationActivationCallback::Activate`. Anything else starts the app
+  from `shell:AppsFolder`. Dismissing a notification records its id, so it
+  stays dismissed, and takes it out of Windows' history where Windows
+  allows (`ToastNotificationHistory`).
+- **Pop-ups** are `WS_EX_NOACTIVATE` windows stacked above the taskbar's
+  end. The first store read only primes the "seen" set. After that, every
+  unseen id counts as unread (shown on the clock) and pops up in shell
+  mode, unless focus is on. Next to explorer, Windows shows its own.
+- **Volume and media keys.** Windows sends `WM_APPCOMMAND` to the window in
+  front, and from there it reaches shell hook windows as
+  `HSHELL_APPCOMMAND`. In shell mode wexplorer handles volume (with the
+  OSD) and sends media commands to the current media session. In dev mode
+  it leaves them to explorer.
+
 ## Shell registration (shell mode)
 
 - **Store apps** (Settings, the Store, Calculator, Photos…) need the

@@ -230,14 +230,48 @@ shell's first frame is still **39 ms** after start, with 0% idle CPU.
 
 Manual checklist: [M6-TEST-PLAN.md](M6-TEST-PLAN.md).
 
-## M7 — Quick settings and notifications ⏳
+## M7 — Quick settings and notifications ✅
 
-- Quick settings flyout: Wi-Fi, Bluetooth, volume, brightness, night light,
-  and so on, backed by WinRT/Win32 APIs.
-- Notification center using `UserNotificationListener`. 🔬 Fully replacing
-  toast pop-ups means suppressing `ShellExperienceHost` toasts.
-- Calendar flyout from the clock.
-- Replaces: `ShellExperienceHost.exe` UI.
+- **Quick settings** (Win+A, or a click on the network, volume or battery
+  indicator) replaces the volume flyout. Tiles for Wi-Fi, Bluetooth,
+  airplane mode (🔬 `IRadioManager`), night light (🔬 CloudStore blob),
+  dark mode, focus (do not disturb), energy saver, project and
+  accessibility, chosen and ordered in `[quick]`. Brightness (WMI, or
+  DDC/CI) and volume sliders, the media session that is playing, and
+  pages for Wi-Fi networks (connect with a key, disconnect), sound output
+  (🔬 `IPolicyConfig`) and display projection (`SetDisplayConfig`).
+- **Notification center** (clock, Win+N, Win+Alt+D) over a **month
+  calendar**. `UserNotificationListener` refuses unpackaged apps, so
+  notifications come from Windows' own store (`wpndatabase.db`) through
+  Windows' SQLite, grouped by app. Click to open (protocol, packaged-app
+  activation, COM activator), buttons, dismiss, clear all.
+- **Toast pop-ups** in shell mode, stacked above the taskbar's end without
+  taking the focus, with an unread count on the clock. Focus mode
+  silences them.
+- **Volume and media keys** without explorer (`HSHELL_APPCOMMAND`), with a
+  volume OSD.
+- Replaces: the `ShellExperienceHost.exe` UI (quick settings, notification
+  center, calendar, toasts, volume OSD).
+- Deferred: notification images and progress bars, toast text input,
+  Bluetooth device pairing and cast pages, hiding Windows' own pop-ups
+  next to explorer.
+
+Measured by the CI self-test, in both modes. Quick settings opens in
+**3.9 ms** (7.8 ms the first time, when its system helpers start), the
+notification center in **5.9 ms**, and a toast pop-up shows **3 ms** after
+the store read. Reading the notification store takes 30 to 50 ms, on a
+worker thread. A PowerShell toast is read from the store, popped up
+(shell mode), listed, opened in the center and dismissed. Dark mode and
+night light are toggled and put back. Win+A and Win+N go through the
+keyboard hook in shell mode. The shell's first frame is still **40 ms**
+after start, with 0% idle CPU. The CI VM has no sound device, so the
+volume key and OSD checks are skipped there.
+
+![Quick settings, in shell mode on the CI VM](img/m7-quick.png)
+
+![The notification center with a toast from PowerShell, and the calendar](img/m7-center.png)
+
+Manual checklist: [M7-TEST-PLAN.md](M7-TEST-PLAN.md).
 
 ## M8 — Multi-monitor, accessibility, polish ⏳
 

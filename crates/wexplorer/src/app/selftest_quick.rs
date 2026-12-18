@@ -198,9 +198,10 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                         n.id,
                         n.toast.title,
                         n.toast.actions.len(),
-                        if watched { "folder watch" } else { "re-read" }
+                        if watched { "change watch" } else { "forced re-read" }
                     ),
                 );
+                st.check("store_change_noticed_by_itself", watched, format!("after {:.1} s", st.step_ms() as f64 / 1000.0));
                 ctx(|c| c.toast_id = Some(n.id));
                 st.next();
             } else if st.waited(40_000) {

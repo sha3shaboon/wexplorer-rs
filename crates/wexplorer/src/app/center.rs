@@ -33,7 +33,7 @@ use super::shell::{self, Shell, CLASS_CENTER};
 const W: f32 = 380.0;
 const PAD: f32 = 16.0;
 const NOTIF_HEADER_H: f32 = 48.0;
-const CAL_H: f32 = 372.0;
+const CAL_H: f32 = 388.0;
 const CELL: f32 = 44.0;
 const EMPTY_H: f32 = 72.0;
 
@@ -161,7 +161,7 @@ fn list_layout(gfx: &Gfx, list: &[Notification], names: &[String], font: &str, s
             let mut actions = Vec::new();
             let acts: Vec<_> = t.actions.iter().take(3).collect();
             if !acts.is_empty() {
-                let bw = (inner + 24.0 - 12.0 - 8.0 * (acts.len() - 1) as f32) / acts.len() as f32;
+                let bw = (inner - 8.0 * (acts.len() - 1) as f32) / acts.len() as f32;
                 for (k, a) in acts.iter().enumerate() {
                     actions.push((Rect::new(PAD + 12.0 + k as f32 * (bw + 8.0), y + h - 4.0, bw, 32.0), a.content.clone()));
                 }
@@ -202,7 +202,7 @@ impl Center {
         let top = self.calendar_top();
         let grid = calendar::month_grid(self.month.0, self.month.1, self.first_weekday);
         let x0 = (W - 7.0 * CELL) / 2.0;
-        let y0 = top + 104.0;
+        let y0 = top + 112.0;
         grid.into_iter()
             .enumerate()
             .map(|(i, c)| (Rect::new(x0 + (i % 7) as f32 * CELL, y0 + (i / 7) as f32 * CELL, CELL, CELL), c))
@@ -212,8 +212,8 @@ impl Center {
     fn nav_rects(&self) -> (Rect, Rect, Rect) {
         let top = self.calendar_top();
         let date_header = Rect::new(PAD, top + 8.0, W - 2.0 * PAD, 36.0);
-        let prev = Rect::new(W - PAD - 76.0, top + 52.0, 36.0, 32.0);
-        let next = Rect::new(W - PAD - 36.0, top + 52.0, 36.0, 32.0);
+        let prev = Rect::new(W - PAD - 76.0, top + 48.0, 36.0, 32.0);
+        let next = Rect::new(W - PAD - 36.0, top + 48.0, 36.0, 32.0);
         (date_header, prev, next)
     }
 }
@@ -466,7 +466,7 @@ impl Shell {
                 p.text(&char::from_u32(code).unwrap_or('^').to_string(), r, &g(11.0), theme.foreground);
             }
             let x0 = cells.first().map(|c| c.0.x).unwrap_or(0.0);
-            let wy = cal_top + 92.0;
+            let wy = cal_top + 108.0;
             for (k, wd) in order.iter().enumerate() {
                 p.text(
                     &wd_names[*wd as usize],

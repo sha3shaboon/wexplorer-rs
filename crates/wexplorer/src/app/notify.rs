@@ -180,6 +180,25 @@ fn read_store(sql: &Sqlite, dir: &Path, tmp: &Path) -> Result<Vec<Notification>,
     })
 }
 
+/// What changes when the store is written: the WAL index header (the
+/// `-shm` file's first 96 bytes) and the sizes of the database and its WAL,
+/// read through open handles, which see the current values.
+fn store_signature(dir: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::with_capacity(112);
+    if let Ok(mut f) = std::fs::File::open(dir.join("wpndatabase.db-shm")) {
+        let mut buf = [0u8; 96];
+        if f.read_exact(&mut buf).is_ok() {
+            out.extend_from_slice(&buf);
+        }
+    }
+    for name in ["wpndatabase.db-wal", "wpndatabase.db"] {
+        let len = std::fs::File::open(dir.join(name)).and_then(|f| f.metadata()).map(|m| m.len()).unwrap_or(0);
+        out.extend_from_slice(&len.to_le_bytes());
+    }
+    Some(out)
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct NotifySnapshot {
     pub list: Vec<Notification>,
@@ -235,11 +254,24 @@ impl Notifications {
                 }
                 *shared.lock().unwrap_or_else(|e| e.into_inner()) = snap;
                 post();
-                // Wait for a change (or, in case a write slipped past the
-                // folder watch, a minute), then let a burst of writes settle.
-                match rx.recv_timeout(Duration::from_secs(60)) {
-                    Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => break,
+                // Wait for a change. The folder watch only sees a write once
+                // NTFS updates the directory entry, which for a database kept
+                // open can be much later, so the SQLite shared-memory header
+                // (whose change counter moves on every commit) and the WAL's
+                // size are also checked every two seconds: one small read.
+                let mut sig = dir.as_deref().and_then(store_signature);
+                loop {
+                    match rx.recv_timeout(Duration::from_secs(2)) {
+                        Ok(_) => break,
+                        Err(RecvTimeoutError::Timeout) => {
+                            let now = dir.as_deref().and_then(store_signature);
+                            if now != sig {
+                                break;
+                            }
+                            sig = now;
+                        }
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
                 }
                 loop {
                     match rx.recv_timeout(Duration::from_millis(150)) {

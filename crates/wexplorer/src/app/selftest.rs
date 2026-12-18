@@ -160,6 +160,11 @@ impl SelfTest {
         self.step_started = Instant::now();
     }
 
+    /// Milliseconds since the current step started.
+    pub(super) fn step_ms(&self) -> u128 {
+        self.step_started.elapsed().as_millis()
+    }
+
     pub(super) fn waited(&self, ms: u64) -> bool {
         self.step_started.elapsed() >= Duration::from_millis(ms)
     }

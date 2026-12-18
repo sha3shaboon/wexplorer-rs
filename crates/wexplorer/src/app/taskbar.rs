@@ -558,7 +558,7 @@ impl Shell {
             }
             // Unread notifications: a count in the clock's corner (a moon with focus on).
             if unread > 0 || focus {
-                let (bx, by) = (c.right() - 7.0, c.y + 8.0);
+                let (bx, by) = (c.right() - 10.0, c.y + 9.0);
                 if focus {
                     p.text(
                         "\u{E708}",
