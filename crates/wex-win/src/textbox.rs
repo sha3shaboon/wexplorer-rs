@@ -35,6 +35,9 @@ pub struct TextBox {
     pub placeholder: String,
     /// Grayed text drawn after the caret (inline completion).
     pub completion: String,
+    /// Draw every character as a dot and keep the text off the clipboard
+    /// (passwords).
+    pub masked: bool,
     scroll: f32,
     pending_high_surrogate: Option<u16>,
     dragging: bool,
@@ -52,6 +55,7 @@ impl TextBox {
             style,
             placeholder: String::new(),
             completion: String::new(),
+            masked: false,
             scroll: 0.0,
             pending_high_surrogate: None,
             dragging: false,
@@ -61,7 +65,15 @@ impl TextBox {
     }
 
     fn layout(&self, gfx: &Gfx) -> Option<IDWriteTextLayout> {
-        gfx.layout(self.edit.text(), &self.style, 100_000.0, self.text_rect.h.max(1.0)).ok()
+        // A masked text keeps one dot per UTF-16 unit, so positions match.
+        let shown;
+        let text = if self.masked {
+            shown = "\u{2022}".repeat(self.edit.text().encode_utf16().count());
+            shown.as_str()
+        } else {
+            self.edit.text()
+        };
+        gfx.layout(text, &self.style, 100_000.0, self.text_rect.h.max(1.0)).ok()
     }
 
     /// Byte offset of the character boundary closest to window point `pt`.
@@ -158,6 +170,9 @@ impl TextBox {
         let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
         let (ctrl, shift) = (down(VK_CONTROL), down(VK_SHIFT));
         let before = (self.edit.text().to_owned(), self.edit.caret(), self.edit.anchor());
+        if self.masked && ((ctrl && (vk == VK_C || vk == VK_X || vk == VK_INSERT)) || (shift && vk == VK_DELETE)) {
+            return TextInput::None;
+        }
         match vk {
             VK_LEFT => self.edit.left(shift, ctrl),
             VK_RIGHT => {

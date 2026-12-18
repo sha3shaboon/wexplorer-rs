@@ -31,6 +31,7 @@ pub mod textedit;
 pub mod toast;
 pub mod tray;
 pub mod watchdog;
+pub mod wifi;
 pub mod wire;
 
 pub use color::Color;

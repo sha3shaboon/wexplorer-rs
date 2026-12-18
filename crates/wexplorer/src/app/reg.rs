@@ -111,6 +111,16 @@ impl Key {
         unsafe { RegSetValueExW(self.0, PCWSTR(n.as_ptr()), None, REG_BINARY, Some(value)) == ERROR_SUCCESS }
     }
 
+    pub fn set_dword(&self, name: &str, value: u32) -> bool {
+        let n = wide(name);
+        unsafe { RegSetValueExW(self.0, PCWSTR(n.as_ptr()), None, REG_DWORD, Some(&value.to_le_bytes())) == ERROR_SUCCESS }
+    }
+
+    pub fn dword(&self, name: &str) -> Option<u32> {
+        let d = self.get(name)?;
+        Some(u32::from_le_bytes(d.get(..4)?.try_into().ok()?))
+    }
+
     pub fn delete(&self, name: &str) -> bool {
         let n = wide(name);
         unsafe { RegDeleteValueW(self.0, PCWSTR(n.as_ptr())) == ERROR_SUCCESS }

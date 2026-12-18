@@ -1,5 +1,6 @@
 //! Master volume of the default playback device (Core Audio), with change
-//! notifications posted to a window, so the shell never polls.
+//! notifications posted to a window, so the shell never polls. Also the
+//! list of playback devices, and switching the default one.
 
 use windows::core::{implement, Result, GUID, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, PROPERTYKEY, WPARAM};
@@ -154,5 +155,78 @@ impl Drop for Audio {
             }
             let _ = self.enumerator.UnregisterEndpointNotificationCallback(&self.device_cb);
         }
+    }
+}
+
+/// A playback device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Output {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+}
+
+const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
+
+/// Active playback devices, the default one marked.
+pub fn outputs() -> Vec<Output> {
+    use windows::Win32::Media::Audio::DEVICE_STATE_ACTIVE;
+    use windows::Win32::System::Com::STGM_READ;
+    let run = || -> Result<Vec<Output>> {
+        unsafe {
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)?;
+            let default_id = en.GetDefaultAudioEndpoint(eRender, eConsole).and_then(|d| d.GetId()).map(|p| p.to_string().unwrap_or_default()).unwrap_or_default();
+            let list = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+            let mut out = Vec::new();
+            for i in 0..list.GetCount()? {
+                let dev = list.Item(i)?;
+                let id_p = dev.GetId()?;
+                let id = id_p.to_string().unwrap_or_default();
+                windows::Win32::System::Com::CoTaskMemFree(Some(id_p.0 as *const _));
+                let name = dev
+                    .OpenPropertyStore(STGM_READ)
+                    .and_then(|ps| ps.GetValue(&PKEY_DEVICE_FRIENDLY_NAME))
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|_| "Speakers".to_owned());
+                out.push(Output { default: id == default_id, id, name });
+            }
+            Ok(out)
+        }
+    };
+    run().unwrap_or_default()
+}
+
+#[allow(non_snake_case, dead_code)]
+mod policy {
+    use std::ffi::c_void;
+    use windows::core::{interface, IUnknown, HRESULT, PCWSTR};
+
+    pub const CLSID_POLICY_CONFIG: windows::core::GUID = windows::core::GUID::from_u128(0x870AF99C_171D_4F9E_AF0D_E63DF40C2BC9);
+
+    /// Windows 7 and later (undocumented; what Windows' sound settings use).
+    #[interface("F8679F50-850A-41CF-9C72-430F290290C8")]
+    pub unsafe trait IPolicyConfig: IUnknown {
+        pub fn GetMixFormat(&self, id: PCWSTR, fmt: *mut *mut c_void) -> HRESULT;
+        pub fn GetDeviceFormat(&self, id: PCWSTR, default: i32, fmt: *mut *mut c_void) -> HRESULT;
+        pub fn ResetDeviceFormat(&self, id: PCWSTR) -> HRESULT;
+        pub fn SetDeviceFormat(&self, id: PCWSTR, endpoint: *mut c_void, mix: *mut c_void) -> HRESULT;
+        pub fn GetProcessingPeriod(&self, id: PCWSTR, default: i32, a: *mut i64, b: *mut i64) -> HRESULT;
+        pub fn SetProcessingPeriod(&self, id: PCWSTR, a: *mut i64) -> HRESULT;
+        pub fn GetShareMode(&self, id: PCWSTR, mode: *mut c_void) -> HRESULT;
+        pub fn SetShareMode(&self, id: PCWSTR, mode: *mut c_void) -> HRESULT;
+        pub fn GetPropertyValue(&self, id: PCWSTR, fx: i32, key: *const c_void, v: *mut c_void) -> HRESULT;
+        pub fn SetPropertyValue(&self, id: PCWSTR, fx: i32, key: *const c_void, v: *mut c_void) -> HRESULT;
+        pub fn SetDefaultEndpoint(&self, id: PCWSTR, role: i32) -> HRESULT;
+        pub fn SetEndpointVisibility(&self, id: PCWSTR, visible: i32) -> HRESULT;
+    }
+}
+
+/// Make `id` the default playback device for every role.
+pub fn set_default_output(id: &str) -> bool {
+    let w: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let Ok(pc) = CoCreateInstance::<_, policy::IPolicyConfig>(&policy::CLSID_POLICY_CONFIG, None, CLSCTX_ALL) else { return false };
+        // eConsole, eMultimedia, eCommunications.
+        (0..3).all(|role| pc.SetDefaultEndpoint(PCWSTR(w.as_ptr()), role).is_ok())
     }
 }

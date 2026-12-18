@@ -128,3 +128,8 @@ pub fn execute(req: Request) -> Outcome {
     });
     Outcome { request: req, error, pid }
 }
+
+/// Open a file, folder or URI with the shell, blocking until it started.
+pub fn shell_open(target: &str) -> bool {
+    execute(request(target, "", Origin::Menu)).error.is_none()
+}
