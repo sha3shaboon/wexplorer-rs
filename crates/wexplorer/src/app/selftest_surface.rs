@@ -12,7 +12,8 @@ use std::cell::RefCell;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, SWP_NOMOVE, SWP_NOZORDER, SW_RESTORE, WM_CLOSE,
+    GetClassNameW, IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WindowFromPoint, SWP_NOMOVE, SWP_NOZORDER,
+    SW_RESTORE, WM_CLOSE,
 };
 
 use wex_core::config::{Config, Follow};
@@ -84,7 +85,16 @@ fn play(g: Play) {
 
 /// A quick swipe.
 fn swipe(from: (i32, i32), to: (i32, i32)) {
+    log::info(&format!("self-test: swipe {from:?} -> {to:?}, starting on {}", class_at(from)));
     play(Play::Drag { from, to, steps: 8, step_ms: 12 });
+}
+
+/// The class of the window at a screen point (for the log).
+fn class_at(p: (i32, i32)) -> String {
+    let h = unsafe { WindowFromPoint(POINT { x: p.0, y: p.1 }) };
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(h, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
 }
 
 fn near(a: i32, b: i32) -> bool {
@@ -254,7 +264,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let at = ctx(|c| c.folder).and_then(|h| sh.fm(h).map(|f| (h, f.frame.items)));
             let mut ok = false;
             if let Some((h, r)) = at {
-                let (x, y) = screen_of(h, r.right() - 24.0, r.bottom() - 24.0);
+                // On the first file, away from the scroll bar.
+                let (x, y) = screen_of(h, r.x + r.w * 0.4, r.y + 20.0);
                 play(Play::Hold { at: (x, y), ms: 700 });
                 ok = true;
             }

@@ -191,9 +191,13 @@ impl Shell {
                         return None;
                     }
                     if fresh && self.touch_drags(kind, hwnd, client_of(hwnd, at)) {
+                        super::log::info(&format!("touch on a {kind:?} window at {:?}: left to Windows (a drag)", client_of(hwnd, at)));
                         let tc = self.touch.entry(key).or_default();
                         tc.passed.push(id);
                         return None;
+                    }
+                    if fresh {
+                        super::log::info(&format!("touch on a {kind:?} window at {:?}", client_of(hwnd, at)));
                     }
                     let tc = self.touch.entry(key).or_default();
                     if fresh {
@@ -273,7 +277,10 @@ impl Shell {
                     }
                 }
             }
-            Gesture::LongPress(at) => post_click(hwnd, client_of(hwnd, at), true, false),
+            Gesture::LongPress(at) => {
+                super::log::info(&format!("long press on a {kind:?} window"));
+                post_click(hwnd, client_of(hwnd, at), true, false)
+            }
             Gesture::PanStart { at, axis } => {
                 let at = client_of(hwnd, at);
                 let drag = match (axis, kind) {

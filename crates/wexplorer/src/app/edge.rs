@@ -140,6 +140,7 @@ impl Shell {
             }
             WM_POINTERDOWN => {
                 let id = (wp.0 & 0xFFFF) as u32;
+                log::info(&format!("touch on the {side:?} edge at {:?}", screen_xy(lp)));
                 if self.edges.contact.is_none() {
                     let (x, y) = screen_xy(lp);
                     self.edges.contact = Some(Contact { id, x, y, done: false });
