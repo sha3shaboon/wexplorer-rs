@@ -318,6 +318,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wex-taskmgr"
+version = "0.14.0"
+dependencies = [
+ "wex-core",
+ "wex-win",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "wex-win"
 version = "0.14.0"
 dependencies = [

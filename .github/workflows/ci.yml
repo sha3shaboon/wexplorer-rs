@@ -65,6 +65,25 @@ jobs:
           "exit code: $($p.ExitCode)"
           exit $p.ExitCode
 
+      - name: Task Manager self-test (every page, ending processes, light and dark)
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest-taskmgr'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $p = Start-Process target\release\wex-taskmgr.exe -ArgumentList '--selftest',"`"$out`"" -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(300000)) {
+            "self-test still running after 5 minutes; stopping it"
+            Get-Content "$out\wex-taskmgr.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
+            Get-Process wex-taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wex-taskmgr.log" -ErrorAction SilentlyContinue }
+          "exit code: $($p.ExitCode)"
+          Get-Process wex-taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit $p.ExitCode
+
       # 2) The real thing: explorer.exe gone, wexplorer becomes the shell.
       - name: Stop explorer.exe for good
         shell: pwsh
@@ -137,6 +156,7 @@ jobs:
           path: |
             selftest-dev
             selftest-shell
+            selftest-taskmgr
           if-no-files-found: warn
 
       - name: Upload build
