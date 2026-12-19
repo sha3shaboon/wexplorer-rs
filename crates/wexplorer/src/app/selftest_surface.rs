@@ -276,28 +276,39 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("surface_long_press_menu", sh.menu.is_some(), "");
             st.shot(sh, "surface-long-press");
             sh.close_menu();
-            // In from the right edge of the screen: notifications.
-            if let Some(m) = wex_win::window::primary_monitor() {
+            // In from the right edge of the screen: notifications. (Only in shell
+            // mode: with Explorer running, Windows hands swipes in from the edges
+            // to Explorer before any window sees them.)
+            let edges = sh.mode == Mode::Shell;
+            if !edges {
+                log::info("self-test: Explorer has the screen's edges in dev mode; edge swipes are checked in shell mode");
+            }
+            if let Some(m) = wex_win::window::primary_monitor().filter(|_| edges) {
                 let y = (m.work.top + m.work.bottom) / 2;
                 swipe((m.bounds.right - 2, y), (m.bounds.right - 2 - (120.0 * dip_of(m.dpi)) as i32, y));
             }
             st.next();
         }
         10 if st.waited(1500) => {
-            let swiped = sh.edges.swipes.contains(&Side::Right);
-            st.check("surface_edge_swipe_opens_center", swiped && sh.quick.center.is_some(), format!("swipes {:?}", sh.edges.swipes));
-            st.shot(sh, "surface-edge-center");
+            let edges = sh.mode == Mode::Shell;
+            if edges {
+                let swiped = sh.edges.swipes.contains(&Side::Right);
+                st.check("surface_edge_swipe_opens_center", swiped && sh.quick.center.is_some(), format!("swipes {:?}", sh.edges.swipes));
+                st.shot(sh, "surface-edge-center");
+            }
             sh.close_center();
             // In from the left edge: Task View.
-            if let Some(m) = wex_win::window::primary_monitor() {
+            if let Some(m) = wex_win::window::primary_monitor().filter(|_| edges) {
                 let y = (m.work.top + m.work.bottom) / 2;
                 swipe((m.bounds.left + 1, y), (m.bounds.left + 1 + (120.0 * dip_of(m.dpi)) as i32, y));
             }
             st.next();
         }
         11 if st.waited(1500) => {
-            let swiped = sh.edges.swipes.contains(&Side::Left);
-            st.check("surface_edge_swipe_opens_task_view", swiped && sh.task_view.is_some(), format!("swipes {:?}", sh.edges.swipes));
+            if sh.mode == Mode::Shell {
+                let swiped = sh.edges.swipes.contains(&Side::Left);
+                st.check("surface_edge_swipe_opens_task_view", swiped && sh.task_view.is_some(), format!("swipes {:?}", sh.edges.swipes));
+            }
             sh.close_task_view();
             if let Some(h) = ctx(|c| c.folder) {
                 sh.on_foreground(h);
