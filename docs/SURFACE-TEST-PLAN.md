@@ -31,8 +31,11 @@ in the `selftest-results` artifact. The earlier plans still apply.
 - [ ] A pen and the mouse work as before (no gestures).
 
 ## Edge swipes
-These need wexplorer as the shell (installed, or *try now*): while
-Explorer runs, Windows gives swipes in from the edges to Explorer first.
+These need wexplorer as the shell, installed for everyone (the installer
+turns off Windows' own edge swipes with the EdgeUI policy). While Explorer
+runs, Windows gives swipes in from the edges to Explorer first; with *try
+now* or a per-account install the policy is not set and the side edges
+may not answer.
 - [ ] ★ A swipe in from the right edge of the screen opens the notification center.
 - [ ] ★ A swipe in from the left edge opens Task View.
 - [ ] With the mouse, clicking at the very edge of the screen (a maximized app's scroll bar) reaches the app; the edges never get in the way of the mouse.

@@ -57,6 +57,8 @@ function Test-Offline([string]$Root, [string]$Name, [switch]$Expect) {
         Check "$Name Winlogon shell" ($shell -eq $target) $shell
         $anim = (Get-ItemProperty 'HKLM:\WEXCHK_SW\Microsoft\Windows\CurrentVersion\Policies\System').EnableFirstLogonAnimation
         Check "$Name first logon animation off" ($anim -eq 0) "$anim"
+        $edge = (Get-ItemProperty 'HKLM:\WEXCHK_SW\Policies\Microsoft\Windows\EdgeUI' -ErrorAction SilentlyContinue).AllowEdgeSwipe
+        Check "$Name edge swipes to wexplorer" ($edge -eq 0) "$edge"
         $u = Get-ItemProperty 'HKLM:\WEXCHK_SW\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer' -ErrorAction SilentlyContinue
         Check "$Name Settings > Apps entry" ($u -and $u.DisplayName -eq 'wexplorer' -and $u.UninstallString) "$($u.DisplayVersion) $($u.UninstallString)"
         $cmd = (Get-ItemProperty 'HKLM:\WEXCHK_DU\Software\Classes\Folder\shell\open\command').'(default)'

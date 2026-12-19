@@ -261,9 +261,59 @@ pub fn install_machine(folders: bool, out: &mut Out) -> Result<(), String> {
             Err(e) => out.warn(format!("New accounts keep the system folder handler: {e}")),
         }
     }
+    release_edges(out);
     write_entry(HKEY_LOCAL_MACHINE, &dir)?;
     out.note(format!("Settings > Apps: wexplorer {}", plan::VERSION));
     Ok(())
+}
+
+/// Turn Windows' own edge swipes off (remembering how it was), so surface
+/// mode's edge swipes work.
+fn release_edges(out: &mut Out) {
+    let state = match reg::create(HKEY_LOCAL_MACHINE, plan::STATE_KEY) {
+        Ok(k) => k,
+        Err(e) => return out.warn(format!("Edge swipes: {e}")),
+    };
+    let edge = match reg::create(HKEY_LOCAL_MACHINE, plan::EDGE_UI_KEY) {
+        Ok(k) => k,
+        Err(e) => return out.warn(format!("Edge swipes stay with Windows: {e}")),
+    };
+    let before = edge.get("AllowEdgeSwipe").filter(|b| b.len() >= 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if state.get("EdgeSwipeSaved").is_none() {
+        let _ = state.set_dword("EdgeSwipeSaved", 1);
+        match before {
+            Some(v) => {
+                let _ = state.set_dword("PreviousAllowEdgeSwipe", v);
+            }
+            None => {
+                state.delete("PreviousAllowEdgeSwipe");
+            }
+        }
+    }
+    match edge.set_dword("AllowEdgeSwipe", 0) {
+        Ok(()) => out.note("Screen-edge swipes go to wexplorer (surface mode)"),
+        Err(e) => out.warn(format!("Edge swipes stay with Windows: {e}")),
+    }
+}
+
+/// Put Windows' edge swipes back as they were before the install.
+fn restore_edges(out: &mut Out) {
+    let Some(state) = reg::open(HKEY_LOCAL_MACHINE, plan::STATE_KEY) else { return };
+    if state.get("EdgeSwipeSaved").is_none() {
+        return;
+    }
+    let previous = state.get("PreviousAllowEdgeSwipe").filter(|b| b.len() >= 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if let Ok(edge) = reg::create(HKEY_LOCAL_MACHINE, plan::EDGE_UI_KEY) {
+        match previous {
+            Some(v) => {
+                let _ = edge.set_dword("AllowEdgeSwipe", v);
+            }
+            None => {
+                edge.delete("AllowEdgeSwipe");
+            }
+        }
+        out.note("Screen-edge swipes back to Windows");
+    }
 }
 
 /// The current account's half of a machine-wide install.
@@ -327,6 +377,7 @@ pub fn install(scope: Scope, folders: bool, out: &mut Out) -> Result<(), String>
 pub fn uninstall_machine(out: &mut Out) -> Result<(), String> {
     let previous = reg::open(HKEY_LOCAL_MACHINE, plan::STATE_KEY).and_then(|k| k.string("PreviousShell"));
     let shell = plan::restore_shell(previous.as_deref());
+    restore_edges(out);
     let winlogon = reg::create(HKEY_LOCAL_MACHINE, plan::WINLOGON_KEY)?;
     if winlogon.string("Shell").map(|v| plan::is_ours(&v)).unwrap_or(true) {
         winlogon.set_string("Shell", &shell)?;

@@ -225,7 +225,11 @@ window, installs the Win key hook and starts the startup apps.
 - **Edge swipes** (`edge`): two topmost strips without content at the
   left and right edges answer `WM_NCHITTEST` with `HTCLIENT` only for
   touch and pen (`GetCurrentInputMessageSource`, else the cursor's
-  position), `HTTRANSPARENT` for the mouse. The swipe up is a gesture of
+  position), `HTTRANSPARENT` for the mouse. Windows holds a contact that
+  starts at a screen edge for the shell's edge UI (twinui) unless the
+  EdgeUI policy `AllowEdgeSwipe` is 0; with no Explorer nothing ever
+  gets it, so the machine install sets the policy (and the log says
+  whether it is set). The swipe up is a gesture of
   the taskbar's own: its touches are handled like the other windows'
   (taps and long presses posted back as clicks), so a swipe that starts
   on a button does not also click it.

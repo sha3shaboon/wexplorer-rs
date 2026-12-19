@@ -83,15 +83,6 @@ pub fn is_touch_message(msg: u32, wp: WPARAM) -> bool {
         || (msg == WM_TIMER && wp.0 == TIMER_TOUCH)
 }
 
-/// Log the pointer messages a window gets (all but the moves), to follow
-/// where a touch went.
-pub fn trace(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM) {
-    if (0x0241..=0x0251).contains(&msg) && msg != WM_POINTERUPDATE && msg != 0x0241 {
-        let id = (wp.0 & 0xFFFF) as u32;
-        super::log::info(&format!("pointer {id}: message {msg:#06x} on a {kind:?} window {:#x}", hwnd.0 as usize));
-    }
-}
-
 /// Seconds on the input clock (`GetMessageTime` and `GetTickCount` agree).
 fn secs(ms: u32) -> f64 {
     ms as f64 / 1000.0

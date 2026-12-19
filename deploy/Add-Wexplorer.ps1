@@ -12,6 +12,7 @@
                                        scripts\*.ps1, VERSION.txt
     <root>\ProgramData\wexplorer\      config.toml (every new user's starting config)
     SOFTWARE hive                      Winlogon\Shell = "C:\Program Files\wexplorer\wexplorer.exe"
+                                       Policies\Microsoft\Windows\EdgeUI\AllowEdgeSwipe = 0 (edge swipes to wexplorer)
                                        Policies\System\EnableFirstLogonAnimation = 0 (unless -KeepFirstLogonAnimation)
                                        Uninstall\wexplorer (Settings > Apps lists it)
     Default user hive                  folders opened from any app open in wexplorer (unless -NoFolderHandler)
@@ -163,6 +164,10 @@ try {
         Set-Value 'HKLM\WEX_SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableFirstLogonAnimation' 'REG_DWORD' '0'
     }
     Write-Host "  shell for every user: $target"
+    # With no Explorer, Windows would hold touches at the screen edges for an
+    # edge UI that is not there: hand them to wexplorer (surface mode).
+    Set-Value 'HKLM\WEX_SOFTWARE\Policies\Microsoft\Windows\EdgeUI' 'AllowEdgeSwipe' 'REG_DWORD' '0'
+    Set-Value 'HKLM\WEX_SOFTWARE\wexplorer' 'EdgeSwipeSaved' 'REG_DWORD' '1'
 
     # The same entry wexplorer-setup.exe writes, so either can remove it.
     $entry = 'HKLM\WEX_SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer'

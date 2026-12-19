@@ -948,6 +948,29 @@ impl Painter<'_> {
         }
     }
 
+    /// Fill the polygon through `pts` (closed back to the first point) with
+    /// a vertical gradient from `top` at `y0` to `bottom` at `y1`: the area
+    /// under a graph's line.
+    pub fn fill_polygon_gradient(&mut self, pts: &[(f32, f32)], y0: f32, y1: f32, top: Color, bottom: Color) {
+        if pts.len() < 3 || (top.a <= 0.0 && bottom.a <= 0.0) {
+            return;
+        }
+        let Some(b) = self.vertical_gradient(y0, y1, top, bottom) else { return };
+        let v = |p: &(f32, f32)| Vector2 { x: p.0, y: p.1 };
+        unsafe {
+            let Ok(g) = self.gfx.d2d_factory.CreatePathGeometry() else { return };
+            let Ok(sink) = g.Open() else { return };
+            sink.BeginFigure(v(&pts[0]), D2D1_FIGURE_BEGIN_FILLED);
+            let rest: Vec<Vector2> = pts[1..].iter().map(v).collect();
+            sink.AddLines(&rest);
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            if sink.Close().is_err() {
+                return;
+            }
+            self.ctx.FillGeometry(&g, &b, None);
+        }
+    }
+
     /// An arc of the circle at (`cx`, `cy`) of radius `r`, from `start`
     /// degrees (0 = up, clockwise) through `sweep` degrees, round-capped.
     #[allow(clippy::too_many_arguments)]

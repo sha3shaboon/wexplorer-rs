@@ -46,6 +46,8 @@ $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $entry = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer'
 $before = Get-Value $winlogon 'Shell'
 Write-Host "Shell before: $before"
+$edgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EdgeUI'
+$edgeBefore = Get-Value $edgeKey 'AllowEdgeSwipe'
 
 # --- For everyone ------------------------------------------------------------------
 $code = Invoke-Setup $setup @('--install', '--all-users', '--quiet')
@@ -57,6 +59,7 @@ Check 'VERSION.txt' ((Get-Content "$pf\VERSION.txt" | Select-Object -First 1) -l
 Check 'machine config' (Test-Path "$env:ProgramData\wexplorer\config.toml")
 $shell = Get-Value $winlogon 'Shell'
 Check 'Winlogon shell' ($shell -eq "`"$pf\wexplorer.exe`"") $shell
+Check 'edge swipes to wexplorer' ((Get-Value $edgeKey 'AllowEdgeSwipe') -eq 0) "$(Get-Value $edgeKey 'AllowEdgeSwipe')"
 Check 'previous shell kept' ((Get-Value 'HKLM:\SOFTWARE\wexplorer' 'PreviousShell') -eq $before)
 Check 'Settings > Apps entry' ((Get-Value $entry 'UninstallString') -eq "`"$pf\wexplorer-setup.exe`" --uninstall") (Get-Value $entry 'DisplayVersion')
 $cmd = Get-Value 'HKCU:\Software\Classes\Folder\shell\open\command' '(default)'
@@ -86,6 +89,8 @@ $code = Invoke-Setup "$pf\wexplorer-setup.exe" @('--uninstall', '--quiet')
 Check 'uninstall' ($code -eq 0) "exit $code"
 $shell = Get-Value $winlogon 'Shell'
 Check 'shell restored' ($shell -eq $before) "$shell"
+$edgeAfter = Get-Value $edgeKey 'AllowEdgeSwipe'
+Check 'edge swipes restored' ("$edgeAfter" -eq "$edgeBefore") "before '$edgeBefore', after '$edgeAfter'"
 Check 'entry removed' (-not (Test-Path $entry))
 Check 'state removed' (-not (Test-Path 'HKLM:\SOFTWARE\wexplorer'))
 Check 'this account: folder handler removed' (-not (Test-Path 'HKCU:\Software\Classes\Folder\shell\open\command'))

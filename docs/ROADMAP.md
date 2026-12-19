@@ -611,8 +611,11 @@ navigate with a finger.
 - **Edge swipes:** in from the right edge for notifications, from the
   left edge for Task View, up from the taskbar for the taskbar and then
   Start. The edges only answer a finger or a pen: the mouse goes through
-  to the app beneath. (With Explorer still running, as in dev mode,
-  Windows gives the side edges to Explorer.)
+  to the app beneath. Windows keeps touches that start at a screen edge
+  for Explorer's own edge UI, even with no Explorer running, so the
+  installer (and the image tool) turns that off with the EdgeUI policy
+  (`AllowEdgeSwipe = 0`) and uninstalling puts it back. (With Explorer
+  still running, as in dev mode, the side edges stay Explorer's.)
 - **Tablet layout:** Start fills the screen above the taskbar, with more
   pinned apps to a row; apps open maximized when they can be (*Open apps
   maximized*); and tapping a text box (Start's search, a Settings field, a

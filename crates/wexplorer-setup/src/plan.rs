@@ -11,6 +11,10 @@ pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Unin
 pub const WINLOGON_KEY: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 /// setup's own notes (HKLM): the shell before wexplorer, to restore.
 pub const STATE_KEY: &str = r"Software\wexplorer";
+/// Windows' edge swipes (EdgeUI policy): off, so touches at the screen's
+/// edges reach wexplorer's edge strips (with no Explorer, Windows would
+/// otherwise hold them for an edge UI that is not there).
+pub const EDGE_UI_KEY: &str = r"Software\Policies\Microsoft\Windows\EdgeUI";
 pub const RUN_ONCE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
 /// Folders, drives and directories open in wexplorer (as `wexplorer --register-folders`).
 pub const FOLDER_CLASSES: [&str; 3] = ["Folder", "Directory", "Drive"];

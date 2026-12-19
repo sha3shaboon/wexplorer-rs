@@ -140,6 +140,13 @@ impl Shell {
         }
         log::info(&format!("wallpaper colour {:?}", color.map(|c| c.to_hex())));
         self.access.look.wallpaper_color = color;
+        // Task Manager (its own process) takes its colours from the same source.
+        if let (Some(c), Some((k, _))) =
+            (color, super::reg::create(windows::Win32::System::Registry::HKEY_CURRENT_USER, r"Software\wexplorer", false))
+        {
+            let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            k.set_binary("WallpaperColor", &[b(c.r), b(c.g), b(c.b)]);
+        }
         let raw = self.cfg_raw.clone();
         self.apply_config(raw, true);
     }
