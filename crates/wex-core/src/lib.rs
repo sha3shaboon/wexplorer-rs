@@ -24,6 +24,7 @@ pub mod glass;
 pub mod history;
 pub mod keys;
 pub mod material;
+pub mod media;
 pub mod menu;
 pub mod motion;
 pub mod nightlight;
