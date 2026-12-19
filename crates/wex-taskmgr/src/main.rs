@@ -152,7 +152,7 @@ fn main() {
     };
     if let Some(dir) = args.selftest {
         let ok = selftest::run(hwnd, &dir);
-        std::process::exit(if ok { 0 } else { 1 });
+        quit(if ok { 0 } else { 1 });
     }
     unsafe {
         let mut msg = MSG::default();
@@ -162,6 +162,20 @@ fn main() {
         }
     }
     log("closed");
+    quit(0);
+}
+
+/// Let the window's graphics and the sampler go while everything they use
+/// is still there, then end the process at once: what Windows would tear
+/// down at exit (thread-local COM and Direct2D objects) has nothing to say.
+#[cfg(windows)]
+fn quit(code: u32) -> ! {
+    let app = app::APP.with(|a| a.borrow_mut().take());
+    drop(app);
+    unsafe {
+        let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code);
+    }
+    std::process::exit(code as i32)
 }
 
 #[cfg(not(windows))]

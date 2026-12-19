@@ -91,7 +91,7 @@ fn build(a: &App) -> Tree {
         }
         View::Page(Page::Performance) => {
             let devices = a.devices();
-            let lay = crate::paint::perf_layout(f, devices.len());
+            let lay = crate::paint::perf_layout(f, devices.len(), crate::paint::uses_second(a.device));
             let list = t.add(0, Node::new(TABLE, Role::List, "Devices", r(lay.list)));
             for (i, (d, rect)) in devices.iter().zip(&lay.devices).enumerate() {
                 let name = device_name(a, *d);
@@ -103,6 +103,9 @@ fn build(a: &App) -> Tree {
             let table = t.add(0, Node::new(TABLE, Role::List, page.title(), r(f.body)));
             let specs: Vec<_> = a.table.cols.iter().map(|c| c.spec).collect();
             for (i, (c, (x, w))) in a.table.cols.iter().zip(tm::columns(f.header, &specs)).enumerate() {
+                if w <= 0.0 {
+                    continue;
+                }
                 t.add(
                     0,
                     Node::button(HEADER + i as u32, c.title, r(Rect::new(x, f.header.y, w, f.header.h))).with_help("Sort by this column"),

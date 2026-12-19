@@ -893,18 +893,29 @@ pub struct ColSpec {
     pub right: bool,
 }
 
-/// The columns' (x, width) across `r`: fixed columns at their widths (from
-/// the right, so numbers line up), the flexible ones sharing what is left.
+/// The columns' (x, width) across `r`: fixed columns at their widths,
+/// the flexible ones sharing what is left (down to three quarters of the
+/// width they ask for). Columns that still do not fit, from the right,
+/// are left out (width 0 at the right edge).
 pub fn columns(r: Rect, specs: &[ColSpec]) -> Vec<(f32, f32)> {
-    let fixed: f32 = specs.iter().filter(|c| !c.flex).map(|c| c.width).sum();
-    let flex_n = specs.iter().filter(|c| c.flex).count().max(1) as f32;
-    let flex_min: f32 = specs.iter().filter(|c| c.flex).map(|c| c.width).sum();
-    let spare = (r.w - fixed).max(flex_min);
+    let need = |n: usize| -> f32 { specs[..n].iter().map(|c| if c.flex { c.width * 0.75 } else { c.width }).sum() };
+    let mut n = specs.len();
+    while n > 1 && need(n) > r.w {
+        n -= 1;
+    }
+    let shown = &specs[..n];
+    let fixed: f32 = shown.iter().filter(|c| !c.flex).map(|c| c.width).sum();
+    let flex_n = shown.iter().filter(|c| c.flex).count().max(1) as f32;
+    let spare = (r.w - fixed).max(0.0);
     let mut x = r.x;
     specs
         .iter()
-        .map(|c| {
-            let w = if c.flex { (spare / flex_n).max(c.width) } else { c.width };
+        .enumerate()
+        .map(|(i, c)| {
+            if i >= n {
+                return (r.right(), 0.0);
+            }
+            let w = if c.flex { (spare / flex_n).max(c.width * 0.75) } else { c.width };
             let at = (x, w);
             x += w;
             at
@@ -1197,9 +1208,12 @@ mod tests {
         ];
         let c = columns(Rect::new(10.0, 0.0, 500.0, 10.0), &specs);
         assert_eq!(c, vec![(10.0, 320.0), (330.0, 80.0), (410.0, 100.0)]);
-        // Too narrow: the flexible column keeps its least width.
-        let n = columns(Rect::new(0.0, 0.0, 250.0, 10.0), &specs);
-        assert_eq!(n[0].1, 200.0);
+        // Narrower: the flexible column gives up a quarter, then the last
+        // columns are left out.
+        let n = columns(Rect::new(0.0, 0.0, 340.0, 10.0), &specs);
+        assert_eq!(n, vec![(0.0, 160.0), (160.0, 80.0), (240.0, 100.0)]);
+        let m = columns(Rect::new(0.0, 0.0, 300.0, 10.0), &specs);
+        assert_eq!(m, vec![(0.0, 220.0), (220.0, 80.0), (300.0, 0.0)]);
     }
 
     #[test]

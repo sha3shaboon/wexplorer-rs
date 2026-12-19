@@ -1222,7 +1222,7 @@ impl App {
                 }
             }
             View::Page(Page::Performance) => {
-                let l = crate::paint::perf_layout(f, self.devices().len());
+                let l = crate::paint::perf_layout(f, self.devices().len(), crate::paint::uses_second(self.device));
                 for (i, r) in l.devices.iter().enumerate() {
                     if r.contains(p) {
                         return Hit::Device(i);

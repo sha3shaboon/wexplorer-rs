@@ -307,8 +307,9 @@ impl Counters {
             let t = &*table;
             let rows = std::slice::from_raw_parts(t.Table.as_ptr(), t.NumEntries as usize);
             for r in rows {
-                let hardware = r.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
-                if !hardware || r.OperStatus.0 != 1 {
+                // Bit 0: a hardware interface; bit 1: a filter on one.
+                let flags = r.InterfaceAndOperStatusFlags._bitfield;
+                if flags & 1 == 0 || flags & 2 != 0 || r.OperStatus.0 != 1 {
                     continue;
                 }
                 let alias = super::from_wide(&r.Alias);

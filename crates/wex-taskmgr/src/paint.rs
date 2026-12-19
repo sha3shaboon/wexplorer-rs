@@ -284,7 +284,7 @@ fn page_summary(app: &App, page: Page) -> String {
             let on = app.startup.iter().filter(|a| a.enabled).count();
             format!("{} apps · {on} start with Windows", app.startup.len())
         }
-        Page::Users => format!("{} signed in", t.sessions.len()),
+        Page::Users => format!("{} signed in", app.table.rows.len()),
         Page::Performance => format!("Up {}", tm::fmt_uptime(t.uptime)),
     }
 }
@@ -299,6 +299,9 @@ fn paint_table(p: &mut Painter, app: &App, l: &Look, page: Page, icons: &[Option
     let (sort_col, desc) = app.sort_of(page);
     // Column titles, with their totals over them.
     for (i, (c, (x, w))) in table.cols.iter().zip(&cols).enumerate() {
+        if *w <= 0.0 {
+            continue;
+        }
         let r = Rect::new(*x, f.header.y, *w, f.header.h);
         let hit = Hit::Header(i);
         state(p, r.inset(2.0, 4.0), 10.0, m.on_surface, app.hover == hit, app.press == Some(hit));
@@ -354,6 +357,9 @@ fn paint_table(p: &mut Painter, app: &App, l: &Look, page: Page, icons: &[Option
         };
         let sub_c = if is_sel { m.on_secondary_container } else { m.on_surface_variant };
         for (ci, (cell, (x, w))) in row.cells.iter().zip(&cols).enumerate() {
+            if *w <= 0.0 {
+                continue;
+            }
             let cr = Rect::new(*x, r.y, *w, r.h);
             if cell.heat > 0.0 && !is_sel {
                 p.fill_round(cr.inset(2.0, 4.0), 8.0, m.primary.with_alpha(0.05 + 0.25 * cell.heat));
@@ -433,7 +439,7 @@ pub struct PerfLayout {
     pub stats: Rect,
 }
 
-pub fn perf_layout(f: &Frame, n: usize) -> PerfLayout {
+pub fn perf_layout(f: &Frame, n: usize, second: bool) -> PerfLayout {
     let p = f.panel;
     let list_w = (p.w * 0.3).clamp(180.0, 260.0);
     let list = Rect::new(p.x + 12.0, p.y + 12.0, list_w, p.h - 24.0);
@@ -445,8 +451,12 @@ pub fn perf_layout(f: &Frame, n: usize) -> PerfLayout {
     let mode = [Rect::new(x + w - 216.0, title.bottom() + 2.0, 92.0, 30.0), Rect::new(x + w - 120.0, title.bottom() + 2.0, 120.0, 30.0)];
     let top = title.bottom() + 40.0;
     let avail = (p.bottom() - 16.0 - top).max(0.0);
-    let graph = Rect::new(x, top, w, (avail * 0.52).max(80.0));
-    let second = Rect::new(x, graph.bottom() + 14.0, w, (avail * 0.14).clamp(28.0, 90.0));
+    let graph = Rect::new(x, top, w, (avail * if second { 0.5 } else { 0.62 }).max(80.0));
+    let second = if second {
+        Rect::new(x, graph.bottom() + 14.0, w, (avail * 0.16).clamp(28.0, 90.0))
+    } else {
+        Rect::new(x, graph.bottom(), w, 0.0)
+    };
     let stats = Rect::new(x, second.bottom() + 16.0, w, (p.bottom() - 16.0 - second.bottom() - 16.0).max(0.0));
     PerfLayout { list, devices, title, mode, graph, second, stats }
 }
@@ -468,25 +478,28 @@ fn device_text(app: &App, d: Device) -> (String, String) {
             .disks
             .get(i)
             .map(|d| {
-                (
-                    format!("Disk {}", d.title),
-                    format!("{}{}", d.ssd.map(|s| if s { "SSD  " } else { "HDD  " }).unwrap_or(""), tm::fmt_pct(d.active)),
-                )
+                (d.title.clone(), format!("{}{}", d.ssd.map(|s| if s { "SSD  " } else { "HDD  " }).unwrap_or(""), tm::fmt_pct(d.active)))
             })
             .unwrap_or_default(),
         Device::Net(i) => t
             .nets
             .get(i)
-            .map(|n| {
-                (
-                    if n.wifi { "Wi-Fi".into() } else { "Ethernet".to_string() },
-                    format!("S: {}  R: {}", tm::fmt_bits(n.sent), tm::fmt_bits(n.received)),
-                )
-            })
+            .map(|n| (net_title(n), format!("S: {}  R: {}", tm::fmt_bits(n.sent), tm::fmt_bits(n.received))))
             .unwrap_or_default(),
         Device::Gpu(i) => {
             t.gpus.get(i).map(|g| (format!("GPU {i}"), format!("{}  {}", short(&g.name, 22), tm::fmt_pct(g.util)))).unwrap_or_default()
         }
+    }
+}
+
+/// An adapter's name as Windows shows it ("Ethernet 2", "Wi-Fi").
+fn net_title(n: &crate::sys::perf::NetInfo) -> String {
+    if !n.alias.is_empty() {
+        n.alias.clone()
+    } else if n.wifi {
+        "Wi-Fi".into()
+    } else {
+        "Ethernet".into()
     }
 }
 
@@ -545,7 +558,7 @@ fn grid(p: &mut Painter, r: Rect, l: &Look) {
 fn paint_performance(p: &mut Painter, app: &App, l: &Look) {
     let m = l.m;
     let devices = app.devices();
-    let lay = perf_layout(&app.frame, devices.len());
+    let lay = perf_layout(&app.frame, devices.len(), uses_second(app.device));
     // The device list.
     for (i, (d, r)) in devices.iter().zip(&lay.devices).enumerate() {
         let on = *d == app.device;
@@ -581,10 +594,8 @@ fn paint_performance(p: &mut Painter, app: &App, l: &Look) {
     let (title, model) = match d {
         Device::Cpu => ("CPU".to_string(), app.cpu.name.clone()),
         Device::Memory => ("Memory".into(), format!("{} in all", tm::fmt_size(t.mem.total))),
-        Device::Disk(i) => t.disks.get(i).map(|x| (format!("Disk {}", x.title), x.model.clone())).unwrap_or_default(),
-        Device::Net(i) => {
-            t.nets.get(i).map(|x| (if x.wifi { "Wi-Fi".into() } else { "Ethernet".into() }, x.description.clone())).unwrap_or_default()
-        }
+        Device::Disk(i) => t.disks.get(i).map(|x| (x.title.clone(), x.model.clone())).unwrap_or_default(),
+        Device::Net(i) => t.nets.get(i).map(|x| (net_title(x), x.description.clone())).unwrap_or_default(),
         Device::Gpu(i) => t.gpus.get(i).map(|x| (format!("GPU {i}"), x.name.clone())).unwrap_or_default(),
     };
     let tr = lay.title;
@@ -694,14 +705,19 @@ fn paint_performance(p: &mut Painter, app: &App, l: &Look) {
     }
     // The numbers.
     let stats = perf_stats(app, t, d);
-    let per = ((lay.stats.w / 170.0).floor() as usize).clamp(2, 6);
-    for ((label, value), r) in stats.iter().zip(tm::stat_grid(lay.stats, stats.len(), per, 52.0)) {
+    let per = ((lay.stats.w / 130.0).floor() as usize).clamp(2, 6);
+    for ((label, value), r) in stats.iter().zip(tm::stat_grid(lay.stats, stats.len(), per, 50.0)) {
         if r.bottom() > lay.stats.bottom() + 4.0 {
             break;
         }
         p.text(label, Rect::new(r.x, r.y, r.w - 8.0, 18.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
         p.text(value, Rect::new(r.x, r.y + 18.0, r.w - 8.0, 28.0), &l.t(19.0, Weight::Normal), m.on_surface);
     }
+}
+
+/// Whether a device shows something under its graph (composition, rates, engines).
+pub fn uses_second(d: Device) -> bool {
+    matches!(d, Device::Memory | Device::Disk(_) | Device::Gpu(_))
 }
 
 fn memory_bar(p: &mut Painter, r: Rect, t: &crate::sys::Tick, c: Color, l: &Look) {
