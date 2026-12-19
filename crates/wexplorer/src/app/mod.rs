@@ -16,6 +16,7 @@ mod deskicons;
 mod deskitems;
 mod desktop;
 mod dragdrop;
+mod edge;
 mod envrefresh;
 mod exthost;
 mod fileops;

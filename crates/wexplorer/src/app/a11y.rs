@@ -81,7 +81,7 @@ impl Shell {
             Kind::Folder => self.folder_a11y(hwnd),
             Kind::Settings => self.settings_a11y(hwnd),
             Kind::Desktop => self.desktop_a11y(),
-            Kind::Bubble | Kind::Snap | Kind::Controller => None,
+            Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => None,
         }
     }
 
@@ -112,7 +112,7 @@ impl Shell {
             Kind::Folder => self.folder_a11y_act(hwnd, id, action),
             Kind::Settings => self.settings_a11y_act(hwnd, id, action),
             Kind::Desktop => self.desktop_a11y_act(id, action),
-            Kind::Osd | Kind::Bubble | Kind::Snap | Kind::Controller => {}
+            Kind::Osd | Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => {}
         }
     }
 }

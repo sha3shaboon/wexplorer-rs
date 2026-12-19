@@ -108,3 +108,20 @@ impl Drop for Finger {
         unsafe { DestroySyntheticPointerDevice(self.device) };
     }
 }
+
+/// The input being handled now (a hit test at `screen`, in pixels) comes
+/// from the mouse, not a finger or a pen. When Windows does not say, the
+/// mouse is assumed if the cursor is right there.
+pub fn input_from_mouse(screen: (i32, i32)) -> bool {
+    use windows::Win32::UI::Input::{GetCurrentInputMessageSource, IMDT_MOUSE, IMDT_PEN, IMDT_TOUCH, IMDT_TOUCHPAD, INPUT_MESSAGE_SOURCE};
+    let mut src = INPUT_MESSAGE_SOURCE::default();
+    if unsafe { GetCurrentInputMessageSource(&mut src) }.is_ok() {
+        match src.deviceType {
+            IMDT_TOUCH | IMDT_PEN => return false,
+            IMDT_MOUSE | IMDT_TOUCHPAD => return true,
+            _ => {}
+        }
+    }
+    let mut c = POINT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut c) }.is_ok_and(|_| (c.x, c.y) == screen)
+}

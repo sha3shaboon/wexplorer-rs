@@ -56,6 +56,7 @@ impl Shell {
         self.taskbar.collapsed = collapse;
         self.position_taskbar();
         self.taskbar.invalidate();
+        self.sync_edges();
     }
 
     /// An app window (one with a taskbar button) is in front.

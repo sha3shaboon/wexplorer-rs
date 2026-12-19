@@ -72,6 +72,10 @@ fn owns(kind: Kind) -> bool {
     matches!(kind, Kind::Folder | Kind::Settings | Kind::Start | Kind::Center | Kind::Toast | Kind::Flyout)
 }
 
+pub fn is_pointer_message(msg: u32) -> bool {
+    matches!(msg, WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED)
+}
+
 pub fn is_touch_message(msg: u32, wp: WPARAM) -> bool {
     matches!(msg, WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED | WM_POINTERACTIVATE | WM_NCDESTROY)
         || (msg == WM_TIMER && wp.0 == TIMER_TOUCH)

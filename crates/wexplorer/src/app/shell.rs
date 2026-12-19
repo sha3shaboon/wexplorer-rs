@@ -95,6 +95,7 @@ pub enum Kind {
     Center,
     Toast,
     Osd,
+    Edge,
 }
 
 #[derive(Debug, Default)]
@@ -160,6 +161,8 @@ pub struct Shell {
     pub settings: Vec<super::settings::SettingsWindow>,
     /// Fingers on the shell's windows.
     pub touch: super::touch::TouchMap,
+    /// Edge swipe strips (surface mode).
+    pub edges: super::edge::Edges,
     /// Windows by recent use, for Alt-Tab.
     pub mru: wex_core::switcher::Mru,
     pub switch: Option<super::switcher::SwitchState>,
@@ -315,6 +318,7 @@ wndproc!(settings_proc, Kind::Settings);
 wndproc!(center_proc, Kind::Center);
 wndproc!(toast_proc, Kind::Toast);
 wndproc!(osd_proc, Kind::Osd);
+wndproc!(edge_proc, Kind::Edge);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -350,9 +354,10 @@ pub const CLASS_SETTINGS: &str = "WexSettings";
 pub const CLASS_CENTER: &str = "WexNotificationCenter";
 pub const CLASS_TOAST: &str = "WexToast";
 pub const CLASS_OSD: &str = "WexOsd";
+pub const CLASS_EDGE: &str = "WexEdgeSwipe";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 20] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 21] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -373,6 +378,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_CENTER, Some(center_proc), CS_DROPSHADOW),
         (CLASS_TOAST, Some(toast_proc), CS_DROPSHADOW),
         (CLASS_OSD, Some(osd_proc), WNDCLASS_STYLES(0)),
+        (CLASS_EDGE, Some(edge_proc), WNDCLASS_STYLES(0)),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -546,6 +552,7 @@ pub fn run(opts: Options) -> u32 {
         folders: Vec::new(),
         settings: Vec::new(),
         touch: Default::default(),
+        edges: Default::default(),
         mru: Default::default(),
         switch: None,
         task_view: None,
@@ -712,6 +719,9 @@ impl Shell {
             self.a11y_actions();
             return Some(LRESULT(0));
         }
+        if kind == Kind::Taskbar && hwnd == self.taskbar.hwnd && super::touch::is_pointer_message(msg) {
+            self.taskbar_swipe(msg, wp, lp);
+        }
         if super::touch::is_touch_message(msg, wp) {
             if let Some(r) = self.touch_message(kind, hwnd, msg, wp, lp) {
                 return Some(r);
@@ -741,6 +751,7 @@ impl Shell {
             Kind::Center => self.center_message(hwnd, msg, wp, lp),
             Kind::Toast => self.toast_message(hwnd, msg, wp, lp),
             Kind::Osd => self.osd_message(hwnd, msg, wp, lp),
+            Kind::Edge => self.edge_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -788,6 +799,8 @@ impl Shell {
         self.catalog.icon_px = start_icon_px();
         self.catalog.refresh(self.controller, 0);
         self.create_start();
+        // Surface mode from the start (a tablet, or turned on): its edge swipes.
+        self.sync_edges();
         // Desktop icons, drops on the desktop, and the context-menu host ready for the first right-click.
         self.desk_init();
         if let Some(d) = &self.desktop {
@@ -1007,6 +1020,7 @@ impl Shell {
                 self.sync_bars();
                 self.desk_layout();
                 self.reload_glass();
+                self.sync_edges();
                 None
             }
             super::apphost::WM_WEX_APPHOST_EXIT => {
@@ -1330,6 +1344,7 @@ impl Shell {
             d.fit_to_screens();
         }
         self.desk_layout();
+        self.sync_edges();
         // Folder and Settings windows take it as a resize, once we are out of here.
         for h in self.folders.iter().map(|f| f.hwnd).chain(self.settings.iter().map(|s| s.hwnd)) {
             let (w, ht) = window::client_size(h);

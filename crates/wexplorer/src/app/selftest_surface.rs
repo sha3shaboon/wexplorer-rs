@@ -2,8 +2,9 @@
 //! larger, the taskbar collapses to a thin bar while an app is in front
 //! (keeping only that strip of the screen), a synthetic finger's tap brings
 //! it up, an app coming to the front sends it down, a flick scrolls
-//! Settings and glides on, a long press opens a folder's menu, and the quick
-//! settings tile turns it all off again.
+//! Settings and glides on, a long press opens a folder's menu, swipes in
+//! from the screen's edges open notifications, Task View, the taskbar and
+//! Start, and the quick settings tile turns it all off again.
 
 use std::cell::RefCell;
 
@@ -15,6 +16,7 @@ use wex_core::config::{Config, Follow};
 use wex_core::quick::TileKind;
 use wex_core::settings::{self as model, PageId, Value};
 
+use super::edge::Side;
 use super::log;
 use super::selftest::{SelfTest, SURFACE};
 use super::selftest_desk::uncover_desktop;
@@ -59,6 +61,21 @@ fn screen_of(h: HWND, x: f32, y: f32) -> (i32, i32) {
         let _ = ClientToScreen(h, &mut p);
     }
     (p.x, p.y)
+}
+
+fn dip_of(dpi: u32) -> f32 {
+    wex_win::gfx::ui_scale(dpi)
+}
+
+/// A quick swipe with the test's finger.
+fn swipe(from: (i32, i32), to: (i32, i32)) {
+    ctx(|c| {
+        if let Some(f) = &mut c.finger {
+            if let Err(e) = f.drag(from, to, 8, 12) {
+                log::warn(&format!("self-test: swipe {from:?} -> {to:?}: {e}"));
+            }
+        }
+    });
 }
 
 fn near(a: i32, b: i32) -> bool {
@@ -239,17 +256,66 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("surface_long_press_menu", sh.menu.is_some(), "");
             st.shot(sh, "surface-long-press");
             sh.close_menu();
+            // In from the right edge of the screen: notifications.
+            if let Some(m) = wex_win::window::primary_monitor() {
+                let y = (m.work.top + m.work.bottom) / 2;
+                swipe((m.bounds.right - 2, y), (m.bounds.right - 2 - (120.0 * dip_of(m.dpi)) as i32, y));
+            }
+            st.next();
+        }
+        10 if st.waited(1500) => {
+            let swiped = sh.edges.swipes.contains(&Side::Right);
+            st.check("surface_edge_swipe_opens_center", swiped && sh.quick.center.is_some(), format!("swipes {:?}", sh.edges.swipes));
+            st.shot(sh, "surface-edge-center");
+            sh.close_center();
+            // In from the left edge: Task View.
+            if let Some(m) = wex_win::window::primary_monitor() {
+                let y = (m.work.top + m.work.bottom) / 2;
+                swipe((m.bounds.left + 1, y), (m.bounds.left + 1 + (120.0 * dip_of(m.dpi)) as i32, y));
+            }
+            st.next();
+        }
+        11 if st.waited(1500) => {
+            let swiped = sh.edges.swipes.contains(&Side::Left);
+            st.check("surface_edge_swipe_opens_task_view", swiped && sh.task_view.is_some(), format!("swipes {:?}", sh.edges.swipes));
+            sh.close_task_view();
+            if let Some(h) = ctx(|c| c.folder) {
+                sh.on_foreground(h);
+            }
+            st.next();
+        }
+        12 if st.waited(1000) => {
+            // Up from the thin bar: the taskbar.
+            let r = sh.taskbar.rect;
+            let collapsed = sh.taskbar.collapsed;
+            let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            swipe((x, y), (x, y - (90.0 * sh.taskbar.scale()) as i32));
+            log::info(&format!("self-test: swiped up from the taskbar (collapsed {collapsed})"));
+            st.next();
+        }
+        13 if st.waited(1000) => {
+            st.check("surface_swipe_up_shows_taskbar", !sh.taskbar.collapsed, format!("swipes {:?}", sh.edges.swipes));
+            // Up again, from the whole taskbar: Start.
+            let r = sh.taskbar.rect;
+            let (x, y) = ((r.left + r.right) / 2 + (60.0 * sh.taskbar.scale()) as i32, r.bottom - 4);
+            swipe((x, y), (x, y - (110.0 * sh.taskbar.scale()) as i32));
+            st.next();
+        }
+        14 if st.waited(1500) => {
+            st.check("surface_swipe_up_opens_start", sh.start_visible(), format!("swipes {:?}", sh.edges.swipes));
+            st.shot(sh, "surface-swipe-start");
+            sh.hide_start();
             sh.open_quick_settings(None, super::flyout::Page::Main);
             st.next();
         }
-        10 if st.waited(1200) => {
+        15 if st.waited(1200) => {
             let on = sh.quick_view().tiles.iter().any(|t| t.kind == TileKind::Surface && t.on);
             st.check("surface_quick_tile_on", on, "");
             st.shot(sh, "surface-quick-settings");
             sh.quick_tile(TileKind::Surface);
             st.next();
         }
-        11 if st.waited(1500) => {
+        16 if st.waited(1500) => {
             // This VM is no tablet: off is what Auto gives, so the tile writes auto.
             let (raw, cfg) = (&sh.cfg_raw.surface, &sh.cfg.surface);
             st.check(
@@ -264,7 +330,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             ctx(|c| c.finger = None);
             st.next();
         }
-        12 if st.waited(800) => {
+        17 if st.waited(800) => {
             if let Some(raw) = ctx(|c| c.raw.take()) {
                 if sh.cfg_raw.surface != raw.surface {
                     sh.set_config(raw);
