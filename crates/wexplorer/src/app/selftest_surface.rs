@@ -76,10 +76,10 @@ fn dip_of(dpi: u32) -> f32 {
 /// arrives as a real one would, while this thread goes on).
 fn play(g: Play) {
     let h = wex_win::touch::play(g);
-    std::thread::spawn(move || {
-        if let Ok(Err(e)) = h.join() {
-            log::warn(&format!("self-test: touch {g:?}: {e}"));
-        }
+    std::thread::spawn(move || match h.join() {
+        Ok(Ok(how)) => log::info(&format!("self-test: touch {g:?} {how}")),
+        Ok(Err(e)) => log::warn(&format!("self-test: touch {g:?}: {e}")),
+        Err(_) => log::warn(&format!("self-test: touch {g:?} panicked")),
     });
 }
 

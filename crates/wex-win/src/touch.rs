@@ -86,6 +86,12 @@ impl Finger {
     /// and lift (fast enough, a flick).
     pub fn drag(&mut self, from: (i32, i32), to: (i32, i32), steps: u32, step_ms: u64) -> Result<()> {
         self.down(from.0, from.1)?;
+        // Rest a moment first, as a finger does: Windows targets a contact
+        // as it lands, and one that is already moving can be dropped.
+        for _ in 0..2 {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            self.move_to(from.0, from.1)?;
+        }
         let steps = steps.max(1);
         for k in 1..=steps {
             std::thread::sleep(std::time::Duration::from_millis(step_ms));
@@ -106,14 +112,18 @@ pub enum Play {
     Hold { at: (i32, i32), ms: u64 },
 }
 
-pub fn play(gesture: Play) -> std::thread::JoinHandle<std::result::Result<(), String>> {
+/// Played on its own thread; the result says how long the gesture took
+/// (or why it failed).
+pub fn play(gesture: Play) -> std::thread::JoinHandle<std::result::Result<String, String>> {
     std::thread::spawn(move || {
         let mut f = Finger::new().map_err(|e| e.to_string())?;
+        let start = std::time::Instant::now();
         let r = match gesture {
             Play::Drag { from, to, steps, step_ms } => f.drag(from, to, steps, step_ms),
             Play::Hold { at, ms } => f.hold(at.0, at.1, ms),
         };
-        r.map_err(|e| e.to_string())
+        r.map_err(|e| e.to_string())?;
+        Ok(format!("played in {} ms", start.elapsed().as_millis()))
     })
 }
 

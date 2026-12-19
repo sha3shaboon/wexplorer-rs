@@ -719,6 +719,7 @@ impl Shell {
             self.a11y_actions();
             return Some(LRESULT(0));
         }
+        super::touch::trace(kind, hwnd, msg, wp);
         if super::touch::is_touch_message(msg, wp) {
             if let Some(r) = self.touch_message(kind, hwnd, msg, wp, lp) {
                 return Some(r);
