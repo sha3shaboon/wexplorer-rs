@@ -117,7 +117,7 @@ impl Shell {
     ) -> Option<Bubble> {
         let center = ((anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2);
         let mon = window::monitor_info(unsafe { MonitorFromPoint(POINT { x: center.0, y: center.1 }, MONITOR_DEFAULTTONEAREST) })?;
-        let scale = mon.dpi as f32 / 96.0;
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = ((size.0 * scale).ceil() as i32, (size.1 * scale).ceil() as i32);
         let gap = (8.0 * scale) as i32;
         let b = mon.bounds;

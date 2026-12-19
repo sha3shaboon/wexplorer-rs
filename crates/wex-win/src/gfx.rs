@@ -537,6 +537,28 @@ pub struct Surface {
     width: u32,
     height: u32,
     dpi: f32,
+    /// The UI zoom it draws at (see [`set_ui_zoom`]).
+    zoom: f32,
+}
+
+/// The UI zoom every surface made from now on draws at (surface mode
+/// draws everything larger for touch), as f32 bits.
+static UI_ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
+
+/// Draw every surface `z` times larger (1.0 is normal). Surfaces pick it up
+/// when they are made or resized.
+pub fn set_ui_zoom(z: f32) {
+    UI_ZOOM.store(z.clamp(0.5, 3.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ui_zoom() -> f32 {
+    f32::from_bits(UI_ZOOM.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// DIPs to pixels at `dpi`, with the UI zoom: what a surface's
+/// [`Surface::scale`] will be.
+pub fn ui_scale(dpi: u32) -> f32 {
+    dpi as f32 / 96.0 * ui_zoom()
 }
 
 impl Surface {
@@ -587,6 +609,7 @@ impl Surface {
                 width,
                 height,
                 dpi: dpi as f32,
+                zoom: ui_zoom(),
             };
             s.bind_target()?;
             Ok(s)
@@ -677,14 +700,14 @@ impl Surface {
             let buffer: IDXGISurface = self.swapchain.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                dpiX: self.dpi,
-                dpiY: self.dpi,
+                dpiX: self.dpi * self.zoom,
+                dpiY: self.dpi * self.zoom,
                 bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
                 colorContext: std::mem::ManuallyDrop::new(None),
             };
             let bitmap = self.ctx.CreateBitmapFromDxgiSurface(&buffer, Some(&props))?;
             self.ctx.SetTarget(&bitmap);
-            self.ctx.SetDpi(self.dpi, self.dpi);
+            self.ctx.SetDpi(self.dpi * self.zoom, self.dpi * self.zoom);
             Ok(())
         }
     }
@@ -697,9 +720,9 @@ impl Surface {
         self.dpi
     }
 
-    /// Scale factor from DIPs to pixels.
+    /// Scale factor from DIPs to pixels (with the UI zoom).
     pub fn scale(&self) -> f32 {
-        self.dpi / 96.0
+        self.dpi * self.zoom / 96.0
     }
 
     /// Size in DIPs.
@@ -709,7 +732,8 @@ impl Surface {
 
     pub fn resize(&mut self, width: u32, height: u32, dpi: u32) -> Result<()> {
         let (width, height) = (width.max(1), height.max(1));
-        if width == self.width && height == self.height && dpi as f32 == self.dpi {
+        let zoom = ui_zoom();
+        if width == self.width && height == self.height && dpi as f32 == self.dpi && zoom == self.zoom {
             return Ok(());
         }
         unsafe {
@@ -719,6 +743,7 @@ impl Surface {
         self.width = width;
         self.height = height;
         self.dpi = dpi as f32;
+        self.zoom = zoom;
         self.bind_target()
     }
 

@@ -245,7 +245,7 @@ impl Shell {
         }
         let Some(target) = target_window(self.own_pid) else { return };
         let Some(mon) = monitor_of(target) else { return };
-        let scale = mon.dpi as f32 / 96.0;
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = flyout_size();
         let (wp, hp) = ((w * scale).ceil() as i32, (h * scale).ceil() as i32);
         // Under the window's top-right corner, like Windows' flyout under the maximize button.

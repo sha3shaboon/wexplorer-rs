@@ -224,7 +224,7 @@ impl Shell {
             }
         };
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-        let scale = mon.dpi as f32 / 96.0;
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
         let size = (rect.width() as f32 / scale, rect.height() as f32 / scale);
         self.task_view = Some(TaskView {
             hwnd,

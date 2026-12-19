@@ -1131,7 +1131,7 @@ impl Shell {
     pub fn open_folder_window_selecting(&mut self, loc: &str, select: Option<String>) -> Option<HWND> {
         let loc = resolve(loc).unwrap_or_else(|| loc.to_owned());
         let mon = window::monitor_of_window(unsafe { GetForegroundWindow() }).or_else(window::primary_monitor)?;
-        let scale = mon.dpi as f32 / 96.0;
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = (((1100.0 * scale) as i32).min(mon.work.width() - 40), ((720.0 * scale) as i32).min(mon.work.height() - 40));
         // Cascade from the last window, like Explorer.
         let n = self.folders.len() as i32 % 8;

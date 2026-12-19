@@ -137,7 +137,7 @@ impl Shell {
         if !n.toast.actions.is_empty() {
             height += 40.0;
         }
-        let s = mon.dpi as f32 / 96.0;
+        let s = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = ((W * s).ceil() as i32, (height * s).ceil() as i32);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_TOAST,
@@ -196,7 +196,7 @@ impl Shell {
         }) else {
             return;
         };
-        let s = mon.dpi as f32 / 96.0;
+        let s = wex_win::gfx::ui_scale(mon.dpi);
         let gap = (12.0 * s) as i32;
         let bottom_edge = self.cfg.taskbar.position == Edge::Bottom;
         let mut y = if bottom_edge { tb.top - gap } else { tb.bottom + gap };

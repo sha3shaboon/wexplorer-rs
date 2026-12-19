@@ -52,6 +52,7 @@ pub enum PageId {
     Start,
     Files,
     Multitasking,
+    Surface,
     Notifications,
     Weather,
     Accessibility,
@@ -60,13 +61,14 @@ pub enum PageId {
 }
 
 impl PageId {
-    pub const ALL: [PageId; 11] = [
+    pub const ALL: [PageId; 12] = [
         PageId::Home,
         PageId::Personalization,
         PageId::Taskbar,
         PageId::Start,
         PageId::Files,
         PageId::Multitasking,
+        PageId::Surface,
         PageId::Notifications,
         PageId::Weather,
         PageId::Accessibility,
@@ -83,6 +85,7 @@ impl PageId {
             PageId::Start => "start",
             PageId::Files => "files",
             PageId::Multitasking => "multitasking",
+            PageId::Surface => "surface",
             PageId::Notifications => "notifications",
             PageId::Weather => "weather",
             PageId::Accessibility => "accessibility",
@@ -394,6 +397,35 @@ const MULTITASKING: &[Group] = &[Group {
     ],
 }];
 
+const SURFACE: &[Group] = &[Group {
+    title: "Touch",
+    settings: &[
+        choice(
+            "surface",
+            "mode",
+            "Surface mode",
+            "Larger and touch-first; Auto turns it on when a touch PC is in tablet posture",
+            &[("auto", "Auto"), ("on", "On"), ("off", "Off")],
+            "touch tablet 2-in-1 convertible finger big",
+        ),
+        Setting {
+            section: "surface",
+            key: "scale",
+            title: "Size",
+            help: "How much larger everything is in surface mode",
+            control: Control::Slider { min: 1.0, max: 1.6, step: 0.05, int: false },
+            keywords: "touch zoom bigger targets scale",
+        },
+        toggle(
+            "surface",
+            "collapse_taskbar",
+            "Collapse the taskbar",
+            "A thin bar while apps are open; tap it for the whole taskbar",
+            "touch taskbar hide shrink tablet",
+        ),
+    ],
+}];
+
 const NOTIFICATIONS: &[Group] = &[
     Group {
         title: "Notifications",
@@ -545,6 +577,14 @@ pub const PAGES: &[Page] = &[
         icon: symbols::VIEW_CAROUSEL,
         tint: tint::BLUE,
         groups: MULTITASKING,
+    },
+    Page {
+        id: PageId::Surface,
+        title: "Surface mode",
+        subtitle: "Touch, tablets and 2-in-1s",
+        icon: symbols::TOUCH_APP,
+        tint: tint::GREEN,
+        groups: SURFACE,
     },
     Page {
         id: PageId::Notifications,

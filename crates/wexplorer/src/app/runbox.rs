@@ -65,7 +65,7 @@ impl Shell {
         self.close_menu();
         if self.run.is_none() {
             let Some(mon) = window::primary_monitor() else { return };
-            let scale = mon.dpi as f32 / 96.0;
+            let scale = wex_win::gfx::ui_scale(mon.dpi);
             let (w, h) = ((W * scale).round() as i32, (H * scale).round() as i32);
             let m = (12.0 * scale).round() as i32;
             let work = mon.work;

@@ -135,8 +135,8 @@ pub struct Flyout {
 }
 
 /// Everything a paint shows, gathered before the flyout is borrowed.
-struct View {
-    tiles: Vec<TileState>,
+pub(super) struct View {
+    pub(super) tiles: Vec<TileState>,
     volume: Option<VolumeState>,
     brightness: Option<f32>,
     media: Option<MediaSnapshot>,
@@ -314,7 +314,7 @@ impl Shell {
         else {
             return;
         };
-        let s = mon.dpi as f32 / 96.0;
+        let s = wex_win::gfx::ui_scale(mon.dpi);
         let gap = (12.0 * s) as i32;
         let right = (anchor.right + (4.0 * s) as i32).min(mon.bounds.right - gap);
         let edge_y = match self.cfg.taskbar.position {
@@ -440,7 +440,7 @@ impl Shell {
         };
         if (h - f.height).abs() > 0.5 {
             f.height = h;
-            let s = f.dpi as f32 / 96.0;
+            let s = wex_win::gfx::ui_scale(f.dpi);
             let (w, hp) = ((QuickMetrics::default().width * s).ceil() as i32, (h * s).ceil() as i32);
             let hp = hp.min(f.work.bottom - f.work.top - (24.0 * s) as i32);
             let y = if f.edge_y > (f.work.top + f.work.bottom) / 2 { f.edge_y - hp } else { f.edge_y };
@@ -477,7 +477,7 @@ impl Shell {
         self.refresh_flyout();
     }
 
-    fn quick_view(&self) -> View {
+    pub(super) fn quick_view(&self) -> View {
         let b = self.quick.backends.as_ref();
         let radios = b.map(|b| b.radios.snapshot()).unwrap_or_default();
         let wlan = b.map(|b| b.wlan.snapshot()).unwrap_or_default();
@@ -501,6 +501,7 @@ impl Shell {
                     TileKind::Focus => (self.quick.focus, true, None),
                     TileKind::EnergySaver => (sys.saver, true, None),
                     TileKind::Project | TileKind::Accessibility => (false, true, None),
+                    TileKind::Surface => (self.cfg.surface.active, true, None),
                 };
                 TileState { kind, on, available, detail }
             })
@@ -1110,6 +1111,10 @@ impl Shell {
             }
             TileKind::Project => {
                 self.quick_page(Page::Project);
+                return;
+            }
+            TileKind::Surface => {
+                self.toggle_surface_mode();
                 return;
             }
         }

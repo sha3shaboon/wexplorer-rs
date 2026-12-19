@@ -52,7 +52,7 @@ pub struct Taskbar {
     pub monitor: Option<BarMonitor>,
     /// `TrayNotifyWnd` child over the tray area: some apps look it up to find the tray.
     tray_notify: Option<HWND>,
-    surface: Surface,
+    pub(super) surface: Surface,
     appbar: Option<AppBar>,
     /// Screen rect in physical pixels.
     pub rect: PxRect,
@@ -67,8 +67,10 @@ pub struct Taskbar {
     tracking_mouse: bool,
     topmost: bool,
     pinned_icons: Option<Vec<Option<ID2D1Bitmap1>>>,
-    clock: (String, String),
+    pub(super) clock: (String, String),
     clock_w: f32,
+    /// Surface mode: the main taskbar is down to a thin bar (see `surface`).
+    pub collapsed: bool,
     /// What the last frame showed (hit testing between frames, menus, self-test).
     pub last_layout: Option<Layout>,
     pub last_groups: Vec<Group>,
@@ -155,6 +157,7 @@ impl Taskbar {
             tweens: Tweens::default(),
             shown_hover: Hit::Empty,
             shown_pressed: None,
+            collapsed: false,
         };
         t.update_clock(gfx, cfg);
         Ok(t)
@@ -169,7 +172,7 @@ impl Taskbar {
     }
 
     pub fn scale(&self) -> f32 {
-        self.dpi as f32 / 96.0
+        wex_win::gfx::ui_scale(self.dpi)
     }
 
     /// Bar-local DIPs to screen pixels.
@@ -400,7 +403,7 @@ impl Shell {
 
     /// `work_areas`: also re-reserve the screen edge (not needed when only a
     /// dock's width changed: its strip stays the same).
-    fn place_taskbar(&mut self, work_areas: bool) {
+    pub(super) fn place_taskbar(&mut self, work_areas: bool) {
         let mon = match self.taskbar.monitor {
             Some(bm) => {
                 let dpi = window::all_monitors()
@@ -424,25 +427,38 @@ impl Shell {
         let islands = self.cfg.taskbar.style == TaskbarStyle::Islands;
         let margin = if dock || islands { (self.cfg.taskbar.dock_margin.max(0.0) * s).round() as i32 } else { 0 };
         let b = mon.bounds;
+        // Surface mode: the main taskbar keeps only a thin strip of the
+        // screen, and comes up over the apps when expanded.
+        let collapsible = self.taskbar.monitor.is_none() && self.cfg.surface.collapsible();
+        if !collapsible {
+            self.taskbar.collapsed = false;
+        }
+        let reserve = if collapsible { (super::surface::COLLAPSED_H * s).round() as i32 } else { thickness + margin };
         let band = match &self.taskbar.appbar {
-            Some(ab) => ab.place(edge, b, thickness + margin),
+            Some(ab) => ab.place(edge, b, reserve),
             None => match edge {
-                Edge::Bottom => PxRect::new(b.left, b.bottom - thickness - margin, b.right, b.bottom),
-                Edge::Top => PxRect::new(b.left, b.top, b.right, b.top + thickness + margin),
+                Edge::Bottom => PxRect::new(b.left, b.bottom - reserve, b.right, b.bottom),
+                Edge::Top => PxRect::new(b.left, b.top, b.right, b.top + reserve),
             },
+        };
+        let full = match edge {
+            Edge::Bottom => PxRect::new(band.left, band.bottom - thickness - margin, band.right, band.bottom),
+            Edge::Top => PxRect::new(band.left, band.top, band.right, band.top + thickness + margin),
         };
         // The dock's width depends on the clock's, so measure that first.
         self.taskbar.clock_w = 0.0;
         self.taskbar.update_clock(&self.gfx, &self.cfg);
-        let rect = if dock {
-            let w = self.dock_width_px().min(band.width() - 2 * margin).max(thickness);
-            let x = band.left + (band.width() - w) / 2;
+        let rect = if self.taskbar.collapsed {
+            band
+        } else if dock {
+            let w = self.dock_width_px().min(full.width() - 2 * margin).max(thickness);
+            let x = full.left + (full.width() - w) / 2;
             match edge {
-                Edge::Bottom => PxRect::new(x, band.bottom - margin - thickness, x + w, band.bottom - margin),
-                Edge::Top => PxRect::new(x, band.top + margin, x + w, band.top + margin + thickness),
+                Edge::Bottom => PxRect::new(x, full.bottom - margin - thickness, x + w, full.bottom - margin),
+                Edge::Top => PxRect::new(x, full.top + margin, x + w, full.top + margin + thickness),
             }
         } else {
-            band
+            full
         };
         let tb = &mut self.taskbar;
         tb.band = band;
@@ -511,6 +527,9 @@ impl Shell {
     pub fn paint_taskbar(&mut self) {
         let t0 = Instant::now();
         shell::validate_paint(self.taskbar.hwnd);
+        if self.taskbar.collapsed {
+            return self.paint_collapsed_taskbar();
+        }
         // A dock grows and shrinks with what it shows.
         if self.cfg.taskbar.style == TaskbarStyle::Dock {
             let margin = (self.cfg.taskbar.dock_margin.max(0.0) * self.taskbar.scale()).round() as i32;
@@ -854,7 +873,22 @@ impl Shell {
 
     pub fn taskbar_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let scale = self.taskbar.scale();
+        if self.taskbar.collapsed && hwnd == self.taskbar.hwnd {
+            // The thin bar: a tap or click brings the taskbar up.
+            match msg {
+                WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP => {
+                    self.set_taskbar_collapsed(false);
+                    return Some(LRESULT(0));
+                }
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONDBLCLK | WM_MOUSEMOVE => return Some(LRESULT(0)),
+                _ => {}
+            }
+        }
         match msg {
+            WM_TIMER if wp.0 == super::surface::TIMER_COLLAPSE => {
+                self.taskbar_collapse_timer();
+                Some(LRESULT(0))
+            }
             WM_PAINT => {
                 self.paint_taskbar();
                 Some(LRESULT(0))
@@ -1412,6 +1446,9 @@ impl Shell {
     /// The taskbar's accessibility tree, from its last frame.
     pub fn taskbar_a11y(&mut self) -> Option<Tree> {
         use wex_core::a11y::{id, Node, Role};
+        if self.taskbar.collapsed {
+            return Some(self.collapsed_taskbar_a11y());
+        }
         let layout = self.taskbar.last_layout.clone()?;
         let groups = self.taskbar.last_groups.clone();
         let name = if self.taskbar.monitor.is_some() { "Taskbar (other monitor)" } else { "Taskbar" };
@@ -1482,6 +1519,12 @@ impl Shell {
     }
 
     pub fn taskbar_a11y_act(&mut self, node: u32, action: Action) {
+        if self.taskbar.collapsed {
+            if matches!(action, Action::Invoke | Action::Expand) {
+                self.set_taskbar_collapsed(false);
+            }
+            return;
+        }
         let (cat, i) = wex_core::a11y::split_id(node);
         let hit = match cat {
             ax::START => Hit::Launcher,

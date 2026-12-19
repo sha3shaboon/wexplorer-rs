@@ -322,7 +322,7 @@ impl Shell {
             unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) }
         };
         let Some(mon) = window::monitor_info(mon) else { return };
-        let scale = mon.dpi as f32 / 96.0;
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
         let gfx = self.gfx.clone();
         let Some(st) = &mut self.switch else { return };
         let big_px = (64.0 * scale).round() as u32;

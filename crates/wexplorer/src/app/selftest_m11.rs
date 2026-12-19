@@ -21,8 +21,8 @@ use super::selftest::{click_at, key, key_event, send, type_text, SelfTest, M11};
 use super::settings::{Hit, SettingsWindow};
 use super::shell::Shell;
 
-/// The step after every stage (stopping stand-ins, idle CPU, the report).
-const AFTER: u32 = 35;
+/// Surface mode's stage comes next.
+const AFTER: u32 = super::selftest::SURFACE;
 
 #[derive(Default)]
 struct Ctx {

@@ -322,6 +322,12 @@ unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp:
     }
 }
 
+/// The size Start's app icons are decoded at (32 DIPs on the primary monitor).
+fn start_icon_px() -> u32 {
+    let dpi = window::primary_monitor().map(|m| m.dpi).unwrap_or(96);
+    (32.0 * wex_win::gfx::ui_scale(dpi)).round() as u32
+}
+
 pub const CLASS_CONTROLLER: &str = "WexShellController";
 pub const CLASS_TASKBAR_SHELL: &str = "Shell_TrayWnd";
 pub const CLASS_TASKBAR_DEV: &str = "WexTaskbar";
@@ -439,6 +445,8 @@ pub fn run(opts: Options) -> u32 {
     let access = wex_win::access::system();
     let cfg_raw = cfg;
     let cfg = wex_core::access::effective(&cfg_raw, &access);
+    // Surface mode draws everything larger: set before any surface is made.
+    wex_win::gfx::set_ui_zoom(cfg.surface.zoom());
     let animations = wex_core::access::animations(&cfg_raw, &access);
     gfx.set_rtl(cfg.theme.rtl);
     log::info(&format!(
@@ -769,8 +777,7 @@ impl Shell {
             self.broadcast_taskbar_created();
         }
         // Start: find the apps in the background and have the window ready.
-        let scale = window::primary_monitor().map(|m| m.dpi as f32 / 96.0).unwrap_or(1.0);
-        self.catalog.icon_px = (32.0 * scale).round() as u32;
+        self.catalog.icon_px = start_icon_px();
         self.catalog.refresh(self.controller, 0);
         self.create_start();
         // Desktop icons, drops on the desktop, and the context-menu host ready for the first right-click.
@@ -969,8 +976,9 @@ impl Shell {
                     }
                     0 if lp.0 != 0 => {
                         let what = unsafe { windows::core::PCWSTR(lp.0 as *const u16).to_string() }.unwrap_or_default();
-                        if what.eq_ignore_ascii_case("ImmersiveColorSet") {
-                            // Light/dark mode, the accent or transparency changed.
+                        if what.eq_ignore_ascii_case("ImmersiveColorSet") || what.eq_ignore_ascii_case("ConvertibleSlateMode") {
+                            // Light/dark mode, the accent or transparency changed,
+                            // or a 2-in-1 went into or out of tablet posture.
                             self.access_changed();
                         } else if what.eq_ignore_ascii_case("Environment") {
                             // Apps we start from now on get the new variables.
@@ -1100,6 +1108,7 @@ impl Shell {
                 self.hide_start();
             }
         }
+        self.surface_foreground(hwnd);
         let id = tracker::id_of(hwnd);
         let target = if self.model.get(id).is_some() { id } else { tracker::id_of(tracker::button_owner(hwnd)) };
         if !hwnd.is_invalid() && tracker::eligible(tracker::hwnd_of(target), self.own_pid) {
@@ -1215,12 +1224,13 @@ impl Shell {
             return;
         }
         log::info(&format!(
-            "system look changed: high contrast {}, animations {}, light windows/apps {}/{}, transparency {}",
+            "system look changed: high contrast {}, animations {}, light windows/apps {}/{}, transparency {}, tablet {}",
             now.high_contrast.is_some(),
             now.animations,
             now.look.light_system,
             now.look.light_apps,
-            !now.look.no_transparency
+            !now.look.no_transparency,
+            now.tablet
         ));
         self.access = now;
         let raw = self.cfg_raw.clone();
@@ -1259,7 +1269,14 @@ impl Shell {
             self.close_center();
         }
         let tray_was = self.tray_enabled();
+        let surface_was = self.cfg.surface.active;
         self.cfg = cfg;
+        let zoom = self.cfg.surface.zoom();
+        let zoomed = zoom != wex_win::gfx::ui_zoom();
+        if zoomed {
+            log::info(&format!("surface mode {}, drawing at {zoom:.2}x", if self.cfg.surface.active { "on" } else { "off" }));
+            wex_win::gfx::set_ui_zoom(zoom);
+        }
         self.pinned_keys = self.cfg.taskbar.pinned.iter().map(apps::pinned_key).collect();
         if self.tray_enabled() && !tray_was {
             self.broadcast_taskbar_created();
@@ -1287,8 +1304,41 @@ impl Shell {
         for s in &self.settings {
             wex_win::backdrop::apply_window(s.hwnd, kind, dark);
         }
+        if zoomed {
+            self.zoom_changed();
+        }
+        if surface_was != self.cfg.surface.active {
+            self.surface_mode_changed();
+        }
         self.desk_invalidate();
         self.schedule_clock();
+    }
+
+    /// The UI zoom changed (surface mode came or went, or its size): every
+    /// open surface lays itself out again at the new size.
+    fn zoom_changed(&mut self) {
+        // Taskbars and Start were placed again above; the rest here.
+        if let Some(d) = &mut self.desktop {
+            d.fit_to_screens();
+        }
+        self.desk_layout();
+        // Folder and Settings windows take it as a resize, once we are out of here.
+        for h in self.folders.iter().map(|f| f.hwnd).chain(self.settings.iter().map(|s| s.hwnd)) {
+            let (w, ht) = window::client_size(h);
+            unsafe {
+                let _ = PostMessageW(Some(h), WM_SIZE, WPARAM(0), LPARAM(((ht as isize & 0xFFFF) << 16) | (w as isize & 0xFFFF)));
+            }
+        }
+        if self.flyout.is_some() {
+            self.refresh_flyout();
+        }
+        self.close_center();
+        // Start's app icons at the new size.
+        let px = start_icon_px();
+        if px != self.catalog.icon_px {
+            self.catalog.icon_px = px;
+            self.catalog.refresh(self.controller, 0);
+        }
     }
 
     pub fn launch_simple(&mut self, file: &str, params: &str, origin: Origin) {

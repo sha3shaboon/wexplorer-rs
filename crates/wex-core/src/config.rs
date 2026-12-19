@@ -22,6 +22,7 @@ pub struct Config {
     pub switcher: SwitcherConfig,
     pub quick: QuickConfig,
     pub accessibility: AccessibilityConfig,
+    pub surface: SurfaceConfig,
     pub weather: crate::weather::WeatherConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
@@ -540,6 +541,52 @@ impl Default for SwitcherConfig {
     }
 }
 
+/// Surface mode: everything larger and touch-first, for tablets and 2-in-1s.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SurfaceConfig {
+    /// "auto" turns it on when a touch PC is in tablet posture (folded
+    /// back, or its keyboard taken off); "on" / "off" force it.
+    pub mode: Follow,
+    /// How much larger everything is drawn (1.0 to 1.6).
+    pub scale: f32,
+    /// The taskbar shrinks to a thin bar while apps are open; tap it (or
+    /// swipe up from the bottom edge) for the whole taskbar.
+    pub collapse_taskbar: bool,
+    /// Surface mode is on now (worked out from `mode` and the posture).
+    #[serde(skip)]
+    pub active: bool,
+}
+
+impl Default for SurfaceConfig {
+    fn default() -> Self {
+        Self { mode: Follow::Auto, scale: 1.25, collapse_taskbar: true, active: false }
+    }
+}
+
+impl SurfaceConfig {
+    pub const MIN_SCALE: f32 = 1.0;
+    pub const MAX_SCALE: f32 = 1.6;
+
+    /// The UI zoom to draw at: the scale while active, else 1.
+    pub fn zoom(&self) -> f32 {
+        if self.active {
+            if self.scale.is_finite() {
+                self.scale.clamp(Self::MIN_SCALE, Self::MAX_SCALE)
+            } else {
+                1.25
+            }
+        } else {
+            1.0
+        }
+    }
+
+    /// The taskbar is collapsible now.
+    pub fn collapsible(&self) -> bool {
+        self.active && self.collapse_taskbar
+    }
+}
+
 /// Quick settings, the calendar and the volume/media keys.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -563,10 +610,21 @@ pub struct QuickConfig {
 impl Default for QuickConfig {
     fn default() -> Self {
         Self {
-            tiles: ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
+            tiles: [
+                "wifi",
+                "bluetooth",
+                "airplane",
+                "night_light",
+                "dark_mode",
+                "focus",
+                "energy_saver",
+                "project",
+                "accessibility",
+                "surface",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
             media: true,
             hotkeys: true,
             media_keys: true,

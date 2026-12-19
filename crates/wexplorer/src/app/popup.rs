@@ -148,7 +148,7 @@ impl Shell {
         child: bool,
     ) -> Option<Popup> {
         let mon = window::monitor_info(unsafe { MonitorFromPoint(POINT { x: anchor.0, y: anchor.1 }, MONITOR_DEFAULTTONEAREST) })?;
-        let scale = mon.dpi as f32 / 96.0;
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = view.size();
         let (w, h) = ((w * scale).ceil(), (h * scale).ceil());
         let (x, y) = place(w, h, mon.work, scale);

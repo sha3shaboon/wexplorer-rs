@@ -125,5 +125,24 @@ pub fn look() -> SystemLook {
 }
 
 pub fn system() -> SystemAccess {
-    SystemAccess { high_contrast: high_contrast_on().then(palette), animations: animations_on(), rtl: ui_rtl(), look: look() }
+    SystemAccess {
+        high_contrast: high_contrast_on().then(palette),
+        animations: animations_on(),
+        rtl: ui_rtl(),
+        look: look(),
+        tablet: tablet_posture(),
+    }
+}
+
+/// A PC with a built-in touch screen, in tablet posture: a convertible
+/// folded back or a detachable without its keyboard (Windows sends
+/// `WM_SETTINGCHANGE("ConvertibleSlateMode")` when that changes).
+pub fn tablet_posture() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CONVERTIBLESLATEMODE, SM_DIGITIZER};
+    const NID_INTEGRATED_TOUCH: i32 = 0x01;
+    const NID_READY: i32 = 0x80;
+    let digitizer = unsafe { GetSystemMetrics(SM_DIGITIZER) };
+    let touch = digitizer & NID_INTEGRATED_TOUCH != 0 && digitizer & NID_READY != 0;
+    // Zero means slate (tablet) mode.
+    touch && unsafe { GetSystemMetrics(SM_CONVERTIBLESLATEMODE) } == 0
 }

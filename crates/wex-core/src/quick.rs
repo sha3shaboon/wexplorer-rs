@@ -15,10 +15,11 @@ pub enum TileKind {
     EnergySaver,
     Project,
     Accessibility,
+    Surface,
 }
 
 impl TileKind {
-    pub const ALL: [TileKind; 9] = [
+    pub const ALL: [TileKind; 10] = [
         TileKind::Wifi,
         TileKind::Bluetooth,
         TileKind::Airplane,
@@ -28,6 +29,7 @@ impl TileKind {
         TileKind::EnergySaver,
         TileKind::Project,
         TileKind::Accessibility,
+        TileKind::Surface,
     ];
 
     /// The name used in the config's `[quick] tiles` list.
@@ -42,6 +44,7 @@ impl TileKind {
             TileKind::EnergySaver => "energy_saver",
             TileKind::Project => "project",
             TileKind::Accessibility => "accessibility",
+            TileKind::Surface => "surface",
         }
     }
 
@@ -60,6 +63,7 @@ impl TileKind {
             TileKind::EnergySaver => "Energy saver",
             TileKind::Project => "Project",
             TileKind::Accessibility => "Accessibility",
+            TileKind::Surface => "Surface mode",
         }
     }
 
@@ -86,6 +90,7 @@ impl TileKind {
             TileKind::EnergySaver => s::ENERGY_SAVINGS_LEAF,
             TileKind::Project => s::CAST,
             TileKind::Accessibility => s::ACCESSIBILITY_NEW,
+            TileKind::Surface => s::TOUCH_APP,
         }
     }
 
@@ -106,13 +111,24 @@ impl TileKind {
             TileKind::EnergySaver => 0xEBAA,
             TileKind::Project => 0xEBC6,
             TileKind::Accessibility => 0xE776,
+            TileKind::Surface => 0xEBFC,
         }
     }
 }
 
 /// Tiles from the config's names, unknown and repeated ones dropped.
+/// The tiles list config files were written with before surface mode: a
+/// file with exactly this list gets the Surface mode tile too.
+pub const TILES_BEFORE_SURFACE: [&str; 9] =
+    ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility"];
+
 pub fn tiles_from_config(names: &[String]) -> Vec<TileKind> {
     let mut out = Vec::new();
+    if names.iter().map(String::as_str).eq(TILES_BEFORE_SURFACE) {
+        out.extend(TILES_BEFORE_SURFACE.iter().filter_map(|n| TileKind::from_key(n)));
+        out.push(TileKind::Surface);
+        return out;
+    }
     for n in names {
         if let Some(k) = TileKind::from_key(n) {
             if !out.contains(&k) {
@@ -414,5 +430,17 @@ mod tests {
         assert_eq!(level_at(-5.0, Rect::new(0.0, 0.0, 100.0, 10.0)), 0.0);
         assert_eq!(wifi_glyph(100), 0xE701);
         assert_eq!(wifi_glyph(5), 0xE871);
+    }
+
+    #[test]
+    fn old_default_tiles_get_surface_mode() {
+        let old: Vec<String> = TILES_BEFORE_SURFACE.iter().map(|s| s.to_string()).collect();
+        let tiles = tiles_from_config(&old);
+        assert_eq!(tiles.len(), 10);
+        assert_eq!(tiles.last(), Some(&TileKind::Surface));
+        let mine = vec!["wifi".to_string(), "dark_mode".to_string()];
+        assert_eq!(tiles_from_config(&mine), vec![TileKind::Wifi, TileKind::DarkMode]);
+        let new = crate::config::QuickConfig::default().tiles;
+        assert_eq!(tiles_from_config(&new).len(), 10);
     }
 }

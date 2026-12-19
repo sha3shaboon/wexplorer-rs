@@ -302,7 +302,7 @@ impl Shell {
     /// Where Start goes and at which DPI.
     fn start_rect(&self) -> Option<(PxRect, u32)> {
         let mon = window::primary_monitor()?;
-        let s = mon.dpi as f32 / 96.0;
+        let s = wex_win::gfx::ui_scale(mon.dpi);
         // Above the taskbar it was opened from (another monitor's, or the main one).
         let work = self
             .taskbar
@@ -359,7 +359,7 @@ impl Shell {
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
         textbox.placeholder = "Search apps and settings".into();
-        let s = dpi as f32 / 96.0;
+        let s = wex_win::gfx::ui_scale(dpi);
         let lay = layout(rect.width() as f32 / s, rect.height() as f32 / s, self.cfg.start.columns as usize);
         super::account::load_in_background((40.0 * s).ceil() as u32);
         self.start = Some(StartMenu {
@@ -416,7 +416,7 @@ impl Shell {
             let (kind, tint, dark) = (self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
             if let (Some((rect, dpi)), Some(st)) = (self.start_rect(), self.start.as_mut()) {
                 if rect == st.rect && st.surface.dpi() == dpi as f32 {
-                    let s = dpi as f32 / 96.0;
+                    let s = wex_win::gfx::ui_scale(dpi);
                     st.layout = layout(rect.width() as f32 / s, rect.height() as f32 / s, columns);
                     backdrop::apply(st.hwnd, kind, tint, dark);
                     let hwnd = st.hwnd;
@@ -461,7 +461,7 @@ impl Shell {
                     log::error(&format!("start resize: {e}"));
                 }
             }
-            let s = dpi as f32 / 96.0;
+            let s = wex_win::gfx::ui_scale(dpi);
             st.layout = layout(rect.width() as f32 / s, rect.height() as f32 / s, columns);
             st.rect = rect;
             st.textbox.edit.set_text("");

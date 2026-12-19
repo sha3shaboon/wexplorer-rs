@@ -302,11 +302,12 @@ fn paint_nav(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         let h = Hit::Nav(i);
         state(p, *r, r.h / 2.0, m.on_surface, if on { 0.0 } else { lift(sw, h, l.now) }, pressed(sw, h));
         let t = l.tint(page.tint);
-        let c = Rect::new(r.x + 8.0, r.y + (r.h - 28.0) / 2.0, 28.0, 28.0);
-        p.fill_circle(c.x + 14.0, c.y + 14.0, 14.0, t.container);
+        let d = 28.0f32.min(r.h - 2.0);
+        let c = Rect::new(r.x + 8.0 + (28.0 - d) / 2.0, r.y + (r.h - d) / 2.0, d, d);
+        p.fill_circle(c.x + d / 2.0, c.y + d / 2.0, d / 2.0, t.container);
         p.text(&sym(page.icon), c, &mat::sym_filled(16.0), t.on_container);
         let (fg, w) = if on { (m.on_secondary_container, Weight::Medium) } else { (m.on_surface, Weight::Normal) };
-        p.text(page.title, Rect::new(c.right() + 12.0, r.y, r.w - 56.0, r.h), &l.t(14.0, w), fg);
+        p.text(page.title, Rect::new(r.x + 48.0, r.y, r.w - 56.0, r.h), &l.t(14.0, w), fg);
     }
 }
 

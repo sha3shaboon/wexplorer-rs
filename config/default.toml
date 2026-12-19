@@ -120,7 +120,7 @@ virtual_desktops = true      # Win+Ctrl+Left/Right/D/F4
 snap = true                  # Win+arrows and Win+Z (snap layouts)
 
 [quick]                      # quick settings (Win+A, the network/volume/battery icons) and the calendar (the clock)
-tiles = ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility"]
+tiles = ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility", "surface"]
 media = true                 # what's playing, with play/pause, above quick settings
 hotkeys = true               # shell mode: Win+A quick settings, Win+N and Win+Alt+D the calendar
 media_keys = true            # shell mode: volume and media keys (nothing else handles them without explorer)
@@ -140,3 +140,8 @@ refresh_minutes = 30
 high_contrast = "auto"       # draw with the system's high contrast colors (Settings > Accessibility > Contrast themes)
 animations = "auto"          # open animations in the compositor; off with Settings > Accessibility > Animation effects
 direction = "auto"           # right-to-left mirrors the taskbar, menus and Start for RTL display languages
+
+[surface]                    # surface mode: larger, touch-first, for tablets and 2-in-1s
+mode = "auto"                # "auto": on when a touch PC is in tablet posture; "on" / "off" force it
+scale = 1.25                 # how much larger everything is drawn in surface mode (1.0 to 1.6)
+collapse_taskbar = true      # the taskbar shrinks to a thin bar while apps are open; tap it to expand

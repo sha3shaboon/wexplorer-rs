@@ -17,6 +17,7 @@ pub mod icons;
 pub mod menu;
 pub mod textbox;
 pub mod thumb;
+pub mod touch;
 pub mod uia;
 pub mod util;
 pub mod window;

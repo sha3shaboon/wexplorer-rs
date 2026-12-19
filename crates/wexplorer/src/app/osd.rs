@@ -151,7 +151,7 @@ impl Shell {
             let _ = SetLayeredWindowAttributes(hwnd, Default::default(), 255, LWA_ALPHA);
         }
         let dpi = window::primary_monitor().map(|m| m.dpi).unwrap_or(96);
-        let s = dpi as f32 / 96.0;
+        let s = wex_win::gfx::ui_scale(dpi);
         let surface = match Surface::new(&self.gfx, hwnd, (W * s).ceil() as u32, (H * s).ceil() as u32, dpi) {
             Ok(s) => s,
             Err(e) => {
@@ -175,7 +175,7 @@ impl Shell {
             return;
         };
         let Some(o) = &mut self.quick.osd else { return };
-        let s = mon.dpi as f32 / 96.0;
+        let s = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = ((W * s).ceil() as i32, (H * s).ceil() as i32);
         if o.surface.size_px() != (w as u32, h as u32) {
             let _ = o.surface.resize(w as u32, h as u32, mon.dpi);

@@ -47,6 +47,8 @@ pub struct SystemAccess {
     pub rtl: bool,
     /// Light or dark mode, the accent color, transparency.
     pub look: SystemLook,
+    /// A touch PC in tablet posture (no keyboard to hand).
+    pub tablet: bool,
 }
 
 /// Settings > Personalization > Colors.
@@ -70,6 +72,7 @@ pub fn effective(raw: &Config, sys: &SystemAccess) -> Config {
     let mut cfg = raw.clone();
     let a = &raw.accessibility;
     cfg.theme.rtl = a.direction.is_rtl(sys.rtl);
+    cfg.surface.active = raw.surface.mode.resolve(sys.tablet);
     apply_look(&mut cfg, raw, &sys.look);
     let hc_on = a.high_contrast.resolve(sys.high_contrast.is_some());
     if hc_on {
@@ -228,7 +231,7 @@ pub fn mirror(r: Rect, width: f32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Direction;
+    use crate::config::{Direction, SurfaceConfig};
 
     #[test]
     fn look_follows_windows_unless_configured() {
@@ -363,5 +366,25 @@ mod tests {
         assert!(eval_cubic(c, 0.1) < 4.0);
         let o = ease_out_cubic(0.0, 1.0, 0.15);
         assert!((eval_cubic(o, 0.15) - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn surface_mode_follows_the_posture() {
+        let mut raw = Config::default();
+        let mut sys = SystemAccess::default();
+        assert!(!effective(&raw, &sys).surface.active);
+        sys.tablet = true;
+        let cfg = effective(&raw, &sys);
+        assert!(cfg.surface.active && cfg.surface.collapsible());
+        assert_eq!(cfg.surface.zoom(), 1.25);
+        raw.surface.mode = Follow::Off;
+        assert!(!effective(&raw, &sys).surface.active);
+        assert_eq!(effective(&raw, &sys).surface.zoom(), 1.0);
+        raw.surface.mode = Follow::On;
+        raw.surface.scale = 9.0;
+        sys.tablet = false;
+        let cfg = effective(&raw, &sys);
+        assert!(cfg.surface.active);
+        assert_eq!(cfg.surface.zoom(), SurfaceConfig::MAX_SCALE);
     }
 }

@@ -253,7 +253,7 @@ impl Shell {
         }) else {
             return;
         };
-        let s = mon.dpi as f32 / 96.0;
+        let s = wex_win::gfx::ui_scale(mon.dpi);
         let gap = (12.0 * s) as i32;
         let w = (W * s).ceil() as i32;
         let max_h = mon.work.bottom - mon.work.top - 2 * gap;

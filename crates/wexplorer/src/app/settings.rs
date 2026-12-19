@@ -69,7 +69,9 @@ pub fn frame(w: f32, h: f32) -> Frame {
     let mut f = Frame { w, h, ..Default::default() };
     f.account = Rect::new(12.0, 10.0, rail - 24.0, 64.0);
     f.search = Rect::new(12.0, 86.0, rail - 24.0, 44.0);
-    f.nav = (0..PAGES.len()).map(|i| Rect::new(12.0, NAV_Y + i as f32 * NAV_ROW, rail - 24.0, NAV_ROW - 4.0)).collect();
+    // The pages close up a little when the window is short.
+    let row = ((h - NAV_Y - 10.0) / PAGES.len() as f32).clamp(34.0, NAV_ROW).floor();
+    f.nav = (0..PAGES.len()).map(|i| Rect::new(12.0, NAV_Y + i as f32 * row, rail - 24.0, row - 4.0)).collect();
     f.back = Rect::new(rail + 4.0, 12.0, 36.0, 36.0);
     for (k, r) in f.caption.iter_mut().enumerate() {
         *r = Rect::new(w - PANEL_GAP - (3 - k) as f32 * 42.0 + 4.0, 13.0, 34.0, 34.0);
@@ -494,7 +496,7 @@ impl Shell {
             return Some(h);
         }
         let mon = window::monitor_of_window(unsafe { GetForegroundWindow() }).or_else(window::primary_monitor)?;
-        let scale = mon.dpi as f32 / 96.0;
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = (((1080.0 * scale) as i32).min(mon.work.width() - 40), ((720.0 * scale) as i32).min(mon.work.height() - 40));
         let left = mon.work.left + (mon.work.width() - w) / 2;
         let top = mon.work.top + (mon.work.height() - h) / 2;
