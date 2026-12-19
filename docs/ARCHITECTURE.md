@@ -195,6 +195,35 @@ window, installs the Win key hook and starts the startup apps.
   entrances, and a UIA tree with every control. Another process opens it
   with `wexplorer --settings PAGE` (`WM_COPYDATA` to the controller).
 
+## Task Manager
+
+- **Its own process** (`wex-taskmgr.exe`), so it opens when the shell is
+  hung and can restart it: the supervised shell child is ended with exit
+  code 1, which the supervisor restarts; a shell with no supervisor is
+  ended and started again.
+- **Replacing taskmgr.exe:** `HKLM\...\Image File Execution Options\taskmgr.exe`
+  `Debugger` names it, so Windows starts it with taskmgr's path and
+  switches as arguments (ignored, except `/startup`). Setup remembers a
+  debugger that was there before and restores it on uninstall.
+- **Sampler thread:** one thread reads everything each tick: processes and
+  per-CPU times (`NtQuerySystemInformation` classes 5 and 8), memory
+  (`GlobalMemoryStatusEx`, `GetPerformanceInfo`), PDH counters for disks,
+  GPU engines and memory and processor performance, `GetIfTable2` for
+  networks, DXGI for adapters, the service manager and WTS sessions. Paths,
+  descriptions and users of new processes are read once and cached by
+  (pid, creation time). The finished `Tick` is posted to the window
+  (`WM_APP+1`); the window builds its table from it and draws.
+- **The model** (`wex_core::taskmgr`): rates from two samples, grouping
+  into apps/background/Windows with child processes, sort keys, natural
+  ordering, search, number formatting, graph series and points, and the
+  window's layout, all unit-tested.
+- **The look** comes from wexplorer's config and Windows' light/dark mode;
+  the wallpaper's colour is what the shell last found
+  (`HKCU\Software\wexplorer\WallpaperColor`).
+- **Elevation:** it runs as the user; a refused action offers *Run as
+  administrator*, which starts it again with `runas` and
+  `--page X --elevated-restart` and closes this one.
+
 ## Surface mode and touch
 
 - **The switch** is `[surface] mode`, resolved with the posture

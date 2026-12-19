@@ -563,7 +563,12 @@ impl Shell {
         match id {
             RUN => self.open_run(None, None),
             FILE_EXPLORER => self.launch_simple("explorer.exe", "", Origin::Menu),
-            TASK_MANAGER => self.launch_simple("taskmgr.exe", "", Origin::Menu),
+            TASK_MANAGER => {
+                // wexplorer's Task Manager next to this exe, else Windows' own.
+                let ours = std::env::current_exe().ok().map(|p| p.with_file_name("wex-taskmgr.exe")).filter(|p| p.exists());
+                let target = ours.map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "taskmgr.exe".into());
+                self.launch_simple(&target, "", Origin::Menu)
+            }
             SETTINGS => {
                 self.open_settings(None);
             }

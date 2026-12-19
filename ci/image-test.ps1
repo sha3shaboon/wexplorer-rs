@@ -59,6 +59,8 @@ function Test-Offline([string]$Root, [string]$Name, [switch]$Expect) {
         Check "$Name first logon animation off" ($anim -eq 0) "$anim"
         $edge = (Get-ItemProperty 'HKLM:\WEXCHK_SW\Policies\Microsoft\Windows\EdgeUI' -ErrorAction SilentlyContinue).AllowEdgeSwipe
         Check "$Name edge swipes to wexplorer" ($edge -eq 0) "$edge"
+        $dbg = (Get-ItemProperty 'HKLM:\WEXCHK_SW\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe' -ErrorAction SilentlyContinue).Debugger
+        Check "$Name Task Manager replaced" (($dbg -eq '"C:\Program Files\wexplorer\wex-taskmgr.exe"') -and (Test-Path "$Root\Program Files\wexplorer\wex-taskmgr.exe")) "$dbg"
         $u = Get-ItemProperty 'HKLM:\WEXCHK_SW\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer' -ErrorAction SilentlyContinue
         Check "$Name Settings > Apps entry" ($u -and $u.DisplayName -eq 'wexplorer' -and $u.UninstallString) "$($u.DisplayVersion) $($u.UninstallString)"
         $cmd = (Get-ItemProperty 'HKLM:\WEXCHK_DU\Software\Classes\Folder\shell\open\command').'(default)'

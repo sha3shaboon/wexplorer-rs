@@ -650,9 +650,70 @@ Then the quick settings tile turns it all off again. Manual checklist:
 
 ![Surface mode: Start full screen, opened by a swipe up from the taskbar, from the CI self-test](img/surface-start.png)
 
-## M12 — Task Manager ⏳
+## M12 — Task Manager ✅
 
-A native replacement for `taskmgr.exe`.
+`wex-taskmgr.exe`, a native replacement for `taskmgr.exe` in the same
+Material look. It is its own program, so it still opens when the shell
+hangs, and it can restart the shell.
+
+- **Everywhere:** the installer (and the image tool) names it as
+  taskmgr.exe's debugger in *Image File Execution Options*, so
+  Ctrl+Shift+Esc, Ctrl+Alt+Del > Task Manager, `taskmgr` in Run and every
+  shortcut to Task Manager open it; uninstalling puts Windows' own back
+  (or whatever debugger was there before). The taskbar's menu and Start
+  open it too. A second start shows the window that is already open.
+- **Processes:** apps, background processes and Windows processes in
+  sections, grouped by program with their child processes (expand a group
+  to see them), with status (*Not responding*, *Suspended*), CPU, memory,
+  disk and GPU; busy cells are shaded and each column title shows the
+  total. Sort by any column, search by name, publisher or PID (or just
+  start typing).
+- **Performance:** CPU (overall or a graph per logical processor), memory
+  (with its composition), every disk (active time and transfer rates),
+  every network adapter (send and receive) and every GPU (busiest engine,
+  per-engine bars, dedicated and shared memory), each with a sparkline in
+  the list and a 60-second graph with the numbers underneath.
+- **Startup apps:** what starts with Windows (the Run keys and Startup
+  folders, for you and for everyone), with publisher and state; enable or
+  disable each, exactly as Windows' Task Manager records it.
+- **Users:** each signed-in user with their CPU and memory; disconnect or
+  sign out.
+- **Details:** every process with PID, status, user, CPU, memory,
+  architecture and description.
+- **Services:** every service with its PID, description, state and group;
+  start, stop and restart.
+- **Actions:** End task, End process tree (asks first), Switch to, Set
+  priority, Set affinity, Open file location, Properties, Go to details or
+  services, Copy, and *Run new task* (optionally as administrator). Ending
+  part of Windows asks first. On the wexplorer process, *Restart* restarts
+  the shell.
+- **Ask when needed:** it opens without a UAC prompt. When something needs
+  an administrator (a protected process, a service, a startup app for
+  everyone), a snackbar says so and offers *Run as administrator*, which
+  reopens it elevated on the same page; the title bar has the same button.
+- **Settings:** update speed (high, normal, low, paused), start page,
+  always on top, group by type and the CPU graph, saved in the `[taskmgr]`
+  section of `config.toml`.
+- **Keyboard and screen readers:** arrows, Page Up/Down, Home/End, Enter,
+  Delete (End task), the menu key, Left/Right to collapse and expand,
+  Ctrl+Tab between pages, Ctrl+F, F5; every page, row and button is in the
+  UI Automation tree.
+
+All reading happens on a sampler thread (`NtQuerySystemInformation`, PDH
+counters, IP Helper, DXGI, the service manager, WTS), which hands the
+window one finished snapshot per tick; the window never waits on the
+system. Grouping, sorting, search, formatting, graphs and layout live in
+`wex_core::taskmgr` with unit tests. The CI self-test opens it, checks
+processes, details, performance, services, startup apps and users against
+the system, sorts and searches, starts a process through *Run new task*,
+changes its priority and ends it, ends a process tree, saves a setting,
+checks the UIA tree, and screenshots every page in light and dark; the
+setup test checks that taskmgr.exe starts it once installed. Manual
+checklist: [M12-TEST-PLAN.md](M12-TEST-PLAN.md).
+
+![Task Manager's Processes page, from the CI self-test](img/taskmgr-processes.png)
+
+![Task Manager's Performance page in dark mode, from the CI self-test](img/taskmgr-performance-dark.png)
 
 ## M13 — Deferred items and hardening ⏳
 

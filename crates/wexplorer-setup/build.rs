@@ -1,6 +1,6 @@
 //! Embeds the Windows manifest (Common Controls 6, run without elevation) and,
-//! when `WEX_EMBED_EXE` names a built wexplorer.exe, that exe, so the setup is
-//! one file.
+//! when `WEX_EMBED_EXE` names a built wexplorer.exe, that exe (and
+//! `WEX_EMBED_TASKMGR` wex-taskmgr.exe), so the setup is one file.
 
 use std::env;
 use std::fs;
@@ -20,7 +20,16 @@ fn main() {
         }
         _ => "pub const EXE: Option<&[u8]> = None;\n".to_owned(),
     };
-    fs::write(out.join("embedded.rs"), code).unwrap();
+    println!("cargo:rerun-if-env-changed=WEX_EMBED_TASKMGR");
+    let taskmgr = match env::var("WEX_EMBED_TASKMGR") {
+        Ok(p) if !p.is_empty() => {
+            let p = fs::canonicalize(&p).unwrap_or_else(|e| panic!("WEX_EMBED_TASKMGR={p}: {e}"));
+            println!("cargo:rerun-if-changed={}", p.display());
+            format!("pub const TASKMGR: Option<&[u8]> = Some(include_bytes!({:?}));\n", p.display().to_string())
+        }
+        _ => "pub const TASKMGR: Option<&[u8]> = None;\n".to_owned(),
+    };
+    fs::write(out.join("embedded.rs"), code + &taskmgr).unwrap();
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

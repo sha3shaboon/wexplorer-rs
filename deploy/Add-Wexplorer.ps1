@@ -8,11 +8,12 @@
   mounted VHD. It makes the same changes as install-shell.ps1 -Scope
   Machine, plus what a fresh account needs:
 
-    <root>\Program Files\wexplorer\    wexplorer.exe, wexplorer-setup.exe (when found),
+    <root>\Program Files\wexplorer\    wexplorer.exe, wex-taskmgr.exe and wexplorer-setup.exe (when found),
                                        scripts\*.ps1, VERSION.txt
     <root>\ProgramData\wexplorer\      config.toml (every new user's starting config)
     SOFTWARE hive                      Winlogon\Shell = "C:\Program Files\wexplorer\wexplorer.exe"
                                        Policies\Microsoft\Windows\EdgeUI\AllowEdgeSwipe = 0 (edge swipes to wexplorer)
+                                       Image File Execution Options\taskmgr.exe\Debugger = wex-taskmgr.exe (when found)
                                        Policies\System\EnableFirstLogonAnimation = 0 (unless -KeepFirstLogonAnimation)
                                        Uninstall\wexplorer (Settings > Apps lists it)
     Default user hive                  folders opened from any app open in wexplorer (unless -NoFolderHandler)
@@ -80,6 +81,7 @@ if (-not $Config) {
 }
 $scripts = @(Get-ChildItem -File -ErrorAction SilentlyContinue "$repo\scripts\*.ps1", "$PSScriptRoot\scripts\*.ps1", (Join-Path (Split-Path $Exe -Parent) 'scripts\*.ps1') |
     Sort-Object Name -Unique)
+$taskmgr = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wex-taskmgr.exe'), "$repo\target\release\wex-taskmgr.exe")
 if (-not $Setup) { $Setup = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wexplorer-setup.exe'), "$repo\target\release\wexplorer-setup.exe") }
 if (-not $Version) {
     $Version = try { (& $Exe --version 2>$null | Select-Object -First 1) } catch { $null }
@@ -104,6 +106,7 @@ $programDir = Join-Path $WindowsRoot 'Program Files\wexplorer'
 New-Item -ItemType Directory -Force -Path $programDir | Out-Null
 Copy-Item -Force $Exe (Join-Path $programDir 'wexplorer.exe')
 if ($Setup) { Copy-Item -Force $Setup (Join-Path $programDir 'wexplorer-setup.exe') }
+if ($taskmgr) { Copy-Item -Force $taskmgr (Join-Path $programDir 'wex-taskmgr.exe') }
 if ($scripts) {
     New-Item -ItemType Directory -Force -Path (Join-Path $programDir 'scripts') | Out-Null
     $scripts | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $programDir 'scripts') }
@@ -168,6 +171,12 @@ try {
     # edge UI that is not there: hand them to wexplorer (surface mode).
     Set-Value 'HKLM\WEX_SOFTWARE\Policies\Microsoft\Windows\EdgeUI' 'AllowEdgeSwipe' 'REG_DWORD' '0'
     Set-Value 'HKLM\WEX_SOFTWARE\wexplorer' 'EdgeSwipeSaved' 'REG_DWORD' '1'
+    if ($taskmgr) {
+        # Ctrl+Shift+Esc, Ctrl+Alt+Del and taskmgr open wexplorer's Task Manager.
+        Set-Value 'HKLM\WEX_SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe' 'Debugger' 'REG_SZ' "`"$installDir\wex-taskmgr.exe`""
+        Set-Value 'HKLM\WEX_SOFTWARE\wexplorer' 'TaskmgrSaved' 'REG_DWORD' '1'
+        Write-Host "  Task Manager: $installDir\wex-taskmgr.exe"
+    }
 
     # The same entry wexplorer-setup.exe writes, so either can remove it.
     $entry = 'HKLM\WEX_SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer'

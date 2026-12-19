@@ -15,6 +15,9 @@ pub const STATE_KEY: &str = r"Software\wexplorer";
 /// edges reach wexplorer's edge strips (with no Explorer, Windows would
 /// otherwise hold them for an edge UI that is not there).
 pub const EDGE_UI_KEY: &str = r"Software\Policies\Microsoft\Windows\EdgeUI";
+/// taskmgr.exe's Image File Execution Options: its `Debugger` names the
+/// program Windows starts in its place (Ctrl+Shift+Esc, Ctrl+Alt+Del, Run).
+pub const IFEO_TASKMGR_KEY: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe";
 pub const RUN_ONCE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
 /// Folders, drives and directories open in wexplorer (as `wexplorer --register-folders`).
 pub const FOLDER_CLASSES: [&str; 3] = ["Folder", "Directory", "Drive"];
@@ -130,6 +133,11 @@ pub fn is_ours(shell: &str) -> bool {
     shell.to_ascii_lowercase().contains("wexplorer.exe")
 }
 
+/// Whether taskmgr.exe's `Debugger` value starts wexplorer's Task Manager.
+pub fn is_our_taskmgr(debugger: &str) -> bool {
+    debugger.to_ascii_lowercase().contains("wex-taskmgr.exe")
+}
+
 /// The shell to give back on uninstall: the one before wexplorer, unless that
 /// was missing or a wexplorer too.
 pub fn restore_shell(previous: Option<&str>) -> String {
@@ -214,6 +222,8 @@ mod tests {
     #[test]
     fn shells() {
         assert!(is_ours(r#""C:\Program Files\wexplorer\wexplorer.exe""#));
+        assert!(is_our_taskmgr(r#""C:\Program Files\wexplorer\wex-taskmgr.exe""#));
+        assert!(!is_our_taskmgr(r#"C:\Tools\procexp64.exe"#));
         assert!(!is_ours("explorer.exe"));
         assert_eq!(restore_shell(None), "explorer.exe");
         assert_eq!(restore_shell(Some(r#""C:\x\WEXPLORER.EXE""#)), "explorer.exe");

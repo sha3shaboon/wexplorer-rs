@@ -48,6 +48,8 @@ $before = Get-Value $winlogon 'Shell'
 Write-Host "Shell before: $before"
 $edgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EdgeUI'
 $edgeBefore = Get-Value $edgeKey 'AllowEdgeSwipe'
+$ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe'
+$taskmgrBefore = Get-Value $ifeo 'Debugger'
 
 # --- For everyone ------------------------------------------------------------------
 $code = Invoke-Setup $setup @('--install', '--all-users', '--quiet')
@@ -60,6 +62,19 @@ Check 'machine config' (Test-Path "$env:ProgramData\wexplorer\config.toml")
 $shell = Get-Value $winlogon 'Shell'
 Check 'Winlogon shell' ($shell -eq "`"$pf\wexplorer.exe`"") $shell
 Check 'edge swipes to wexplorer' ((Get-Value $edgeKey 'AllowEdgeSwipe') -eq 0) "$(Get-Value $edgeKey 'AllowEdgeSwipe')"
+Check 'Task Manager installed (the built one)' ((Get-FileHash "$pf\wex-taskmgr.exe").Hash -eq (Get-FileHash (Join-Path $repo 'target\release\wex-taskmgr.exe')).Hash)
+$dbg = Get-Value $ifeo 'Debugger'
+Check 'taskmgr.exe opens wexplorer''s Task Manager' ($dbg -eq "`"$pf\wex-taskmgr.exe`"") "$dbg"
+# Windows itself starts it for taskmgr.exe (as for Ctrl+Shift+Esc).
+Start-Process "$env:windir\System32\Taskmgr.exe" -ErrorAction SilentlyContinue
+$tm = $null
+for ($i = 0; $i -lt 20 -and -not $tm; $i++) { Start-Sleep -Milliseconds 500; $tm = Get-Process wex-taskmgr -ErrorAction SilentlyContinue }
+Check 'taskmgr.exe starts wex-taskmgr.exe' ([bool]$tm) "$(($tm | ForEach-Object { $_.Path }) -join ', ')"
+Start-Sleep -Seconds 2
+$second = Start-Process "$pf\wex-taskmgr.exe" -PassThru
+$second.WaitForExit(10000) | Out-Null
+Check 'a second Task Manager shows the first' ($second.HasExited -and @(Get-Process wex-taskmgr -ErrorAction SilentlyContinue).Count -eq 1) "exited: $($second.HasExited)"
+Get-Process wex-taskmgr, Taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force
 Check 'previous shell kept' ((Get-Value 'HKLM:\SOFTWARE\wexplorer' 'PreviousShell') -eq $before)
 Check 'Settings > Apps entry' ((Get-Value $entry 'UninstallString') -eq "`"$pf\wexplorer-setup.exe`" --uninstall") (Get-Value $entry 'DisplayVersion')
 $cmd = Get-Value 'HKCU:\Software\Classes\Folder\shell\open\command' '(default)'
@@ -91,6 +106,8 @@ $shell = Get-Value $winlogon 'Shell'
 Check 'shell restored' ($shell -eq $before) "$shell"
 $edgeAfter = Get-Value $edgeKey 'AllowEdgeSwipe'
 Check 'edge swipes restored' ("$edgeAfter" -eq "$edgeBefore") "before '$edgeBefore', after '$edgeAfter'"
+$taskmgrAfter = Get-Value $ifeo 'Debugger'
+Check 'Windows'' Task Manager restored' ("$taskmgrAfter" -eq "$taskmgrBefore") "before '$taskmgrBefore', after '$taskmgrAfter'"
 Check 'entry removed' (-not (Test-Path $entry))
 Check 'state removed' (-not (Test-Path 'HKLM:\SOFTWARE\wexplorer'))
 Check 'this account: folder handler removed' (-not (Test-Path 'HKCU:\Software\Classes\Folder\shell\open\command'))

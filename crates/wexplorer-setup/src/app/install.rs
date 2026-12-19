@@ -50,6 +50,15 @@ fn wexplorer_exe() -> Result<Cow<'static, [u8]>, String> {
         .map_err(|_| format!("wexplorer.exe is not built into this setup and not next to it ({})", next.display()))
 }
 
+/// wex-taskmgr.exe: built into this setup, or next to it (None: neither).
+fn taskmgr_exe() -> Option<Cow<'static, [u8]>> {
+    if let Some(bytes) = embedded::TASKMGR {
+        return Some(Cow::Borrowed(bytes));
+    }
+    let me = std::env::current_exe().ok()?;
+    fs::read(me.with_file_name("wex-taskmgr.exe")).ok().map(Cow::Owned)
+}
+
 /// What is installed where (for the dialog and --status).
 pub struct Installed {
     pub machine: Option<String>,
@@ -118,6 +127,10 @@ fn write_files(dir: &Path, out: &mut Out) -> Result<PathBuf, String> {
     if !same {
         let bytes = fs::read(&me).map_err(|e| format!("cannot read {}: {e}", me.display()))?;
         files::put(&setup, &bytes)?;
+    }
+    match taskmgr_exe() {
+        Some(bytes) => files::put(&dir.join("wex-taskmgr.exe"), &bytes)?,
+        None => out.warn("wex-taskmgr.exe is not built into this setup or next to it: Windows' Task Manager stays"),
     }
     for (name, text) in plan::SCRIPTS {
         files::put(&dir.join("scripts").join(name), text.as_bytes())?;
@@ -262,6 +275,7 @@ pub fn install_machine(folders: bool, out: &mut Out) -> Result<(), String> {
         }
     }
     release_edges(out);
+    replace_taskmgr(&dir.join("wex-taskmgr.exe"), out);
     write_entry(HKEY_LOCAL_MACHINE, &dir)?;
     out.note(format!("Settings > Apps: wexplorer {}", plan::VERSION));
     Ok(())
@@ -294,6 +308,48 @@ fn release_edges(out: &mut Out) {
         Ok(()) => out.note("Screen-edge swipes go to wexplorer (surface mode)"),
         Err(e) => out.warn(format!("Edge swipes stay with Windows: {e}")),
     }
+}
+
+/// Windows starts wex-taskmgr.exe for taskmgr.exe (Ctrl+Shift+Esc,
+/// Ctrl+Alt+Del, Run), remembering a debugger someone else had set.
+fn replace_taskmgr(exe: &Path, out: &mut Out) {
+    if !exe.exists() {
+        return;
+    }
+    let (state, ifeo) = match (reg::create(HKEY_LOCAL_MACHINE, plan::STATE_KEY), reg::create(HKEY_LOCAL_MACHINE, plan::IFEO_TASKMGR_KEY)) {
+        (Ok(s), Ok(i)) => (s, i),
+        (Err(e), _) | (_, Err(e)) => return out.warn(format!("Task Manager stays Windows' own: {e}")),
+    };
+    let before = ifeo.string("Debugger").unwrap_or_default();
+    if state.get("TaskmgrSaved").is_none() {
+        let _ = state.set_dword("TaskmgrSaved", 1);
+        if !before.is_empty() && !plan::is_our_taskmgr(&before) {
+            let _ = state.set_string("PreviousTaskmgrDebugger", &before);
+        }
+    }
+    match ifeo.set_string("Debugger", &plan::quote(&s(exe))) {
+        Ok(()) => out.note("Task Manager: wexplorer's (Ctrl+Shift+Esc, Ctrl+Alt+Del, taskmgr)"),
+        Err(e) => out.warn(format!("Task Manager stays Windows' own: {e}")),
+    }
+}
+
+/// Windows' Task Manager again (or the debugger set before the install).
+fn restore_taskmgr(out: &mut Out) {
+    let Some(ifeo) = reg::open(HKEY_LOCAL_MACHINE, plan::IFEO_TASKMGR_KEY) else { return };
+    if !ifeo.string("Debugger").is_some_and(|d| plan::is_our_taskmgr(&d)) {
+        return;
+    }
+    let previous =
+        reg::open(HKEY_LOCAL_MACHINE, plan::STATE_KEY).and_then(|k| k.string("PreviousTaskmgrDebugger")).filter(|v| !v.is_empty());
+    match previous {
+        Some(v) => {
+            let _ = ifeo.set_string("Debugger", &v);
+        }
+        None => {
+            ifeo.delete("Debugger");
+        }
+    }
+    out.note("Task Manager: Windows' own again");
 }
 
 /// Put Windows' edge swipes back as they were before the install.
@@ -378,6 +434,7 @@ pub fn uninstall_machine(out: &mut Out) -> Result<(), String> {
     let previous = reg::open(HKEY_LOCAL_MACHINE, plan::STATE_KEY).and_then(|k| k.string("PreviousShell"));
     let shell = plan::restore_shell(previous.as_deref());
     restore_edges(out);
+    restore_taskmgr(out);
     let winlogon = reg::create(HKEY_LOCAL_MACHINE, plan::WINLOGON_KEY)?;
     if winlogon.string("Shell").map(|v| plan::is_ours(&v)).unwrap_or(true) {
         winlogon.set_string("Shell", &shell)?;

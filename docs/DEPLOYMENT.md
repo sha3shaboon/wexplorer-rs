@@ -73,8 +73,9 @@ plain `cargo build`, installs the `wexplorer.exe` next to it. To build the
 one-file version:
 
 ```powershell
-cargo build --release -p wexplorer
+cargo build --release -p wexplorer -p wex-taskmgr
 $env:WEX_EMBED_EXE = "$PWD\target\release\wexplorer.exe"
+$env:WEX_EMBED_TASKMGR = "$PWD\target\release\wex-taskmgr.exe"
 cargo build --release -p wexplorer-setup
 ```
 
