@@ -116,7 +116,8 @@ impl Shell {
                 );
             }
         }
-        log::info(&format!("edge swipes on: {w} px strips"));
+        let windows = if system_edges_released() { "Windows leaves the edges to us" } else { "Windows may keep the edges" };
+        log::info(&format!("edge swipes on: {w} px strips ({windows})"));
     }
 
     pub fn is_edge(&self, hwnd: HWND) -> Option<Side> {
@@ -204,4 +205,14 @@ impl Shell {
             }
         }
     }
+}
+
+/// Whether the EdgeUI policy turns off Windows' own edge swipes. Without it,
+/// Windows holds a touch that starts at a screen edge for Explorer's edge UI,
+/// and with no Explorer running nothing gets it (the installer sets it).
+pub fn system_edges_released() -> bool {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, KEY_READ};
+    super::reg::open(HKEY_LOCAL_MACHINE, r"SOFTWARE\Policies\Microsoft\Windows\EdgeUI", KEY_READ)
+        .and_then(|k| k.get("AllowEdgeSwipe"))
+        .is_some_and(|v| v.len() >= 4 && u32::from_le_bytes([v[0], v[1], v[2], v[3]]) == 0)
 }

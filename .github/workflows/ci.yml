@@ -81,6 +81,11 @@ jobs:
         run: |
           $out = Join-Path $PWD 'selftest-shell'
           New-Item -ItemType Directory -Force $out | Out-Null
+          # As the installer does: with no Explorer to answer edge swipes, Windows
+          # must hand touches at the screen's edges to the windows there.
+          $edge = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EdgeUI'
+          New-Item -Force $edge | Out-Null
+          Set-ItemProperty $edge AllowEdgeSwipe 0 -Type DWord
           # Output to files: nothing the test starts may inherit this step's output pipe
           # (the runner waits until every holder of it has exited).
           $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"" -PassThru `

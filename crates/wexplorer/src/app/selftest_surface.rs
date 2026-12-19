@@ -12,8 +12,8 @@ use std::cell::RefCell;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WindowFromPoint, SWP_NOMOVE, SWP_NOZORDER,
-    SW_RESTORE, WM_CLOSE,
+    GetClassNameW, IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WindowFromPoint, SWP_NOZORDER, SW_RESTORE,
+    WM_CLOSE,
 };
 
 use wex_core::config::{Config, Follow};
@@ -215,9 +215,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 unsafe {
                     let _ = ShowWindow(h, SW_RESTORE);
                 }
-                let px = (460.0 * wex_win::gfx::ui_scale(wex_win::window::dpi_of_window(h))) as i32;
+                // Placed clear of the screen's edges and the taskbar, so the
+                // finger lands on the page, not on a resize border.
+                let k = wex_win::gfx::ui_scale(wex_win::window::dpi_of_window(h));
+                let (w, hh) = ((700.0 * k) as i32, (440.0 * k) as i32);
                 unsafe {
-                    let _ = SetWindowPos(h, None, 0, 0, px * 2, px, SWP_NOMOVE | SWP_NOZORDER);
+                    let _ = SetWindowPos(h, None, 24, 24, w, hh, SWP_NOZORDER);
                 }
             }
             st.next();
@@ -228,7 +231,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let max = sw.map(|w| w.max_scroll()).unwrap_or(0.0);
             let from = sw.map(|w| {
                 let c = w.frame.content;
-                screen_of(w.hwnd, c.x + c.w / 2.0, c.y + c.h * 0.75)
+                screen_of(w.hwnd, c.x + c.w / 2.0, c.y + c.h * 0.6)
             });
             let dip = sw.map(|w| wex_win::gfx::ui_scale(wex_win::window::dpi_of_window(w.hwnd))).unwrap_or(1.0);
             let dist = (80.0 * dip) as i32;
