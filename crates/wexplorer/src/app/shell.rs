@@ -719,9 +719,6 @@ impl Shell {
             self.a11y_actions();
             return Some(LRESULT(0));
         }
-        if kind == Kind::Taskbar && hwnd == self.taskbar.hwnd && super::touch::is_pointer_message(msg) {
-            self.taskbar_swipe(msg, wp, lp);
-        }
         if super::touch::is_touch_message(msg, wp) {
             if let Some(r) = self.touch_message(kind, hwnd, msg, wp, lp) {
                 return Some(r);

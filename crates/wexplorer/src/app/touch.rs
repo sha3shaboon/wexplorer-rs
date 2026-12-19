@@ -2,10 +2,12 @@
 //!
 //! A finger on a window arrives as `WM_POINTER*` messages. On the windows
 //! with things to scroll (folders, Settings, Start, the notification
-//! center, quick settings, toasts) the contacts are turned into gestures by
+//! center, quick settings, toasts) and on the taskbar, the contacts are
+//! turned into gestures by
 //! [`Recognizer`]: a drag scrolls (and glides on after a flick), a tap or
 //! a long press becomes a click or a right-click, a sideways swipe throws a
-//! toast or a notification away, and a pinch changes a folder's view size.
+//! toast or a notification away, a pinch changes a folder's view size, and
+//! a swipe up from the taskbar brings it up, then opens Start.
 //! Not calling `DefWindowProc` for those messages keeps Windows from also
 //! turning the touch into mouse input.
 //!
@@ -15,6 +17,7 @@
 
 use std::collections::HashMap;
 
+use wex_core::config::Edge;
 use wex_core::touch::{self as gest, Axis, Fling, Gesture, Recognizer};
 use wex_core::Point;
 use wex_win::util::WM_MOUSELEAVE;
@@ -50,6 +53,9 @@ enum Drag {
     Toast { left: i32, top: i32, dx: f32, w: f32 },
     /// Moves a notification card.
     Card { id: i64, w: f32, dx: f32 },
+    /// A finger on the taskbar going up (away from its edge); `done` once
+    /// it went far enough to count.
+    BarSwipe { done: bool },
 }
 
 /// One window's fingers.
@@ -69,11 +75,7 @@ pub struct Touch {
 
 /// The windows whose touches are gestures here.
 fn owns(kind: Kind) -> bool {
-    matches!(kind, Kind::Folder | Kind::Settings | Kind::Start | Kind::Center | Kind::Toast | Kind::Flyout)
-}
-
-pub fn is_pointer_message(msg: u32) -> bool {
-    matches!(msg, WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED)
+    matches!(kind, Kind::Folder | Kind::Settings | Kind::Start | Kind::Center | Kind::Toast | Kind::Flyout | Kind::Taskbar)
 }
 
 pub fn is_touch_message(msg: u32, wp: WPARAM) -> bool {
@@ -298,6 +300,7 @@ impl Shell {
                         None => Drag::None,
                     },
                     (Axis::Horizontal, _) => Drag::None,
+                    (Axis::Vertical, Kind::Taskbar) => Drag::BarSwipe { done: false },
                     (Axis::Vertical, _) => Drag::Scroll(at),
                 };
                 if let Some(tc) = self.touch.get_mut(&key) {
@@ -322,7 +325,19 @@ impl Shell {
                         self.center_swipe(id, total.x);
                         Drag::Card { id, w, dx: total.x }
                     }
-                    Drag::None => drag,
+                    Drag::BarSwipe { done: false } => {
+                        let inward = match self.cfg.taskbar.position {
+                            Edge::Bottom => -total.y,
+                            Edge::Top => total.y,
+                        };
+                        if inward >= super::edge::SWIPE && inward > total.x.abs() {
+                            self.edge_swiped(super::edge::Side::Taskbar);
+                            Drag::BarSwipe { done: true }
+                        } else {
+                            drag
+                        }
+                    }
+                    Drag::BarSwipe { .. } | Drag::None => drag,
                 };
                 if let Some(tc) = self.touch.get_mut(&key) {
                     tc.drag = drag;
@@ -346,7 +361,7 @@ impl Shell {
                         }
                     }
                     Drag::Card { dx, w, .. } => self.center_swipe_end(gest::dismisses(dx, velocity.x, w)),
-                    Drag::None => {}
+                    Drag::BarSwipe { .. } | Drag::None => {}
                 }
             }
             Gesture::PinchStart { .. } => {

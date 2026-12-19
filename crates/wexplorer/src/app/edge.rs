@@ -1,14 +1,14 @@
 //! Edge swipes (surface mode): a finger swiped in from the right edge of
 //! the screen opens the notification center, from the left edge Task View,
 //! and up from the taskbar's edge it brings up the collapsed taskbar, or
-//! Start once the taskbar is up.
+//! Start once the taskbar is up (that one is a gesture of the taskbar's
+//! own, see `touch`).
 //!
 //! Each edge is a strip a few pixels wide, topmost and drawn with nothing.
 //! It answers hit tests only for touch and pen: to the mouse it is not there
 //! (`HTTRANSPARENT`), so a click on an app's scroll bar at the screen's edge
 //! still reaches the app.
 
-use wex_core::config::Edge;
 use wex_core::geom::PxRect;
 use wex_win::window::{self, CreateSpec};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -20,7 +20,7 @@ use super::shell::{self, Shell, CLASS_EDGE};
 /// How wide an edge strip is, in DIPs.
 const STRIP: f32 = 6.0;
 /// How far in a finger goes before the swipe counts, in DIPs.
-const SWIPE: f32 = 36.0;
+pub(super) const SWIPE: f32 = 36.0;
 
 const WM_POINTERUPDATE: u32 = 0x0245;
 const WM_POINTERDOWN: u32 = 0x0246;
@@ -51,8 +51,6 @@ struct Contact {
 pub struct Edges {
     windows: Vec<(Side, HWND)>,
     contact: Option<Contact>,
-    /// A finger on the main taskbar (it may swipe away from the edge).
-    bar: Option<Contact>,
     /// The swipes acted on (for the self-test).
     pub swipes: Vec<Side>,
 }
@@ -183,41 +181,7 @@ impl Shell {
         }
     }
 
-    /// A finger on the main taskbar, watched (not handled: the taskbar gets
-    /// it as the mouse). Swiped away from the screen's edge, it brings up the
-    /// collapsed taskbar, or Start if the taskbar is up.
-    pub fn taskbar_swipe(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) {
-        let id = (wp.0 & 0xFFFF) as u32;
-        match msg {
-            WM_POINTERDOWN => {
-                log::info(&format!("pointer {id} down on the taskbar (a finger: {})", wex_win::touch::is_touch(id)));
-                if self.edges.bar.is_none() && wex_win::touch::is_touch(id) {
-                    let (x, y) = screen_xy(lp);
-                    self.edges.bar = Some(Contact { id, x, y, done: false });
-                }
-            }
-            WM_POINTERUPDATE => {
-                let Some(c) = self.edges.bar.filter(|c| c.id == id && !c.done) else { return };
-                let (x, y) = screen_xy(lp);
-                let s = self.taskbar.scale();
-                let inward = match self.cfg.taskbar.position {
-                    Edge::Bottom => (c.y - y) as f32 / s,
-                    Edge::Top => (y - c.y) as f32 / s,
-                };
-                let along = (x - c.x).abs() as f32 / s;
-                if inward >= SWIPE && inward > along {
-                    self.edges.bar = Some(Contact { done: true, ..c });
-                    self.edge_swiped(Side::Taskbar);
-                }
-            }
-            WM_POINTERUP | WM_POINTERCAPTURECHANGED if msg == WM_POINTERCAPTURECHANGED || self.edges.bar.is_some_and(|c| c.id == id) => {
-                self.edges.bar = None;
-            }
-            _ => {}
-        }
-    }
-
-    fn edge_swiped(&mut self, side: Side) {
+    pub(super) fn edge_swiped(&mut self, side: Side) {
         log::info(&format!("edge swipe from the {side:?}"));
         self.edges.swipes.push(side);
         match side {

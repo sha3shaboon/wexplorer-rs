@@ -272,7 +272,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("self-test: long press on the folder: {ok}"));
             st.next();
         }
-        9 if st.waited(1000) => {
+        // The menu waits for the shell extensions' entries (up to a second).
+        9 if sh.menu.is_some() && st.waited(300) || st.waited(3000) => {
             st.check("surface_long_press_menu", sh.menu.is_some(), "");
             st.shot(sh, "surface-long-press");
             sh.close_menu();
