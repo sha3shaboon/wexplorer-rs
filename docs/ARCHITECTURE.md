@@ -195,6 +195,46 @@ window, installs the Win key hook and starts the startup apps.
   entrances, and a UIA tree with every control. Another process opens it
   with `wexplorer --settings PAGE` (`WM_COPYDATA` to the controller).
 
+## Surface mode and touch
+
+- **The switch** is `[surface] mode`, resolved with the posture
+  (`wex_win::access::tablet_posture`: an integrated, ready digitizer and
+  `SM_CONVERTIBLESLATEMODE` = 0) into `cfg.surface.active` by
+  `access::effective`, like the accessibility settings; the
+  `ConvertibleSlateMode` setting change re-reads it.
+- **Bigger targets** are one process-wide UI zoom
+  (`wex_win::gfx::set_ui_zoom`): every surface draws at
+  `dpi / 96 * zoom` (`gfx::ui_scale`), so layouts in DIPs grow uniformly.
+  A change re-places the taskbars and Start and posts `WM_SIZE` to the
+  folder and Settings windows.
+- **The collapsible taskbar** reserves only a thin strip as its appbar;
+  expanded, the window is taller than its strip and overlaps the apps.
+  The foreground hook collapses it, a click or tap expands it, a timer
+  collapses it again once the pointer has left.
+- **Gestures** (`touch`): a finger's `WM_POINTER*` messages on folders,
+  Settings, Start, the notification center, quick settings, toasts and the
+  taskbar go
+  to a `wex_core::touch::Recognizer` per window. Taps and long presses are
+  posted back as mouse clicks, so each window keeps one input path; pans
+  call a small per-surface scroll hook, and a 16 ms timer runs the glide
+  and the long-press clock. Not calling `DefWindowProc` keeps Windows from
+  promoting those touches to mouse input; contacts that start on a slider,
+  scroll bar or column edge, and every touch on the other windows, are
+  passed on and promoted as usual. `WM_POINTERACTIVATE` follows the
+  window's `WM_MOUSEACTIVATE` answer.
+- **Edge swipes** (`edge`): two topmost strips without content at the
+  left and right edges answer `WM_NCHITTEST` with `HTCLIENT` only for
+  touch and pen (`GetCurrentInputMessageSource`, else the cursor's
+  position), `HTTRANSPARENT` for the mouse. The swipe up is a gesture of
+  the taskbar's own: its touches are handled like the other windows'
+  (taps and long presses posted back as clicks), so a swipe that starts
+  on a button does not also click it.
+- **Tablet layout:** `start::layout_full` centres Start's parts in a
+  full-screen window; new taskbar windows are maximized with
+  `ShowWindowAsync` when they are sizable; the touch keyboard is
+  `TabTip`'s `ITipInvocation::Toggle`, called only when
+  `IFrameworkInputPane` reports it hidden.
+
 ## Window tracking
 
 Out-of-context `SetWinEventHook` hooks watch create/destroy/show/hide, name

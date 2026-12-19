@@ -585,6 +585,68 @@ checklist: the *Settings* section of
 
 ![The Personalization page in dark mode, from the CI self-test](img/material-settings-dark.png)
 
+## M11.5 — Surface mode ✅
+
+A touch-first shell for tablets and 2-in-1s, easier to control and
+navigate with a finger.
+
+- **On and off:** *Auto* (the default) turns it on when a touch PC goes
+  into tablet posture (folded back, or its keyboard taken off) and off
+  again when it comes back; the *Surface mode* quick settings tile and
+  Settings > *Surface mode* force it on or off.
+- **Bigger targets:** every surface (taskbar, Start, quick settings,
+  notifications, menus, folder windows, Settings) draws larger, 125% by
+  default (*Size*, 100–160%), and windows that are open re-lay out at once.
+- **Collapsible taskbar:** while an app is in front the taskbar is a thin
+  bar with a handle and the time, and apps get the rest of the screen. A
+  tap, or a swipe up from the bottom edge, brings the whole taskbar up
+  over the app; it goes back down when an app comes to the front, or a few
+  seconds after you leave it. With no app open it stays up.
+- **Gestures:** in folder windows, Settings, Start, quick settings and
+  the notification center, drag to scroll and flick to glide; tap to
+  click, double-tap to open, press and hold for the menu; swipe a toast or
+  a notification sideways to dismiss it; pinch a folder to change its view
+  size. Sliders, scroll bars and column edges are still dragged as usual,
+  and the desktop takes touch as before.
+- **Edge swipes:** in from the right edge for notifications, from the
+  left edge for Task View, up from the taskbar for the taskbar and then
+  Start. The edges only answer a finger or a pen: the mouse goes through
+  to the app beneath. (With Explorer still running, as in dev mode,
+  Windows gives the side edges to Explorer.)
+- **Tablet layout:** Start fills the screen above the taskbar, with more
+  pinned apps to a row; apps open maximized when they can be (*Open apps
+  maximized*); and tapping a text box (Start's search, a Settings field, a
+  folder's address or search box) brings up Windows' touch keyboard
+  (*Touch keyboard*).
+
+In `config.toml`:
+
+```toml
+[surface]
+mode = "auto"            # or "on", "off"
+scale = 1.25             # 1.0 to 1.6
+collapse_taskbar = true
+maximize_apps = true
+touch_keyboard = true
+```
+
+The gesture recognizer (tap, double tap, long press, pan, flick, pinch)
+and the glide and dismiss rules live in `wex_core::touch`, with unit tests;
+the posture comes from `SM_CONVERTIBLESLATEMODE` and the digitizer. The
+self-test turns surface mode on through Settings' model and checks the
+zoom, the larger and then collapsed taskbar and the thin work area, then
+plays a synthetic finger (Windows' pointer injection): a tap brings the
+taskbar up, a flick scrolls Settings and glides on, a long press opens a
+folder's menu, swipes in from both edges open notifications and Task View
+(in shell mode),
+and swipes up from the taskbar bring it up and open Start full screen.
+Then the quick settings tile turns it all off again. Manual checklist:
+[SURFACE-TEST-PLAN.md](SURFACE-TEST-PLAN.md).
+
+![Surface mode: the taskbar collapsed to a thin bar under a maximized folder window, from the CI self-test](img/surface-collapsed.png)
+
+![Surface mode: Start full screen, opened by a swipe up from the taskbar, from the CI self-test](img/surface-start.png)
+
 ## M12 — Task Manager ⏳
 
 A native replacement for `taskmgr.exe`.

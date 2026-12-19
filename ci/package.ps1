@@ -18,7 +18,7 @@ Copy-Item target\release\wexplorer.exe, target\release\wexplorer-setup.exe, READ
 Copy-Item scripts\*.ps1, scripts\*.cmd "$out\scripts"
 Copy-Item deploy\*.ps1, deploy\*.cmd, deploy\autounattend.xml "$out\deploy"
 Copy-Item config\default.toml "$out\config"
-Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md "$out\docs"
+Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md "$out\docs"
 @"
 wexplorer $version
 
@@ -30,6 +30,8 @@ The Material look: colours from your wallpaper, Google Sans and Material
 Symbols built in, taskbar islands with live weather, desktop widgets,
 folder windows with a navigation rail, filter chips and a Cards view, and
 a Settings app (Start > Settings, or wexplorer --settings) for all of it.
+Surface mode makes it touch-first on tablets and 2-in-1s (by itself in
+tablet posture, or the quick settings tile): larger, gestures, edge swipes.
 Or by hand, in %APPDATA%\wexplorer\config.toml:
   [theme]    scheme = "tonal_spot"   or "vibrant", "expressive", "fidelity",
                                      "neutral" (Start's sparkle button cycles them)
@@ -37,8 +39,9 @@ Or by hand, in %APPDATA%\wexplorer\config.toml:
   [weather]  city = "Paris, France"  empty: Windows' location; enabled = false hides it
   [desktop]  widgets = true          the big clock, today card and focus timer
   [files]    view = "cards"          or "details", "tiles", "medium", "large", "extra-large"
+  [surface]  mode = "auto"           or "on", "off"; scale = 1.25 (1.0 to 1.6)
 
-See docs\MATERIAL-TEST-PLAN.md, docs\M10-TEST-PLAN.md and docs\DEPLOYMENT.md.
+See docs\SURFACE-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\M10-TEST-PLAN.md and docs\DEPLOYMENT.md.
 "@ | Set-Content -Encoding ascii "$out\START-HERE.txt"
 
 # The scripts must find the package's wexplorer.exe, from Windows PowerShell

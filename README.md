@@ -77,6 +77,12 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   for the taskbar, Start, files, weather and the rest, plus links to
   Windows' own Settings pages. Changes write one line of `config.toml` and
   apply at once. `wexplorer --settings taskbar` opens a page directly.
+- **Surface mode.** On a tablet or 2-in-1 the shell turns touch-first by
+  itself (or from a quick settings tile): everything larger, a taskbar
+  that collapses to a thin bar over full-screen apps, drag and flick to
+  scroll, press and hold for menus, swipe toasts away, pinch folders,
+  swipes in from the screen's edges for notifications, Task View and
+  Start, a full-screen Start and the touch keyboard for text boxes.
 - **Look and feel.** Dark and light follow Windows (the shell the system
   mode, folder windows the apps' mode), as does the accent colour, live.
   The taskbar is centred (or left) with a search button and dots under
