@@ -413,6 +413,9 @@ impl Shell {
     fn touch_cancel(&mut self, hwnd: HWND) {
         let key = hwnd.0 as isize;
         let Some(tc) = self.touch.get_mut(&key) else { return };
+        if tc.rec.active() {
+            super::log::info("touch cancelled (the window lost the pointer)");
+        }
         tc.rec.cancel();
         tc.owned.clear();
         tc.passed.clear();

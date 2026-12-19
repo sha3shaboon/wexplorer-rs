@@ -129,8 +129,11 @@ impl Shell {
         let side = self.is_edge(hwnd)?;
         match msg {
             WM_NCHITTEST => {
-                let hit = if wex_win::touch::input_from_mouse(screen_xy(lp)) { HTTRANSPARENT as isize } else { HTCLIENT as isize };
-                Some(LRESULT(hit))
+                let (mouse, why) = wex_win::touch::input_source(screen_xy(lp));
+                if why != "mouse" {
+                    log::info(&format!("hit test on the {side:?} edge at {:?}: {why}", screen_xy(lp)));
+                }
+                Some(LRESULT(if mouse { HTTRANSPARENT as isize } else { HTCLIENT as isize }))
             }
             WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_POINTERACTIVATE => Some(LRESULT(PA_NOACTIVATE)),

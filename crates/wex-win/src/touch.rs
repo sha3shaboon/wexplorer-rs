@@ -73,7 +73,12 @@ impl Finger {
     /// Hold still at (x, y) for `ms`, then lift: a long press.
     pub fn hold(&mut self, x: i32, y: i32, ms: u64) -> Result<()> {
         self.down(x, y)?;
-        std::thread::sleep(std::time::Duration::from_millis(ms));
+        // A contact left without updates is cancelled: keep it alive, still.
+        let start = std::time::Instant::now();
+        while start.elapsed().as_millis() < ms as u128 {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            self.move_to(x, y)?;
+        }
         self.up()
     }
 
@@ -132,17 +137,25 @@ impl Drop for Finger {
 /// from the mouse, not a finger or a pen. When Windows does not say, the
 /// mouse is assumed if the cursor is right there.
 pub fn input_from_mouse(screen: (i32, i32)) -> bool {
+    input_source(screen).0
+}
+
+/// [`input_from_mouse`], and how it was decided (for the log).
+pub fn input_source(screen: (i32, i32)) -> (bool, &'static str) {
     use windows::Win32::UI::Input::{GetCurrentInputMessageSource, IMDT_MOUSE, IMDT_PEN, IMDT_TOUCH, IMDT_TOUCHPAD, INPUT_MESSAGE_SOURCE};
     let mut src = INPUT_MESSAGE_SOURCE::default();
     if unsafe { GetCurrentInputMessageSource(&mut src) }.is_ok() {
         match src.deviceType {
-            IMDT_TOUCH | IMDT_PEN => return false,
-            IMDT_MOUSE | IMDT_TOUCHPAD => return true,
+            IMDT_TOUCH => return (false, "touch"),
+            IMDT_PEN => return (false, "pen"),
+            IMDT_MOUSE => return (true, "mouse"),
+            IMDT_TOUCHPAD => return (true, "touchpad"),
             _ => {}
         }
     }
     let mut c = POINT::default();
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut c) }.is_ok_and(|_| (c.x, c.y) == screen)
+    let at_cursor = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut c) }.is_ok_and(|_| (c.x, c.y) == screen);
+    (at_cursor, if at_cursor { "unknown, at the cursor" } else { "unknown, away from the cursor" })
 }
 
 /// The touch keyboard is on screen (its frame has a size).
