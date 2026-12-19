@@ -144,9 +144,16 @@ impl Shell {
                 self.touch.remove(&key);
                 return None;
             }
-            // A touch on a toast leaves the focus where it was, as a click does.
-            WM_POINTERACTIVATE if kind == Kind::Toast => return Some(LRESULT(PA_NOACTIVATE)),
-            WM_POINTERACTIVATE => return None,
+            // A touch activates a window only if a click would: the taskbar, a
+            // toast or a submenu leave the focus where it was (else Start would
+            // close as a finger lifts off the taskbar).
+            WM_POINTERACTIVATE => {
+                let r = self.handle(kind, hwnd, WM_MOUSEACTIVATE, WPARAM(0), LPARAM(0));
+                return match r {
+                    Some(LRESULT(v)) if v == MA_NOACTIVATE as isize || v == MA_NOACTIVATEANDEAT as isize => Some(LRESULT(PA_NOACTIVATE)),
+                    _ => None,
+                };
+            }
             WM_TIMER => {
                 self.touch_tick(kind, hwnd);
                 return Some(LRESULT(0));

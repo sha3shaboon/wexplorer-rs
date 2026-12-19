@@ -714,7 +714,7 @@ impl Shell {
         unsafe { PostQuitMessage(code as i32) };
     }
 
-    fn handle(&mut self, kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    pub(super) fn handle(&mut self, kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         if msg == wex_win::uia::WM_WEX_UIA {
             self.a11y_actions();
             return Some(LRESULT(0));
