@@ -248,12 +248,12 @@ pub fn load_state() -> StartState {
     StartState::parse(&std::fs::read_to_string(state_file()).unwrap_or_default())
 }
 
-fn user_name() -> String {
+pub(super) fn user_name() -> String {
     std::env::var("USERNAME").unwrap_or_else(|_| "User".into())
 }
 
 /// The name to greet: the user name's first word, capitalised.
-fn first_name() -> String {
+pub(super) fn first_name() -> String {
     let full = user_name();
     let word = full.split(|c: char| c.is_whitespace() || c == '.' || c == '_').find(|w| !w.is_empty()).unwrap_or("there");
     let mut c = word.chars();
@@ -1368,7 +1368,7 @@ impl Shell {
             }
             Target::Settings => {
                 self.hide_start();
-                self.launch_simple("ms-settings:", "", Origin::Start);
+                self.open_settings(None);
             }
             Target::Power | Target::User => {
                 let Some(r) = self.start_target_rect(t) else { return };

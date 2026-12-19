@@ -88,6 +88,7 @@ pub enum Kind {
     Flyout,
     Start,
     Folder,
+    Settings,
     Switch,
     TaskView,
     Snap,
@@ -155,6 +156,8 @@ pub struct Shell {
     pub desk: Option<DeskIcons>,
     /// Open folder windows (the file manager).
     pub folders: Vec<super::fm::FolderWindow>,
+    /// The Settings app's window (one at most).
+    pub settings: Vec<super::settings::SettingsWindow>,
     /// Windows by recent use, for Alt-Tab.
     pub mru: wex_core::switcher::Mru,
     pub switch: Option<super::switcher::SwitchState>,
@@ -232,7 +235,7 @@ fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
     } else if msg == WM_NCDESTROY {
         super::a11y::forget(hwnd);
-    } else if msg == WM_NCCALCSIZE && kind == Kind::Folder {
+    } else if msg == WM_NCCALCSIZE && matches!(kind, Kind::Folder | Kind::Settings) {
         // Needs no state, and comes while the window is being created.
         if let Some(r) = super::fm::nc_calc_size(hwnd, wp, lp) {
             return r;
@@ -306,6 +309,7 @@ wndproc!(taskview_proc, Kind::TaskView);
 wndproc!(snap_proc, Kind::Snap);
 wndproc!(start_proc, Kind::Start);
 wndproc!(folder_proc, Kind::Folder);
+wndproc!(settings_proc, Kind::Settings);
 wndproc!(center_proc, Kind::Center);
 wndproc!(toast_proc, Kind::Toast);
 wndproc!(osd_proc, Kind::Osd);
@@ -334,12 +338,13 @@ pub const CLASS_SNAP: &str = "WexSnapLayouts";
 pub const CLASS_TRAY_NOTIFY: &str = "TrayNotifyWnd";
 pub const CLASS_START: &str = "WexStart";
 pub const CLASS_FOLDER: &str = "WexFolder";
+pub const CLASS_SETTINGS: &str = "WexSettings";
 pub const CLASS_CENTER: &str = "WexNotificationCenter";
 pub const CLASS_TOAST: &str = "WexToast";
 pub const CLASS_OSD: &str = "WexOsd";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 19] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 20] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -353,6 +358,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_TRAY_NOTIFY, Some(tray_notify_proc), WNDCLASS_STYLES(0)),
         (CLASS_START, Some(start_proc), CS_DBLCLKS),
         (CLASS_FOLDER, Some(folder_proc), CS_DBLCLKS),
+        (CLASS_SETTINGS, Some(settings_proc), CS_DBLCLKS),
         (CLASS_SWITCHER, Some(switch_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKVIEW, Some(taskview_proc), WNDCLASS_STYLES(0)),
         (CLASS_SNAP, Some(snap_proc), CS_DROPSHADOW),
@@ -528,6 +534,7 @@ pub fn run(opts: Options) -> u32 {
         desktop,
         desk: None,
         folders: Vec::new(),
+        settings: Vec::new(),
         mru: Default::default(),
         switch: None,
         task_view: None,
@@ -711,6 +718,7 @@ impl Shell {
             Kind::Flyout => self.flyout_message(hwnd, msg, wp, lp),
             Kind::Start => self.start_message(hwnd, msg, wp, lp),
             Kind::Folder => self.folder_message(hwnd, msg, wp, lp),
+            Kind::Settings => self.settings_message(hwnd, msg, wp, lp),
             Kind::Switch => self.switch_message(hwnd, msg, wp, lp),
             Kind::TaskView => self.task_view_message(hwnd, msg, wp, lp),
             Kind::Snap => self.snap_message(hwnd, msg, wp, lp),
@@ -821,6 +829,7 @@ impl Shell {
                 if self.indicators.as_mut().is_some_and(|i| i.on_audio(wp.0)) {
                     self.taskbar.invalidate();
                     self.refresh_flyout();
+                    self.settings_device_changed();
                 }
                 Some(LRESULT(0))
             }
@@ -829,6 +838,7 @@ impl Shell {
                     self.on_notifications_changed();
                 } else {
                     self.refresh_flyout();
+                    self.settings_invalidate();
                 }
                 Some(LRESULT(0))
             }
@@ -842,6 +852,7 @@ impl Shell {
                 if self.indicators.as_mut().is_some_and(|i| i.on_network()) {
                     self.taskbar.invalidate();
                 }
+                self.settings_invalidate();
                 Some(LRESULT(0))
             }
             WM_POWERBROADCAST => {
@@ -851,6 +862,7 @@ impl Shell {
                     && self.indicators.as_mut().is_some_and(|i| i.on_power())
                 {
                     self.taskbar.invalidate();
+                    self.settings_device_changed();
                 }
                 Some(LRESULT(1))
             }
@@ -1227,6 +1239,8 @@ impl Shell {
         let cfg = wex_core::access::effective(&raw, &self.access);
         self.animations = wex_core::access::animations(&raw, &self.access);
         self.cfg_raw = raw;
+        // Settings shows the file's values, which may change what Windows' look decides.
+        self.settings_invalidate();
         if cfg == self.cfg {
             return;
         }
@@ -1269,6 +1283,9 @@ impl Shell {
             // The material and its light/dark variant can change.
             wex_win::backdrop::apply_window(f.hwnd, kind, dark);
             invalidate(f.hwnd);
+        }
+        for s in &self.settings {
+            wex_win::backdrop::apply_window(s.hwnd, kind, dark);
         }
         self.desk_invalidate();
         self.schedule_clock();

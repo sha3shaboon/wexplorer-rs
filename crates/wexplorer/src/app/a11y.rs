@@ -79,6 +79,7 @@ impl Shell {
             Kind::TaskView => self.task_view_a11y(),
             Kind::Run => self.run_a11y(),
             Kind::Folder => self.folder_a11y(hwnd),
+            Kind::Settings => self.settings_a11y(hwnd),
             Kind::Desktop => self.desktop_a11y(),
             Kind::Bubble | Kind::Snap | Kind::Controller => None,
         }
@@ -109,6 +110,7 @@ impl Shell {
             Kind::TaskView => self.task_view_a11y_act(id, action),
             Kind::Run => self.run_a11y_act(id, action),
             Kind::Folder => self.folder_a11y_act(hwnd, id, action),
+            Kind::Settings => self.settings_a11y_act(hwnd, id, action),
             Kind::Desktop => self.desktop_a11y_act(id, action),
             Kind::Osd | Kind::Bubble | Kind::Snap | Kind::Controller => {}
         }

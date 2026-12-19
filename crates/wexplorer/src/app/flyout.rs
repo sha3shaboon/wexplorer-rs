@@ -1150,7 +1150,7 @@ impl Shell {
             }
             Part::Settings => {
                 self.close_flyout();
-                self.launch_simple("ms-settings:", "", Origin::Menu);
+                self.open_settings(None);
             }
             Part::Battery => {
                 self.close_flyout();

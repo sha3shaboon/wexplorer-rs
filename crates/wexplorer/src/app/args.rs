@@ -14,6 +14,11 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
   wexplorer --exthost       context-menu host the shell starts (other apps'
                             menu entries run there, not in the shell)
   wexplorer --open PATH     open PATH in a folder window of the running shell
+  wexplorer --settings [PAGE]
+                            open the running shell's Settings app, on PAGE
+                            (home, personalization, taskbar, start, files,
+                            multitasking, notifications, weather,
+                            accessibility, shell or windows)
   wexplorer --register-folders
                             make opening folders (from any app) use wexplorer,
                             for the current user; --unregister-folders undoes it
@@ -33,6 +38,8 @@ pub struct Options {
     pub exthost: bool,
     /// Hand a location to the running shell's file manager.
     pub open: Option<String>,
+    /// Open the running shell's Settings app, on this page ("" for home).
+    pub settings: Option<String>,
     /// Take over (true) or give back (false) "open" on folders.
     pub register_folders: Option<bool>,
     pub help: bool,
@@ -48,6 +55,7 @@ impl Options {
             && self.selftest.is_none()
             && self.test_client.is_none()
             && self.open.is_none()
+            && self.settings.is_none()
             && self.register_folders.is_none()
     }
 
@@ -88,6 +96,13 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--exthost" => o.exthost = true,
             "--open" => o.open = Some(it.next().ok_or("--open needs a location")?),
+            "--settings" => {
+                let page = it.next_if(|a| !a.starts_with('-')).unwrap_or_default();
+                if !page.is_empty() && wex_core::settings::PageId::from_slug(&page).is_none() {
+                    return Err(format!("--settings: no page called {page:?}\n\n{USAGE}"));
+                }
+                o.settings = Some(page);
+            }
             "--register-folders" => o.register_folders = Some(true),
             "--unregister-folders" => o.register_folders = Some(false),
             "--help" | "-h" | "/?" => o.help = true,

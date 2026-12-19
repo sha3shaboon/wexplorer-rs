@@ -564,7 +564,9 @@ impl Shell {
             RUN => self.open_run(None, None),
             FILE_EXPLORER => self.launch_simple("explorer.exe", "", Origin::Menu),
             TASK_MANAGER => self.launch_simple("taskmgr.exe", "", Origin::Menu),
-            SETTINGS => self.launch_simple("ms-settings:", "", Origin::Menu),
+            SETTINGS => {
+                self.open_settings(None);
+            }
             PERSONALIZE => self.launch_simple("ms-settings:personalization-background", "", Origin::Menu),
             TERMINAL => self.launch_simple(&super::launch::terminal(), "", Origin::Menu),
             EDIT_CONFIG => self.edit_config(),

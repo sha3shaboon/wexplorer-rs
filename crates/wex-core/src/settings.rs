@@ -59,6 +59,48 @@ pub enum PageId {
     Windows,
 }
 
+impl PageId {
+    pub const ALL: [PageId; 11] = [
+        PageId::Home,
+        PageId::Personalization,
+        PageId::Taskbar,
+        PageId::Start,
+        PageId::Files,
+        PageId::Multitasking,
+        PageId::Notifications,
+        PageId::Weather,
+        PageId::Accessibility,
+        PageId::Shell,
+        PageId::Windows,
+    ];
+
+    /// The page's name on the command line (`wexplorer --settings taskbar`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            PageId::Home => "home",
+            PageId::Personalization => "personalization",
+            PageId::Taskbar => "taskbar",
+            PageId::Start => "start",
+            PageId::Files => "files",
+            PageId::Multitasking => "multitasking",
+            PageId::Notifications => "notifications",
+            PageId::Weather => "weather",
+            PageId::Accessibility => "accessibility",
+            PageId::Shell => "shell",
+            PageId::Windows => "windows",
+        }
+    }
+
+    /// A page by its slug (or the start of it), any case.
+    pub fn from_slug(s: &str) -> Option<PageId> {
+        let s = s.trim().to_ascii_lowercase();
+        if s.is_empty() {
+            return None;
+        }
+        Self::ALL.iter().copied().find(|p| p.slug() == s).or_else(|| Self::ALL.iter().copied().find(|p| p.slug().starts_with(&s)))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Page {
     pub id: PageId,
@@ -698,6 +740,9 @@ impl Value {
 }
 
 /// The config as a TOML table (to read settings from by name).
+/// A config's values as a table (see [`table`]).
+pub type Table = toml::Table;
+
 pub fn table(cfg: &Config) -> toml::Table {
     toml::Table::try_from(cfg).unwrap_or_default()
 }
@@ -1133,5 +1178,17 @@ mod tests {
         assert!(PAGES.iter().all(|p| p.tint < 6));
         assert!(LINKS.iter().all(|l| l.uri.starts_with("ms-settings:")));
         assert_eq!(page(PageId::Weather).title, "Weather");
+    }
+
+    #[test]
+    fn pages_have_slugs() {
+        for p in PageId::ALL {
+            assert_eq!(PageId::from_slug(p.slug()), Some(p));
+            assert!(PAGES.iter().any(|x| x.id == p));
+        }
+        assert_eq!(PAGES.len(), PageId::ALL.len());
+        assert_eq!(PageId::from_slug("Task"), Some(PageId::Taskbar));
+        assert_eq!(PageId::from_slug("nope"), None);
+        assert_eq!(PageId::from_slug(""), None);
     }
 }

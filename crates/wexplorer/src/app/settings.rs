@@ -1,0 +1,1637 @@
+//! The Settings app: wexplorer's own settings in a window, in the Material
+//! look, with a home page about the PC and links into Windows' Settings.
+//!
+//! Every change is written to `config.toml` at once, one line at a time
+//! (comments and other lines stay), and applied live. The pages and the
+//! settings on them are in [`wex_core::settings`]; drawing is in
+//! `settings_paint`.
+
+use std::collections::HashMap;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use wex_core::config::Config;
+use wex_core::geom::PxRect;
+use wex_core::motion::{Easing, Tween, Tweens};
+use wex_core::settings::{self as model, Control, Found, GroupRef, HomeLayout, PageId, PageLayout, Setting, Value, PAGES};
+use wex_core::{Point, Rect};
+use wex_win::gfx::{Surface, TextStyle};
+use wex_win::textbox::{TextBox, TextInput};
+use wex_win::util::{loword, x_of, y_of, WM_MOUSELEAVE};
+use wex_win::window::{self, CreateSpec};
+
+use super::launch::Origin;
+use super::log;
+use super::mat;
+use super::shell::{self, Shell, CLASS_SETTINGS, TIMER_CARET};
+
+/// The rail's width.
+pub const RAIL_W: f32 = 280.0;
+/// The title bar's height.
+pub const TOP_H: f32 = 60.0;
+pub const PANEL_GAP: f32 = 10.0;
+pub const PANEL_R: f32 = 28.0;
+/// The panel's inner margin.
+pub const PAD: f32 = 28.0;
+/// The page title's block, above the scrolling content.
+pub const HEAD_H: f32 = 100.0;
+pub const NAV_Y: f32 = 146.0;
+pub const NAV_ROW: f32 = 42.0;
+/// How long a page takes to come in.
+pub const ENTER_SECS: f64 = 0.42;
+
+/// Where things are, for the window's size.
+#[derive(Debug, Clone, Default)]
+pub struct Frame {
+    pub w: f32,
+    pub h: f32,
+    pub account: Rect,
+    pub search: Rect,
+    /// One per page.
+    pub nav: Vec<Rect>,
+    pub back: Rect,
+    /// Minimize, maximize, close.
+    pub caption: [Rect; 3],
+    pub panel: Rect,
+    /// The title and subtitle.
+    pub head: Rect,
+    /// Light, dark, auto (home page only).
+    pub mode: [Rect; 3],
+    /// The scrolling part.
+    pub content: Rect,
+}
+
+pub fn frame(w: f32, h: f32) -> Frame {
+    let rail = RAIL_W.min(w * 0.42).round();
+    let mut f = Frame { w, h, ..Default::default() };
+    f.account = Rect::new(12.0, 10.0, rail - 24.0, 64.0);
+    f.search = Rect::new(12.0, 86.0, rail - 24.0, 44.0);
+    f.nav = (0..PAGES.len()).map(|i| Rect::new(12.0, NAV_Y + i as f32 * NAV_ROW, rail - 24.0, NAV_ROW - 4.0)).collect();
+    f.back = Rect::new(rail + 4.0, 12.0, 36.0, 36.0);
+    for (k, r) in f.caption.iter_mut().enumerate() {
+        *r = Rect::new(w - PANEL_GAP - (3 - k) as f32 * 42.0 + 4.0, 13.0, 34.0, 34.0);
+    }
+    f.panel = Rect::new(rail, TOP_H, (w - rail - PANEL_GAP).max(0.0), (h - TOP_H - PANEL_GAP).max(0.0));
+    let p = f.panel;
+    f.head = Rect::new(p.x + PAD, p.y + 22.0, (p.w - 2.0 * PAD).max(0.0), HEAD_H - 30.0);
+    let seg_w = 88.0;
+    for (k, r) in f.mode.iter_mut().enumerate() {
+        *r = Rect::new(p.right() - PAD - (3 - k) as f32 * (seg_w + 4.0) + 4.0, p.y + 30.0, seg_w, 38.0);
+    }
+    f.content = Rect::new(p.x, p.y + HEAD_H, p.w, (p.h - HEAD_H - 12.0).max(0.0));
+    f
+}
+
+/// What is under the mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Hit {
+    #[default]
+    None,
+    Account,
+    Search,
+    /// The "×" in the search box.
+    SearchClear,
+    Nav(usize),
+    Back,
+    Caption(usize),
+    /// Light, dark, auto.
+    Mode(usize),
+    /// The device card's buttons: 0 rename, 1 system information.
+    Device(usize),
+    Update,
+    /// Display, sound, battery, storage.
+    Tile(usize),
+    /// 0 the wallpaper's colours, then [`model::SEEDS`].
+    Seed(usize),
+    Wifi,
+    /// A row's toggle, slider or text field (by index in the layout).
+    Control(usize),
+    /// A row's choice (row, option).
+    Chip(usize, usize),
+    /// A Windows settings page (by index in [`model::LINKS`]).
+    Link(usize),
+    /// Open config.toml (the Shell page).
+    EditConfig,
+    Content,
+}
+
+/// Where the keyboard is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Focus {
+    /// The page: Tab moves between controls.
+    #[default]
+    Page,
+    Search,
+    /// A text setting being edited (its row).
+    Field(usize),
+}
+
+/// What the home page shows about the PC (read when it opens).
+#[derive(Debug, Clone, Default)]
+pub struct DeviceInfo {
+    pub computer: String,
+    pub model: String,
+    /// "Windows 11 Pro · 24H2 · build 26100.2605"
+    pub windows: String,
+    /// (value, detail) of each tile.
+    pub tiles: [(String, String); 4],
+    /// How full the system drive is, 0..1.
+    pub storage: f32,
+}
+
+pub struct SettingsWindow {
+    pub hwnd: HWND,
+    pub surface: Surface,
+    pub frame: Frame,
+    pub page: PageId,
+    /// Pages visited before (Back).
+    pub history: Vec<PageId>,
+    pub search: TextBox,
+    pub field: TextBox,
+    pub focus: Focus,
+    pub focused: bool,
+    pub caret_on: bool,
+    /// The settings shown (a page's groups or the search results).
+    pub groups: Vec<GroupRef>,
+    /// Windows pages shown (the Windows page, or search results).
+    pub links: Vec<usize>,
+    pub layout: PageLayout,
+    pub home: HomeLayout,
+    /// The links' tiles, below the settings.
+    pub link_rects: Vec<Rect>,
+    /// The Shell page's "Edit config.toml" button.
+    pub edit_config: Rect,
+    pub scroll: f32,
+    pub content_h: f32,
+    pub hover: Hit,
+    pub press: Option<Hit>,
+    /// A slider being dragged: (row, value so far).
+    pub drag: Option<(usize, f64)>,
+    /// Keyboard focus among the page's controls.
+    pub kfocus: Option<usize>,
+    pub info: DeviceInfo,
+    pub avatar: Option<ID2D1Bitmap1>,
+    pub tweens: Tweens,
+    pub shown_hover: Hit,
+    /// When the current page started coming in.
+    pub entered: Option<f64>,
+    /// The values each control last drew (to animate a change).
+    pub shown: HashMap<String, Value>,
+    pub stats: SettingsStats,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SettingsStats {
+    pub paints: u32,
+    pub last_paint_ms: f64,
+    pub saves: u32,
+}
+
+impl SettingsWindow {
+    pub fn scale(&self) -> f32 {
+        self.surface.scale()
+    }
+
+    /// The query typed in the search box.
+    pub fn query(&self) -> String {
+        self.search.edit.text().trim().to_owned()
+    }
+
+    pub fn searching(&self) -> bool {
+        !self.query().is_empty()
+    }
+
+    /// Work out what the page shows and where.
+    pub fn relayout(&mut self) {
+        let (w, h) = self.surface.size_dip();
+        self.frame = frame(w, h);
+        let q = self.query();
+        if q.is_empty() {
+            let p = model::page(self.page);
+            self.groups = GroupRef::of(p);
+            self.links = if self.page == PageId::Windows { (0..model::LINKS.len()).collect() } else { Vec::new() };
+        } else {
+            let mut groups: Vec<GroupRef> = Vec::new();
+            let mut links = Vec::new();
+            for f in model::search(&q) {
+                match f {
+                    Found::Setting(p, s) => match groups.iter_mut().find(|g| g.title == p.title) {
+                        Some(g) => g.settings.push(s),
+                        None => groups.push(GroupRef { title: p.title.into(), settings: vec![s] }),
+                    },
+                    Found::Link(l) => links.extend(model::LINKS.iter().position(|x| x == l)),
+                }
+            }
+            self.groups = groups;
+            self.links = links;
+        }
+        let cw = self.content_w();
+        self.layout = model::layout(&self.groups, cw);
+        self.home = model::home_layout(cw);
+        let mut y = if self.groups.is_empty() { 0.0 } else { self.layout.height + model::CARD_GAP };
+        if !self.links.is_empty() && !self.groups.is_empty() {
+            y += 30.0; // A heading over the links.
+        }
+        self.link_rects = model::grid(self.links.len(), cw, 220.0, 92.0).into_iter().map(|r| Rect::new(r.x, r.y + y, r.w, r.h)).collect();
+        y = self.link_rects.last().map_or(y, |r| r.bottom() + model::CARD_GAP);
+        self.edit_config = if !self.searching() && self.page == PageId::Shell { Rect::new(0.0, y, 220.0, 44.0) } else { Rect::default() };
+        let mut height = if !self.searching() && self.page == PageId::Home { self.home.height } else { y - model::CARD_GAP };
+        if self.edit_config.h > 0.0 {
+            height = self.edit_config.bottom();
+        }
+        self.content_h = height.max(0.0) + 24.0;
+        self.clamp_scroll();
+    }
+
+    pub fn content_w(&self) -> f32 {
+        (self.frame.content.w - 2.0 * PAD).max(200.0)
+    }
+
+    /// The content's top-left on the window, scrolled.
+    pub fn origin(&self) -> Point {
+        Point::new(self.frame.content.x + PAD, self.frame.content.y + 4.0 - self.scroll)
+    }
+
+    /// `r` (content coordinates) on the window.
+    pub fn place(&self, r: Rect) -> Rect {
+        let o = self.origin();
+        Rect::new(o.x + r.x, o.y + r.y, r.w, r.h)
+    }
+
+    pub fn max_scroll(&self) -> f32 {
+        (self.content_h - self.frame.content.h).max(0.0)
+    }
+
+    pub fn clamp_scroll(&mut self) {
+        self.scroll = self.scroll.clamp(0.0, self.max_scroll());
+    }
+
+    /// The current page's title.
+    pub fn title(&self) -> String {
+        if self.searching() {
+            return "Search results".into();
+        }
+        model::page(self.page).title.into()
+    }
+
+    /// The controls Tab moves between, in order, with where they are.
+    pub fn focusables(&self) -> Vec<(Hit, Rect)> {
+        let mut out = Vec::new();
+        let home = !self.searching() && self.page == PageId::Home;
+        if home {
+            for (k, r) in self.frame.mode.iter().enumerate() {
+                out.push((Hit::Mode(k), *r));
+            }
+            let h = &self.home;
+            out.push((Hit::Device(0), self.place(device_buttons(h.device)[0])));
+            out.push((Hit::Device(1), self.place(device_buttons(h.device)[1])));
+            out.push((Hit::Update, self.place(h.update)));
+            for (i, r) in h.tiles.iter().enumerate() {
+                out.push((Hit::Tile(i), self.place(*r)));
+            }
+            for (i, r) in seed_rects(h.color).iter().enumerate() {
+                out.push((Hit::Seed(i), self.place(*r)));
+            }
+            out.push((Hit::Wifi, self.place(wifi_switch(h.wifi))));
+        }
+        for (i, row) in self.layout.rows.iter().enumerate() {
+            match row.setting.control {
+                Control::Choice(_) => {
+                    for (k, c) in row.chips.iter().enumerate() {
+                        out.push((Hit::Chip(i, k), self.place(*c)));
+                    }
+                }
+                _ => out.push((Hit::Control(i), self.place(row.control))),
+            }
+        }
+        for (k, r) in self.link_rects.iter().enumerate() {
+            out.push((Hit::Link(k), self.place(*r)));
+        }
+        if self.edit_config.h > 0.0 {
+            out.push((Hit::EditConfig, self.place(self.edit_config)));
+        }
+        out
+    }
+}
+
+/// The device card's two buttons (content coordinates).
+pub fn device_buttons(card: Rect) -> [Rect; 2] {
+    let y = card.bottom() - 52.0;
+    [Rect::new(card.x + 22.0, y, 92.0, 36.0), Rect::new(card.x + 122.0, y, 132.0, 36.0)]
+}
+
+/// The colour card's swatches (content coordinates).
+pub fn seed_rects(card: Rect) -> Vec<Rect> {
+    let d = 40.0;
+    let n = model::SEEDS.len() + 1;
+    let x0 = card.right() - 20.0 - n as f32 * (d + 10.0) + 10.0;
+    let x0 = x0.max(card.x + card.w * 0.42);
+    (0..n).map(|i| Rect::new(x0 + i as f32 * (d + 10.0), card.y + (card.h - d) / 2.0, d, d)).collect()
+}
+
+/// The Wi-Fi card's switch (content coordinates).
+pub fn wifi_switch(card: Rect) -> Rect {
+    Rect::new(card.right() - 20.0 - model::TOGGLE_W, card.y + (card.h - model::TOGGLE_H) / 2.0, model::TOGGLE_W, model::TOGGLE_H)
+}
+
+/// A stable number for a setting (its place in the model), for tweens.
+pub fn setting_index(s: &Setting) -> usize {
+    model::all().position(|(_, x)| std::ptr::eq(x, s) || x.path() == s.path()).unwrap_or(0)
+}
+
+/// A hit's hover tween.
+pub fn hit_key(h: Hit) -> Option<u32> {
+    Some(match h {
+        Hit::Account => 1,
+        Hit::Search => 2,
+        Hit::SearchClear => 3,
+        Hit::Back => 4,
+        Hit::Update => 5,
+        Hit::Wifi => 6,
+        Hit::EditConfig => 7,
+        Hit::Caption(k) => 10 + k as u32,
+        Hit::Mode(k) => 20 + k as u32,
+        Hit::Device(k) => 30 + k as u32,
+        Hit::Tile(k) => 40 + k as u32,
+        Hit::Seed(k) => 50 + k as u32,
+        Hit::Nav(i) => 100 + i as u32,
+        Hit::Link(i) => 200 + i as u32,
+        Hit::Control(i) => 1_000 + i as u32,
+        Hit::Chip(i, k) => 2_000 + (i * 16 + k) as u32,
+        _ => return None,
+    })
+}
+
+/// Tween keys for animated values (a toggle's thumb, the rail's pill).
+pub const RAIL: u32 = 90_000;
+pub fn value_key(s: &Setting) -> u32 {
+    100_000 + setting_index(s) as u32
+}
+pub const WIFI_KEY: u32 = 99_000;
+
+fn computer_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
+fn reg_string(root: windows::Win32::System::Registry::HKEY, path: &str, name: &str) -> String {
+    use windows::Win32::System::Registry::KEY_READ;
+    super::reg::open(root, path, KEY_READ).and_then(|k| k.string(name)).unwrap_or_default().trim().to_owned()
+}
+
+/// Windows' edition, version and build.
+fn windows_line() -> String {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    let key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let build = super::vdesk::windows_build();
+    let mut product = reg_string(HKEY_LOCAL_MACHINE, key, "ProductName");
+    // Windows 11 still says "Windows 10" here.
+    if build >= 22000 {
+        product = product.replace("Windows 10", "Windows 11");
+    }
+    if product.is_empty() {
+        product = "Windows".into();
+    }
+    let version = reg_string(HKEY_LOCAL_MACHINE, key, "DisplayVersion");
+    let ubr = super::reg::open(HKEY_LOCAL_MACHINE, key, windows::Win32::System::Registry::KEY_READ).and_then(|k| k.dword("UBR"));
+    let mut parts = vec![product];
+    if !version.is_empty() {
+        parts.push(version);
+    }
+    if build > 0 {
+        parts.push(match ubr {
+            Some(u) => format!("build {build}.{u}"),
+            None => format!("build {build}"),
+        });
+    }
+    parts.join(" · ")
+}
+
+fn model_name() -> String {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    let bios = r"HARDWARE\DESCRIPTION\System\BIOS";
+    let product = reg_string(HKEY_LOCAL_MACHINE, bios, "SystemProductName");
+    let maker = reg_string(HKEY_LOCAL_MACHINE, bios, "SystemManufacturer");
+    let junk = |s: &str| s.is_empty() || s.to_lowercase().contains("to be filled") || s.to_lowercase() == "system product name";
+    match (junk(&product), junk(&maker)) {
+        (false, false) if !product.to_lowercase().starts_with(&maker.to_lowercase()) && maker.len() < 20 => format!("{maker} {product}"),
+        (false, _) => product,
+        _ => String::new(),
+    }
+}
+
+/// The primary display's resolution and refresh rate.
+fn display_line() -> (String, String) {
+    use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+    let mut dm = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+    if unsafe { EnumDisplaySettingsW(windows::core::PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut dm) }.as_bool() {
+        let hz = dm.dmDisplayFrequency;
+        let value = if hz > 1 { format!("{hz} Hz") } else { "Display".into() };
+        (value, format!("{} × {}", dm.dmPelsWidth, dm.dmPelsHeight))
+    } else {
+        ("—".into(), String::new())
+    }
+}
+
+impl Shell {
+    fn device_info(&self) -> DeviceInfo {
+        let mut info = DeviceInfo { computer: computer_name(), model: model_name(), windows: windows_line(), ..Default::default() };
+        info.tiles[0] = display_line();
+        // Sound: the default output and the volume.
+        let out = wex_win::audio::outputs().into_iter().find(|o| o.default);
+        let name = out.map(|o| o.name.split(" (").next().unwrap_or("").trim().to_owned()).filter(|n| !n.is_empty());
+        let vol = self.indicators.as_ref().and_then(|i| i.volume);
+        let level = vol.map(|v| if v.muted { "Muted".to_owned() } else { format!("Volume {}%", (v.level * 100.0).round() as i32) });
+        info.tiles[1] = match name {
+            Some(n) => (n, level.unwrap_or_default()),
+            None => ("No output".into(), String::new()),
+        };
+        info.tiles[2] = match self.indicators.as_ref().and_then(|i| i.battery) {
+            Some(b) => match b.percent {
+                Some(p) => (format!("{p}%"), if b.plugged_in { "Plugged in".into() } else { "On battery".into() }),
+                None => ("Battery".into(), String::new()),
+            },
+            None => ("Plugged in".into(), "No battery".into()),
+        };
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        info.tiles[3] = match super::fm::drive_space(&format!("{drive}\\")) {
+            Some((free, total)) => {
+                let gb = |b: u64| (b as f64 / 1_000_000_000.0).round() as u64;
+                info.storage = 1.0 - free as f32 / total.max(1) as f32;
+                (format!("{} / {} GB", gb(total - free), gb(total)), format!("{} GB free on {drive}", gb(free)))
+            }
+            None => ("—".into(), String::new()),
+        };
+        info
+    }
+
+    pub fn settings_index(&self, hwnd: HWND) -> Option<usize> {
+        self.settings.iter().position(|s| s.hwnd == hwnd)
+    }
+
+    pub fn sw(&mut self, hwnd: HWND) -> Option<&mut SettingsWindow> {
+        self.settings.iter_mut().find(|s| s.hwnd == hwnd)
+    }
+
+    pub fn is_settings_window(&self, hwnd: HWND) -> bool {
+        self.settings.iter().any(|s| s.hwnd == hwnd)
+    }
+
+    /// Open the Settings app (or bring it to the front), on `page`.
+    pub fn open_settings(&mut self, page: Option<PageId>) -> Option<HWND> {
+        if let Some(h) = self.settings.first().map(|s| s.hwnd) {
+            if let Some(p) = page {
+                self.settings_go(h, p);
+            }
+            unsafe {
+                if IsIconic(h).as_bool() {
+                    let _ = ShowWindow(h, SW_RESTORE);
+                }
+                let _ = SetForegroundWindow(h);
+            }
+            return Some(h);
+        }
+        let mon = window::monitor_of_window(unsafe { GetForegroundWindow() }).or_else(window::primary_monitor)?;
+        let scale = mon.dpi as f32 / 96.0;
+        let (w, h) = (((1080.0 * scale) as i32).min(mon.work.width() - 40), ((720.0 * scale) as i32).min(mon.work.height() - 40));
+        let left = mon.work.left + (mon.work.width() - w) / 2;
+        let top = mon.work.top + (mon.work.height() - h) / 2;
+        let hwnd = match window::create_window(&CreateSpec {
+            class: CLASS_SETTINGS,
+            title: "Settings",
+            style: WS_OVERLAPPEDWINDOW,
+            ex_style: WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+            rect: PxRect::new(left, top, left + w, top + h),
+            owner: None,
+        }) {
+            Ok(h) => h,
+            Err(e) => {
+                log::error(&format!("settings window: {e}"));
+                return None;
+            }
+        };
+        unsafe {
+            let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        let (cw, ch) = window::client_size(hwnd);
+        let surface = match Surface::new(&self.gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)) {
+            Ok(s) => s,
+            Err(e) => {
+                log::error(&format!("settings surface: {e}"));
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                return None;
+            }
+        };
+        wex_win::backdrop::apply_window(hwnd, super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
+        let theme = &self.cfg.theme;
+        let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size + 0.5));
+        search.placeholder = "Find a setting".into();
+        let field = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size + 0.5));
+        // Wi-Fi state comes from the quick settings' workers.
+        let notify = self.controller;
+        let media = self.cfg.quick.media;
+        let b = self.quick.ensure_backends(notify, media);
+        b.radios.refresh();
+        b.wlan.refresh();
+        let info = self.device_info();
+        let avatar = super::account::get().and_then(|a| a.picture.as_ref()).and_then(|img| self.gfx.bitmap_from_pixels(img).ok());
+        let sw = SettingsWindow {
+            hwnd,
+            surface,
+            frame: Frame::default(),
+            page: page.unwrap_or_default(),
+            history: Vec::new(),
+            search,
+            field,
+            focus: Focus::Page,
+            focused: true,
+            caret_on: true,
+            groups: Vec::new(),
+            links: Vec::new(),
+            layout: PageLayout::default(),
+            home: HomeLayout::default(),
+            link_rects: Vec::new(),
+            edit_config: Rect::default(),
+            scroll: 0.0,
+            content_h: 0.0,
+            hover: Hit::None,
+            press: None,
+            drag: None,
+            kfocus: None,
+            info,
+            avatar,
+            tweens: Tweens::default(),
+            shown_hover: Hit::None,
+            entered: self.animations.then(mat::now),
+            shown: HashMap::new(),
+            stats: SettingsStats::default(),
+        };
+        self.settings.push(sw);
+        if let Some(sw) = self.sw(hwnd) {
+            sw.relayout();
+        }
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+            let _ = SetForegroundWindow(hwnd);
+        }
+        self.refresh_window(hwnd);
+        self.settings_paint(hwnd);
+        log::info("settings opened");
+        Some(hwnd)
+    }
+
+    fn settings_closed(&mut self, hwnd: HWND) {
+        if let Some(i) = self.settings_index(hwnd) {
+            self.settings.remove(i);
+            log::info("settings closed");
+        }
+        self.refresh_window(hwnd);
+    }
+
+    /// Show `page` (leaving search).
+    pub fn settings_go(&mut self, hwnd: HWND, page: PageId) {
+        let anim = self.animations;
+        if page == PageId::Home {
+            let info = self.device_info();
+            if let Some(sw) = self.sw(hwnd) {
+                sw.info = info;
+            }
+        }
+        let Some(sw) = self.sw(hwnd) else { return };
+        let was_searching = sw.searching();
+        if sw.page == page && !was_searching {
+            return;
+        }
+        let now = mat::now();
+        let from = PAGES.iter().position(|p| p.id == sw.page).unwrap_or(0) as f32;
+        let to = PAGES.iter().position(|p| p.id == page).unwrap_or(0) as f32;
+        sw.tweens.toward(RAIL, now, from, to, if anim { 0.36 } else { 0.0 }, Easing::SPRING);
+        if sw.page != page {
+            sw.history.push(sw.page);
+        }
+        sw.page = page;
+        sw.search.edit.set_text("");
+        if sw.focus != Focus::Search {
+            sw.focus = Focus::Page;
+        }
+        sw.scroll = 0.0;
+        sw.kfocus = None;
+        sw.drag = None;
+        sw.entered = anim.then_some(now);
+        sw.relayout();
+        shell::invalidate(hwnd);
+        wex_win::uia::invalidate(hwnd);
+    }
+
+    fn settings_back(&mut self, hwnd: HWND) {
+        let Some(sw) = self.sw(hwnd) else { return };
+        if sw.searching() {
+            sw.search.edit.set_text("");
+            sw.relayout();
+            shell::invalidate(hwnd);
+            return;
+        }
+        if let Some(p) = sw.history.pop() {
+            self.settings_go(hwnd, p);
+            if let Some(sw) = self.sw(hwnd) {
+                // Going back is not a new visit.
+                sw.history.pop();
+            }
+        }
+    }
+
+    /// The value `s` has now.
+    pub fn setting_value(&self, s: &Setting) -> Option<Value> {
+        model::value(&model::table(&self.cfg_raw), s)
+    }
+
+    /// Change a setting: write it to the config file and apply it.
+    pub fn set_setting(&mut self, s: &Setting, v: Value) -> bool {
+        if self.setting_value(s).as_ref() == Some(&v) {
+            return true;
+        }
+        self.edit_config_text(|text| model::edit(text, s, &v), &format!("{} = {}", s.path(), model::literal(s, &v)))
+    }
+
+    /// Rewrite the config file with `f` and apply the result.
+    fn edit_config_text(&mut self, f: impl FnOnce(&str) -> String, what: &str) -> bool {
+        shell::ensure_config_file(&self.cfg_path);
+        let text = std::fs::read_to_string(&self.cfg_path).unwrap_or_default();
+        let edited = f(&text);
+        let cfg = match Config::from_toml(&edited) {
+            Ok(c) => c,
+            Err(e) => {
+                log::warn(&format!("settings: {what} would not parse: {e}"));
+                return false;
+            }
+        };
+        if let Err(e) = std::fs::write(&self.cfg_path, &edited) {
+            log::warn(&format!("settings: saving {what}: {e}"));
+            return false;
+        }
+        log::info(&format!("settings: {what}"));
+        for sw in &mut self.settings {
+            sw.stats.saves += 1;
+        }
+        self.apply_config(cfg, true);
+        self.settings_invalidate();
+        true
+    }
+
+    /// The home page's colours: 0 from the wallpaper, else a fixed seed.
+    pub fn set_seed(&mut self, k: usize) -> bool {
+        match k.checked_sub(1).and_then(|i| model::SEEDS.get(i)) {
+            None => self.edit_config_text(
+                |t| {
+                    let t = wex_core::config::unset_value(t, "theme", "accent");
+                    wex_core::config::set_value(&t, "theme", "color_source", "\"wallpaper\"")
+                },
+                "colours from the wallpaper",
+            ),
+            Some((name, hex)) => self
+                .edit_config_text(|t| wex_core::config::set_value(t, "theme", "accent", &format!("\"{hex}\"")), &format!("colour {name}")),
+        }
+    }
+
+    /// Which swatch is chosen now.
+    pub fn current_seed(&self) -> Option<usize> {
+        let t = &self.cfg_raw.theme;
+        if self.cfg_raw.explicit.has("theme.accent") {
+            let hex = t.accent.to_hex().to_uppercase();
+            model::SEEDS.iter().position(|s| hex.starts_with(s.1)).map(|i| i + 1)
+        } else if t.color_source == wex_core::config::ColorSource::Wallpaper {
+            Some(0)
+        } else {
+            None
+        }
+    }
+
+    /// Repaint every settings window (a value changed elsewhere).
+    /// Sound, power or storage changed: the home page's tiles.
+    pub fn settings_device_changed(&mut self) {
+        if self.settings.is_empty() {
+            return;
+        }
+        let info = self.device_info();
+        for sw in &mut self.settings {
+            sw.info = info.clone();
+        }
+        self.settings_invalidate();
+    }
+
+    pub fn settings_invalidate(&mut self) {
+        for sw in &mut self.settings {
+            shell::invalidate(sw.hwnd);
+            wex_win::uia::invalidate(sw.hwnd);
+        }
+    }
+
+    /// Wi-Fi on or off, and the network it is on.
+    pub fn wifi_state(&self) -> (Option<bool>, String) {
+        let Some(b) = &self.quick.backends else { return (None, String::new()) };
+        let on = b.radios.snapshot().wifi;
+        let net = b.wlan.snapshot().networks.into_iter().find(|n| n.connected).map(|n| n.name).unwrap_or_default();
+        (on, net)
+    }
+
+    fn set_wifi(&mut self, hwnd: HWND) {
+        let (on, _) = self.wifi_state();
+        let Some(on) = on else { return };
+        // The switch slides when the radio says it changed (see the painter).
+        if let Some(b) = &self.quick.backends {
+            b.radios.set_wifi(!on);
+        }
+        shell::invalidate(hwnd);
+    }
+
+    /// Carry out a click (or Space, or a UIA Invoke) on `hit`.
+    pub fn settings_activate(&mut self, hwnd: HWND, hit: Hit) {
+        let anim = self.animations;
+        match hit {
+            Hit::Account => self.launch_simple("ms-settings:yourinfo", "", Origin::Menu),
+            Hit::Search => {
+                if let Some(sw) = self.sw(hwnd) {
+                    sw.focus = Focus::Search;
+                    sw.caret_on = true;
+                    unsafe {
+                        SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None);
+                    }
+                }
+            }
+            Hit::SearchClear => {
+                if let Some(sw) = self.sw(hwnd) {
+                    sw.search.edit.set_text("");
+                    sw.scroll = 0.0;
+                    sw.relayout();
+                }
+            }
+            Hit::Nav(i) => {
+                if let Some(p) = PAGES.get(i) {
+                    self.settings_go(hwnd, p.id);
+                }
+            }
+            Hit::Back => self.settings_back(hwnd),
+            Hit::Caption(k) => unsafe {
+                match k {
+                    0 => {
+                        let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                    }
+                    1 => {
+                        let _ = ShowWindow(hwnd, if IsZoomed(hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
+                    }
+                    _ => {
+                        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+                    }
+                }
+            },
+            Hit::Mode(k) => {
+                let v = ["light", "dark", "auto"][k.min(2)];
+                self.set_setting(&model::MODE, Value::Str(v.into()));
+            }
+            Hit::Device(0) => self.launch_simple("ms-settings:about", "", Origin::Menu),
+            Hit::Device(_) => self.launch_simple("msinfo32.exe", "", Origin::Menu),
+            Hit::Update => self.launch_simple("ms-settings:windowsupdate", "", Origin::Menu),
+            Hit::Tile(i) => {
+                let uri = ["ms-settings:display", "ms-settings:sound", "ms-settings:powersleep", "ms-settings:storagesense"][i.min(3)];
+                self.launch_simple(uri, "", Origin::Menu);
+            }
+            Hit::Seed(k) => {
+                self.set_seed(k);
+            }
+            Hit::Wifi => self.set_wifi(hwnd),
+            Hit::Control(i) => {
+                let Some(sw) = self.sw(hwnd) else { return };
+                let Some(row) = sw.layout.rows.get(i) else { return };
+                let s = row.setting;
+                match s.control {
+                    Control::Toggle => {
+                        // The thumb slides as the painter sees the new value.
+                        let on = self.setting_value(s).is_some_and(|v| v.as_bool());
+                        self.set_setting(s, Value::Bool(!on));
+                    }
+                    Control::Text { .. } => {
+                        let text = self.setting_value(s).map(|v| v.as_str().to_owned()).unwrap_or_default();
+                        if let Some(sw) = self.sw(hwnd) {
+                            sw.field.edit.set_text(&text);
+                            sw.field.edit.select_all();
+                            sw.focus = Focus::Field(i);
+                            sw.caret_on = true;
+                            unsafe {
+                                SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Hit::Chip(i, k) => {
+                let Some(sw) = self.sw(hwnd) else { return };
+                let Some(row) = sw.layout.rows.get(i) else { return };
+                let s = row.setting;
+                if let Control::Choice(opts) = s.control {
+                    if let Some(o) = opts.get(k) {
+                        if let Some(sw) = self.sw(hwnd) {
+                            // The chosen chip pops.
+                            sw.tweens.set(value_key(s), Tween::new(mat::now(), 0.0, 1.0, if anim { 0.4 } else { 0.0 }, Easing::SPRING));
+                        }
+                        self.set_setting(s, Value::Str(o.0.into()));
+                    }
+                }
+            }
+            Hit::Link(k) => {
+                let Some(sw) = self.sw(hwnd) else { return };
+                if let Some(l) = sw.links.get(k).and_then(|&i| model::LINKS.get(i)) {
+                    self.launch_simple(l.uri, "", Origin::Menu);
+                }
+            }
+            Hit::EditConfig => self.edit_config(),
+            Hit::None | Hit::Content => {}
+        }
+        shell::invalidate(hwnd);
+    }
+
+    /// Commit the text field being edited.
+    fn settings_commit_field(&mut self, hwnd: HWND, keep: bool) {
+        let Some(sw) = self.sw(hwnd) else { return };
+        let Focus::Field(i) = sw.focus else { return };
+        let row = sw.layout.rows.get(i).map(|r| r.setting);
+        let text = sw.field.edit.text().trim().to_owned();
+        sw.focus = Focus::Page;
+        if let (true, Some(s)) = (keep, row) {
+            self.set_setting(s, Value::Str(text));
+        }
+        shell::invalidate(hwnd);
+    }
+
+    pub fn settings_hit(&self, sw: &SettingsWindow, p: Point) -> Hit {
+        let f = &sw.frame;
+        for (k, r) in f.caption.iter().enumerate() {
+            if r.contains(p) {
+                return Hit::Caption(k);
+            }
+        }
+        if f.back.contains(p) && (!sw.history.is_empty() || sw.searching()) {
+            return Hit::Back;
+        }
+        if f.account.contains(p) {
+            return Hit::Account;
+        }
+        if f.search.contains(p) {
+            let clear = Rect::new(f.search.right() - 40.0, f.search.y, 40.0, f.search.h);
+            return if sw.searching() && clear.contains(p) { Hit::SearchClear } else { Hit::Search };
+        }
+        for (i, r) in f.nav.iter().enumerate() {
+            if r.contains(p) {
+                return Hit::Nav(i);
+            }
+        }
+        let home = !sw.searching() && sw.page == PageId::Home;
+        if home {
+            for (k, r) in f.mode.iter().enumerate() {
+                if r.contains(p) {
+                    return Hit::Mode(k);
+                }
+            }
+        }
+        if !f.content.contains(p) {
+            return Hit::None;
+        }
+        let o = sw.origin();
+        let q = Point::new(p.x - o.x, p.y - o.y);
+        if home {
+            let h = &sw.home;
+            for (k, r) in device_buttons(h.device).iter().enumerate() {
+                if r.contains(q) {
+                    return Hit::Device(k);
+                }
+            }
+            if h.update.contains(q) {
+                return Hit::Update;
+            }
+            for (k, r) in h.tiles.iter().enumerate() {
+                if r.contains(q) {
+                    return Hit::Tile(k);
+                }
+            }
+            for (k, r) in seed_rects(h.color).iter().enumerate() {
+                if r.contains(q) {
+                    return Hit::Seed(k);
+                }
+            }
+            if h.wifi.contains(q) {
+                return Hit::Wifi;
+            }
+            return Hit::Content;
+        }
+        for (i, row) in sw.layout.rows.iter().enumerate() {
+            if !row.rect.contains(q) {
+                continue;
+            }
+            match row.setting.control {
+                Control::Choice(_) => {
+                    for (k, c) in row.chips.iter().enumerate() {
+                        if c.contains(q) {
+                            return Hit::Chip(i, k);
+                        }
+                    }
+                }
+                Control::Toggle => return Hit::Control(i),
+                _ => {
+                    let grow = Rect::new(row.control.x - 8.0, row.control.y - 6.0, row.control.w + 16.0, row.control.h + 12.0);
+                    if grow.contains(q) {
+                        return Hit::Control(i);
+                    }
+                }
+            }
+            return Hit::Content;
+        }
+        for (k, r) in sw.link_rects.iter().enumerate() {
+            if r.contains(q) {
+                return Hit::Link(k);
+            }
+        }
+        if sw.edit_config.contains(q) {
+            return Hit::EditConfig;
+        }
+        Hit::Content
+    }
+
+    fn settings_nc_hit(&self, hwnd: HWND, lp: LPARAM) -> LRESULT {
+        let def = unsafe { DefWindowProcW(hwnd, WM_NCHITTEST, WPARAM(0), lp) };
+        if def.0 != HTCLIENT as isize {
+            return def;
+        }
+        let mut pt = POINT { x: x_of(lp), y: y_of(lp) };
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
+        }
+        let Some(sw) = self.settings.iter().find(|s| s.hwnd == hwnd) else { return def };
+        let border = super::fm::resize_border(hwnd);
+        if !unsafe { IsZoomed(hwnd).as_bool() } && pt.y < border {
+            let (w, _) = window::client_size(hwnd);
+            let corner = 2 * border;
+            let ht = if pt.x < corner {
+                HTTOPLEFT
+            } else if pt.x >= w as i32 - corner {
+                HTTOPRIGHT
+            } else {
+                HTTOP
+            };
+            return LRESULT(ht as isize);
+        }
+        let s = sw.scale();
+        let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
+        let in_title = p.y < TOP_H && p.x >= sw.frame.panel.x;
+        if in_title && self.settings_hit(sw, p) == Hit::None {
+            LRESULT(HTCAPTION as isize)
+        } else {
+            def
+        }
+    }
+
+    /// Set a slider from the mouse's x.
+    fn settings_drag_to(&mut self, hwnd: HWND, x: f32) {
+        let Some(sw) = self.sw(hwnd) else { return };
+        let Some((i, _)) = sw.drag else { return };
+        let Some(row) = sw.layout.rows.get(i) else { return };
+        let r = sw.place(row.control);
+        if let Control::Slider { min, max, .. } = row.setting.control {
+            let (lo, hi) = (r.x + 10.0, r.right() - 10.0);
+            let u = ((x - lo) / (hi - lo).max(1.0)).clamp(0.0, 1.0);
+            let v = model::snap(row.setting.control, (min + u * (max - min)) as f64);
+            sw.drag = Some((i, v));
+            shell::invalidate(hwnd);
+        }
+    }
+
+    /// Move a slider by `steps` (keyboard).
+    fn settings_nudge(&mut self, hwnd: HWND, i: usize, steps: f64) {
+        let Some(sw) = self.sw(hwnd) else { return };
+        let Some(row) = sw.layout.rows.get(i) else { return };
+        let s = row.setting;
+        if let Control::Slider { step, .. } = s.control {
+            let now = self.setting_value(s).map(|v| v.as_f64()).unwrap_or(0.0);
+            self.set_setting(s, Value::Num(model::snap(s.control, now + steps * step as f64)));
+        }
+    }
+
+    fn settings_track_leave(hwnd: HWND) {
+        let mut tme =
+            TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+        unsafe {
+            let _ = TrackMouseEvent(&mut tme);
+        }
+    }
+
+    fn settings_key(&mut self, hwnd: HWND, vk: VIRTUAL_KEY) -> bool {
+        let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 };
+        let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) < 0 };
+        let alt = unsafe { GetKeyState(VK_MENU.0 as i32) < 0 };
+        let anim = self.animations;
+        let Some(sw) = self.sw(hwnd) else { return false };
+        if alt && vk == VK_LEFT {
+            self.settings_back(hwnd);
+            return true;
+        }
+        if ctrl && vk == VK_F {
+            sw.focus = Focus::Search;
+            sw.search.edit.select_all();
+            shell::invalidate(hwnd);
+            return true;
+        }
+        match sw.focus {
+            Focus::Search => {
+                if vk == VK_TAB || vk == VK_DOWN {
+                    sw.focus = Focus::Page;
+                    sw.kfocus = Some(0);
+                    shell::invalidate(hwnd);
+                    return true;
+                }
+                let r = sw.search.key(hwnd, vk);
+                match r {
+                    TextInput::Changed => {
+                        sw.scroll = 0.0;
+                        sw.kfocus = None;
+                        sw.entered = anim.then(mat::now);
+                        let sw = self.sw(hwnd).unwrap();
+                        sw.relayout();
+                        wex_win::uia::invalidate(hwnd);
+                    }
+                    TextInput::Cancel => {
+                        if sw.searching() {
+                            sw.search.edit.set_text("");
+                            sw.relayout();
+                        } else {
+                            sw.focus = Focus::Page;
+                        }
+                    }
+                    TextInput::Submit => {
+                        sw.focus = Focus::Page;
+                        sw.kfocus = Some(0);
+                    }
+                    _ => {}
+                }
+                shell::invalidate(hwnd);
+                return r != TextInput::None || vk == VK_ESCAPE;
+            }
+            Focus::Field(_) => {
+                match sw.field.key(hwnd, vk) {
+                    TextInput::Submit => self.settings_commit_field(hwnd, true),
+                    TextInput::Cancel => self.settings_commit_field(hwnd, false),
+                    _ => {}
+                }
+                if vk == VK_TAB {
+                    self.settings_commit_field(hwnd, true);
+                }
+                shell::invalidate(hwnd);
+                return true;
+            }
+            Focus::Page => {}
+        }
+        let items = sw.focusables();
+        let n = items.len();
+        match vk {
+            VK_TAB if n > 0 => {
+                let next = match (sw.kfocus, shift) {
+                    (None, false) => 0,
+                    (None, true) => n - 1,
+                    (Some(k), false) => (k + 1) % n,
+                    (Some(k), true) => (k + n - 1) % n,
+                };
+                sw.kfocus = Some(next);
+                // Keep it in view.
+                let r = items[next].1;
+                let c = sw.frame.content;
+                if r.bottom() > c.bottom() {
+                    sw.scroll += r.bottom() - c.bottom() + 16.0;
+                } else if r.y < c.y && r.y > c.y - sw.content_h {
+                    sw.scroll -= c.y - r.y + 16.0;
+                }
+                sw.clamp_scroll();
+            }
+            VK_SPACE | VK_RETURN => {
+                if let Some(h) = sw.kfocus.and_then(|k| items.get(k)).map(|i| i.0) {
+                    self.settings_activate(hwnd, h);
+                }
+            }
+            VK_LEFT | VK_RIGHT => {
+                let step = if vk == VK_LEFT { -1.0 } else { 1.0 };
+                match sw.kfocus.and_then(|k| items.get(k)).map(|i| i.0) {
+                    Some(Hit::Control(i)) => self.settings_nudge(hwnd, i, step),
+                    Some(Hit::Chip(..)) | Some(Hit::Seed(_)) | Some(Hit::Mode(_)) => {
+                        let k = sw.kfocus.unwrap_or(0) as i64 + step as i64;
+                        sw.kfocus = Some(k.clamp(0, n as i64 - 1) as usize);
+                    }
+                    _ => {}
+                }
+            }
+            VK_UP | VK_DOWN if sw.kfocus.is_none() => {
+                let i = PAGES.iter().position(|p| p.id == sw.page).unwrap_or(0) as i64 + if vk == VK_UP { -1 } else { 1 };
+                let p = PAGES[i.clamp(0, PAGES.len() as i64 - 1) as usize].id;
+                self.settings_go(hwnd, p);
+            }
+            VK_PRIOR | VK_NEXT | VK_HOME | VK_END | VK_UP | VK_DOWN => {
+                let page = sw.frame.content.h * 0.85;
+                sw.scroll = match vk {
+                    VK_PRIOR => sw.scroll - page,
+                    VK_NEXT => sw.scroll + page,
+                    VK_HOME => 0.0,
+                    VK_END => sw.max_scroll(),
+                    VK_UP => sw.scroll - 48.0,
+                    _ => sw.scroll + 48.0,
+                };
+                sw.clamp_scroll();
+            }
+            VK_ESCAPE => {
+                sw.kfocus = None;
+            }
+            VK_BACK => self.settings_back(hwnd),
+            _ => return false,
+        }
+        shell::invalidate(hwnd);
+        true
+    }
+
+    fn settings_char(&mut self, hwnd: HWND, unit: u16) {
+        let anim = self.animations;
+        let Some(sw) = self.sw(hwnd) else { return };
+        match sw.focus {
+            Focus::Field(_) => {
+                sw.field.char(unit);
+            }
+            Focus::Search => {
+                if sw.search.char(unit) == TextInput::Changed {
+                    sw.scroll = 0.0;
+                    sw.entered = anim.then(mat::now);
+                    sw.relayout();
+                    wex_win::uia::invalidate(hwnd);
+                }
+            }
+            Focus::Page => {
+                // Typing goes to search, as in Windows' Settings.
+                if unit >= 0x20 && unit != 0x7F && !(unit == 0x20 && sw.kfocus.is_some()) {
+                    sw.focus = Focus::Search;
+                    if sw.search.char(unit) == TextInput::Changed {
+                        sw.scroll = 0.0;
+                        sw.kfocus = None;
+                        sw.entered = anim.then(mat::now);
+                        sw.relayout();
+                        wex_win::uia::invalidate(hwnd);
+                    }
+                    unsafe {
+                        SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None);
+                    }
+                }
+            }
+        }
+        shell::invalidate(hwnd);
+    }
+
+    fn settings_left_down(&mut self, hwnd: HWND, pt: Point) {
+        let gfx = self.gfx.clone();
+        let Some(i) = self.settings_index(hwnd) else { return };
+        let hit = self.settings_hit(&self.settings[i], pt);
+        // Leaving a text field commits it.
+        if let Focus::Field(r) = self.settings[i].focus {
+            if hit != Hit::Control(r) {
+                self.settings_commit_field(hwnd, true);
+            }
+        }
+        let sw = &mut self.settings[i];
+        sw.kfocus = None;
+        unsafe {
+            let _ = SetCapture(hwnd);
+        }
+        match hit {
+            Hit::Search => {
+                sw.focus = Focus::Search;
+                sw.caret_on = true;
+                sw.search.mouse_down(&gfx, pt, false, false);
+                unsafe {
+                    SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None);
+                }
+            }
+            Hit::Control(r) => {
+                let s = sw.layout.rows.get(r).map(|x| x.setting);
+                match s.map(|s| s.control) {
+                    Some(Control::Slider { .. }) => {
+                        sw.drag = Some((r, 0.0));
+                        self.settings_drag_to(hwnd, pt.x);
+                    }
+                    Some(Control::Text { .. }) if sw.focus == Focus::Field(r) => {
+                        sw.field.mouse_down(&gfx, pt, false, false);
+                    }
+                    _ => sw.press = Some(hit),
+                }
+            }
+            _ => {
+                if sw.focus == Focus::Search && !matches!(hit, Hit::SearchClear) {
+                    sw.focus = Focus::Page;
+                }
+                sw.press = Some(hit);
+            }
+        }
+        shell::invalidate(hwnd);
+    }
+
+    fn settings_left_up(&mut self, hwnd: HWND, pt: Point) {
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+        let Some(i) = self.settings_index(hwnd) else { return };
+        let hit = self.settings_hit(&self.settings[i], pt);
+        let sw = &mut self.settings[i];
+        sw.search.mouse_up();
+        sw.field.mouse_up();
+        if let Some((r, v)) = sw.drag.take() {
+            if let Some(s) = sw.layout.rows.get(r).map(|x| x.setting) {
+                self.set_setting(s, Value::Num(v));
+            }
+            shell::invalidate(hwnd);
+            return;
+        }
+        let pressed = sw.press.take();
+        shell::invalidate(hwnd);
+        if pressed == Some(hit) && hit != Hit::Search {
+            self.settings_activate(hwnd, hit);
+        }
+    }
+
+    fn settings_mouse_move(&mut self, hwnd: HWND, pt: Point) {
+        let gfx = self.gfx.clone();
+        let Some(i) = self.settings_index(hwnd) else { return };
+        if self.settings[i].drag.is_some() {
+            self.settings_drag_to(hwnd, pt.x);
+            return;
+        }
+        let hit = self.settings_hit(&self.settings[i], pt);
+        let sw = &mut self.settings[i];
+        if sw.hover != hit {
+            sw.hover = hit;
+            Self::settings_track_leave(hwnd);
+            shell::invalidate(hwnd);
+        }
+        let moved = match sw.focus {
+            Focus::Search => sw.search.mouse_move(&gfx, pt),
+            Focus::Field(_) => sw.field.mouse_move(&gfx, pt),
+            Focus::Page => TextInput::None,
+        };
+        if moved != TextInput::None {
+            shell::invalidate(hwnd);
+        }
+    }
+
+    pub fn settings_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if !self.is_settings_window(hwnd) {
+            return None;
+        }
+        if msg == WM_NCHITTEST {
+            return Some(self.settings_nc_hit(hwnd, lp));
+        }
+        let scale = self.sw(hwnd).map(|s| s.scale()).unwrap_or(1.0);
+        let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
+        match msg {
+            WM_PAINT => self.settings_paint(hwnd),
+            WM_SIZE => {
+                let (w, h) = (loword(WPARAM(lp.0 as usize)), (lp.0 as u32 >> 16) & 0xFFFF);
+                if w > 0 && h > 0 {
+                    let sw = self.sw(hwnd)?;
+                    let dpi = window::dpi_of_window(hwnd);
+                    let _ = sw.surface.resize(w, h, dpi);
+                    sw.relayout();
+                    self.settings_paint(hwnd);
+                }
+                self.refresh_window(hwnd);
+            }
+            WM_DPICHANGED => {
+                let r = unsafe { &*(lp.0 as *const windows::Win32::Foundation::RECT) };
+                unsafe {
+                    let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                let (w, h) = window::client_size(hwnd);
+                let sw = self.sw(hwnd)?;
+                let _ = sw.surface.resize(w, h, window::dpi_of_window(hwnd));
+                sw.relayout();
+                shell::invalidate(hwnd);
+            }
+            WM_GETMINMAXINFO => {
+                let mmi = unsafe { &mut *(lp.0 as *mut MINMAXINFO) };
+                mmi.ptMinTrackSize = POINT { x: (640.0 * scale) as i32, y: (460.0 * scale) as i32 };
+            }
+            WM_ACTIVATE => {
+                let active = loword(wp) != WA_INACTIVE;
+                if let Some(sw) = self.sw(hwnd) {
+                    sw.focused = active;
+                }
+                if active {
+                    self.on_foreground(hwnd);
+                }
+                shell::invalidate(hwnd);
+                return None;
+            }
+            WM_SETFOCUS | WM_KILLFOCUS => {
+                let on = msg == WM_SETFOCUS;
+                let sw = self.sw(hwnd)?;
+                sw.focused = on;
+                sw.caret_on = true;
+                unsafe {
+                    if on && sw.focus != Focus::Page {
+                        SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(200), None);
+                    } else if !on {
+                        let _ = KillTimer(Some(hwnd), TIMER_CARET);
+                    }
+                }
+                shell::invalidate(hwnd);
+            }
+            WM_TIMER if wp.0 == TIMER_CARET => {
+                let sw = self.sw(hwnd)?;
+                sw.caret_on = !sw.caret_on;
+                shell::invalidate(hwnd);
+            }
+            WM_MOUSEMOVE => self.settings_mouse_move(hwnd, pt),
+            WM_MOUSELEAVE => {
+                let sw = self.sw(hwnd)?;
+                sw.hover = Hit::None;
+                shell::invalidate(hwnd);
+            }
+            WM_SETCURSOR => {
+                if loword(WPARAM(lp.0 as usize)) != HTCLIENT {
+                    return None;
+                }
+                let sw = self.settings.iter().find(|s| s.hwnd == hwnd)?;
+                let ibeam = sw.hover == Hit::Search
+                    || matches!(sw.hover, Hit::Control(i) if matches!(sw.layout.rows.get(i).map(|r| r.setting.control), Some(Control::Text { .. })));
+                let hand = matches!(sw.hover, Hit::Link(_) | Hit::Tile(_) | Hit::Update | Hit::Seed(_));
+                let cursor = if ibeam {
+                    IDC_IBEAM
+                } else if hand {
+                    IDC_HAND
+                } else {
+                    IDC_ARROW
+                };
+                unsafe {
+                    if let Ok(c) = LoadCursorW(None, cursor) {
+                        SetCursor(Some(c));
+                    }
+                }
+                return Some(LRESULT(1));
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.settings_left_down(hwnd, pt),
+            WM_LBUTTONUP => self.settings_left_up(hwnd, pt),
+            WM_MOUSEWHEEL => {
+                let delta = (wp.0 >> 16) as u16 as i16 as f32 / 120.0;
+                let sw = self.sw(hwnd)?;
+                sw.scroll -= delta * 64.0;
+                sw.clamp_scroll();
+                shell::invalidate(hwnd);
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
+                if !self.settings_key(hwnd, VIRTUAL_KEY(wp.0 as u16)) {
+                    return None;
+                }
+            }
+            WM_CHAR => self.settings_char(hwnd, wp.0 as u16),
+            WM_XBUTTONUP => {
+                self.settings_back(hwnd);
+                return Some(LRESULT(1));
+            }
+            WM_CLOSE => {
+                self.settings_closed(hwnd);
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                self.refresh_window(hwnd);
+            }
+            WM_DESTROY => self.settings_closed(hwnd),
+            _ => return None,
+        }
+        Some(LRESULT(0))
+    }
+
+    // ---- UI Automation ----
+
+    pub fn settings_a11y(&mut self, hwnd: HWND) -> Option<wex_core::a11y::Tree> {
+        use wex_core::a11y::{id, Node, Role, Tree};
+        let sw = self.settings.iter().find(|s| s.hwnd == hwnd)?;
+        let s = sw.scale();
+        let (ox, oy) = super::fm::client_to_screen(hwnd, s, Point::new(0.0, 0.0));
+        let origin = PxRect::new(ox, oy, ox, oy);
+        let px = |r: Rect| super::a11y::to_px(origin, s, r);
+        let f = &sw.frame;
+        let table = model::table(&self.cfg_raw);
+        let mut tree = Tree::new(Role::Window, format!("{} - Settings", sw.title()), wex_win::window::window_rect(hwnd));
+        tree.add(0, Node::button(id(sax::ACCOUNT, 0), format!("Account: {}", super::startmenu::user_name()), px(f.account)));
+        tree.add(
+            0,
+            Node::new(id(sax::SEARCH, 0), Role::Edit, "Find a setting", px(f.search))
+                .with_value(sw.search.edit.text(), true)
+                .with_focus(sw.focus == Focus::Search)
+                .with_shortcut("Ctrl+F"),
+        );
+        let nav = tree.add(
+            0,
+            Node::new(id(sax::SECTION, 0), Role::List, "Pages", px(f.nav.iter().copied().reduce(|a, b| a.union(b)).unwrap_or_default())),
+        );
+        for (i, (p, r)) in PAGES.iter().zip(&f.nav).enumerate() {
+            tree.add(nav, Node::item(id(sax::NAV, i), Role::ListItem, p.title, px(*r)).with_selected(p.id == sw.page && !sw.searching()));
+        }
+        if !sw.history.is_empty() || sw.searching() {
+            tree.add(0, Node::button(id(sax::BACK, 0), "Back", px(f.back)).with_shortcut("Alt+Left"));
+        }
+        for (k, name) in ["Minimize", "Maximize", "Close"].into_iter().enumerate() {
+            tree.add(0, Node::button(id(sax::CAPTION, k), name, px(f.caption[k])));
+        }
+        let content = tree.add(0, Node::new(id(sax::SECTION, 1), Role::Pane, sw.title(), px(f.content)));
+        let clip = f.content;
+        let visible = |r: Rect| r.bottom() > clip.y && r.y < clip.bottom();
+        let home = !sw.searching() && sw.page == PageId::Home;
+        if home {
+            let mode = model::value(&table, &model::MODE).map(|v| v.as_str().to_owned()).unwrap_or_default();
+            for (k, (v, name)) in [("light", "Light"), ("dark", "Dark"), ("auto", "Auto")].into_iter().enumerate() {
+                tree.add(
+                    content,
+                    Node::item(id(sax::MODE, k), Role::ToggleButton, format!("{name} mode"), px(f.mode[k])).with_toggle(mode == v),
+                );
+            }
+            let h = &sw.home;
+            let i = &sw.info;
+            let dev = tree.add(
+                content,
+                Node::new(
+                    id(sax::GROUP, 0),
+                    Role::Group,
+                    format!("This device: {}", if i.model.is_empty() { &i.computer } else { &i.model }),
+                    px(sw.place(h.device)),
+                )
+                .with_help(i.windows.clone()),
+            );
+            for (k, (name, r)) in ["Rename", "System information"].iter().zip(device_buttons(h.device)).enumerate() {
+                tree.add(dev, Node::button(id(sax::DEVICE, k), *name, px(sw.place(r))));
+            }
+            tree.add(content, Node::button(id(sax::UPDATE, 0), "Windows Update: check for updates", px(sw.place(h.update))));
+            for (k, name) in ["Display", "Sound", "Battery", "Storage"].into_iter().enumerate() {
+                let (v, d) = &i.tiles[k];
+                tree.add(content, Node::button(id(sax::TILE, k), format!("{name}: {v}"), px(sw.place(h.tiles[k]))).with_help(d.clone()));
+            }
+            let seeds = tree.add(content, Node::new(id(sax::GROUP, 1), Role::Group, "Dynamic colour", px(sw.place(h.color))));
+            let chosen = self.current_seed();
+            for (k, r) in seed_rects(h.color).iter().enumerate() {
+                let name = if k == 0 { "From your wallpaper" } else { model::SEEDS[k - 1].0 };
+                tree.add(seeds, Node::item(id(sax::SEED, k), Role::ToggleButton, name, px(sw.place(*r))).with_toggle(chosen == Some(k)));
+            }
+            let (on, net) = self.wifi_state();
+            let wifi = Node::item(id(sax::WIFI, 0), Role::ToggleButton, "Wi-Fi", px(sw.place(wifi_switch(h.wifi))))
+                .with_toggle(on == Some(true))
+                .disabled(on.is_none());
+            tree.add(content, if net.is_empty() { wifi } else { wifi.with_help(net) });
+        }
+        let mut cards: Vec<u32> = Vec::new();
+        for (gi, (g, gl)) in sw.groups.iter().zip(&sw.layout.groups).enumerate() {
+            cards.push(tree.add(content, Node::new(id(sax::GROUP, 10 + gi), Role::Group, g.title.clone(), px(sw.place(gl.rect)))));
+        }
+        for (i, row) in sw.layout.rows.iter().enumerate() {
+            let st = row.setting;
+            let parent = cards.get(row.group).copied().unwrap_or(content);
+            let v = model::value(&table, st);
+            let r = sw.place(row.control);
+            if !visible(sw.place(row.rect)) {
+                // Still listed, so search by name works for screen readers.
+            }
+            match st.control {
+                Control::Toggle => {
+                    tree.add(
+                        parent,
+                        Node::item(id(sax::ROW, i), Role::ToggleButton, st.title, px(r))
+                            .with_toggle(v.is_some_and(|v| v.as_bool()))
+                            .with_help(st.help),
+                    );
+                }
+                Control::Slider { min, max, step, .. } => {
+                    let now = match sw.drag {
+                        Some((d, x)) if d == i => x,
+                        _ => v.map(|v| v.as_f64()).unwrap_or(0.0),
+                    };
+                    tree.add(
+                        parent,
+                        Node::item(id(sax::ROW, i), Role::Slider, st.title, px(r))
+                            .with_range(now, min as f64, max as f64, step as f64)
+                            .with_help(st.help),
+                    );
+                }
+                Control::Text { .. } => {
+                    let text = if sw.focus == Focus::Field(i) {
+                        sw.field.edit.text().to_owned()
+                    } else {
+                        v.map(|v| v.as_str().to_owned()).unwrap_or_default()
+                    };
+                    tree.add(
+                        parent,
+                        Node::new(id(sax::ROW, i), Role::Edit, st.title, px(r))
+                            .with_value(text, true)
+                            .with_focus(sw.focus == Focus::Field(i))
+                            .with_help(st.help),
+                    );
+                }
+                Control::Choice(opts) => {
+                    let cur = v.map(|v| v.as_str().to_owned()).unwrap_or_default();
+                    let g = tree.add(parent, Node::new(id(sax::ROW, i), Role::Group, st.title, px(r)).with_help(st.help));
+                    for (k, (o, c)) in opts.iter().zip(&row.chips).enumerate() {
+                        tree.add(
+                            g,
+                            Node::item(id(sax::CHIP, i * 16 + k), Role::ToggleButton, o.1, px(sw.place(*c))).with_toggle(cur == o.0),
+                        );
+                    }
+                }
+            }
+        }
+        for (k, (&li, r)) in sw.links.iter().zip(&sw.link_rects).enumerate() {
+            if let Some(l) = model::LINKS.get(li) {
+                tree.add(
+                    content,
+                    Node::button(id(sax::LINK, k), format!("{} (Windows settings)", l.title), px(sw.place(*r))).with_help(l.help),
+                );
+            }
+        }
+        if sw.edit_config.h > 0.0 {
+            tree.add(content, Node::button(id(sax::EDIT_CONFIG, 0), "Edit config.toml", px(sw.place(sw.edit_config))));
+        }
+        Some(tree)
+    }
+
+    pub fn settings_a11y_act(&mut self, hwnd: HWND, id: u32, action: wex_core::a11y::Action) {
+        use wex_core::a11y::{split_id, Action};
+        let (cat, i) = split_id(id);
+        let hit = match cat {
+            sax::ACCOUNT => Hit::Account,
+            sax::SEARCH => {
+                if let Action::SetValue(text) = &action {
+                    let anim = self.animations;
+                    if let Some(sw) = self.sw(hwnd) {
+                        sw.search.edit.set_text(text);
+                        sw.scroll = 0.0;
+                        sw.entered = anim.then(mat::now);
+                        sw.relayout();
+                    }
+                    shell::invalidate(hwnd);
+                    return;
+                }
+                Hit::Search
+            }
+            sax::NAV => Hit::Nav(i),
+            sax::BACK => Hit::Back,
+            sax::CAPTION => Hit::Caption(i),
+            sax::MODE => Hit::Mode(i),
+            sax::DEVICE => Hit::Device(i),
+            sax::UPDATE => Hit::Update,
+            sax::TILE => Hit::Tile(i),
+            sax::SEED => Hit::Seed(i),
+            sax::WIFI => Hit::Wifi,
+            sax::ROW => {
+                let Some(row) = self.sw(hwnd).and_then(|sw| sw.layout.rows.get(i)).map(|r| r.setting) else { return };
+                match (&action, row.control) {
+                    (Action::SetRange(v), Control::Slider { .. }) => {
+                        self.set_setting(row, Value::Num(model::snap(row.control, *v)));
+                        return;
+                    }
+                    (Action::SetValue(t), Control::Text { .. }) => {
+                        self.set_setting(row, Value::Str(t.trim().to_owned()));
+                        return;
+                    }
+                    _ => Hit::Control(i),
+                }
+            }
+            sax::CHIP => Hit::Chip(i / 16, i % 16),
+            sax::LINK => Hit::Link(i),
+            sax::EDIT_CONFIG => Hit::EditConfig,
+            _ => return,
+        };
+        if matches!(action, Action::Invoke | Action::Toggle | Action::Select) || hit == Hit::Search {
+            self.settings_activate(hwnd, hit);
+        }
+    }
+}
+
+/// UI Automation id categories.
+mod sax {
+    pub const ACCOUNT: u32 = 1;
+    pub const SEARCH: u32 = 2;
+    pub const NAV: u32 = 3;
+    pub const BACK: u32 = 4;
+    pub const CAPTION: u32 = 5;
+    pub const MODE: u32 = 6;
+    pub const DEVICE: u32 = 7;
+    pub const UPDATE: u32 = 8;
+    pub const TILE: u32 = 9;
+    pub const SEED: u32 = 10;
+    pub const WIFI: u32 = 11;
+    pub const ROW: u32 = 12;
+    pub const CHIP: u32 = 13;
+    pub const LINK: u32 = 14;
+    pub const GROUP: u32 = 15;
+    pub const SECTION: u32 = 16;
+    pub const EDIT_CONFIG: u32 = 17;
+}

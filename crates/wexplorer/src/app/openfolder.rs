@@ -26,47 +26,66 @@ use super::{log, reg};
 
 /// WM_COPYDATA `dwData`: UTF-16 location to open in a folder window.
 pub const COPYDATA_OPEN: usize = 0x5745_0F01;
+/// WM_COPYDATA `dwData`: UTF-16 Settings page to open ("" for home).
+pub const COPYDATA_SETTINGS: usize = 0x5745_0F02;
 
 /// The classes whose "open" verb we take over.
 const CLASSES: [&str; 3] = ["Folder", "Directory", "Drive"];
 /// Marks keys we wrote, so unregistering never removes someone else's.
 const MARKER: &str = "wexplorer";
 
+/// Hand `text` to the running shell's controller as WM_COPYDATA `kind`.
+/// Returns whether there is a shell and it took it.
+fn hand_to_shell(kind: usize, text: &str) -> bool {
+    let class = wide(CLASS_CONTROLLER);
+    let controller = unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null()) }.ok().filter(|h| !h.is_invalid());
+    let Some(hwnd) = controller else { return false };
+    // The shell may bring its window to the front: we were just started by the user.
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+    let data: Vec<u16> = text.encode_utf16().collect();
+    let cds = COPYDATASTRUCT { dwData: kind, cbData: (data.len() * 2) as u32, lpData: data.as_ptr() as *mut _ };
+    // The shell is briefly busy now and then: try a few times.
+    for _ in 0..5 {
+        let mut result = 0usize;
+        let ok = unsafe {
+            SendMessageTimeoutW(hwnd, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize), SMTO_ABORTIFHUNG, 5000, Some(&mut result))
+        };
+        if ok.0 != 0 && result == 1 {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    false
+}
+
+/// `--settings [PAGE]`: returns the exit code.
+pub fn forward_settings(page: &str) -> u32 {
+    if hand_to_shell(COPYDATA_SETTINGS, page) {
+        log::info(&format!("--settings {page:?}: handed to the shell"));
+        return 0;
+    }
+    // No shell of ours: Windows' own Settings.
+    log::warn(&format!("--settings {page:?}: no shell took it, opening Windows' Settings"));
+    match launch::execute(launch::request("ms-settings:", "", Origin::Menu)).error {
+        None => 0,
+        Some(e) => {
+            log::error(&format!("--settings: {e}"));
+            1
+        }
+    }
+}
+
 /// `--open PATH`: returns the exit code.
 pub fn forward_open(path: &str) -> u32 {
     let path = clean_arg(path);
     let target = absolute(&path);
-    let class = wide(CLASS_CONTROLLER);
-    let controller = unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null()) }.ok().filter(|h| !h.is_invalid());
-    if let Some(hwnd) = controller {
-        // The shell may bring its window to the front: we were just started by the user.
-        unsafe {
-            let _ = AllowSetForegroundWindow(ASFW_ANY);
-        }
-        let data: Vec<u16> = target.encode_utf16().collect();
-        let cds = COPYDATASTRUCT { dwData: COPYDATA_OPEN, cbData: (data.len() * 2) as u32, lpData: data.as_ptr() as *mut _ };
-        // The shell is briefly busy now and then: try a few times.
-        for _ in 0..5 {
-            let mut result = 0usize;
-            let ok = unsafe {
-                SendMessageTimeoutW(
-                    hwnd,
-                    WM_COPYDATA,
-                    WPARAM(0),
-                    LPARAM(&cds as *const _ as isize),
-                    SMTO_ABORTIFHUNG,
-                    5000,
-                    Some(&mut result),
-                )
-            };
-            if ok.0 != 0 && result == 1 {
-                log::info(&format!("--open {target:?}: handed to the shell"));
-                return 0;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(150));
-        }
-        log::warn(&format!("--open {target:?}: the shell did not take it"));
+    if hand_to_shell(COPYDATA_OPEN, &target) {
+        log::info(&format!("--open {target:?}: handed to the shell"));
+        return 0;
     }
+    log::warn(&format!("--open {target:?}: no shell took it"));
     // No shell of ours: Windows' own file manager.
     let req = launch::request("explorer.exe", &format!("\"{target}\""), Origin::Menu);
     let out = launch::execute(req);
@@ -155,12 +174,16 @@ pub fn registered() -> bool {
 impl Shell {
     /// WM_COPYDATA to the controller. Returns whether it was ours and handled.
     pub fn open_copydata(&mut self, cds: &COPYDATASTRUCT) -> bool {
-        if cds.dwData != COPYDATA_OPEN {
+        if cds.dwData != COPYDATA_OPEN && cds.dwData != COPYDATA_SETTINGS {
             return false;
         }
         let bytes = super::trayhost::copydata_bytes(cds);
         let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let loc = String::from_utf16_lossy(&units);
+        if cds.dwData == COPYDATA_SETTINGS {
+            log::info(&format!("asked to open settings {loc:?}"));
+            return self.open_settings(wex_core::settings::PageId::from_slug(&loc)).is_some();
+        }
         log::info(&format!("asked to open {loc:?}"));
         // Always our own window here, whatever `open_folders` says: whoever
         // asked chose wexplorer, and explorer.exe might send it right back.

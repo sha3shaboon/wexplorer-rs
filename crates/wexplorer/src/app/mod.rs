@@ -48,6 +48,8 @@ mod selftest_m10;
 mod selftest_m8;
 mod selftest_quick;
 mod selftest_switch;
+mod settings;
+mod settings_paint;
 mod shell;
 mod shellitem;
 mod shellreg;
@@ -100,6 +102,10 @@ pub fn main() -> u32 {
     if let Some(path) = &opts.open {
         log::init(&paths::log_file(), "open");
         return openfolder::forward_open(path);
+    }
+    if let Some(page) = &opts.settings {
+        log::init(&paths::log_file(), "settings");
+        return openfolder::forward_settings(page);
     }
     if opts.exthost {
         return exthost::host_main();

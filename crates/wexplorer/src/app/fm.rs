@@ -160,7 +160,7 @@ pub fn nc_calc_size(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
 }
 
 /// The resize frame's thickness in pixels.
-fn resize_border(hwnd: HWND) -> i32 {
+pub(super) fn resize_border(hwnd: HWND) -> i32 {
     use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
     let dpi = window::dpi_of_window(hwnd);
     unsafe { GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) }
@@ -2809,7 +2809,9 @@ impl Shell {
         unsafe {
             match k {
                 0 => self.fm_options_menu(hwnd),
-                1 => self.edit_config(),
+                1 => {
+                    self.open_settings(None);
+                }
                 2 => {
                     let _ = ShowWindow(hwnd, SW_MINIMIZE);
                 }
