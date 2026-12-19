@@ -583,7 +583,7 @@ checklist: the *Settings* section of
 
 ![The Settings app's home page, from the CI self-test](img/material-settings.png)
 
-![A Settings page in dark mode, from the CI self-test](img/material-settings-dark.png)
+![The Personalization page in dark mode, from the CI self-test](img/material-settings-dark.png)
 
 ## M12 — Task Manager ⏳
 
