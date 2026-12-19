@@ -538,10 +538,52 @@ existing folder-window checks in the details view. Manual checklist: the
 
 ![The selection bar over the chips, with the count and the actions, from the CI self-test](img/material-files-selected.png)
 
-## M11 — Settings app ⏳
+## M11 — Settings app ✅
 
-wexplorer's own settings, in a window instead of `config.toml`; the folder
-window's *Settings* row opens it.
+wexplorer's own settings in a Material window, so nobody has to edit
+`config.toml` by hand (it is still there, and still reloads live).
+
+- **Where it opens:** Start's *Settings* button, the gear in quick
+  settings, the gear in folder windows, *Settings* on the desktop's menu,
+  and `wexplorer --settings [PAGE]` (`taskbar`, `weather`, …), which hands
+  the page to the running shell.
+- **The rail:** your account card, *Find a setting*, and the pages, each
+  with a tinted round icon; the chosen page's pill slides to it.
+- **Home:** "Hello, *name*", light/dark/auto, a card for this PC (model,
+  Windows edition and build, *Rename* and *System info*), Windows Update,
+  tiles for the display, sound output, battery and storage (each opens
+  Windows' page for it), the dynamic colour seeds (your wallpaper or four
+  colours) and a Wi-Fi switch.
+- **Pages:** Personalization, Taskbar, Start, Files, Multitasking,
+  Notifications, Weather, Accessibility and Shell, as cards of rows with
+  Material switches, chips, sliders and text fields. Every change writes
+  one line of `config.toml` (comments and the rest of the file stay as
+  they are) and applies at once.
+- **Windows settings:** a page of tiles for Windows' own Settings pages
+  (display, sound, network, apps, accounts, update, …); search finds
+  them too.
+- **Search** across every page by title, help text and keywords, from
+  the box or by just typing.
+- **Keyboard and screen readers:** Tab and the arrows move between
+  controls, Space and Enter use them, Ctrl+F searches, Alt+Left goes back
+  and Up/Down switch pages from the rail. Every control is in the UI
+  Automation tree with its state.
+- **Motion:** pages come in staggered, switches slide and chips pop on
+  springs; nothing runs while still, and Windows' animation setting turns
+  it off.
+
+The model (every page, setting and link) lives in `wex-core`, and its
+tests check that each setting's key exists in the config, that every value
+it can write reads back, and that rows and home cards fit. The self-test
+opens Settings from Start, switches pages, flips a switch and a chip and
+checks `config.toml`, searches, turns dark mode on from Home, forwards
+`--settings weather` from a second process and closes the window. Manual
+checklist: the *Settings* section of
+[MATERIAL-TEST-PLAN.md](MATERIAL-TEST-PLAN.md).
+
+![The Settings app's home page, from the CI self-test](img/material-settings.png)
+
+![A Settings page in dark mode, from the CI self-test](img/material-settings-dark.png)
 
 ## M12 — Task Manager ⏳
 

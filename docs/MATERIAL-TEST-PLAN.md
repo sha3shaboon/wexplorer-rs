@@ -60,3 +60,18 @@ to M10 plans still apply.
 - [ ] The tabs strip appears with a second tab (Ctrl+T) and goes when only one is left.
 - [ ] Dark mode: the rail, panel and cards follow the apps' mode.
 - [ ] Narrator reads the chips and the view toggle as toggle buttons with their state.
+
+## Settings
+- [ ] ★ Start's *Settings* button opens wexplorer's Settings on Home: "Hello, *your name*", light/dark/auto, the device card, Windows Update, the display, sound, battery and storage tiles, the colour seeds and Wi-Fi.
+- [ ] ★ The gear in quick settings, the gear in a folder window and *Settings* on the desktop's menu open the same window (never a second one).
+- [ ] ★ Flip a switch (Taskbar > Search button): the taskbar changes at once, and `config.toml` has the new value on its own line, with your comments untouched.
+- [ ] ★ Pick a chip (Taskbar > Style > Dock), move a slider (Personalization), type a city (Weather > City, Enter): each applies at once.
+- [ ] ★ Light/Dark/Auto on Home switches the folder windows and Settings; a colour seed recolours everything; *From your wallpaper* goes back.
+- [ ] Typing anywhere searches ("dock", "weather", "bluetooth"); Windows' own pages show as tiles under the settings, and open Windows Settings.
+- [ ] The display/sound/battery/storage tiles open Windows' pages; *Rename* and *System info* open Windows' About page.
+- [ ] Wi-Fi's switch turns the radio off and on (and is greyed out without a Wi-Fi adapter).
+- [ ] Shell > *Edit config.toml* still opens the file.
+- [ ] `wexplorer --settings taskbar` (from a terminal) brings Settings up on the Taskbar page.
+- [ ] Tab, the arrows, Space/Enter, Ctrl+F, Alt+Left and Esc work; the focus ring shows on the control.
+- [ ] Narrator reads the pages, switches (with their state), chips, sliders (with their value) and fields.
+- [ ] Hover fades in, switches slide, pages rise in; with Windows' animation effects off, nothing moves.

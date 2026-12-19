@@ -70,6 +70,13 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   as cards, and the desktop shows a big clock with weather, battery and a
   focus timer. Folder windows have a navigation rail with a storage card,
   filter chips and a Cards view with picture previews.
+- **Settings app.** Start's Settings button (and the gears in quick
+  settings and folder windows) open wexplorer's own Settings: a home page
+  with your PC, light/dark, colour seeds, Wi-Fi and tiles for the display,
+  sound, battery and storage, then pages of switches, chips and sliders
+  for the taskbar, Start, files, weather and the rest, plus links to
+  Windows' own Settings pages. Changes write one line of `config.toml` and
+  apply at once. `wexplorer --settings taskbar` opens a page directly.
 - **Look and feel.** Dark and light follow Windows (the shell the system
   mode, folder windows the apps' mode), as does the accent colour, live.
   The taskbar is centred (or left) with a search button and dots under

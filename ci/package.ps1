@@ -27,9 +27,10 @@ scripts\try-now.cmd        try it in this session without installing (double-cli
 deploy\wexplorer-iso.cmd   patch a Windows 11 ISO (double-click, or drop an ISO on it)
 
 The Material look: colours from your wallpaper, Google Sans and Material
-Symbols built in, taskbar islands with live weather, desktop widgets, and
-folder windows with a navigation rail, filter chips and a Cards view.
-In %APPDATA%\wexplorer\config.toml:
+Symbols built in, taskbar islands with live weather, desktop widgets,
+folder windows with a navigation rail, filter chips and a Cards view, and
+a Settings app (Start > Settings, or wexplorer --settings) for all of it.
+Or by hand, in %APPDATA%\wexplorer\config.toml:
   [theme]    scheme = "tonal_spot"   or "vibrant", "expressive", "fidelity",
                                      "neutral" (Start's sparkle button cycles them)
   [taskbar]  style = "islands"       or "bar", "dock"

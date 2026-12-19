@@ -176,6 +176,25 @@ window, installs the Win key hook and starts the startup apps.
   Windows' progress dialog. Item menus use the extension host like the
   desktop, with *open* and *explore* taken over so folders stay here.
 
+## Settings app
+
+- **The model** (`wex_core::settings`) lists every page, group, setting
+  and link as constants: each setting names its `[section]` and key, a
+  control (switch, choice, slider, text) and search keywords. Values are
+  read generically by serialising the parsed config to a TOML table, so
+  the window holds no per-setting code; unit tests check every key against
+  the config and that every value it can write reads back. Layout (rows,
+  cards, the home dashboard) is plain arithmetic in the same module.
+- **Writing** edits only the setting's line in `config.toml`
+  (`config::set_value`, which keeps comments and order), parses the
+  result, writes it and applies it like a live reload. The file watcher's
+  echo finds nothing changed.
+- **The window** (`settings`, `settings_paint`) is a single top-level
+  window of the UI thread, like a folder window: its own title bar, a
+  DirectComposition surface, springs for hover, switches and page
+  entrances, and a UIA tree with every control. Another process opens it
+  with `wexplorer --settings PAGE` (`WM_COPYDATA` to the controller).
+
 ## Window tracking
 
 Out-of-context `SetWinEventHook` hooks watch create/destroy/show/hide, name
