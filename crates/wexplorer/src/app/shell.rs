@@ -158,6 +158,8 @@ pub struct Shell {
     pub folders: Vec<super::fm::FolderWindow>,
     /// The Settings app's window (one at most).
     pub settings: Vec<super::settings::SettingsWindow>,
+    /// Fingers on the shell's windows.
+    pub touch: super::touch::TouchMap,
     /// Windows by recent use, for Alt-Tab.
     pub mru: wex_core::switcher::Mru,
     pub switch: Option<super::switcher::SwitchState>,
@@ -543,6 +545,7 @@ pub fn run(opts: Options) -> u32 {
         desk: None,
         folders: Vec::new(),
         settings: Vec::new(),
+        touch: Default::default(),
         mru: Default::default(),
         switch: None,
         task_view: None,
@@ -708,6 +711,11 @@ impl Shell {
         if msg == wex_win::uia::WM_WEX_UIA {
             self.a11y_actions();
             return Some(LRESULT(0));
+        }
+        if super::touch::is_touch_message(msg, wp) {
+            if let Some(r) = self.touch_message(kind, hwnd, msg, wp, lp) {
+                return Some(r);
+            }
         }
         // Glass shows the wallpaper under the window: moved, it shows another piece.
         if msg == WM_MOVE && kind != Kind::Desktop && self.cfg.theme.wallpaper_glass {

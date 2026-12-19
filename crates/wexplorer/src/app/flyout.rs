@@ -1703,3 +1703,17 @@ impl Shell {
         }
     }
 }
+
+/// Touch: drag to scroll, sliders left to the mouse a touch becomes.
+impl Shell {
+    pub(super) fn flyout_touch_drags(&self, at: Point) -> bool {
+        matches!(self.hit_quick(at), Some(Part::VolumeTrack | Part::BrightnessTrack))
+    }
+
+    /// Scroll the list by a finger's `dy` (DIPs). False if nothing moved.
+    pub(super) fn flyout_touch_scroll(&mut self, dy: f32) -> bool {
+        let before = self.flyout.as_ref().map(|f| f.scroll);
+        self.quick_scroll(dy / 48.0);
+        self.flyout.as_ref().map(|f| f.scroll) != before
+    }
+}

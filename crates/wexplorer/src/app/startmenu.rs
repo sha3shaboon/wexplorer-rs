@@ -1919,3 +1919,23 @@ impl Shell {
         }
     }
 }
+
+/// Touch: drag the app list to scroll it.
+impl Shell {
+    /// Scroll the list by a finger's `dy` (DIPs). False if nothing moved.
+    pub(super) fn start_touch_scroll(&mut self, dy: f32) -> bool {
+        let vp = self.start_list_rect().h;
+        let Some(st) = self.start.as_mut() else { return false };
+        if st.view == View::Home {
+            return false;
+        }
+        let before = st.scroll;
+        st.scroll = st.list.clamp(st.scroll - dy, vp);
+        let moved = st.scroll != before;
+        if moved {
+            st.hover = None;
+            shell::invalidate(st.hwnd);
+        }
+        moved
+    }
+}

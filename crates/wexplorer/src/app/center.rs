@@ -97,6 +97,8 @@ pub struct Center {
     /// Each notification's app mark and key, by id.
     marks: std::collections::HashMap<i64, (mat::Mark, String)>,
     tweens: Tweens,
+    /// A card being swiped away by touch: its id and how far (DIPs).
+    pub(super) swipe: Option<(i64, f32)>,
 }
 
 pub fn today() -> Date {
@@ -310,6 +312,7 @@ impl Shell {
             lay,
             fresh: self.quick.unread,
             tweens: Tweens::default(),
+            swipe: None,
         });
         if self.animations {
             let now = mat::now();
@@ -416,6 +419,7 @@ impl Shell {
         let fs = theme.font_size;
         let s = |ch: char| ch.to_string();
         let marks = &c.marks;
+        let swipe = c.swipe;
         let r = c.surface.draw(|p| {
             let bounds = Rect::new(0.0, 0.0, w, h);
             let big = wex_core::design::shape::SURFACE;
@@ -478,8 +482,10 @@ impl Shell {
                     if e <= 0.001 {
                         continue;
                     }
-                    let a = e.clamp(0.0, 1.0);
-                    let dx = (1.0 - e) * 40.0;
+                    // A card under a finger follows it, fading as it goes.
+                    let sdx = swipe.filter(|s| s.0 == card.id).map(|s| s.1).unwrap_or(0.0);
+                    let a = e.clamp(0.0, 1.0) * (1.0 - (sdx.abs() / card.rect.w.max(1.0)).min(1.0) * 0.8);
+                    let dx = (1.0 - e) * 40.0 + sdx;
                     let r = Rect::new(card.rect.x + dx, card.rect.y - scroll, card.rect.w, card.rect.h);
                     let hot = is_hover(CPart::Card(card.id))
                         || is_hover(CPart::CardClose(card.id))
@@ -945,6 +951,52 @@ impl Shell {
         };
         if let Some(p) = part {
             self.center_click(p);
+        }
+    }
+}
+
+/// Touch: drag to scroll, swipe a card away.
+impl Shell {
+    /// Scroll the list by a finger's `dy` (DIPs; down is positive). False
+    /// if nothing moved (the finger is over the calendar, or at an end).
+    pub(super) fn center_touch_scroll(&mut self, at: Point, dy: f32) -> bool {
+        let Some(c) = &mut self.quick.center else { return false };
+        if at.y >= c.calendar_top() {
+            return false;
+        }
+        let before = c.scroll;
+        c.scroll -= dy;
+        self.clamp_center_scroll();
+        self.quick.center.as_ref().is_some_and(|c| c.scroll != before)
+    }
+
+    /// The card under `at`, and its width: what a sideways swipe moves.
+    pub(super) fn center_card_at(&self, at: Point) -> Option<(i64, f32)> {
+        let id = match self.hit_center(at)? {
+            CPart::Card(id) | CPart::CardClose(id) | CPart::Action(id, _) => id,
+            _ => return None,
+        };
+        let c = self.quick.center.as_ref()?;
+        let card = c.lay.groups.iter().flat_map(|g| g.cards.iter()).find(|k| k.id == id)?;
+        Some((id, card.rect.w))
+    }
+
+    /// The swiped card follows the finger (`dx` from where it went down).
+    pub(super) fn center_swipe(&mut self, id: i64, dx: f32) {
+        if let Some(c) = &mut self.quick.center {
+            c.swipe = Some((id, dx));
+            c.hover = None;
+            shell::invalidate(c.hwnd);
+        }
+    }
+
+    /// The finger lifted: the card goes, or slides back.
+    pub(super) fn center_swipe_end(&mut self, dismiss: bool) {
+        let Some(c) = &mut self.quick.center else { return };
+        let swiped = c.swipe.take();
+        shell::invalidate(c.hwnd);
+        if let (true, Some((id, _))) = (dismiss, swiped) {
+            self.dismiss_ids(&[id]);
         }
     }
 }

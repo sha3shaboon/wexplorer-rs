@@ -39,6 +39,7 @@ pub mod symbols;
 pub mod taskbar;
 pub mod textedit;
 pub mod toast;
+pub mod touch;
 pub mod tray;
 pub mod watchdog;
 pub mod weather;

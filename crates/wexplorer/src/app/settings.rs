@@ -1637,3 +1637,32 @@ mod sax {
     pub const SECTION: u32 = 16;
     pub const EDIT_CONFIG: u32 = 17;
 }
+
+/// Touch: drag the page to scroll it.
+impl Shell {
+    /// A finger at `at` is on a slider: leave it to the mouse a touch becomes.
+    pub(super) fn settings_touch_drags(&self, hwnd: HWND, at: Point) -> bool {
+        let Some(sw) = self.settings.iter().find(|s| s.hwnd == hwnd) else { return false };
+        match self.settings_hit(sw, at) {
+            Hit::Control(i) => matches!(sw.layout.rows.get(i).map(|r| r.setting.control), Some(Control::Slider { .. })),
+            _ => false,
+        }
+    }
+
+    /// Scroll the page by a finger's `dy` (DIPs). False if nothing moved.
+    pub(super) fn settings_touch_scroll(&mut self, hwnd: HWND, at: Point, dy: f32) -> bool {
+        let Some(sw) = self.sw(hwnd) else { return false };
+        if !sw.frame.content.contains(at) {
+            return false;
+        }
+        let before = sw.scroll;
+        sw.scroll -= dy;
+        sw.clamp_scroll();
+        let moved = sw.scroll != before;
+        if moved {
+            sw.hover = Hit::None;
+            shell::invalidate(hwnd);
+        }
+        moved
+    }
+}

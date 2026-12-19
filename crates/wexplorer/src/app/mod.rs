@@ -67,6 +67,7 @@ mod taskbar;
 mod taskview;
 mod testclient;
 mod toastpop;
+mod touch;
 mod tracker;
 mod trayhost;
 mod uiaclient;

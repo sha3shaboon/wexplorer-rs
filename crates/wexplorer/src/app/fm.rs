@@ -3393,3 +3393,44 @@ fn set_window_icon(hwnd: HWND) {
         }
     }
 }
+
+/// Touch: drag to scroll, pinch to change the view.
+impl Shell {
+    /// A finger at `at` drags something here (the scroll bar, a column's
+    /// edge or header): leave it to the mouse a touch becomes.
+    pub(super) fn fm_touch_drags(&self, hwnd: HWND, at: Point) -> bool {
+        let Some(fw) = self.folders.iter().find(|f| f.hwnd == hwnd) else { return false };
+        matches!(self.fm_hit(fw, at), Hit::Scrollbar | Hit::Header(_))
+    }
+
+    /// Scroll what is under `at` by a finger's `dy` (DIPs). False if nothing moved.
+    pub(super) fn fm_touch_scroll(&mut self, hwnd: HWND, at: Point, dy: f32) -> bool {
+        let Some(fw) = self.fm(hwnd) else { return false };
+        let moved = if fw.frame.nav.contains(at) {
+            let rows = nav_rows(fw);
+            let content = rows.last().map(|(_, r)| r.bottom() + fw.nav_scroll - fw.frame.nav.y).unwrap_or(0.0);
+            let max = (content + 8.0 - fw.frame.nav.h).max(0.0);
+            let before = fw.nav_scroll;
+            fw.nav_scroll = (fw.nav_scroll - dy).clamp(0.0, max);
+            fw.nav_scroll != before
+        } else {
+            let before = fw.tab().layout.scroll_y;
+            fw.tab_mut().layout.scroll_by(-dy);
+            fw.tab().layout.scroll_y != before
+        };
+        if moved {
+            fw.hover = Hit::None;
+            shell::invalidate(hwnd);
+        }
+        moved
+    }
+
+    /// Pinch: one view size bigger (spread) or smaller (pinch).
+    pub(super) fn fm_touch_zoom(&mut self, hwnd: HWND, bigger: bool) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        let m = fw.mode.zoom(bigger);
+        if m != fw.mode {
+            self.fm_set_mode(hwnd, m);
+        }
+    }
+}

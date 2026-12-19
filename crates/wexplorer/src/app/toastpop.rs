@@ -189,7 +189,7 @@ impl Shell {
         log::info(&format!("toast shown in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
     }
 
-    fn position_toasts(&self) {
+    pub(super) fn position_toasts(&self) {
         let tb = self.taskbar.rect;
         let Some(mon) = window::monitor_info(unsafe {
             MonitorFromPoint(POINT { x: tb.right - 4, y: (tb.top + tb.bottom) / 2 }, MONITOR_DEFAULTTONEAREST)

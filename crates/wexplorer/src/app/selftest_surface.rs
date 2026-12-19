@@ -1,13 +1,15 @@
-//! Self-test of surface mode, step 1: turning it on draws every surface
+//! Self-test of surface mode: turning it on draws every surface
 //! larger, the taskbar collapses to a thin bar while an app is in front
 //! (keeping only that strip of the screen), a synthetic finger's tap brings
-//! it up, an app coming to the front sends it down, and the quick settings
-//! tile turns it all off again.
+//! it up, an app coming to the front sends it down, a flick scrolls
+//! Settings and glides on, a long press opens a folder's menu, and the quick
+//! settings tile turns it all off again.
 
 use std::cell::RefCell;
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetForegroundWindow, WM_CLOSE};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetForegroundWindow, SetWindowPos, SWP_NOMOVE, SWP_NOZORDER, WM_CLOSE};
 
 use wex_core::config::{Config, Follow};
 use wex_core::quick::TileKind;
@@ -29,6 +31,8 @@ struct Ctx {
     /// The expanded taskbar's height before surface mode, in pixels.
     height: i32,
     finger: Option<wex_win::touch::Finger>,
+    /// How far the Settings page can scroll (DIPs).
+    scroll_max: f32,
 }
 
 thread_local! {
@@ -45,6 +49,16 @@ fn close(h: Option<HWND>) {
             let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
     }
+}
+
+/// A point of a window (DIPs) on the screen (pixels).
+fn screen_of(h: HWND, x: f32, y: f32) -> (i32, i32) {
+    let s = wex_win::gfx::ui_scale(wex_win::window::dpi_of_window(h));
+    let mut p = POINT { x: (x * s) as i32, y: (y * s) as i32 };
+    unsafe {
+        let _ = ClientToScreen(h, &mut p);
+    }
+    (p.x, p.y)
 }
 
 fn near(a: i32, b: i32) -> bool {
@@ -156,19 +170,86 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         5 if st.waited(1500) => {
             st.shot(sh, "surface-settings");
-            let h = sh.settings.first().map(|w| w.hwnd);
-            close(h);
+            // A long page, in a window short enough that it scrolls.
+            if let Some(h) = sh.settings.first().map(|w| w.hwnd) {
+                sh.settings_go(h, PageId::Personalization);
+                let px = (460.0 * wex_win::gfx::ui_scale(wex_win::window::dpi_of_window(h))) as i32;
+                unsafe {
+                    let _ = SetWindowPos(h, None, 0, 0, px * 2, px, SWP_NOMOVE | SWP_NOZORDER);
+                }
+            }
+            st.next();
+        }
+        6 if st.waited(1000) => {
+            // A quick flick up the page.
+            let sw = sh.settings.first();
+            let max = sw.map(|w| w.max_scroll()).unwrap_or(0.0);
+            let from = sw.map(|w| {
+                let c = w.frame.content;
+                screen_of(w.hwnd, c.x + c.w / 2.0, c.y + c.h * 0.75)
+            });
+            let dip = sw.map(|w| wex_win::gfx::ui_scale(wex_win::window::dpi_of_window(w.hwnd))).unwrap_or(1.0);
+            let dist = (80.0 * dip) as i32;
+            let mut ok = false;
+            if let Some((x, y)) = from {
+                ctx(|c| {
+                    if let Some(f) = &mut c.finger {
+                        ok = f.drag((x, y), (x, y - dist), 6, 12).is_ok();
+                    }
+                })
+            }
+            log::info(&format!("self-test: flicked Settings from {from:?} by {dist} px (page scrolls {max} DIPs): {ok}"));
+            ctx(|c| c.scroll_max = max);
+            st.next();
+        }
+        7 if st.waited(1500) => {
+            let max = ctx(|c| c.scroll_max);
+            let scroll = sh.settings.first().map(|w| w.scroll).unwrap_or(0.0);
+            st.check("surface_drag_scrolls", max > 0.0 && scroll > 0.0, format!("scrolled {scroll} of {max} DIPs"));
+            // The finger moved 80 DIPs: a flick glides on past that.
+            st.check(
+                "surface_flick_glides",
+                scroll > 100.0 || (max > 0.0 && scroll >= max - 1.0),
+                format!("scrolled {scroll} of {max} DIPs"),
+            );
+            close(sh.settings.first().map(|w| w.hwnd));
+            if let Some(h) = ctx(|c| c.folder) {
+                unsafe {
+                    let _ = SetForegroundWindow(h);
+                }
+            }
+            st.next();
+        }
+        8 if st.waited(1000) => {
+            // A long press on the folder's empty space: its menu.
+            let at = ctx(|c| c.folder).and_then(|h| sh.fm(h).map(|f| (h, f.frame.items)));
+            let mut ok = false;
+            if let Some((h, r)) = at {
+                let (x, y) = screen_of(h, r.right() - 24.0, r.bottom() - 24.0);
+                ctx(|c| {
+                    if let Some(f) = &mut c.finger {
+                        ok = f.hold(x, y, 700).is_ok();
+                    }
+                });
+            }
+            log::info(&format!("self-test: long press on the folder: {ok}"));
+            st.next();
+        }
+        9 if st.waited(1000) => {
+            st.check("surface_long_press_menu", sh.menu.is_some(), "");
+            st.shot(sh, "surface-long-press");
+            sh.close_menu();
             sh.open_quick_settings(None, super::flyout::Page::Main);
             st.next();
         }
-        6 if st.waited(1200) => {
+        10 if st.waited(1200) => {
             let on = sh.quick_view().tiles.iter().any(|t| t.kind == TileKind::Surface && t.on);
             st.check("surface_quick_tile_on", on, "");
             st.shot(sh, "surface-quick-settings");
             sh.quick_tile(TileKind::Surface);
             st.next();
         }
-        7 if st.waited(1500) => {
+        11 if st.waited(1500) => {
             // This VM is no tablet: off is what Auto gives, so the tile writes auto.
             let (raw, cfg) = (&sh.cfg_raw.surface, &sh.cfg.surface);
             st.check(
@@ -183,7 +264,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             ctx(|c| c.finger = None);
             st.next();
         }
-        8 if st.waited(800) => {
+        12 if st.waited(800) => {
             if let Some(raw) = ctx(|c| c.raw.take()) {
                 if sh.cfg_raw.surface != raw.surface {
                     sh.set_config(raw);

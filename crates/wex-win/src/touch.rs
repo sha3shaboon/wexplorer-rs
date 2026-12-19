@@ -9,10 +9,10 @@ use windows::Win32::UI::Controls::{
     POINTER_TYPE_INFO_0,
 };
 use windows::Win32::UI::Input::Pointer::{
-    InjectSyntheticPointerInput, POINTER_FLAGS, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE, POINTER_FLAG_PRIMARY,
-    POINTER_FLAG_UP, POINTER_FLAG_UPDATE, POINTER_INFO, POINTER_TOUCH_INFO,
+    GetPointerType, InjectSyntheticPointerInput, POINTER_FLAGS, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE,
+    POINTER_FLAG_PRIMARY, POINTER_FLAG_UP, POINTER_FLAG_UPDATE, POINTER_INFO, POINTER_TOUCH_INFO,
 };
-use windows::Win32::UI::WindowsAndMessaging::{PT_TOUCH, TOUCH_MASK_CONTACTAREA};
+use windows::Win32::UI::WindowsAndMessaging::{POINTER_INPUT_TYPE, PT_TOUCH, TOUCH_MASK_CONTACTAREA};
 
 /// A pretend touch screen with one finger.
 pub struct Finger {
@@ -69,6 +69,35 @@ impl Finger {
         std::thread::sleep(std::time::Duration::from_millis(40));
         self.up()
     }
+
+    /// Hold still at (x, y) for `ms`, then lift: a long press.
+    pub fn hold(&mut self, x: i32, y: i32, ms: u64) -> Result<()> {
+        self.down(x, y)?;
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        self.up()
+    }
+
+    /// Drag from one point to another in `steps` moves, `step_ms` apart,
+    /// and lift (fast enough, a flick).
+    pub fn drag(&mut self, from: (i32, i32), to: (i32, i32), steps: u32, step_ms: u64) -> Result<()> {
+        self.down(from.0, from.1)?;
+        let steps = steps.max(1);
+        for k in 1..=steps {
+            std::thread::sleep(std::time::Duration::from_millis(step_ms));
+            let f = k as f32 / steps as f32;
+            let x = from.0 + ((to.0 - from.0) as f32 * f).round() as i32;
+            let y = from.1 + ((to.1 - from.1) as f32 * f).round() as i32;
+            self.move_to(x, y)?;
+        }
+        self.up()
+    }
+}
+
+/// The pointer a `WM_POINTER*` message is about (its id, from the low word
+/// of `wParam`) is a finger on a touch screen (not a pen, nor the mouse).
+pub fn is_touch(pointer_id: u32) -> bool {
+    let mut t = POINTER_INPUT_TYPE::default();
+    unsafe { GetPointerType(pointer_id, &mut t).is_ok() && t == PT_TOUCH }
 }
 
 impl Drop for Finger {
