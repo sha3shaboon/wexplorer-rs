@@ -45,6 +45,7 @@ mod selftest_apps;
 mod selftest_desk;
 mod selftest_files;
 mod selftest_m10;
+mod selftest_m11;
 mod selftest_m8;
 mod selftest_quick;
 mod selftest_switch;

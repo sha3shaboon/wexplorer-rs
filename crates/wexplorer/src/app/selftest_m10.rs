@@ -21,8 +21,8 @@ use super::selftest::{SelfTest, M10};
 use super::selftest_desk::uncover_desktop;
 use super::shell::{Kind, Shell};
 
-/// The step after every stage (stopping stand-ins, idle CPU, the report).
-const AFTER: u32 = 35;
+/// The Settings app's stage comes next.
+const AFTER: u32 = super::selftest::M11;
 
 #[derive(Default)]
 struct Ctx {

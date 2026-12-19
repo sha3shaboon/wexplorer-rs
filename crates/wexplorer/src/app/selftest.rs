@@ -494,6 +494,8 @@ pub(super) const QUICK: u32 = 600;
 pub(super) const M8: u32 = 700;
 /// The look and feel (selftest_m10), after M8.
 pub(super) const M10: u32 = 800;
+/// The Settings app (selftest_m11), after M10.
+pub(super) const M11: u32 = 900;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -1089,6 +1091,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= M11 => super::selftest_m11::step(sh, st),
         n if n >= M10 => super::selftest_m10::step(sh, st),
         n if n >= M8 => super::selftest_m8::step(sh, st),
         n if n >= QUICK => super::selftest_quick::step(sh, st),
