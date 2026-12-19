@@ -23,6 +23,7 @@ pub struct Config {
     pub quick: QuickConfig,
     pub accessibility: AccessibilityConfig,
     pub surface: SurfaceConfig,
+    pub taskmgr: TaskmgrConfig,
     pub weather: crate::weather::WeatherConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
@@ -635,6 +636,35 @@ impl Default for QuickConfig {
             osd: true,
             week_numbers: false,
             notification_popups: true,
+        }
+    }
+}
+
+/// Task Manager (`wex-taskmgr`): its own choices, saved as they change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskmgrConfig {
+    /// How often the numbers are read: high, normal, low or paused.
+    pub update_speed: String,
+    /// The page it opens on: processes, performance, startup, users,
+    /// details or services.
+    pub start_page: String,
+    /// Keep the window above others.
+    pub always_on_top: bool,
+    /// Processes in Apps, Background processes and Windows processes.
+    pub group_by_type: bool,
+    /// The processor graph: "overall" or "cores" (one per logical processor).
+    pub cpu_graph: String,
+}
+
+impl Default for TaskmgrConfig {
+    fn default() -> Self {
+        Self {
+            update_speed: "normal".into(),
+            start_page: "processes".into(),
+            always_on_top: false,
+            group_by_type: true,
+            cpu_graph: "overall".into(),
         }
     }
 }

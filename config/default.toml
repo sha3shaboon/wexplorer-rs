@@ -147,3 +147,10 @@ scale = 1.25                 # how much larger everything is drawn in surface mo
 collapse_taskbar = true      # the taskbar shrinks to a thin bar while apps are open; tap it to expand
 maximize_apps = true         # apps open maximized in surface mode, when they can be
 touch_keyboard = true        # the touch keyboard comes up when a text box is tapped
+
+[taskmgr]                    # Task Manager (wex-taskmgr); it saves these itself as you change them
+update_speed = "normal"      # how often it reads the numbers: "high", "normal", "low" or "paused"
+start_page = "processes"     # processes, performance, startup, users, details or services
+always_on_top = false        # keep its window above others
+group_by_type = true         # processes grouped as Apps, Background processes and Windows processes
+cpu_graph = "overall"        # the processor graph: "overall" or "cores" (one per logical processor)
