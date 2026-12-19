@@ -954,7 +954,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         }
         APPBAR => {
             let work = super::shellreg::work_area();
-            let bar = sh.appbars.bars().first().cloned();
+            // The test client's bar is the one docked at an edge (Windows' own
+            // apps may register appbars of their own that reserve nothing).
+            let bars = sh.appbars.bars();
+            let bar = bars.iter().find(|b| b.edge.is_some()).or(bars.last()).cloned();
             let log_text = st.client_log("appbar");
             if bar.is_some() && work.left > 0 && log_text.contains("taskbar ok=") && st.waited(1000) {
                 let bar = bar.unwrap_or_else(|| unreachable!());
@@ -975,9 +978,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         }
         26 => {
             let work = super::shellreg::work_area();
-            let ok = sh.appbars.bars().is_empty() && work.left == 0;
+            let gone = !sh.appbars.bars().iter().any(|b| b.hwnd == st.client_hwnd);
+            let ok = gone && work.left == 0;
             if ok || st.waited(5000) {
-                st.check("appbar_removed_frees_space", ok, format!("work area {work:?}"));
+                st.check("appbar_removed_frees_space", ok, format!("bar gone {gone}, work area {work:?}"));
                 st.goto(STARTUP);
             }
         }

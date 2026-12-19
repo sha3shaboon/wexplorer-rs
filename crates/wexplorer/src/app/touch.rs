@@ -181,6 +181,7 @@ impl Shell {
             match msg {
                 WM_POINTERDOWN => {
                     if !wex_win::touch::is_touch(id) {
+                        super::log::info(&format!("pointer {id} down on a {kind:?} window: not a finger"));
                         return None;
                     }
                     // A finger on something to drag (or while one is), or a second finger

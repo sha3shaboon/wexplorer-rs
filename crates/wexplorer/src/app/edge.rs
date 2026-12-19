@@ -190,6 +190,7 @@ impl Shell {
         let id = (wp.0 & 0xFFFF) as u32;
         match msg {
             WM_POINTERDOWN => {
+                log::info(&format!("pointer {id} down on the taskbar (a finger: {})", wex_win::touch::is_touch(id)));
                 if self.edges.bar.is_none() && wex_win::touch::is_touch(id) {
                     let (x, y) = screen_xy(lp);
                     self.edges.bar = Some(Contact { id, x, y, done: false });
