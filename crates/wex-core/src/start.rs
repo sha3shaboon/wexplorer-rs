@@ -224,6 +224,69 @@ pub struct StartLayout {
     pub lock: Rect,
     pub restart: Rect,
     pub power: Rect,
+    /// Full screen (surface mode): square corners, the content centred.
+    pub full: bool,
+}
+
+/// The largest Start's content gets when it fills the screen (DIPs).
+pub const FULL_MAX_W: f32 = 1180.0;
+pub const FULL_MAX_H: f32 = 860.0;
+/// A pinned app's cell, roughly, full screen.
+pub const FULL_CELL_W: f32 = 112.0;
+
+/// Start filling a `width` x `height` screen (surface mode): the same
+/// parts, in a centred area of at most [`FULL_MAX_W`] x [`FULL_MAX_H`],
+/// with as many pinned apps to a row as fit.
+pub fn layout_full(width: f32, height: f32) -> StartLayout {
+    let (w, h) = (width.min(FULL_MAX_W), height.min(FULL_MAX_H));
+    let side_w = if w >= SIDE_MIN_WIDTH { (w * 0.36).round().clamp(220.0, 320.0) } else { 0.0 };
+    let main_w = w - side_w - 2.0 * PAD;
+    let columns = ((main_w / FULL_CELL_W) as usize).clamp(3, 10);
+    let mut l = layout(w, h, columns);
+    l.offset((width - w) / 2.0, (height - h) / 2.0);
+    l.width = width;
+    l.height = height;
+    l.full = true;
+    l
+}
+
+impl StartLayout {
+    /// Move every part by (dx, dy).
+    fn offset(&mut self, dx: f32, dy: f32) {
+        let mv = |r: &mut Rect| {
+            if r.w > 0.0 || r.h > 0.0 {
+                r.x += dx;
+                r.y += dy;
+            }
+        };
+        for r in [
+            &mut self.greeting,
+            &mut self.name,
+            &mut self.sparkle,
+            &mut self.search,
+            &mut self.header,
+            &mut self.header_button,
+            &mut self.more_button,
+            &mut self.side,
+            &mut self.card,
+            &mut self.focus_chip,
+            &mut self.recent_header,
+            &mut self.apps_list,
+            &mut self.results_list,
+            &mut self.footer,
+            &mut self.user,
+            &mut self.files,
+            &mut self.settings,
+            &mut self.lock,
+            &mut self.restart,
+            &mut self.power,
+        ] {
+            mv(r);
+        }
+        for r in self.pins.iter_mut().chain(self.recent.iter_mut()).chain(self.places.iter_mut()) {
+            mv(r);
+        }
+    }
 }
 
 pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
@@ -315,6 +378,7 @@ pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
         lock,
         restart,
         power,
+        full: false,
     }
 }
 
@@ -466,6 +530,22 @@ pub fn list_move(sel: Option<usize>, is_header: &[bool], down: bool) -> Option<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_screen_start_centres_its_content() {
+        let l = layout_full(1600.0, 1000.0);
+        assert!(l.full && l.width == 1600.0 && l.height == 1000.0);
+        // The content sits in a centred area of at most FULL_MAX_W x FULL_MAX_H.
+        let ox = (1600.0 - FULL_MAX_W) / 2.0;
+        assert!(l.search.x >= ox && l.side.right() <= 1600.0 - ox + 0.5);
+        assert!(l.footer.bottom() <= 1000.0 - (1000.0 - FULL_MAX_H) / 2.0 + 0.5);
+        // More pinned apps to a row than the usual six.
+        assert!(l.columns > 6, "{} columns", l.columns);
+        // Small screens: no larger than the screen, all on it.
+        let s = layout_full(700.0, 500.0);
+        assert!(s.pins.iter().all(|r| r.right() <= 700.0 && r.bottom() <= 500.0));
+        assert!(!layout(600.0, 700.0, 6).full);
+    }
 
     fn app(id: &str, name: &str) -> App {
         App { id: id.into(), name: name.into(), target: None, packaged: false }

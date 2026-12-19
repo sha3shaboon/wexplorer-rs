@@ -1649,6 +1649,16 @@ impl Shell {
         }
     }
 
+    /// A finger at `at` is on a text box (search, or a text setting).
+    pub(super) fn settings_touch_text(&self, hwnd: HWND, at: Point) -> bool {
+        let Some(sw) = self.settings.iter().find(|s| s.hwnd == hwnd) else { return false };
+        match self.settings_hit(sw, at) {
+            Hit::Search => true,
+            Hit::Control(i) => matches!(sw.layout.rows.get(i).map(|r| r.setting.control), Some(Control::Text { .. })),
+            _ => false,
+        }
+    }
+
     /// Scroll the page by a finger's `dy` (DIPs). False if nothing moved.
     pub(super) fn settings_touch_scroll(&mut self, hwnd: HWND, at: Point, dy: f32) -> bool {
         let Some(sw) = self.sw(hwnd) else { return false };

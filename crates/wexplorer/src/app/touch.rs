@@ -231,6 +231,16 @@ impl Shell {
         }
     }
 
+    /// The finger at `at` tapped a text box: the touch keyboard's cue.
+    fn touch_text(&self, kind: Kind, hwnd: HWND, at: Point) -> bool {
+        match kind {
+            Kind::Folder => self.fm_touch_text(hwnd, at),
+            Kind::Settings => self.settings_touch_text(hwnd, at),
+            Kind::Start => self.start_target(at) == Some(super::startmenu::Target::Search),
+            _ => false,
+        }
+    }
+
     /// Scroll what is at `at` by a finger's `dy` (DIPs). False if nothing moved.
     fn touch_scroll(&mut self, kind: Kind, hwnd: HWND, at: Point, dy: f32) -> bool {
         match kind {
@@ -247,7 +257,15 @@ impl Shell {
         let key = hwnd.0 as isize;
         match g {
             Gesture::Press(_) => {}
-            Gesture::Tap { at, double } => post_click(hwnd, client_of(hwnd, at), false, double),
+            Gesture::Tap { at, double } => {
+                let at = client_of(hwnd, at);
+                post_click(hwnd, at, false, double);
+                if self.cfg.surface.active && self.cfg.surface.touch_keyboard && self.touch_text(kind, hwnd, at) {
+                    if let Err(e) = wex_win::touch::show_keyboard() {
+                        super::log::warn(&format!("touch keyboard: {e}"));
+                    }
+                }
+            }
             Gesture::LongPress(at) => post_click(hwnd, client_of(hwnd, at), true, false),
             Gesture::PanStart { at, axis } => {
                 let at = client_of(hwnd, at);

@@ -93,6 +93,25 @@ impl Finger {
     }
 }
 
+/// A gesture played by its own finger on another thread, so the windows
+/// read it as it happens (as a real finger), not all at once afterwards.
+#[derive(Debug, Clone, Copy)]
+pub enum Play {
+    Drag { from: (i32, i32), to: (i32, i32), steps: u32, step_ms: u64 },
+    Hold { at: (i32, i32), ms: u64 },
+}
+
+pub fn play(gesture: Play) -> std::thread::JoinHandle<std::result::Result<(), String>> {
+    std::thread::spawn(move || {
+        let mut f = Finger::new().map_err(|e| e.to_string())?;
+        let r = match gesture {
+            Play::Drag { from, to, steps, step_ms } => f.drag(from, to, steps, step_ms),
+            Play::Hold { at, ms } => f.hold(at.0, at.1, ms),
+        };
+        r.map_err(|e| e.to_string())
+    })
+}
+
 /// The pointer a `WM_POINTER*` message is about (its id, from the low word
 /// of `wParam`) is a finger on a touch screen (not a pen, nor the mouse).
 pub fn is_touch(pointer_id: u32) -> bool {
@@ -124,4 +143,50 @@ pub fn input_from_mouse(screen: (i32, i32)) -> bool {
     }
     let mut c = POINT::default();
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut c) }.is_ok_and(|_| (c.x, c.y) == screen)
+}
+
+/// The touch keyboard is on screen (its frame has a size).
+pub fn keyboard_shown() -> bool {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::UI::Shell::{FrameworkInputPane, IFrameworkInputPane};
+    unsafe {
+        let Ok(pane) = CoCreateInstance::<_, IFrameworkInputPane>(&FrameworkInputPane, None, CLSCTX_ALL) else { return false };
+        pane.Location().is_ok_and(|r| r.right > r.left && r.bottom > r.top)
+    }
+}
+
+/// Bring up the touch keyboard (Windows' own, `TabTip`), if it is not up.
+pub fn show_keyboard() -> Result<()> {
+    use windows::core::{GUID, HRESULT, PCWSTR};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_HANDLER, CLSCTX_LOCAL_SERVER};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetDesktopWindow};
+    if keyboard_shown() {
+        return Ok(());
+    }
+    // Its host must be running for the invocation interface to answer.
+    let running = unsafe { FindWindowW(windows::core::w!("IPTip_Main_Window"), PCWSTR::null()) }.is_ok_and(|h| !h.is_invalid());
+    if !running {
+        let common = std::env::var("CommonProgramW6432")
+            .or_else(|_| std::env::var("CommonProgramFiles"))
+            .unwrap_or_else(|_| r"C:\Program Files\Common Files".into());
+        let exe = std::path::Path::new(&common).join(r"microsoft shared\ink\TabTip.exe");
+        let _ = std::process::Command::new(exe).spawn();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    // ITipInvocation (undocumented, stable since Windows 8): Toggle(HWND).
+    const CLSID_UIHOSTNOLAUNCH: GUID = GUID::from_u128(0x4ce576fa_83dc_4f88_951c_9d0782b4e376);
+    const IID_ITIPINVOCATION: GUID = GUID::from_u128(0x37c994e7_432b_4834_a2f7_dce1f13b834b);
+    unsafe {
+        let unk: windows::core::IUnknown = CoCreateInstance(&CLSID_UIHOSTNOLAUNCH, None, CLSCTX_INPROC_HANDLER | CLSCTX_LOCAL_SERVER)?;
+        let mut tip: *mut core::ffi::c_void = std::ptr::null_mut();
+        windows::core::Interface::query(&unk, &IID_ITIPINVOCATION, &mut tip).ok()?;
+        type Toggle = unsafe extern "system" fn(*mut core::ffi::c_void, windows::Win32::Foundation::HWND) -> HRESULT;
+        type Release = unsafe extern "system" fn(*mut core::ffi::c_void) -> u32;
+        let vtbl = *(tip as *const *const usize);
+        let toggle: Toggle = std::mem::transmute(*vtbl.add(3));
+        let release: Release = std::mem::transmute(*vtbl.add(2));
+        let r = toggle(tip, GetDesktopWindow());
+        release(tip);
+        r.ok()
+    }
 }

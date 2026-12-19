@@ -423,6 +423,20 @@ const SURFACE: &[Group] = &[Group {
             "A thin bar while apps are open; tap it for the whole taskbar",
             "touch taskbar hide shrink tablet",
         ),
+        toggle(
+            "surface",
+            "maximize_apps",
+            "Open apps maximized",
+            "Apps fill the screen when they open, as on a tablet",
+            "touch tablet maximize full screen windows",
+        ),
+        toggle(
+            "surface",
+            "touch_keyboard",
+            "Touch keyboard",
+            "Show the touch keyboard when a text box is tapped",
+            "touch keyboard type osk on-screen tablet",
+        ),
     ],
 }];
 

@@ -145,3 +145,5 @@ direction = "auto"           # right-to-left mirrors the taskbar, menus and Star
 mode = "auto"                # "auto": on when a touch PC is in tablet posture; "on" / "off" force it
 scale = 1.25                 # how much larger everything is drawn in surface mode (1.0 to 1.6)
 collapse_taskbar = true      # the taskbar shrinks to a thin bar while apps are open; tap it to expand
+maximize_apps = true         # apps open maximized in surface mode, when they can be
+touch_keyboard = true        # the touch keyboard comes up when a text box is tapped

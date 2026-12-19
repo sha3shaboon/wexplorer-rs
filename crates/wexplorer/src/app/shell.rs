@@ -1098,6 +1098,9 @@ impl Shell {
         let id = tracker::id_of(hwnd);
         let changed = if tracker::eligible(hwnd, self.own_pid) {
             let info = self.window_info(hwnd);
+            if self.model.get(id).is_none() {
+                self.surface_window_opened(hwnd);
+            }
             self.model.upsert(&info)
         } else {
             self.icons.remove(&id);

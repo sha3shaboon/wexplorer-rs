@@ -22,7 +22,7 @@ use wex_core::config::{Edge, StartAlign};
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
 use wex_core::search::{rank, Candidate};
-use wex_core::start::{home_move, layout, list_move, Dir, ListLayout, StartLayout, StartState};
+use wex_core::start::{home_move, layout, layout_full, list_move, Dir, ListLayout, StartLayout, StartState};
 use wex_core::{Color, Point, Rect};
 use wex_win::backdrop;
 use wex_win::gfx::{Align, Surface, TextStyle, Weight};
@@ -309,6 +309,18 @@ impl Shell {
             .monitor
             .map(|m| if m.simulated { PxRect::new(m.bounds.left, m.bounds.top, m.bounds.right, self.taskbar.rect.top) } else { m.work })
             .unwrap_or(mon.work);
+        // Surface mode: the whole screen above the taskbar.
+        if self.start_full() {
+            let tb = self.taskbar.rect;
+            let mut r = work;
+            if !self.taskbar.collapsed {
+                match self.cfg.taskbar.position {
+                    Edge::Bottom => r.bottom = r.bottom.min(tb.top),
+                    Edge::Top => r.top = r.top.max(tb.bottom),
+                }
+            }
+            return Some((r, mon.dpi));
+        }
         let margin = (12.0 * s).round() as i32;
         let w = ((self.cfg.start.width * s).round() as i32).min(work.width() - 2 * margin).max(100);
         let h = ((self.cfg.start.height * s).round() as i32).min(work.height() - 2 * margin).max(100);
@@ -323,6 +335,20 @@ impl Shell {
             Edge::Top => work.top + margin,
         };
         Some((PxRect::new(x, y, x + w, y + h), mon.dpi))
+    }
+
+    /// Start fills the screen (surface mode, the main taskbar's Start).
+    fn start_full(&self) -> bool {
+        self.cfg.surface.active && self.taskbar.monitor.is_none()
+    }
+
+    /// Where Start's parts go in a window of `w` x `h` DIPs.
+    fn start_layout(&self, w: f32, h: f32) -> StartLayout {
+        if self.start_full() {
+            layout_full(w, h)
+        } else {
+            layout(w, h, self.cfg.start.columns as usize)
+        }
     }
 
     /// Create the (hidden) Start window ahead of time.
@@ -360,7 +386,7 @@ impl Shell {
         let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
         textbox.placeholder = "Search apps and settings".into();
         let s = wex_win::gfx::ui_scale(dpi);
-        let lay = layout(rect.width() as f32 / s, rect.height() as f32 / s, self.cfg.start.columns as usize);
+        let lay = self.start_layout(rect.width() as f32 / s, rect.height() as f32 / s);
         super::account::load_in_background((40.0 * s).ceil() as u32);
         self.start = Some(StartMenu {
             hwnd,
@@ -412,12 +438,14 @@ impl Shell {
         // Open and the same size: restyle in place, so a colour change (the
         // sparkle) keeps Start open, its animations running, without a flash.
         if self.start_visible() {
-            let columns = self.cfg.start.columns as usize;
             let (kind, tint, dark) = (self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-            if let (Some((rect, dpi)), Some(st)) = (self.start_rect(), self.start.as_mut()) {
+            let place = self.start_rect().map(|(rect, dpi)| {
+                let s = wex_win::gfx::ui_scale(dpi);
+                (rect, dpi, self.start_layout(rect.width() as f32 / s, rect.height() as f32 / s))
+            });
+            if let (Some((rect, dpi, lay)), Some(st)) = (place, self.start.as_mut()) {
                 if rect == st.rect && st.surface.dpi() == dpi as f32 {
-                    let s = wex_win::gfx::ui_scale(dpi);
-                    st.layout = layout(rect.width() as f32 / s, rect.height() as f32 / s, columns);
+                    st.layout = lay;
                     backdrop::apply(st.hwnd, kind, tint, dark);
                     let hwnd = st.hwnd;
                     self.start_home_items();
@@ -452,7 +480,10 @@ impl Shell {
         self.close_flyout();
         self.hide_tip();
         let Some((rect, dpi)) = self.start_rect() else { return };
-        let columns = self.cfg.start.columns as usize;
+        let lay = {
+            let s = wex_win::gfx::ui_scale(dpi);
+            self.start_layout(rect.width() as f32 / s, rect.height() as f32 / s)
+        };
         let gfx = self.gfx.clone();
         {
             let Some(st) = self.start.as_mut() else { return };
@@ -461,8 +492,7 @@ impl Shell {
                     log::error(&format!("start resize: {e}"));
                 }
             }
-            let s = wex_win::gfx::ui_scale(dpi);
-            st.layout = layout(rect.width() as f32 / s, rect.height() as f32 / s, columns);
+            st.layout = lay;
             st.rect = rect;
             st.textbox.edit.set_text("");
             st.view = View::Home;
@@ -895,10 +925,13 @@ impl Shell {
         let result = st.surface.draw(|p| {
             // The surface: tonal over glass, big rounded corners.
             let bounds = Rect::new(0.0, 0.0, l.width, l.height);
-            let big = wex_core::design::shape::SURFACE;
+            // Full screen: square, edge to edge.
+            let big = if l.full { 0.0 } else { wex_core::design::shape::SURFACE };
             let tint = if p.backdrop(bounds, big) { t.flyout } else { t.solid(t.flyout) };
             p.fill_round(bounds, big, tint);
-            p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
+            if !l.full {
+                p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
+            }
             if l.side.w > 0.0 {
                 p.fill_round(l.side, 22.0, m.surface_container_high.with_alpha(if t.dark { 0.6 } else { 0.7 }));
             }

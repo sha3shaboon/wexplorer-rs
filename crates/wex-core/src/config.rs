@@ -553,6 +553,10 @@ pub struct SurfaceConfig {
     /// The taskbar shrinks to a thin bar while apps are open; tap it (or
     /// swipe up from the bottom edge) for the whole taskbar.
     pub collapse_taskbar: bool,
+    /// Apps open maximized (as on a tablet), when they can be.
+    pub maximize_apps: bool,
+    /// The touch keyboard comes up when a text box is tapped.
+    pub touch_keyboard: bool,
     /// Surface mode is on now (worked out from `mode` and the posture).
     #[serde(skip)]
     pub active: bool,
@@ -560,7 +564,7 @@ pub struct SurfaceConfig {
 
 impl Default for SurfaceConfig {
     fn default() -> Self {
-        Self { mode: Follow::Auto, scale: 1.25, collapse_taskbar: true, active: false }
+        Self { mode: Follow::Auto, scale: 1.25, collapse_taskbar: true, maximize_apps: true, touch_keyboard: true, active: false }
     }
 }
 

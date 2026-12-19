@@ -4,13 +4,16 @@
 //! it up, an app coming to the front sends it down, a flick scrolls
 //! Settings and glides on, a long press opens a folder's menu, swipes in
 //! from the screen's edges open notifications, Task View, the taskbar and
-//! Start, and the quick settings tile turns it all off again.
+//! Start (filling the screen), apps open maximized, and the quick settings
+//! tile turns it all off again.
 
 use std::cell::RefCell;
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetForegroundWindow, SetWindowPos, SWP_NOMOVE, SWP_NOZORDER, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, SWP_NOMOVE, SWP_NOZORDER, SW_RESTORE, WM_CLOSE,
+};
 
 use wex_core::config::{Config, Follow};
 use wex_core::quick::TileKind;
@@ -22,6 +25,7 @@ use super::selftest::{SelfTest, SURFACE};
 use super::selftest_desk::uncover_desktop;
 use super::shell::{Mode, Shell};
 use super::surface::COLLAPSED_H;
+use wex_win::touch::Play;
 
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 const AFTER: u32 = 35;
@@ -67,15 +71,20 @@ fn dip_of(dpi: u32) -> f32 {
     wex_win::gfx::ui_scale(dpi)
 }
 
-/// A quick swipe with the test's finger.
-fn swipe(from: (i32, i32), to: (i32, i32)) {
-    ctx(|c| {
-        if let Some(f) = &mut c.finger {
-            if let Err(e) = f.drag(from, to, 8, 12) {
-                log::warn(&format!("self-test: swipe {from:?} -> {to:?}: {e}"));
-            }
+/// Play a gesture with a finger of its own, on its own thread (so it
+/// arrives as a real one would, while this thread goes on).
+fn play(g: Play) {
+    let h = wex_win::touch::play(g);
+    std::thread::spawn(move || {
+        if let Ok(Err(e)) = h.join() {
+            log::warn(&format!("self-test: touch {g:?}: {e}"));
         }
     });
+}
+
+/// A quick swipe.
+fn swipe(from: (i32, i32), to: (i32, i32)) {
+    play(Play::Drag { from, to, steps: 8, step_ms: 12 });
 }
 
 fn near(a: i32, b: i32) -> bool {
@@ -149,6 +158,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 folder.is_some_and(|s| (s - dpi as f32 / 96.0 * 1.25).abs() < 1e-3),
                 format!("scale {folder:?} at {dpi} dpi"),
             );
+            // Opened in surface mode, the folder window fills the screen.
+            let zoomed = ctx(|c| c.folder).is_some_and(|h| unsafe { IsZoomed(h).as_bool() });
+            st.check("surface_app_opens_maximized", zoomed, "");
             st.shot(sh, "surface-collapsed");
             // A finger taps the thin bar.
             let r = sh.taskbar.rect;
@@ -190,6 +202,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             // A long page, in a window short enough that it scrolls.
             if let Some(h) = sh.settings.first().map(|w| w.hwnd) {
                 sh.settings_go(h, PageId::Personalization);
+                unsafe {
+                    let _ = ShowWindow(h, SW_RESTORE);
+                }
                 let px = (460.0 * wex_win::gfx::ui_scale(wex_win::window::dpi_of_window(h))) as i32;
                 unsafe {
                     let _ = SetWindowPos(h, None, 0, 0, px * 2, px, SWP_NOMOVE | SWP_NOZORDER);
@@ -209,11 +224,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let dist = (80.0 * dip) as i32;
             let mut ok = false;
             if let Some((x, y)) = from {
-                ctx(|c| {
-                    if let Some(f) = &mut c.finger {
-                        ok = f.drag((x, y), (x, y - dist), 6, 12).is_ok();
-                    }
-                })
+                play(Play::Drag { from: (x, y), to: (x, y - dist), steps: 6, step_ms: 12 });
+                ok = true;
             }
             log::info(&format!("self-test: flicked Settings from {from:?} by {dist} px (page scrolls {max} DIPs): {ok}"));
             ctx(|c| c.scroll_max = max);
@@ -243,11 +255,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let mut ok = false;
             if let Some((h, r)) = at {
                 let (x, y) = screen_of(h, r.right() - 24.0, r.bottom() - 24.0);
-                ctx(|c| {
-                    if let Some(f) = &mut c.finger {
-                        ok = f.hold(x, y, 700).is_ok();
-                    }
-                });
+                play(Play::Hold { at: (x, y), ms: 700 });
+                ok = true;
             }
             log::info(&format!("self-test: long press on the folder: {ok}"));
             st.next();
@@ -303,6 +312,14 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         14 if st.waited(1500) => {
             st.check("surface_swipe_up_opens_start", sh.start_visible(), format!("swipes {:?}", sh.edges.swipes));
+            // Start fills the screen above the taskbar.
+            let work = wex_win::window::primary_monitor().map(|m| m.work);
+            let start = sh.start.as_ref().map(|s| (s.rect, s.layout.full, s.layout.columns));
+            st.check(
+                "surface_start_full_screen",
+                start.zip(work).is_some_and(|((r, full, _), w)| full && r.left == w.left && r.right == w.right && r.top == w.top),
+                format!("start {start:?}, work {work:?}"),
+            );
             st.shot(sh, "surface-swipe-start");
             sh.hide_start();
             sh.open_quick_settings(None, super::flyout::Page::Main);

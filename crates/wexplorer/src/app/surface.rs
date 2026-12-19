@@ -10,7 +10,10 @@
 //! few seconds after the pointer leaves it.
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, KillTimer, SetTimer};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetForegroundWindow, GetWindowLongW, IsIconic, IsWindowVisible, IsZoomed, KillTimer, SetTimer, ShowWindowAsync,
+    GWL_STYLE, SW_MAXIMIZE, WINDOW_STYLE, WS_MAXIMIZEBOX, WS_THICKFRAME,
+};
 
 use wex_core::config::Edge;
 use wex_core::settings::{self as model, Value};
@@ -47,6 +50,24 @@ impl Shell {
         let Some(s) = model::find("surface.mode") else { return };
         log::info(&format!("surface mode {} from quick settings (mode = {value})", if want { "on" } else { "off" }));
         self.set_setting(s, Value::Str(value.into()));
+    }
+
+    /// A window got its taskbar button: in surface mode it opens maximized,
+    /// if it can be (it has a maximize button and a sizing border) and is
+    /// not minimized or already maximized.
+    pub fn surface_window_opened(&mut self, hwnd: HWND) {
+        if !self.cfg.surface.active || !self.cfg.surface.maximize_apps {
+            return;
+        }
+        let style = WINDOW_STYLE(unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32);
+        let sizable = style.contains(WS_MAXIMIZEBOX) && style.contains(WS_THICKFRAME);
+        let shown = unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() && !IsZoomed(hwnd).as_bool() };
+        if sizable && shown {
+            log::info(&format!("surface mode: opening {hwnd:?} maximized"));
+            unsafe {
+                let _ = ShowWindowAsync(hwnd, SW_MAXIMIZE);
+            }
+        }
     }
 
     /// Surface mode came or went: the taskbar starts collapsed when an app

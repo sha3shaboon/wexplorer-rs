@@ -3403,6 +3403,12 @@ impl Shell {
         matches!(self.fm_hit(fw, at), Hit::Scrollbar | Hit::Header(_))
     }
 
+    /// A finger at `at` is on a text box (the address or the search box).
+    pub(super) fn fm_touch_text(&self, hwnd: HWND, at: Point) -> bool {
+        let Some(fw) = self.folders.iter().find(|f| f.hwnd == hwnd) else { return false };
+        matches!(self.fm_hit(fw, at), Hit::Address | Hit::Search)
+    }
+
     /// Scroll what is under `at` by a finger's `dy` (DIPs). False if nothing moved.
     pub(super) fn fm_touch_scroll(&mut self, hwnd: HWND, at: Point, dy: f32) -> bool {
         let Some(fw) = self.fm(hwnd) else { return false };
