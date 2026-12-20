@@ -373,8 +373,15 @@ impl Player {
 
     /// The file has played to its end.
     pub fn ended(&self) -> bool {
-        let st = self.shared.lock();
-        st.eof && st.frames.is_empty() && st.chunks.is_empty() && (!st.has_audio || st.audio_idle) && st.seek.is_none()
+        let now = self.shared.now();
+        let d = self.info.duration;
+        let mut st = self.shared.lock();
+        let drained = st.eof && st.frames.is_empty() && st.chunks.is_empty() && (!st.has_audio || st.audio_idle) && st.seek.is_none();
+        if !drained || st.has_audio || d <= 0.0 {
+            return drained;
+        }
+        // No sound playing (no device): it plays on the clock to its end.
+        clock_of(&mut st, now) >= d - 0.1
     }
 
     pub fn error(&self) -> Option<String> {
