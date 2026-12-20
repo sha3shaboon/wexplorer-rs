@@ -274,6 +274,37 @@ window, installs the Win key hook and starts the startup apps.
   `deploy\media-associations.xml` with DISM as the default for new
   accounts. Existing accounts keep their choices: Windows lets only the
   user change those.
+- **Online** (`online.rs`, `net.rs`, `ytdlp.rs`): HTTP goes through
+  WinHTTP with the generic agent `wexplorer` on worker threads that post
+  `Event::Online` replies to the inbox. Sign-in is OAuth 2.0 with PKCE in
+  the default browser and a loopback redirect (`127.0.0.1`, any port for
+  Google, `43821` for Spotify, which needs a fixed one); the client IDs
+  are the user's own, typed on the Accounts page. The IDs and tokens are
+  saved in `%LOCALAPPDATA%\wexplorer\media-accounts.dat`, encrypted for
+  the account with DPAPI (`CryptProtectData`), and refreshed when stale.
+  The models (PKCE, URLs, response parsing, yt-dlp's JSON and progress
+  lines, the download queue, Spotify commands) are in
+  `wex_core::media::{oauth, yt, spotify}` with unit tests.
+- **YouTube** is played natively, never in a web view: yt-dlp (the
+  user's copy, installed from its GitHub releases into
+  `%LOCALAPPDATA%\wexplorer\tools` and updated with `-U`) answers `-J`
+  with the formats, `yt::pick` chooses a picture stream up to the chosen
+  height and the best sound, and the player opens the two URLs as two
+  FFmpeg inputs (`ff::Source`), reading from whichever is behind and
+  seeking both; audio stream indexes of the second input are offset by
+  `ff::EXTRA`. URLs open with `async:` read-ahead, reconnect options and an
+  interrupt callback that a closing player trips. Subscriptions and
+  playlists come from the YouTube Data API with the signed-in token.
+- **Downloads** run yt-dlp with a progress template (`WEXP` lines) and
+  `--print after_move:WEXF`, `--ffmpeg-location` pointing at the bundled
+  `ffmpeg.exe` to merge or extract sound, parts kept under
+  `download-parts\` until done; at most two run at once, and a paused
+  job is stopped and later picks up from its part files.
+- **Spotify** is a remote for Spotify Connect: the Web API lists
+  playlists, the library and search, and `/me/player` commands play on a
+  device the user picks (the desktop app, a phone, a speaker); the app
+  polls the player every few seconds while the page is open. Spotify's
+  audio itself is never decoded here.
 
 ## Surface mode and touch
 

@@ -148,6 +148,11 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   genres, playlists, a queue with shuffle and repeat), media keys and the
   lock screen's controls, and a mini player that stays on top. Space in a
   folder window is **Quick Look**. FFmpeg's LGPL DLLs decode the video.
+- **Media online.** Add your YouTube and Spotify accounts in Media:
+  YouTube videos (search, subscriptions, playlists, links) play in Media's
+  own native player through yt-dlp, and download for offline as video or
+  sound only; Spotify's playlists and library drive whichever of your
+  devices is playing, through Spotify Connect.
 - **Install for good:** `wexplorer-setup.exe` installs on a running
   Windows, for everyone or for one account, updates in place and
   uninstalls from Settings > Apps. `deploy\wexplorer-iso.cmd` patches any

@@ -758,8 +758,8 @@ stuck video never touches the shell.
   photo, video and audio type, so it appears in *Open with* and Settings >
   Default apps; new accounts get it as the default for the common types.
 - **FFmpeg** 7.1 is loaded at run time from LGPL-only DLLs in `ffmpeg\`
-  beside `wex-media.exe` (no GPL parts, no avfilter; replaceable by any
-  compatible build). Without them, photos still open through WIC.
+  beside `wex-media.exe` (no GPL parts; replaceable by any compatible
+  build). Without them, photos still open through WIC.
 
 The models (queue and shuffle, the library's grouping, sorting and search,
 subtitle parsing, the time stretcher, crop and adjustments, zoom and pan,
@@ -777,6 +777,53 @@ Manual checklist: [M12.5-TEST-PLAN.md](M12.5-TEST-PLAN.md).
 ![The music library's albums, from the CI self-test](img/media-albums.png)
 
 ![A video with subtitles in dark mode, from the CI self-test](img/media-video-dark.png)
+
+## M12.6 — Media online ✅
+
+Media becomes the central place for media: YouTube and Spotify accounts
+sit under an *Online* heading in its rail, beside the library.
+
+- **Accounts:** the user enters their own Google client ID and secret and
+  Spotify client ID on the Accounts page (each service's developer
+  console makes them in a minute; the page shows the redirect address to
+  register). *Sign in* opens the browser, the answer comes back to a
+  loopback address, and the tokens are kept encrypted for the Windows
+  account (DPAPI). *Sign out* forgets them.
+- **YouTube, played natively:** search, a signed-in account's
+  subscriptions, playlists and liked videos, and pasted links. No web
+  view and no embedding: yt-dlp finds the streams and FFmpeg plays them
+  in Media's own player, with a quality chip (sound only, or any height
+  the video offers),
+  subtitles, speed, the mini player, media keys and the queue.
+- **yt-dlp:** Media uses the user's own copy. *Install yt-dlp* fetches it
+  from yt-dlp's official GitHub releases; *Update* runs its own `-U`. An
+  installed copy on `PATH` is found too.
+- **Offline downloads:** any video or playlist entry, as video (up to the
+  chosen quality, merged with the bundled `ffmpeg.exe`) or as sound only
+  (M4A, with the title and cover embedded), into Videos or the music
+  library's folder; the Downloads
+  page shows progress, speed and time left, with pause, resume, cancel,
+  *Download link* and *Clear finished*. Downloaded songs join the music
+  library at its next scan. Downloading is subject to YouTube's terms and to copyright:
+  download what you have the right to keep.
+- **Spotify Connect remote:** playlists, saved songs and albums, search,
+  and a now-playing card with play/pause, previous/next, shuffle,
+  repeat, volume and a device picker. Spotify plays on one of your
+  devices (it needs Premium for remote control); Media does not decode
+  Spotify's audio.
+- The package now carries `ffmpeg.exe` and `ffprobe.exe` (with the
+  avfilter and avdevice DLLs they need) beside the LGPL DLLs.
+
+The media self-test drives the online pages with a stand-in yt-dlp (the
+test copies `wex-media.exe` as `yt-dlp.exe`, which then answers like
+yt-dlp from the sample files): it checks that the accounts file is
+encrypted, that the loopback sign-in catches the browser's answer,
+search, playing separate picture and sound streams, subtitles, sound
+only, downloading a video and its sound, and the version shown, and
+screenshots each page. Manual checklist:
+[MEDIA-ONLINE-TEST-PLAN.md](MEDIA-ONLINE-TEST-PLAN.md).
+
+![YouTube search in Media, from the CI self-test](img/media-youtube.png)
 
 ## M13 — Deferred items and hardening ⏳
 
@@ -799,6 +846,7 @@ Manual checklist: [M12.5-TEST-PLAN.md](M12.5-TEST-PLAN.md).
 | Run dialog, Win+X, "Open with" chooser | explorer/shell32 | ✅ M1/M3/M5 |
 | Task Manager | taskmgr.exe | ✅ M12, as a separate app |
 | Photos, Media Player, Quick Look | Photos / Media Player apps, PowerToys Peek | ✅ M12.5, as a separate app |
+| YouTube, Spotify, offline video | browser tabs, the Spotify app | ✅ M12.6, inside Media (yt-dlp, Spotify Connect) |
 | Volume/brightness pop-ups | explorer / shell | ✅ M7 (suppress native OSD 🔬) |
 | Taskbars on other monitors, UIA for the shell | explorer.exe | ✅ M8 |
 | Lock screen, logon UI | LogonUI.exe | 🔬 credential providers only; full UI not replaceable |
