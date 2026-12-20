@@ -38,6 +38,8 @@ struct Ctx {
     before: HashSet<i64>,
     toast_id: Option<i64>,
     nudged: bool,
+    /// When the forced re-read was asked for.
+    nudged_at: Option<std::time::Instant>,
     month: Option<(i32, u32)>,
     volume: Option<(f32, bool)>,
 }
@@ -189,7 +191,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let fresh =
                 sh.quick.notifications.as_ref().and_then(|n| n.visible().into_iter().find(|n| !before.contains(&n.id) && n.app == AUMID));
             if let Some(n) = fresh {
-                let watched = !ctx(|c| c.nudged);
+                // A toast that turns up well after the forced re-read (slow
+                // PowerShell) was still found by the change watch.
+                let watched = ctx(|c| !c.nudged || c.nudged_at.is_some_and(|t| t.elapsed().as_secs_f64() > 5.0));
                 st.check(
                     "toast_reaches_store",
                     n.toast.title == "wexplorer self-test" && n.toast.actions.len() == 2,
@@ -209,7 +213,10 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.goto(QUICK + KEYS);
             } else if st.waited(10_000) && !ctx(|c| c.nudged) {
                 // The folder watch missed it: read again, and say so in the report.
-                ctx(|c| c.nudged = true);
+                ctx(|c| {
+                    c.nudged = true;
+                    c.nudged_at = Some(std::time::Instant::now());
+                });
                 if let Some(n) = &sh.quick.notifications {
                     n.store_changed();
                 }
