@@ -38,6 +38,7 @@ mod osd;
 mod paths;
 mod popup;
 mod quickhost;
+mod quicklook;
 mod radios;
 mod reg;
 mod runbox;

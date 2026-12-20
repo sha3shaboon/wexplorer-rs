@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetForegroundWindow, WM_CLOSE};
 
 use wex_core::files::ViewMode;
 
@@ -241,18 +241,57 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.check("folder_type_to_find", sel == ["readme.txt"], sel.join(", "));
                 st.check("folder_preview_shows_text", text, format!("{:.0} ms", ms(st.mark)));
                 st.shot(sh, "files-preview");
+                st.next();
+            }
+        }
+        // Quick Look: Space opens wex-media's preview of readme.txt; Space
+        // there closes it.
+        10 if st.waited(1200) => {
+            key(VK_SPACE);
+            st.mark = Instant::now();
+            st.next();
+        }
+        11 => {
+            let open = super::quicklook::window().is_some();
+            if open || st.waited(8000) {
+                st.check("folder_space_quick_look", open, format!("{:.0} ms", ms(st.mark)));
+                st.next();
+            }
+        }
+        12 if st.waited(1000) => {
+            if let Some(w) = super::quicklook::window() {
+                unsafe {
+                    let _ = SetForegroundWindow(w);
+                }
+                key(VK_SPACE);
+            }
+            st.mark = Instant::now();
+            st.next();
+        }
+        13 => {
+            let gone = super::quicklook::window().is_none();
+            if gone || st.waited(5000) {
+                st.check("folder_quick_look_closes", gone, format!("{:.0} ms", ms(st.mark)));
+                if let Some(w) = super::quicklook::window() {
+                    unsafe {
+                        let _ = PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0));
+                    }
+                }
+                unsafe {
+                    let _ = SetForegroundWindow(hwnd());
+                }
                 key(VK_F2);
                 st.next();
             }
         }
-        10 if st.waited(500) => {
+        14 if st.waited(500) => {
             let renaming = win(sh).is_some_and(|f| f.rename.is_some());
             st.check("folder_f2_starts_rename", renaming, "");
             type_text("renamed");
             key(VK_RETURN);
             st.next();
         }
-        11 => {
+        15 => {
             let done = test_dir().join("renamed.txt").exists();
             if done || st.waited(5000) {
                 st.check("folder_rename", done, if done { "readme.txt -> renamed.txt" } else { "renamed.txt not found" });
@@ -260,7 +299,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        12 => {
+        16 => {
             let made = test_dir().join("New folder").is_dir();
             let renaming = win(sh).is_some_and(|f| f.rename.is_some());
             if (made && renaming) || st.waited(6000) {
@@ -270,7 +309,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        13 => {
+        17 => {
             let named = test_dir().join("made").is_dir();
             let sel = selected(sh);
             if (named && sel == ["made"]) || st.waited(6000) {
@@ -279,7 +318,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        14 => {
+        18 => {
             let gone = !test_dir().join("made").exists();
             // Wait for the listing too, or "sub" is clicked where it was.
             let listed = win(sh).is_some_and(|f| index_of(f, "made").is_none() && !f.tab().loading);
@@ -292,7 +331,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        15 => {
+        19 => {
             let inside = loc(sh).to_lowercase().ends_with("\\sub");
             let listed = win(sh).is_some_and(|f| !f.tab().loading);
             if (inside && listed) || st.waited(5000) {
@@ -301,7 +340,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        16 => {
+        20 => {
             let back = loc(sh).eq_ignore_ascii_case(&dir_str());
             let sel = selected(sh);
             if (back && sel == ["sub"]) || st.waited(5000) {
@@ -310,7 +349,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        17 => {
+        21 => {
             let inside = loc(sh).to_lowercase().ends_with("\\sub");
             if inside || st.waited(5000) {
                 st.check("folder_back", inside, loc(sh));
@@ -318,13 +357,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        18 if st.waited(600) => {
+        22 if st.waited(600) => {
             let n = win(sh).map(|f| f.tabs.len()).unwrap_or(0);
             st.check("folder_new_tab", n == 2, format!("{n} tabs"));
             chord(&[VK_CONTROL, VK_W]);
             st.next();
         }
-        19 if st.waited(600) => {
+        23 if st.waited(600) => {
             let n = win(sh).map(|f| f.tabs.len()).unwrap_or(0);
             st.check("folder_close_tab", n == 1, format!("{n} tabs"));
             // Every view, drawn once each.
@@ -339,13 +378,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("folder_view_modes", all, times.join(", "));
             st.next();
         }
-        20 if st.waited(300) => {
+        24 if st.waited(300) => {
             if let Some((x, y)) = item_point(sh, "inner.txt") {
                 right_click_at(x, y);
             }
             st.next();
         }
-        21 => {
+        25 => {
             let open = sh.menu.is_some();
             if open || st.waited(4000) {
                 let labels = sh.menu.as_ref().map(|m| super::selftest_desk::menu_labels(&m.view.items)).unwrap_or_default();
@@ -360,7 +399,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        22 => {
+        26 => {
             let opened =
                 sh.folders.len() as u32 > st.counter && sh.folders.last().is_some_and(|f| f.tab().loc.to_lowercase().ends_with("\\sub2"));
             if opened || st.waited(10_000) {

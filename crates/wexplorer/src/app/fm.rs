@@ -712,6 +712,13 @@ pub struct FolderWindow {
 }
 
 impl FolderWindow {
+    /// The focused item's path, when it is a file on disk (Quick Look).
+    pub fn focused_file(&self) -> Option<std::path::PathBuf> {
+        let t = self.tab();
+        let e = t.entry(t.sel.focus?)?;
+        (!e.folder && !e.key.starts_with("::") && !e.key.is_empty()).then(|| std::path::PathBuf::from(&e.key))
+    }
+
     pub fn tab(&self) -> &Tab {
         self.tabs.current()
     }
@@ -1500,7 +1507,13 @@ impl Shell {
         let Some(fw) = self.fm(hwnd) else { return };
         let entries: Vec<Entry> = items.iter().filter_map(|&i| fw.tab().entry(i).cloned()).collect();
         let folders: Vec<&Entry> = entries.iter().filter(|e| e.folder).collect();
-        for e in entries.iter().filter(|e| !e.folder) {
+        let media: Vec<String> = entries
+            .iter()
+            .filter(|e| !e.folder && !e.key.starts_with("::") && wex_core::media::is_media(std::path::Path::new(&e.key)))
+            .map(|e| e.key.clone())
+            .collect();
+        let media_opened = !media.is_empty() && super::quicklook::open_media(&media);
+        for e in entries.iter().filter(|e| !e.folder && !(media_opened && media.contains(&e.key))) {
             let file = if e.key.starts_with("::") { format!("shell:{}", e.key) } else { e.key.clone() };
             self.launch_simple(&file, "", Origin::Menu);
         }
@@ -2190,6 +2203,14 @@ impl Shell {
         }
         if msg == WM_NCHITTEST {
             return Some(self.fm_nc_hit(hwnd, lp));
+        }
+        if msg == super::quicklook::nav_message() {
+            // Quick Look's arrow keys move the selection here.
+            if let Some(fw) = self.fm(hwnd) {
+                fw.focus = Focus::Items;
+            }
+            self.fm_key(hwnd, VIRTUAL_KEY(wp.0 as u16), false);
+            return Some(LRESULT(0));
         }
         let scale = self.fm(hwnd).map(|f| f.scale()).unwrap_or(1.0);
         let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
@@ -3019,6 +3040,9 @@ impl Shell {
                 t.layout.ensure_visible(to);
                 wex_win::uia::focus_changed(hwnd, wex_core::a11y::id(fax::ITEM, to));
             }
+            if let Some(p) = fw.focused_file() {
+                super::quicklook::show(&p);
+            }
             self.fm_selection_changed(hwnd);
             shell::invalidate(hwnd);
             return true;
@@ -3039,6 +3063,12 @@ impl Shell {
                 fw.tab_mut().sel.toggle_focus();
                 shell::invalidate(hwnd);
             }
+            // Space alone: Quick Look (unless it is part of a name being typed).
+            (VK_SPACE, false, false) if fw.typed.0.is_empty() || fw.typed.1.elapsed().as_millis() > 1000 => match fw.focused_file() {
+                Some(p) => super::quicklook::toggle(hwnd, &p),
+                None if super::quicklook::window().is_some() => super::quicklook::toggle(hwnd, std::path::Path::new("")),
+                None => {}
+            },
             (VK_A, true, false) => {
                 self.fm_command(hwnd, cmd::SELECT_ALL);
             }
@@ -3093,6 +3123,10 @@ impl Shell {
         let (typed, at) = &mut fw.typed;
         if at.elapsed().as_millis() > 1000 {
             typed.clear();
+        }
+        // A space starting a search was Quick Look's key.
+        if c == ' ' && typed.is_empty() {
+            return;
         }
         typed.push(c);
         *at = Instant::now();
