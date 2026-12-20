@@ -6,8 +6,8 @@ use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use wex_core::config::Edge;
 use wex_core::geom::PxRect;
+use wex_core::taskbar::Along;
 use wex_core::tray::{Balloon, NIIF_ERROR, NIIF_ICON_MASK, NIIF_INFO, NIIF_USER, NIIF_WARNING};
 use wex_core::Rect;
 use wex_win::backdrop;
@@ -122,12 +122,16 @@ impl Shell {
         let gap = (8.0 * scale) as i32;
         let b = mon.bounds;
         let tb = self.taskbar.rect;
-        let y = match self.cfg.taskbar.position {
-            Edge::Bottom => tb.top.min(b.bottom) - gap - h,
-            Edge::Top => tb.bottom.max(b.top) + gap,
+        let edge = self.taskbar.edge;
+        // Tips centre on what they are about; balloons end at their icon.
+        let along = match (kind == BubbleKind::Tip, edge.vertical()) {
+            (true, false) => Along::Center(center.0),
+            (true, true) => Along::Center(center.1),
+            (false, false) => Along::End(anchor.right + gap),
+            (false, true) => Along::End(anchor.bottom + gap),
         };
-        let x = if kind == BubbleKind::Tip { center.0 - w / 2 } else { anchor.right - w + gap };
-        let x = x.clamp(b.left + gap, (b.right - gap - w).max(b.left));
+        let inner = PxRect::new(b.left + gap, b.top + gap, b.right - gap, b.bottom - gap);
+        let (x, y) = wex_core::taskbar::clamp_into(wex_core::taskbar::beside(edge, tb, w, h, gap, along), w, h, inner);
         let rect = PxRect::new(x, y, x + w, y + h);
         let mut ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
         if kind == BubbleKind::Tip {

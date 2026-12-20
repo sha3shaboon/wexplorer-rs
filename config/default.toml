@@ -34,7 +34,7 @@ glass_source = "wallpaper"   # "wallpaper": glass over a blurred copy of the wal
 # error = "#FF99A4"
 
 [taskbar]
-position = "bottom"          # "bottom" or "top"
+position = "bottom"          # "bottom", "top", "left" or "right"
 style = "islands"            # "islands" (weather, dock and status float apart), "bar" (full width) or "dock" (one floating dock)
 alignment = "center"         # Start and the buttons: "center" or "left"
 dock_margin = 8.0            # gap between the dock (or the islands) and the screen edge
@@ -62,6 +62,11 @@ clock_on_all = true          # the clock on every taskbar, not only the main one
 # Status icons next to the clock, in this order. Language only shows with
 # more than one keyboard layout, battery only on machines with a battery.
 indicators = ["language", "network", "volume", "battery"]
+
+# A monitor's taskbar on another edge than `position` (Settings > Taskbar >
+# Edges sets these), by display: DISPLAY2 = "left".
+# [taskbar.edges]
+# DISPLAY2 = "left"
 
 # Pinned apps, first on the taskbar. `command` can be a program, a file, a
 # URL or a shell: URI. `args`, `icon` and `app_id` are optional. Running

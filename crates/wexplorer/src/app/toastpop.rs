@@ -198,12 +198,22 @@ impl Shell {
         };
         let s = wex_win::gfx::ui_scale(mon.dpi);
         let gap = (12.0 * s) as i32;
-        let bottom_edge = self.cfg.taskbar.position == Edge::Bottom;
-        let mut y = if bottom_edge { tb.top - gap } else { tb.bottom + gap };
+        let edge = self.taskbar.edge;
+        // A side taskbar: the toasts stack up from the bottom beside it.
+        let bottom_edge = edge != Edge::Top;
+        let mut y = match edge {
+            Edge::Bottom => tb.top - gap,
+            Edge::Top => tb.bottom + gap,
+            Edge::Left | Edge::Right => mon.work.bottom - gap,
+        };
         for t in self.quick.toasts.iter().rev() {
             let (w, h) = t.surface.size_px();
             let (w, h) = (w as i32, h as i32);
-            let x = mon.bounds.right.min(tb.right) - gap - w;
+            let x = match edge {
+                Edge::Left => tb.right + gap,
+                Edge::Right => tb.left - gap - w,
+                _ => mon.bounds.right.min(tb.right) - gap - w,
+            };
             let top = if bottom_edge { y - h } else { y };
             unsafe {
                 let _ = SetWindowPos(t.hwnd, Some(HWND_TOPMOST), x, top, w, h, SWP_NOACTIVATE);

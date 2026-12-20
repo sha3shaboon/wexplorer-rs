@@ -326,11 +326,13 @@ impl Shell {
                         Drag::Card { id, w, dx: total.x }
                     }
                     Drag::BarSwipe { done: false } => {
-                        let inward = match self.cfg.taskbar.position {
-                            Edge::Bottom => -total.y,
-                            Edge::Top => total.y,
+                        let (inward, across) = match self.taskbar.edge {
+                            Edge::Bottom => (-total.y, total.x),
+                            Edge::Top => (total.y, total.x),
+                            Edge::Left => (total.x, total.y),
+                            Edge::Right => (-total.x, total.y),
                         };
-                        if inward >= super::edge::SWIPE && inward > total.x.abs() {
+                        if inward >= super::edge::SWIPE && inward > across.abs() {
                             self.edge_swiped(super::edge::Side::Taskbar);
                             Drag::BarSwipe { done: true }
                         } else {

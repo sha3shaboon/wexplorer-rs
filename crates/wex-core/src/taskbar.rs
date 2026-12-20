@@ -1,7 +1,8 @@
 //! Taskbar model (which windows get a button, in what order, in what state)
 //! and layout (where everything goes for a given bar size).
 
-use crate::geom::{Point, Rect};
+use crate::config::Edge;
+use crate::geom::{Point, PxRect, Rect};
 
 /// Facts about a top-level window, gathered by the platform layer.
 #[derive(Debug, Clone, Default)]
@@ -357,8 +358,13 @@ pub struct LayoutInput {
     pub weather_width: f32,
     /// Gap between the islands and the screen edge.
     pub margin: f32,
-    /// The taskbar is at the top of the screen.
+    /// The taskbar is at the top of the screen (or, vertical, the left).
     pub top: bool,
+    /// The taskbar runs down the left or right edge: `width` is its
+    /// thickness and `height` its length; everything stacks top to bottom.
+    pub vertical: bool,
+    /// Height the clock's lines need (vertical only; measured by the renderer).
+    pub clock_height: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -412,6 +418,9 @@ pub const SHOW_DESKTOP_W: f32 = 8.0;
 const TRAY_MAX_SHARE: f32 = 0.3;
 
 pub fn layout(input: &LayoutInput) -> Layout {
+    if input.vertical {
+        return if input.islands { vertical_islands(input) } else { vertical(input) };
+    }
     if input.islands {
         return islands(input);
     }
@@ -602,6 +611,183 @@ fn islands(input: &LayoutInput) -> Layout {
     out
 }
 
+/// Height of a tray icon's row on a vertical bar.
+pub const TRAY_ROW: f32 = 28.0;
+
+/// The clock's height on a vertical bar.
+fn vertical_clock_h(input: &LayoutInput, s: f32) -> f32 {
+    input.clock_height.max(s * 0.75).min(input.height / 3.0).max(0.0)
+}
+
+/// A bar down the left or right edge: Start, search and the buttons
+/// (squares, no labels) from the top, the tray, the indicators and the
+/// clock from the bottom, the show-desktop sliver at the very bottom.
+fn vertical(input: &LayoutInput) -> Layout {
+    let s = (input.width - 2.0 * PAD).max(1.0);
+    let x = PAD;
+    let mut out = Layout { launcher: Rect::new(x, PAD, s, s), ..Default::default() };
+    if input.search {
+        out.search = Some(Rect::new(x, out.launcher.bottom() + GAP, s, s));
+    }
+    let start_end = out.search.unwrap_or(out.launcher).bottom();
+
+    let sd_h = if input.dock { 0.0 } else { SHOW_DESKTOP_W.min(input.height / 4.0).max(0.0) };
+    out.show_desktop = Rect::new(0.0, input.height - sd_h, input.width, sd_h);
+    let mut bottom = if input.dock { input.height - PAD } else { out.show_desktop.y - GAP };
+    let clock_h = vertical_clock_h(input, s);
+    out.clock = Rect::new(x, bottom - clock_h, s, clock_h);
+    bottom = out.clock.y - GAP;
+    let mut indicators = Vec::with_capacity(input.indicators.len());
+    for w in input.indicators.iter().rev() {
+        let h = w.max(0.0).min(s);
+        indicators.push(Rect::new(x, bottom - h, s, h));
+        bottom -= h;
+    }
+    indicators.reverse();
+    out.indicators = indicators;
+    if !input.indicators.is_empty() {
+        bottom -= GAP;
+    }
+    let n_tray = input.tray_icons;
+    if n_tray > 0 {
+        let max_h = if input.dock { f32::MAX } else { (input.height * TRAY_MAX_SHARE).max(TRAY_ROW * 2.0) };
+        let (shown, chevron) = if n_tray as f32 * TRAY_ROW <= max_h + 0.01 {
+            (n_tray, false)
+        } else {
+            ((((max_h - TRAY_ROW) / TRAY_ROW).floor() as usize).min(n_tray), true)
+        };
+        let top = bottom - shown as f32 * TRAY_ROW - if chevron { TRAY_ROW } else { 0.0 };
+        let mut y = top;
+        if chevron {
+            out.tray_chevron = Some(Rect::new(x, y, s, TRAY_ROW));
+            y += TRAY_ROW;
+        }
+        for _ in 0..shown {
+            out.tray.push(Rect::new(x, y, s, TRAY_ROW));
+            y += TRAY_ROW;
+        }
+        bottom = top - GAP;
+    }
+
+    let area_start = start_end + SECTION_GAP;
+    let area_end = (bottom - SECTION_GAP).max(area_start);
+    let avail = area_end - area_start;
+    let n = input.buttons.len();
+    let per = s + GAP;
+    let fits = ((avail + GAP + 0.01) / per).floor() as usize;
+    let (shown, overflow) = if n <= fits { (n, false) } else { (fits.saturating_sub(1), true) };
+    let mut y = area_start;
+    for _ in 0..shown {
+        out.buttons.push(Rect::new(x, y, s, s));
+        y += per;
+    }
+    if overflow {
+        out.overflow = Some(Rect::new(x, y, s, s));
+    }
+    if input.center {
+        let first = out.launcher.y;
+        let end = out.overflow.or(out.buttons.last().copied()).or(out.search).unwrap_or(out.launcher).bottom();
+        let dy = ((input.height - (end - first)) / 2.0 - first).min(area_end - end).max(0.0).floor();
+        if dy > 0.0 {
+            let mv = |r: &mut Rect| r.y += dy;
+            mv(&mut out.launcher);
+            out.search.as_mut().map(mv);
+            out.buttons.iter_mut().for_each(mv);
+            out.overflow.as_mut().map(mv);
+        }
+    }
+    out
+}
+
+/// Height of the weather's text under its icon on a vertical bar.
+pub const WEATHER_TEXT_H: f32 = 18.0;
+
+/// Islands down the left or right edge: the weather at the top, the dock
+/// in the middle, the status pill, the clock and the bell at the bottom.
+/// They float `margin` off the screen edge (and off the ends).
+fn vertical_islands(input: &LayoutInput) -> Layout {
+    let margin = input.margin.max(0.0);
+    let iw = (input.width - margin - 4.0).max(24.0);
+    let x0 = if input.top { margin } else { input.width - margin - iw };
+    let s = iw - 2.0 * ISLAND_PAD;
+    let x = x0 + ISLAND_PAD;
+    let mut out = Layout::default();
+
+    // End island: [status pill][clock][bell], from the top down.
+    let n_tray = input.tray_icons;
+    let ind: f32 = input.indicators.iter().map(|w| w.max(0.0).min(s)).sum();
+    let tray_shown = n_tray.min(6);
+    let tray_chevron = n_tray > tray_shown;
+    let status_inner = ind + (tray_shown + tray_chevron as usize) as f32 * TRAY_ROW;
+    let status_h = if status_inner > 0.0 { status_inner + 2.0 * ISLAND_PAD } else { 0.0 };
+    let clock_h = input.clock_height.max(s * 0.75) + 2.0 * ISLAND_PAD;
+    let end_h = ISLAND_PAD + status_h + if status_h > 0.0 { ISLAND_GAP } else { 0.0 } + clock_h + ISLAND_GAP + s + ISLAND_PAD;
+    let end = Rect::new(x0, input.height - margin - end_h, iw, end_h);
+    let mut y = end.y + ISLAND_PAD;
+    if status_h > 0.0 {
+        out.status = Some(Rect::new(x, y, s, status_h));
+        let mut iy = y + ISLAND_PAD;
+        if tray_chevron {
+            out.tray_chevron = Some(Rect::new(x, iy, s, TRAY_ROW));
+            iy += TRAY_ROW;
+        }
+        for _ in 0..tray_shown {
+            out.tray.push(Rect::new(x, iy, s, TRAY_ROW));
+            iy += TRAY_ROW;
+        }
+        for w in &input.indicators {
+            let h = w.max(0.0).min(s);
+            out.indicators.push(Rect::new(x, iy, s, h));
+            iy += h;
+        }
+        y += status_h + ISLAND_GAP;
+    }
+    out.clock = Rect::new(x0, y, iw, clock_h);
+    y += clock_h + ISLAND_GAP;
+    out.bell = Some(Rect::new(x, y, s, s));
+    out.show_desktop = Rect::new(0.0, input.height, 0.0, 0.0);
+
+    // Start island: the weather, its icon over its temperature.
+    let mut start_end = margin;
+    if input.weather_width > 0.0 {
+        let h = ISLAND_PAD + s + WEATHER_TEXT_H + ISLAND_PAD;
+        let r = Rect::new(x0, margin, iw, h);
+        out.weather = Some(r);
+        start_end = r.bottom();
+    }
+
+    // The dock, centred between them if it can be.
+    let avail_t = start_end + ISLAND_GAP * 2.0;
+    let avail_b = end.y - ISLAND_GAP * 2.0;
+    let fixed = ISLAND_PAD + s + if input.search { ISLAND_GAP + s } else { 0.0 } + ISLAND_PAD;
+    let n = input.buttons.len();
+    let per = s + ISLAND_GAP;
+    let room = (avail_b - avail_t - fixed).max(0.0);
+    let fits = ((room + 0.01) / per).floor() as usize;
+    let (shown, overflow) = if n <= fits { (n, false) } else { (fits.saturating_sub(1), true) };
+    let dock_h = fixed + (shown + overflow as usize) as f32 * per;
+    let dy = ((input.height - dock_h) / 2.0).clamp(avail_t, (avail_b - dock_h).max(avail_t)).floor();
+    let dock = Rect::new(x0, dy, iw, dock_h);
+    let mut y = dock.y + ISLAND_PAD;
+    out.launcher = Rect::new(x, y, s, s);
+    y += s;
+    if input.search {
+        y += ISLAND_GAP;
+        out.search = Some(Rect::new(x, y, s, s));
+        y += s;
+    }
+    for _ in 0..shown {
+        y += ISLAND_GAP;
+        out.buttons.push(Rect::new(x, y, s, s));
+        y += s;
+    }
+    if overflow {
+        out.overflow = Some(Rect::new(x, y + ISLAND_GAP, s, s));
+    }
+    out.islands = out.weather.into_iter().chain([dock, end]).collect();
+    out
+}
+
 /// Move Start, search and the buttons to the middle of the bar, as far as
 /// they can go without running into the tray (which ends at `limit`).
 fn center_group(out: &mut Layout, width: f32, limit: f32) {
@@ -616,6 +802,32 @@ fn center_group(out: &mut Layout, width: f32, limit: f32) {
     out.search.as_mut().map(mv);
     out.buttons.iter_mut().for_each(mv);
     out.overflow.as_mut().map(mv);
+}
+
+/// The length a dock needs along its edge: its width, or on a vertical
+/// bar its height (`input.width` is then the thickness).
+pub fn natural_length(input: &LayoutInput) -> f32 {
+    if !input.vertical {
+        return natural_width(input);
+    }
+    let s = (input.width - 2.0 * PAD).max(1.0);
+    let mut h = PAD + s;
+    if input.search {
+        h += GAP + s;
+    }
+    let n = input.buttons.len() as f32;
+    if n > 0.0 {
+        h += n * s + (n - 1.0) * GAP;
+    }
+    h += 2.0 * SECTION_GAP;
+    if input.tray_icons > 0 {
+        h += input.tray_icons as f32 * TRAY_ROW + GAP;
+    }
+    let ind: f32 = input.indicators.iter().map(|w| w.max(0.0).min(s)).sum();
+    if ind > 0.0 {
+        h += ind + GAP;
+    }
+    h + GAP + input.clock_height.max(s * 0.75) + PAD + 1.0
 }
 
 /// The width a dock needs to show everything without labels or overflow.
@@ -705,6 +917,74 @@ impl Layout {
     }
 }
 
+/// Where along the bar a popup goes: a coordinate on the bar's axis (x on
+/// a horizontal bar, y on a vertical one) where the popup starts, is
+/// centred or ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Along {
+    Start(i32),
+    Center(i32),
+    End(i32),
+}
+
+/// The top-left of a `w` x `h` popup beside a bar on `edge` (`bar` its
+/// screen rect), `gap` away from it, placed `along` the bar.
+pub fn beside(edge: Edge, bar: PxRect, w: i32, h: i32, gap: i32, along: Along) -> (i32, i32) {
+    let len = if edge.vertical() { h } else { w };
+    let a = match along {
+        Along::Start(c) => c,
+        Along::Center(c) => c - len / 2,
+        Along::End(c) => c - len,
+    };
+    match edge {
+        Edge::Bottom => (a, bar.top - gap - h),
+        Edge::Top => (a, bar.bottom + gap),
+        Edge::Left => (bar.right + gap, a),
+        Edge::Right => (bar.left - gap - w, a),
+    }
+}
+
+/// `pos` moved so a `w` x `h` rect stays inside `area` (as far as it fits).
+pub fn clamp_into(pos: (i32, i32), w: i32, h: i32, area: PxRect) -> (i32, i32) {
+    (pos.0.clamp(area.left, (area.right - w).max(area.left)), pos.1.clamp(area.top, (area.bottom - h).max(area.top)))
+}
+
+/// What is left of a monitor (`bounds`) beside a taskbar's `band` on `edge`.
+pub fn free_area(bounds: PxRect, band: PxRect, edge: Edge) -> PxRect {
+    let b = bounds;
+    match edge {
+        Edge::Bottom => PxRect::new(b.left, b.top, b.right, band.top.clamp(b.top, b.bottom)),
+        Edge::Top => PxRect::new(b.left, band.bottom.clamp(b.top, b.bottom), b.right, b.bottom),
+        Edge::Left => PxRect::new(band.right.clamp(b.left, b.right), b.top, b.right, b.bottom),
+        Edge::Right => PxRect::new(b.left, b.top, band.left.clamp(b.left, b.right), b.bottom),
+    }
+}
+
+/// The strip of `bounds` a bar `thickness` pixels thick takes on `edge`.
+pub fn band_of(bounds: PxRect, edge: Edge, thickness: i32) -> PxRect {
+    let b = bounds;
+    match edge {
+        Edge::Bottom => PxRect::new(b.left, b.bottom - thickness, b.right, b.bottom),
+        Edge::Top => PxRect::new(b.left, b.top, b.right, b.top + thickness),
+        Edge::Left => PxRect::new(b.left, b.top, b.left + thickness, b.bottom),
+        Edge::Right => PxRect::new(b.right - thickness, b.top, b.right, b.bottom),
+    }
+}
+
+/// A dock `len` long and `thickness` thick, `margin` off `edge`, centred
+/// along it within `band`.
+pub fn dock_rect(band: PxRect, edge: Edge, len: i32, thickness: i32, margin: i32) -> PxRect {
+    if edge.vertical() {
+        let y = band.top + (band.height() - len) / 2;
+        let x = if edge == Edge::Left { band.left + margin } else { band.right - margin - thickness };
+        PxRect::new(x, y, x + thickness, y + len)
+    } else {
+        let x = band.left + (band.width() - len) / 2;
+        let y = if edge == Edge::Top { band.top + margin } else { band.bottom - margin - thickness };
+        PxRect::new(x, y, x + len, y + thickness)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -751,6 +1031,8 @@ mod tests {
             weather_width: 0.0,
             margin: 0.0,
             top: false,
+            vertical: false,
+            clock_height: 0.0,
         });
         let m = l.mirrored(1000.0);
         assert!(m.launcher.right() > 990.0 - PAD, "Start at the right end: {:?}", m.launcher);
@@ -947,6 +1229,8 @@ mod tests {
             weather_width: 0.0,
             margin: 0.0,
             top: false,
+            vertical: false,
+            clock_height: 0.0,
         }
     }
 
@@ -1118,5 +1402,126 @@ mod tests {
         assert_eq!(l.hit(c(l.clock)), Hit::Clock);
         assert_eq!(l.hit(Point::new(999.0, 1.0)), Hit::ShowDesktop);
         assert_eq!(l.hit(Point::new(l.buttons[2].right() + 30.0, 24.0)), Hit::Empty);
+    }
+
+    fn vertical_input(buttons: usize) -> LayoutInput {
+        LayoutInput {
+            width: 56.0,
+            height: 1000.0,
+            show_labels: false,
+            vertical: true,
+            clock_height: 36.0,
+            search: true,
+            ..input(vec![true; buttons])
+        }
+    }
+
+    fn inside(r: Rect, w: f32, h: f32) -> bool {
+        r.x >= -0.01 && r.y >= -0.01 && r.right() <= w + 0.01 && r.bottom() <= h + 0.01
+    }
+
+    #[test]
+    fn vertical_bar_stacks_top_to_bottom() {
+        let i = vertical_input(4);
+        let l = layout(&i);
+        assert!(l.launcher.y < 10.0 && l.launcher.w == l.launcher.h, "Start at the top, square: {:?}", l.launcher);
+        let search = l.search.unwrap();
+        assert!(search.y > l.launcher.bottom() - 0.01);
+        assert_eq!(l.buttons.len(), 4);
+        for pair in l.buttons.windows(2) {
+            assert!(pair[1].y >= pair[0].bottom(), "buttons stack: {pair:?}");
+            assert_eq!(pair[0].x, pair[1].x);
+        }
+        assert!(l.clock.bottom() <= l.show_desktop.y + 0.01 && l.show_desktop.bottom() > 999.0, "clock above the corner");
+        assert!(l.tray.iter().all(|t| t.bottom() <= l.indicators[0].y + 0.01), "tray above the indicators");
+        assert!(l.indicators.last().unwrap().bottom() <= l.clock.y + 0.01);
+        assert!(l.buttons.last().unwrap().bottom() < l.tray_chevron.or(l.tray.first().copied()).unwrap().y);
+        for r in all_rects(&l) {
+            assert!(inside(r, i.width, i.height), "{r:?} outside the bar");
+        }
+        assert!(l.clock.h >= 36.0);
+        // Hits land where things are.
+        assert_eq!(l.hit(Point::new(28.0, l.buttons[2].y + 5.0)), Hit::Button(2));
+        assert_eq!(l.hit(Point::new(28.0, l.clock.y + 5.0)), Hit::Clock);
+    }
+
+    #[test]
+    fn vertical_bar_overflows_and_centres() {
+        let many = layout(&LayoutInput { height: 500.0, ..vertical_input(30) });
+        let o = many.overflow.expect("an overflow button");
+        assert!(many.buttons.len() < 30 && o.y >= many.buttons.last().unwrap().bottom());
+        assert!(o.bottom() < many.tray.first().map_or(many.clock.y, |t| t.y.min(many.tray_chevron.map_or(t.y, |c| c.y))));
+        let few = layout(&LayoutInput { center: true, ..vertical_input(2) });
+        let mid = (few.launcher.y + few.buttons[1].bottom()) / 2.0;
+        assert!((mid - 500.0).abs() < 2.0, "centred along the edge: {mid}");
+    }
+
+    #[test]
+    fn vertical_tray_gets_a_chevron() {
+        let l = layout(&LayoutInput { tray_icons: 40, ..vertical_input(3) });
+        assert!(l.tray_chevron.is_some());
+        let tray_h: f32 = l.tray.iter().map(|r| r.h).sum::<f32>() + TRAY_ROW;
+        assert!(tray_h <= 1000.0 * TRAY_MAX_SHARE + TRAY_ROW + 0.01);
+    }
+
+    #[test]
+    fn vertical_islands_float_off_their_edge() {
+        let base = LayoutInput { width: 64.0, islands: true, margin: 8.0, weather_width: 40.0, ..vertical_input(5) };
+        let left = layout(&LayoutInput { top: true, ..base.clone() });
+        let right = layout(&LayoutInput { top: false, ..base.clone() });
+        assert_eq!(left.islands.len(), 3);
+        assert!(left.islands.iter().all(|r| (r.x - 8.0).abs() < 0.01), "8 DIP off the left edge");
+        assert!(right.islands.iter().all(|r| (r.right() - 56.0).abs() < 0.01), "8 DIP off the right edge");
+        let w = left.weather.unwrap();
+        assert!(w.y >= 8.0 && w.bottom() < left.islands[1].y, "weather at the top");
+        let end = left.islands[2];
+        assert!(end.bottom() <= 992.01, "end island at the bottom");
+        assert!(left.bell.unwrap().y > left.clock.y && left.clock.y > left.status.unwrap().y);
+        assert_eq!(left.buttons.len(), 5);
+        for pair in left.buttons.windows(2) {
+            assert!(pair[1].y > pair[0].y);
+        }
+        let dock = left.islands[1];
+        let mid = dock.y + dock.h / 2.0;
+        assert!((mid - 500.0).abs() < 2.0, "dock centred: {mid}");
+        for r in all_rects(&left) {
+            assert!(inside(r, base.width, base.height), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn vertical_dock_length() {
+        let i = LayoutInput { dock: true, ..vertical_input(4) };
+        let need = natural_length(&i);
+        let l = layout(&LayoutInput { height: need, ..i.clone() });
+        assert_eq!(l.buttons.len(), 4);
+        assert!(l.overflow.is_none());
+        assert!(l.buttons.last().unwrap().bottom() <= l.tray[0].y);
+        assert!(natural_length(&LayoutInput { vertical: false, ..i.clone() }) == natural_width(&LayoutInput { vertical: false, ..i }));
+    }
+
+    #[test]
+    fn popups_beside_each_edge() {
+        let mon = PxRect::new(0, 0, 1920, 1080);
+        let bottom = band_of(mon, Edge::Bottom, 48);
+        assert_eq!(bottom, PxRect::new(0, 1032, 1920, 1080));
+        assert_eq!(beside(Edge::Bottom, bottom, 300, 200, 12, Along::Start(10)), (10, 1032 - 12 - 200));
+        let left = band_of(mon, Edge::Left, 56);
+        assert_eq!(beside(Edge::Left, left, 300, 200, 12, Along::Start(10)), (56 + 12, 10));
+        assert_eq!(beside(Edge::Left, left, 300, 200, 12, Along::End(1068)), (68, 868));
+        let right = band_of(mon, Edge::Right, 56);
+        assert_eq!(right.left, 1864);
+        assert_eq!(beside(Edge::Right, right, 300, 200, 12, Along::Center(540)), (1864 - 12 - 300, 440));
+        let top = band_of(mon, Edge::Top, 48);
+        assert_eq!(beside(Edge::Top, top, 300, 200, 12, Along::End(1900)), (1600, 60));
+        assert_eq!(clamp_into((-5, 1000), 300, 200, mon), (0, 880));
+        assert_eq!(free_area(mon, left, Edge::Left), PxRect::new(56, 0, 1920, 1080));
+        assert_eq!(free_area(mon, right, Edge::Right), PxRect::new(0, 0, 1864, 1080));
+        assert_eq!(free_area(mon, top, Edge::Top), PxRect::new(0, 48, 1920, 1080));
+        assert_eq!(free_area(mon, bottom, Edge::Bottom), PxRect::new(0, 0, 1920, 1032));
+        let d = dock_rect(left, Edge::Left, 400, 48, 8);
+        assert_eq!(d, PxRect::new(8, 340, 56, 740));
+        let d = dock_rect(bottom, Edge::Bottom, 400, 40, 8);
+        assert_eq!(d, PxRect::new(760, 1032, 1160, 1072));
     }
 }

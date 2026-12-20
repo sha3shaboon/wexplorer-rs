@@ -69,11 +69,11 @@ impl Shell {
             let (w, h) = ((W * scale).round() as i32, (H * scale).round() as i32);
             let m = (12.0 * scale).round() as i32;
             let work = mon.work;
-            let y = match self.cfg.taskbar.position {
-                Edge::Bottom => work.bottom - h - m,
-                Edge::Top => work.top + m,
-            };
-            let rect = PxRect::new(work.left + m, y, work.left + m + w, y + h);
+            // In the corner next to where Start opens.
+            let edge = self.main_bar().edge;
+            let y = if edge == Edge::Top { work.top + m } else { work.bottom - h - m };
+            let x = if edge == Edge::Right { work.right - m - w } else { work.left + m };
+            let rect = PxRect::new(x, y, x + w, y + h);
             let hwnd = match window::create_window(&CreateSpec {
                 class: CLASS_RUN,
                 title: "Run",

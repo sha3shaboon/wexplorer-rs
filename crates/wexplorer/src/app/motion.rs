@@ -69,7 +69,7 @@ pub struct Retired {
 
 impl Shell {
     pub fn motion(&self) -> Motion {
-        Motion { on: self.animations, rise: if self.cfg.taskbar.position == Edge::Top { -1.0 } else { 1.0 }, rtl: self.cfg.theme.rtl }
+        Motion { on: self.animations, rise: if self.main_bar().edge == Edge::Top { -1.0 } else { 1.0 }, rtl: self.cfg.theme.rtl }
     }
 
     /// Close a window that is being destroyed: play `how`'s exit, then

@@ -151,7 +151,7 @@ impl Shell {
         let family = self.cfg.theme.font_family.clone();
         let dark = self.cfg.theme.tokens.dark;
         let time = self.taskbar.clock.0.clone();
-        let top = self.cfg.taskbar.position == Edge::Top;
+        let top = self.taskbar.edge == Edge::Top;
         let mut surface = self.taskbar.surface.clone();
         let (w, h) = surface.size_dip();
         let result = surface.draw(|p| {

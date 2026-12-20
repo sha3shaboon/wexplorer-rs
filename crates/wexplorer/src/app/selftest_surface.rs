@@ -28,9 +28,6 @@ use super::shell::{Mode, Shell};
 use super::surface::COLLAPSED_H;
 use wex_win::touch::Play;
 
-/// The step after every stage (stopping stand-ins, idle CPU, the report).
-const AFTER: u32 = 35;
-
 #[derive(Default)]
 struct Ctx {
     raw: Option<Config>,
@@ -379,7 +376,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     sh.set_config(raw);
                 }
             }
-            st.goto(AFTER);
+            st.goto(super::selftest::EDGES);
         }
         _ => {}
     }

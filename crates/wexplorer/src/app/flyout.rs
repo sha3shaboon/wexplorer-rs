@@ -316,12 +316,15 @@ impl Shell {
         };
         let s = wex_win::gfx::ui_scale(mon.dpi);
         let gap = (12.0 * s) as i32;
-        let right = (anchor.right + (4.0 * s) as i32).min(mon.bounds.right - gap);
-        let edge_y = match self.cfg.taskbar.position {
-            Edge::Bottom => tb.top - gap,
-            Edge::Top => tb.bottom + gap,
-        };
         let w = (QuickMetrics::default().width * s).ceil() as i32;
+        // It hangs from its right edge and grows away from `edge_y`.
+        let (right, edge_y) = match self.taskbar.edge {
+            Edge::Bottom => ((anchor.right + (4.0 * s) as i32).min(mon.bounds.right - gap), tb.top - gap),
+            Edge::Top => ((anchor.right + (4.0 * s) as i32).min(mon.bounds.right - gap), tb.bottom + gap),
+            // Beside a side taskbar, growing up from the bottom of the screen.
+            Edge::Left => (tb.right + gap + w, mon.work.bottom - gap),
+            Edge::Right => (tb.left - gap, mon.work.bottom - gap),
+        };
         let rect = PxRect::new(right - w, edge_y - 10, right, edge_y);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_FLYOUT,

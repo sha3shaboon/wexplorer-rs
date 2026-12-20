@@ -45,6 +45,7 @@ mod runbox;
 mod selftest;
 mod selftest_apps;
 mod selftest_desk;
+mod selftest_edges;
 mod selftest_files;
 mod selftest_m10;
 mod selftest_m11;

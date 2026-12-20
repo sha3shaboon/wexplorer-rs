@@ -304,35 +304,41 @@ impl Shell {
         let mon = window::primary_monitor()?;
         let s = wex_win::gfx::ui_scale(mon.dpi);
         // Above the taskbar it was opened from (another monitor's, or the main one).
+        let edge = self.taskbar.edge;
         let work = self
             .taskbar
             .monitor
-            .map(|m| if m.simulated { PxRect::new(m.bounds.left, m.bounds.top, m.bounds.right, self.taskbar.rect.top) } else { m.work })
+            .map(|m| if m.simulated { wex_core::taskbar::free_area(m.bounds, self.taskbar.rect, edge) } else { m.work })
             .unwrap_or(mon.work);
         // Surface mode: the whole screen above the taskbar.
         if self.start_full() {
             let tb = self.taskbar.rect;
             let mut r = work;
             if !self.taskbar.collapsed {
-                match self.cfg.taskbar.position {
-                    Edge::Bottom => r.bottom = r.bottom.min(tb.top),
-                    Edge::Top => r.top = r.top.max(tb.bottom),
-                }
+                r = wex_core::taskbar::free_area(r, tb, edge);
             }
             return Some((r, mon.dpi));
         }
         let margin = (12.0 * s).round() as i32;
         let w = ((self.cfg.start.width * s).round() as i32).min(work.width() - 2 * margin).max(100);
         let h = ((self.cfg.start.height * s).round() as i32).min(work.height() - 2 * margin).max(100);
-        let x = match self.cfg.start.align {
-            // "Left" is the reading direction's start: the right edge right to left.
-            StartAlign::Left if self.cfg.theme.rtl => work.right - margin - w,
-            StartAlign::Left => work.left + margin,
-            StartAlign::Center => work.left + (work.width() - w) / 2,
-        };
-        let y = match self.cfg.taskbar.position {
-            Edge::Bottom => work.bottom - margin - h,
-            Edge::Top => work.top + margin,
+        let (x, y) = if edge.vertical() {
+            // Beside a side taskbar: at its top by the Start button, or centred.
+            let x = if edge == Edge::Left { work.left + margin } else { work.right - margin - w };
+            let y = match self.cfg.start.align {
+                StartAlign::Left => work.top + margin,
+                StartAlign::Center => work.top + (work.height() - h) / 2,
+            };
+            (x, y)
+        } else {
+            let x = match self.cfg.start.align {
+                // "Left" is the reading direction's start: the right edge right to left.
+                StartAlign::Left if self.cfg.theme.rtl => work.right - margin - w,
+                StartAlign::Left => work.left + margin,
+                StartAlign::Center => work.left + (work.width() - w) / 2,
+            };
+            let y = if edge == Edge::Top { work.top + margin } else { work.bottom - margin - h };
+            (x, y)
         };
         Some((PxRect::new(x, y, x + w, y + h), mon.dpi))
     }

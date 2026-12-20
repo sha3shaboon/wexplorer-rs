@@ -6,7 +6,6 @@ use windows::Win32::UI::Shell::{SHLockShared, SHUnlockShared};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SendNotifyMessageW};
 
 use wex_core::appbar::*;
-use wex_core::config::Edge;
 use wex_core::geom::PxRect;
 use wex_win::window;
 
@@ -74,10 +73,7 @@ impl Shell {
             ABM_GETSTATE | ABM_SETSTATE => ABS_ALWAYSONTOP as isize,
             ABM_GETTASKBARPOS => {
                 let rect = self.taskbar.band;
-                let edge = match self.cfg.taskbar.position {
-                    Edge::Bottom => ABE_BOTTOM,
-                    Edge::Top => ABE_TOP,
-                };
+                let edge = super::shellreg::abe_of(self.main_bar().edge);
                 with_shared(m, |abd| {
                     write_rect(abd, rect);
                     write_edge(abd, edge);
@@ -105,11 +101,8 @@ impl Shell {
 
     /// The primary monitor minus the taskbar.
     pub fn taskbar_free_area(&self, b: PxRect) -> PxRect {
-        let tb = self.main_bar().band;
-        match self.cfg.taskbar.position {
-            Edge::Bottom => PxRect::new(b.left, b.top, b.right, tb.top.max(b.top)),
-            Edge::Top => PxRect::new(b.left, tb.bottom.min(b.bottom), b.right, b.bottom),
-        }
+        let tb = self.main_bar();
+        wex_core::taskbar::free_area(b, tb.band, tb.edge)
     }
 
     /// Set every monitor's work area: minus the taskbar and docked appbars.

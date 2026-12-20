@@ -120,6 +120,9 @@ pub enum Hit {
     /// The crash card's buttons: 0 open the folder, 1 copy the last
     /// report's details, 2 clear them all.
     Crash(usize),
+    /// The Taskbar page's edges card: (monitor row, chip: 0 same as the
+    /// main position, then bottom, top, left, right).
+    EdgeChip(usize, usize),
     Content,
 }
 
@@ -172,6 +175,9 @@ pub struct SettingsWindow {
     /// The Shell page's crash reports card, and the reports (newest first).
     pub crash_card: Rect,
     pub crashes: Vec<(std::path::PathBuf, wex_core::crash::Report)>,
+    /// The Taskbar page's card of each monitor's edge, and the monitors.
+    pub edges_card: Rect,
+    pub monitors: Vec<MonitorRow>,
     pub scroll: f32,
     pub content_h: f32,
     pub hover: Hit,
@@ -258,6 +264,15 @@ impl SettingsWindow {
             self.crash_card = Rect::default();
             self.crashes.clear();
         }
+        if !self.searching() && self.page == PageId::Taskbar {
+            self.monitors = monitor_rows();
+            let y = height + model::CARD_GAP + 30.0;
+            self.edges_card = Rect::new(0.0, y, cw, edges_card_h(self.monitors.len()));
+            height = self.edges_card.bottom();
+        } else {
+            self.edges_card = Rect::default();
+            self.monitors.clear();
+        }
         self.content_h = height.max(0.0) + 24.0;
         self.clamp_scroll();
     }
@@ -332,6 +347,11 @@ impl SettingsWindow {
         for (k, r) in crash_buttons(self.crash_card, self.crashes.len()).into_iter().enumerate() {
             out.push((Hit::Crash(k), self.place(r)));
         }
+        for (i, _) in self.monitors.iter().enumerate().filter(|(_, m)| !m.primary) {
+            for (k, r) in edge_chips(self.edges_card, i).into_iter().enumerate() {
+                out.push((Hit::EdgeChip(i, k), self.place(r)));
+            }
+        }
         out
     }
 }
@@ -399,6 +419,7 @@ pub fn hit_key(h: Hit) -> Option<u32> {
         Hit::Wifi => 6,
         Hit::EditConfig => 7,
         Hit::Crash(k) => 60 + k as u32,
+        Hit::EdgeChip(i, k) => 3_000 + (i * 8 + k) as u32,
         Hit::Caption(k) => 10 + k as u32,
         Hit::Mode(k) => 20 + k as u32,
         Hit::Device(k) => 30 + k as u32,
@@ -605,6 +626,8 @@ impl Shell {
             edit_config: Rect::default(),
             crash_card: Rect::default(),
             crashes: Vec::new(),
+            edges_card: Rect::default(),
+            monitors: Vec::new(),
             scroll: 0.0,
             content_h: 0.0,
             hover: Hit::None,
@@ -899,6 +922,10 @@ impl Shell {
             }
             Hit::EditConfig => self.edit_config(),
             Hit::Crash(k) => self.settings_crash(hwnd, k),
+            Hit::EdgeChip(i, k) => {
+                let Some(key) = self.sw(hwnd).and_then(|sw| sw.monitors.get(i).map(|m| m.key.clone())) else { return };
+                self.set_monitor_edge(&key, k);
+            }
             Hit::None | Hit::Content => {}
         }
         shell::invalidate(hwnd);
@@ -1010,6 +1037,16 @@ impl Shell {
         for (k, r) in crash_buttons(sw.crash_card, sw.crashes.len()).into_iter().enumerate() {
             if r.contains(q) {
                 return Hit::Crash(k);
+            }
+        }
+        for (i, m) in sw.monitors.iter().enumerate() {
+            if m.primary {
+                continue;
+            }
+            for (k, r) in edge_chips(sw.edges_card, i).into_iter().enumerate() {
+                if r.contains(q) {
+                    return Hit::EdgeChip(i, k);
+                }
             }
         }
         Hit::Content
@@ -1627,6 +1664,29 @@ impl Shell {
                 tree.add(card, Node::button(id(sax::CRASH, k), CRASH_BUTTONS[k], px(sw.place(r))));
             }
         }
+        if sw.edges_card.h > 0.0 {
+            let card = tree.add(content, Node::new(id(sax::EDGES, 0), Role::Group, "Edges", px(sw.place(sw.edges_card))));
+            let edges = self.cfg.taskbar.edges.clone();
+            for (i, m) in sw.monitors.iter().enumerate() {
+                let row = edge_row(sw.edges_card, i);
+                if m.primary {
+                    tree.add(
+                        card,
+                        Node::new(id(sax::EDGE_ROW, i), Role::Text, format!("{}: follows Position", m.label), px(sw.place(row))),
+                    );
+                    continue;
+                }
+                let g = tree.add(card, Node::new(id(sax::EDGE_ROW, i), Role::Group, m.label.clone(), px(sw.place(row))));
+                let cur = chosen_edge(&edges, &m.key);
+                for (k, r) in edge_chips(sw.edges_card, i).into_iter().enumerate() {
+                    tree.add(
+                        g,
+                        Node::item(id(sax::EDGE_CHIP, i * 8 + k), Role::ToggleButton, EDGE_CHOICES[k], px(sw.place(r)))
+                            .with_toggle(cur == k),
+                    );
+                }
+            }
+        }
         Some(tree)
     }
 
@@ -1676,6 +1736,7 @@ impl Shell {
             sax::LINK => Hit::Link(i),
             sax::EDIT_CONFIG => Hit::EditConfig,
             sax::CRASH => Hit::Crash(i),
+            sax::EDGE_CHIP => Hit::EdgeChip(i / 8, i % 8),
             _ => return,
         };
         if matches!(action, Action::Invoke | Action::Toggle | Action::Select) || hit == Hit::Search {
@@ -1706,6 +1767,82 @@ mod sax {
     pub const CRASHES: u32 = 18;
     pub const CRASH_ROW: u32 = 19;
     pub const CRASH: u32 = 20;
+    pub const EDGES: u32 = 21;
+    pub const EDGE_ROW: u32 = 22;
+    pub const EDGE_CHIP: u32 = 23;
+}
+
+/// A monitor on the Taskbar page's edges card.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonitorRow {
+    /// Its key in `[taskbar.edges]` ("DISPLAY2").
+    pub key: String,
+    /// "Display 2 · 2560 × 1440".
+    pub label: String,
+    pub primary: bool,
+}
+
+/// The monitors, the main one first.
+pub fn monitor_rows() -> Vec<MonitorRow> {
+    let mut rows: Vec<MonitorRow> = wex_win::window::all_monitors()
+        .into_iter()
+        .map(|m| {
+            let key = wex_core::config::display_key(&wex_win::window::monitor_device(m.handle));
+            let n = key.trim_start_matches("DISPLAY");
+            let name = if n.is_empty() || n == key { key.clone() } else { format!("Display {n}") };
+            let main = if m.primary { " (main)" } else { "" };
+            MonitorRow {
+                label: format!("{name}{main} \u{00B7} {} \u{00D7} {}", m.bounds.width(), m.bounds.height()),
+                key,
+                primary: m.primary,
+            }
+        })
+        .collect();
+    rows.sort_by_key(|r| (!r.primary, r.key.clone()));
+    rows
+}
+
+/// The chips of a monitor's row: same as the main position, then each edge.
+pub const EDGE_CHOICES: [&str; 5] = ["Same", "Bottom", "Top", "Left", "Right"];
+
+/// The edges card's height for `n` monitors.
+pub fn edges_card_h(n: usize) -> f32 {
+    64.0 + n.max(1) as f32 * 56.0 + 12.0
+}
+
+/// A monitor's row on the edges card (content coordinates).
+pub fn edge_row(card: Rect, i: usize) -> Rect {
+    Rect::new(card.x + 22.0, card.y + 64.0 + i as f32 * 56.0, card.w - 44.0, 56.0)
+}
+
+/// A row's chips, right-aligned (content coordinates).
+pub fn edge_chips(card: Rect, i: usize) -> Vec<Rect> {
+    let row = edge_row(card, i);
+    let (w, gap, h) = (72.0, 6.0, 34.0);
+    let total = EDGE_CHOICES.len() as f32 * (w + gap) - gap;
+    let x0 = (row.right() - total).max(row.x + row.w * 0.35);
+    (0..EDGE_CHOICES.len()).map(|k| Rect::new(x0 + k as f32 * (w + gap), row.y + (row.h - h) / 2.0, w, h)).collect()
+}
+
+/// Which chip a monitor's edge is (0: same as the main position).
+pub fn chosen_edge(edges: &std::collections::BTreeMap<String, String>, key: &str) -> usize {
+    edges
+        .get(key)
+        .and_then(|e| wex_core::config::Edge::parse(e))
+        .and_then(|e| wex_core::config::Edge::ALL.iter().position(|x| *x == e))
+        .map_or(0, |k| k + 1)
+}
+
+impl Shell {
+    /// Put the taskbar of the monitor `key` on chip `k`'s edge (0: the main position).
+    pub fn set_monitor_edge(&mut self, key: &str, k: usize) -> bool {
+        let value = match k.checked_sub(1).and_then(|i| wex_core::config::Edge::ALL.get(i)) {
+            Some(e) => format!("\"{}\"", e.slug()),
+            None => "\"same\"".to_owned(),
+        };
+        let what = format!("taskbar.edges.{key} = {value}");
+        self.edit_config_text(|t| wex_core::config::set_value(t, "taskbar.edges", key, &value), &what)
+    }
 }
 
 /// The crash card's buttons' labels.

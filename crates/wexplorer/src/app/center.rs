@@ -16,8 +16,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::calendar::{self, Date};
-use wex_core::config::Edge;
 use wex_core::geom::PxRect;
+use wex_core::taskbar::Along;
 use wex_core::toast::{self, Notification};
 use wex_core::{Point, Rect};
 use wex_win::backdrop;
@@ -263,12 +263,15 @@ impl Shell {
         let lay = list_layout(&self.gfx, &list, &names, &self.cfg.theme.font_family, self.cfg.theme.font_size);
         let want = ((lay.height.max(NOTIF_HEADER_H + EMPTY_H) + CAL_H) * s).ceil() as i32;
         let h = want.min(max_h).max((CAL_H * s) as i32);
-        let x = mon.bounds.right.min(tb.right) - gap - w;
-        let y = match self.cfg.taskbar.position {
-            Edge::Bottom => tb.top - gap - h,
-            Edge::Top => tb.bottom + gap,
+        let edge = self.taskbar.edge;
+        // At the far end of the taskbar: its right, or its bottom down a side.
+        let along = if edge.vertical() {
+            Along::End(mon.bounds.bottom.min(tb.bottom) - gap)
+        } else {
+            Along::End(mon.bounds.right.min(tb.right) - gap)
         };
-        let rect = PxRect::new(x, y.max(mon.work.top), x + w, y.max(mon.work.top) + h);
+        let (x, y) = wex_core::taskbar::clamp_into(wex_core::taskbar::beside(edge, tb, w, h, gap, along), w, h, mon.work);
+        let rect = PxRect::new(x, y, x + w, y + h);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_CENTER,
             title: "Notification center",

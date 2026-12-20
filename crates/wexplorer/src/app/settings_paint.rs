@@ -230,6 +230,7 @@ fn paint(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     paint_links(p, sw, l);
     paint_edit_config(p, sw, l);
     paint_crashes(p, sw, l);
+    paint_edges(p, sw, l);
     if sw.searching() && sw.groups.is_empty() && sw.links.is_empty() {
         let r = Rect::new(f.content.x, f.content.y + 40.0, f.content.w, 40.0);
         let text = format!("No settings match \u{201C}{}\u{201D}", sw.query());
@@ -852,6 +853,71 @@ fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         state(p, r, r.h / 2.0, m.primary, lift(sw, h, l.now), pressed(sw, h));
         p.text(&sym(icons[k]), Rect::new(r.x + 14.0, r.y, 22.0, r.h), &mat::sym(18.0), m.primary);
         p.text(CRASH_BUTTONS[k], Rect::new(r.x + 40.0, r.y, r.w - 48.0, r.h), &l.t(13.5, Weight::Medium), m.primary);
+    }
+}
+
+/// The Taskbar page's edges card: each monitor's taskbar edge.
+fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
+    use super::settings::{edge_chips, edge_row, EDGE_CHOICES};
+    if sw.edges_card.h <= 0.0 {
+        return;
+    }
+    let m = l.m;
+    let card = sw.place(sw.edges_card);
+    let clip = sw.frame.content;
+    if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
+        return;
+    }
+    p.text("Edges", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.t(14.0, Weight::Medium), m.primary);
+    p.fill_round(card, 24.0, l.card());
+    let help = if sw.monitors.len() > 1 {
+        "Each monitor's taskbar can sit on its own edge"
+    } else {
+        "One monitor: its taskbar follows Position above"
+    };
+    p.text(
+        "Taskbar on each monitor",
+        Rect::new(card.x + 22.0, card.y + 14.0, card.w - 44.0, 22.0),
+        &l.t(14.5, Weight::Medium),
+        m.on_surface,
+    );
+    p.text(help, Rect::new(card.x + 22.0, card.y + 36.0, card.w - 44.0, 20.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
+    let edges = l.table.get("taskbar").and_then(|t| t.get("edges")).and_then(|e| e.as_table());
+    for (i, mon) in sw.monitors.iter().enumerate() {
+        let row = sw.place(edge_row(sw.edges_card, i));
+        p.line(row.x, row.y, row.right(), row.y, m.outline_variant.with_alpha(0.6), 1.0);
+        if mon.primary {
+            p.text(&mon.label, Rect::new(row.x, row.y, row.w * 0.6, row.h), &l.t(13.5, Weight::Normal), m.on_surface);
+            p.text(
+                "Follows Position",
+                Rect::new(row.x, row.y, row.w, row.h),
+                &l.t(12.5, Weight::Normal).align(Align::Trailing),
+                m.on_surface_variant,
+            );
+            continue;
+        }
+        let chips = edge_chips(sw.edges_card, i);
+        let label_w = chips.first().map_or(row.w, |c| sw.place(*c).x - row.x - 8.0);
+        p.text(&mon.label, Rect::new(row.x, row.y, label_w, row.h), &l.t(13.5, Weight::Normal), m.on_surface);
+        let cur = edges
+            .and_then(|e| e.get(&mon.key))
+            .and_then(|v| v.as_str())
+            .and_then(wex_core::config::Edge::parse)
+            .and_then(|e| wex_core::config::Edge::ALL.iter().position(|x| *x == e))
+            .map_or(0, |k| k + 1);
+        for (k, c) in chips.into_iter().enumerate() {
+            let r = sw.place(c);
+            let h = Hit::EdgeChip(i, k);
+            let on = cur == k;
+            if on {
+                p.fill_round(r, 12.0, m.secondary_container);
+            } else {
+                p.stroke_round(r, 12.0, m.outline_variant, 1.0);
+            }
+            state(p, r, 12.0, m.on_surface, lift(sw, h, l.now), pressed(sw, h));
+            let fg = if on { m.on_secondary_container } else { m.on_surface_variant };
+            p.text(EDGE_CHOICES[k], r, &l.t(13.0, Weight::Medium).align(Align::Center), fg);
+        }
     }
 }
 

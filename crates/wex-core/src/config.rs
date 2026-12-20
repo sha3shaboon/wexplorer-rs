@@ -256,6 +256,41 @@ impl Default for Theme {
 pub enum Edge {
     Bottom,
     Top,
+    Left,
+    Right,
+}
+
+impl Edge {
+    pub const ALL: [Edge; 4] = [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right];
+
+    /// Down the left or right side.
+    pub fn vertical(self) -> bool {
+        matches!(self, Edge::Left | Edge::Right)
+    }
+
+    /// At the top or the left: the start of its axis.
+    pub fn near(self) -> bool {
+        matches!(self, Edge::Top | Edge::Left)
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Edge::Bottom => "bottom",
+            Edge::Top => "top",
+            Edge::Left => "left",
+            Edge::Right => "right",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Edge> {
+        Edge::ALL.into_iter().find(|e| e.slug().eq_ignore_ascii_case(s.trim()))
+    }
+}
+
+/// The key a monitor's own taskbar edge is kept under: its device name
+/// without the `\\.\` ("DISPLAY2").
+pub fn display_key(device: &str) -> String {
+    device.trim_start_matches(['\\', '.']).to_ascii_uppercase()
 }
 
 /// How apps are drawn on the taskbar, in Start and on the desktop.
@@ -412,6 +447,17 @@ pub struct TaskbarConfig {
     pub clock_on_all: bool,
     pub indicators: Vec<Indicator>,
     pub pinned: Vec<PinnedApp>,
+    /// Monitors whose taskbar sits on another edge than `position`, by
+    /// [`display_key`]: `DISPLAY2 = "left"`.
+    pub edges: std::collections::BTreeMap<String, String>,
+}
+
+impl TaskbarConfig {
+    /// The edge of the taskbar on the monitor called `device` (the main
+    /// position when it has none of its own, or for `None`).
+    pub fn edge_for(&self, device: Option<&str>) -> Edge {
+        device.and_then(|d| self.edges.get(&display_key(d))).and_then(|e| Edge::parse(e)).unwrap_or(self.position)
+    }
 }
 
 impl Default for TaskbarConfig {
@@ -446,6 +492,7 @@ impl Default for TaskbarConfig {
                 PinnedApp { name: "Terminal".into(), command: "cmd.exe".into(), args: String::new(), icon: None, app_id: None },
                 PinnedApp { name: "Notepad".into(), command: "notepad.exe".into(), args: String::new(), icon: None, app_id: None },
             ],
+            edges: Default::default(),
         }
     }
 }
@@ -903,6 +950,22 @@ mod tests {
         assert_eq!(c.taskbar.height, 40.0);
         assert_eq!(c.taskbar.backdrop, Backdrop::Acrylic);
         assert_eq!(c.theme, Theme::default());
+    }
+
+    #[test]
+    fn taskbar_edges_per_monitor() {
+        let c =
+            Config::from_toml("[taskbar]\nposition = \"left\"\n\n[taskbar.edges]\nDISPLAY2 = \"right\"\nDISPLAY3 = \"same\"\n").unwrap();
+        assert_eq!(c.taskbar.position, Edge::Left);
+        assert_eq!(c.taskbar.edge_for(Some("\\\\.\\DISPLAY2")), Edge::Right);
+        assert_eq!(c.taskbar.edge_for(Some("\\\\.\\DISPLAY3")), Edge::Left, "\"same\" follows the main position");
+        assert_eq!(c.taskbar.edge_for(Some("\\\\.\\DISPLAY9")), Edge::Left);
+        assert_eq!(c.taskbar.edge_for(None), Edge::Left);
+        assert!(Edge::Right.vertical() && !Edge::Top.vertical() && Edge::Left.near() && !Edge::Bottom.near());
+        assert_eq!(super::display_key("\\\\.\\display1"), "DISPLAY1");
+        let edited = super::set_value(super::DEFAULT_CONFIG_TOML, "taskbar.edges", "DISPLAY2", "\"top\"");
+        let c = Config::from_toml(&edited).unwrap();
+        assert_eq!(c.taskbar.edge_for(Some("\\\\.\\DISPLAY2")), Edge::Top);
     }
 
     #[test]

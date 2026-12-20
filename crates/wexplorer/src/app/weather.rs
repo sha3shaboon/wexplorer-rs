@@ -268,10 +268,8 @@ impl Shell {
         let items = self.weather_menu_items();
         let Some(r) = self.taskbar.last_layout.as_ref().and_then(|l| l.weather) else { return };
         let r = self.taskbar.to_screen(r);
-        let top = self.cfg.taskbar.position == wex_core::config::Edge::Top;
-        let (at, kind) =
-            if top { ((r.left, r.bottom), super::popup::AnchorKind::Below) } else { ((r.left, r.top), super::popup::AnchorKind::Above) };
-        self.show_menu(super::popup::Purpose::Taskbar, items, at, kind);
+        let (x, y, kind) = self.taskbar_anchor(r);
+        self.show_menu(super::popup::Purpose::Taskbar, items, (x, y), kind);
     }
 
     /// The weather menu under a point (the desktop's weather chip).

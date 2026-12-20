@@ -75,7 +75,19 @@ impl Shell {
         let Some(mon) = window::primary_monitor() else { return };
         let w = (STRIP * wex_win::gfx::ui_scale(mon.dpi)).round().max(2.0) as i32;
         let (top, bottom) = (mon.work.top, mon.work.bottom);
-        for side in [Side::Left, Side::Right] {
+        // No strip over a taskbar down that side: its own swipe works there.
+        let bar_side = match self.main_bar().edge {
+            wex_core::config::Edge::Left => Some(Side::Left),
+            wex_core::config::Edge::Right => Some(Side::Right),
+            _ => None,
+        };
+        if let Some(i) = self.edges.windows.iter().position(|(s, _)| Some(*s) == bar_side) {
+            let (_, h) = self.edges.windows.remove(i);
+            unsafe {
+                let _ = DestroyWindow(h);
+            }
+        }
+        for side in [Side::Left, Side::Right].into_iter().filter(|s| Some(*s) != bar_side) {
             let rect = match side {
                 Side::Left => PxRect::new(mon.bounds.left, top, mon.bounds.left + w, bottom),
                 Side::Right | Side::Taskbar => PxRect::new(mon.bounds.right - w, top, mon.bounds.right, bottom),

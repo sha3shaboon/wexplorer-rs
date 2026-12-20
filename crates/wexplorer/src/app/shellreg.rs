@@ -160,6 +160,16 @@ pub struct AppBar {
     hwnd: HWND,
 }
 
+/// The `ABE_*` value of an edge.
+pub fn abe_of(edge: Edge) -> u32 {
+    match edge {
+        Edge::Bottom => ABE_BOTTOM,
+        Edge::Top => ABE_TOP,
+        Edge::Left => ABE_LEFT,
+        Edge::Right => ABE_RIGHT,
+    }
+}
+
 impl AppBar {
     pub fn register(hwnd: HWND, callback: u32) -> AppBar {
         let mut abd =
@@ -170,10 +180,7 @@ impl AppBar {
 
     /// Negotiate a `thickness`-pixel bar along `edge` of `monitor`.
     pub fn place(&self, edge: Edge, monitor: PxRect, thickness: i32) -> PxRect {
-        let uedge = match edge {
-            Edge::Bottom => ABE_BOTTOM,
-            Edge::Top => ABE_TOP,
-        };
+        let uedge = abe_of(edge);
         let mut abd = APPBARDATA {
             cbSize: std::mem::size_of::<APPBARDATA>() as u32,
             hWnd: self.hwnd,
@@ -186,6 +193,8 @@ impl AppBar {
             match edge {
                 Edge::Bottom => abd.rc.top = abd.rc.bottom - thickness,
                 Edge::Top => abd.rc.bottom = abd.rc.top + thickness,
+                Edge::Left => abd.rc.right = abd.rc.left + thickness,
+                Edge::Right => abd.rc.left = abd.rc.right - thickness,
             }
             SHAppBarMessage(ABM_SETPOS, &mut abd);
         }

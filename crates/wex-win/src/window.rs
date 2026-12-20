@@ -159,6 +159,25 @@ pub fn monitor_info(mon: HMONITOR) -> Option<MonitorInfo> {
     })
 }
 
+/// A monitor's device name (`\\\\.\\DISPLAY2`).
+pub fn monitor_device(mon: HMONITOR) -> String {
+    use windows::Win32::Graphics::Gdi::MONITORINFOEXW;
+    let mut mi = MONITORINFOEXW::default();
+    mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    unsafe {
+        if !GetMonitorInfoW(mon, &mut mi as *mut MONITORINFOEXW as *mut MONITORINFO).as_bool() {
+            return String::new();
+        }
+    }
+    let n = mi.szDevice.iter().position(|&c| c == 0).unwrap_or(mi.szDevice.len());
+    String::from_utf16_lossy(&mi.szDevice[..n])
+}
+
+/// The device name of the monitor with these bounds.
+pub fn device_at(bounds: PxRect) -> Option<String> {
+    all_monitors().into_iter().find(|m| m.bounds == bounds).map(|m| monitor_device(m.handle))
+}
+
 pub fn primary_monitor() -> Option<MonitorInfo> {
     monitor_info(unsafe { MonitorFromPoint(Default::default(), MONITOR_DEFAULTTOPRIMARY) })
 }

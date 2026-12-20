@@ -59,6 +59,8 @@ pub struct Taskbar {
     /// The edge strip it reserves: the same as `rect` for a bar, the strip
     /// along the screen edge for a dock (whose window is narrower).
     pub band: PxRect,
+    /// The screen edge it is on (its monitor's own, or the main position).
+    pub edge: Edge,
     pub dpi: u32,
     hover: Hit,
     pressed: Option<(Hit, u32)>,
@@ -69,6 +71,8 @@ pub struct Taskbar {
     pinned_icons: Option<Vec<Option<ID2D1Bitmap1>>>,
     pub(super) clock: (String, String),
     clock_w: f32,
+    /// The clock's height on a vertical bar (its lines stacked).
+    clock_h: f32,
     /// Surface mode: the main taskbar is down to a thin bar (see `surface`).
     pub collapsed: bool,
     /// What the last frame showed (hit testing between frames, menus, self-test).
@@ -141,6 +145,7 @@ impl Taskbar {
             appbar: None,
             rect: window::window_rect(hwnd),
             band: window::window_rect(hwnd),
+            edge: cfg.taskbar.position,
             dpi,
             hover: Hit::Empty,
             pressed: None,
@@ -150,6 +155,7 @@ impl Taskbar {
             pinned_icons: None,
             clock: (String::new(), String::new()),
             clock_w: 0.0,
+            clock_h: 0.0,
             last_layout: None,
             last_groups: Vec::new(),
             last_tray: Vec::new(),
@@ -218,12 +224,21 @@ impl Taskbar {
     /// Refresh the clock text. Returns true when it changed.
     pub fn update_clock(&mut self, gfx: &Gfx, cfg: &Config) -> bool {
         let hidden = self.monitor.is_some() && !cfg.taskbar.clock_on_all;
+        let vertical = self.edge.vertical();
         let time = if hidden { String::new() } else { time_text(TIME_NOSECONDS) };
-        let date = if cfg.taskbar.show_date && !hidden { date_text(DATE_SHORTDATE) } else { String::new() };
+        let date = match (cfg.taskbar.show_date && !hidden, vertical) {
+            (false, _) => String::new(),
+            // A narrow bar: the day and the month's short name.
+            (true, true) => date_text_as("d MMM"),
+            (true, false) => date_text(DATE_SHORTDATE),
+        };
         let changed = self.clock != (time.clone(), date.clone());
         if changed || self.clock_w == 0.0 {
             let style = clock_style(cfg);
-            self.clock_w = gfx.measure(&time, &style).0.max(gfx.measure(&date, &style).0);
+            let lines = clock_lines(&(time.clone(), date.clone()), vertical);
+            self.clock_w = lines.iter().map(|l| gfx.measure(l, &style).0).fold(0.0, f32::max);
+            let line_h = gfx.measure("0", &style).1.max(12.0);
+            self.clock_h = lines.len() as f32 * (line_h + 1.0) + 8.0;
         }
         self.clock = (time, date);
         changed
@@ -246,10 +261,15 @@ impl Taskbar {
     /// Keep the `TrayNotifyWnd` child over the tray icons.
     fn place_tray_notify(&self, layout: &Layout) {
         let Some(child) = self.tray_notify else { return };
-        let r = match (layout.tray_chevron, layout.tray.first(), layout.tray.last()) {
-            (Some(c), _, Some(last)) => Rect::new(c.x, c.y, last.right() - c.x, c.h),
-            (None, Some(first), Some(last)) => Rect::new(first.x, first.y, last.right() - first.x, first.h),
-            _ => Rect::new(layout.clock.x, layout.clock.y, 0.0, layout.clock.h),
+        // Around the chevron and the icons (a row, or a column down a side).
+        let parts: Vec<Rect> = layout.tray_chevron.into_iter().chain(layout.tray.iter().copied()).collect();
+        let r = match parts.first() {
+            Some(f) => {
+                let (x, y) = parts.iter().fold((f.x, f.y), |(x, y), r| (x.min(r.x), y.min(r.y)));
+                let (rr, bb) = parts.iter().fold((f.right(), f.bottom()), |(a, b), r| (a.max(r.right()), b.max(r.bottom())));
+                Rect::new(x, y, rr - x, bb - y)
+            }
+            None => Rect::new(layout.clock.x, layout.clock.y, 0.0, layout.clock.h),
         };
         let s = self.scale();
         unsafe {
@@ -276,6 +296,30 @@ fn date_text(flags: windows::Win32::Globalization::ENUM_DATE_FORMATS_FLAGS) -> S
     let mut buf = [0u16; 128];
     let n = unsafe { GetDateFormatEx(PCWSTR::null(), flags, None, PCWSTR::null(), Some(&mut buf), PCWSTR::null()) };
     from_wide(&buf[..(n.max(0) as usize).min(buf.len())])
+}
+
+/// A date in a custom pattern ("d MMM").
+fn date_text_as(pattern: &str) -> String {
+    let mut buf = [0u16; 128];
+    let fmt = wex_win::util::wide(pattern);
+    let n = unsafe { GetDateFormatEx(PCWSTR::null(), Default::default(), None, PCWSTR(fmt.as_ptr()), Some(&mut buf), PCWSTR::null()) };
+    from_wide(&buf[..(n.max(0) as usize).min(buf.len())])
+}
+
+/// The clock's lines: the time over the date, and on a vertical bar the
+/// time's parts ("1:45", "PM") one under the other.
+pub(super) fn clock_lines(clock: &(String, String), vertical: bool) -> Vec<String> {
+    let mut out: Vec<String> = if vertical {
+        clock.0.split_whitespace().map(str::to_owned).collect()
+    } else if clock.0.is_empty() {
+        Vec::new()
+    } else {
+        vec![clock.0.clone()]
+    };
+    if !clock.1.is_empty() {
+        out.push(clock.1.clone());
+    }
+    out
 }
 
 fn clock_style(cfg: &Config) -> TextStyle {
@@ -339,6 +383,7 @@ impl Shell {
             }
             _ => 0.0,
         };
+        let edge = self.taskbar.edge;
         LayoutInput {
             width: w,
             height: h,
@@ -346,7 +391,7 @@ impl Shell {
             tray_icons: tray,
             indicators: views.iter().map(|v| v.width).collect(),
             clock_width: self.taskbar.clock_w,
-            show_labels: tc.show_labels && !dock,
+            show_labels: tc.show_labels && !dock && !edge.vertical(),
             button_min_width: tc.button_min_width,
             button_max_width: tc.button_max_width,
             center: tc.alignment == TaskbarAlign::Center && !dock,
@@ -355,16 +400,20 @@ impl Shell {
             islands,
             weather_width,
             margin: tc.dock_margin.max(0.0),
-            top: tc.position == Edge::Top,
+            top: edge.near(),
+            vertical: edge.vertical(),
+            clock_height: self.taskbar.clock_h,
         }
     }
 
-    /// The width in pixels a dock needs for what it shows right now.
+    /// The length in pixels a dock needs along its edge for what it shows
+    /// right now (its width, or its height on a vertical edge).
     fn dock_width_px(&self) -> i32 {
         let s = self.taskbar.scale();
         let h = self.cfg.taskbar.height;
-        let input = self.layout_input(&self.groups(), self.tray_visible().len(), &self.indicator_views(), 0.0, h);
-        (taskbar::natural_width(&input) * s).ceil() as i32
+        let (w, h) = if self.taskbar.edge.vertical() { (h, 0.0) } else { (0.0, h) };
+        let input = self.layout_input(&self.groups(), self.tray_visible().len(), &self.indicator_views(), w, h);
+        (taskbar::natural_length(&input) * s).ceil() as i32
     }
 
     fn compute_layout(&self, groups: &[Group], tray: usize, views: &[IndicatorView]) -> Layout {
@@ -420,7 +469,17 @@ impl Shell {
             }
         };
         let dock = self.cfg.taskbar.style == TaskbarStyle::Dock;
-        let edge = self.cfg.taskbar.position;
+        // The main taskbar takes the main position; another monitor's may
+        // have its own (a stand-in monitor is called "SIMULATED").
+        let edge = match self.taskbar.monitor {
+            None => self.cfg.taskbar.position,
+            Some(bm) if bm.simulated => self.cfg.taskbar.edge_for(Some("SIMULATED")),
+            Some(bm) => self.cfg.taskbar.edge_for(window::device_at(bm.bounds).as_deref()),
+        };
+        if edge.vertical() != self.taskbar.edge.vertical() {
+            self.taskbar.clock_w = 0.0;
+        }
+        self.taskbar.edge = edge;
         self.taskbar.dpi = mon.dpi;
         let s = self.taskbar.scale();
         let thickness = (self.cfg.taskbar.height * s).round() as i32;
@@ -429,34 +488,25 @@ impl Shell {
         let b = mon.bounds;
         // Surface mode: the main taskbar keeps only a thin strip of the
         // screen, and comes up over the apps when expanded.
-        let collapsible = self.taskbar.monitor.is_none() && self.cfg.surface.collapsible();
+        let collapsible = self.taskbar.monitor.is_none() && self.cfg.surface.collapsible() && !edge.vertical();
         if !collapsible {
             self.taskbar.collapsed = false;
         }
         let reserve = if collapsible { (super::surface::COLLAPSED_H * s).round() as i32 } else { thickness + margin };
         let band = match &self.taskbar.appbar {
             Some(ab) => ab.place(edge, b, reserve),
-            None => match edge {
-                Edge::Bottom => PxRect::new(b.left, b.bottom - reserve, b.right, b.bottom),
-                Edge::Top => PxRect::new(b.left, b.top, b.right, b.top + reserve),
-            },
+            None => taskbar::band_of(b, edge, reserve),
         };
-        let full = match edge {
-            Edge::Bottom => PxRect::new(band.left, band.bottom - thickness - margin, band.right, band.bottom),
-            Edge::Top => PxRect::new(band.left, band.top, band.right, band.top + thickness + margin),
-        };
+        let full = taskbar::band_of(band, edge, thickness + margin);
         // The dock's width depends on the clock's, so measure that first.
         self.taskbar.clock_w = 0.0;
         self.taskbar.update_clock(&self.gfx, &self.cfg);
         let rect = if self.taskbar.collapsed {
             band
         } else if dock {
-            let w = self.dock_width_px().min(full.width() - 2 * margin).max(thickness);
-            let x = full.left + (full.width() - w) / 2;
-            match edge {
-                Edge::Bottom => PxRect::new(x, full.bottom - margin - thickness, x + w, full.bottom - margin),
-                Edge::Top => PxRect::new(x, full.top + margin, x + w, full.top + margin + thickness),
-            }
+            let along = if edge.vertical() { full.height() } else { full.width() };
+            let len = self.dock_width_px().min(along - 2 * margin).max(thickness);
+            taskbar::dock_rect(full, edge, len, thickness, margin)
         } else {
             full
         };
@@ -533,9 +583,11 @@ impl Shell {
         // A dock grows and shrinks with what it shows.
         if self.cfg.taskbar.style == TaskbarStyle::Dock {
             let margin = (self.cfg.taskbar.dock_margin.max(0.0) * self.taskbar.scale()).round() as i32;
-            let thickness = self.taskbar.rect.height();
-            let want = self.dock_width_px().min(self.taskbar.band.width() - 2 * margin).max(thickness);
-            if (want - self.taskbar.rect.width()).abs() > 1 && want > 0 {
+            let (r, band) = (self.taskbar.rect, self.taskbar.band);
+            let (thickness, len, along) =
+                if self.taskbar.edge.vertical() { (r.width(), r.height(), band.height()) } else { (r.height(), r.width(), band.width()) };
+            let want = self.dock_width_px().min(along - 2 * margin).max(thickness);
+            if (want - len).abs() > 1 && want > 0 {
                 self.place_taskbar(false);
                 return;
             }
@@ -600,6 +652,7 @@ impl Shell {
         let pressed = tb.pressed.map(|(h, _)| h);
         let start_open = self.start.as_ref().is_some_and(|s| s.visible);
         let clock = tb.clock.clone();
+        let edge = tb.edge;
         let unread = self.quick.unread;
         let focus = self.quick.focus;
         let theme = &cfg.theme;
@@ -652,6 +705,7 @@ impl Shell {
                 views: &views,
                 glyph_font: &glyph_font,
                 clock: &clock,
+                edge,
                 unread,
                 focus,
                 weather: weather.as_ref(),
@@ -674,15 +728,20 @@ impl Shell {
                     let bar = Rect::new(0.0, 0.0, w, bar_h);
                     p.backdrop(bar, 0.0);
                     p.fill_rect(bar, tc.background);
-                    let bottom = tc.position == Edge::Bottom;
-                    let (top, end) = if bottom {
-                        (wex_core::Color::WHITE.with_alpha(t.sheen), wex_core::Color::WHITE.with_alpha(0.0))
-                    } else {
-                        (wex_core::Color::WHITE.with_alpha(0.0), wex_core::Color::WHITE.with_alpha(t.sheen))
-                    };
-                    p.fill_round_gradient(bar, 0.0, 0.0, bar_h, top, end);
-                    let edge_y = if bottom { 0.5 } else { bar_h - 0.5 };
-                    p.line(0.0, edge_y, w, edge_y, t.rim, 1.0);
+                    let (lit, clear) = (wex_core::Color::WHITE.with_alpha(t.sheen), wex_core::Color::WHITE.with_alpha(0.0));
+                    match edge {
+                        Edge::Bottom => {
+                            p.fill_round_gradient(bar, 0.0, 0.0, bar_h, lit, clear);
+                            p.line(0.0, 0.5, w, 0.5, t.rim, 1.0);
+                        }
+                        Edge::Top => {
+                            p.fill_round_gradient(bar, 0.0, 0.0, bar_h, clear, lit);
+                            p.line(0.0, bar_h - 0.5, w, bar_h - 0.5, t.rim, 1.0);
+                        }
+                        // Down a side: the rim along the edge facing the desktop.
+                        Edge::Left => p.line(w - 0.5, 0.0, w - 0.5, bar_h, t.rim, 1.0),
+                        Edge::Right => p.line(0.5, 0.0, 0.5, bar_h, t.rim, 1.0),
+                    }
                 }
 
                 // Launcher: four squares.
@@ -748,8 +807,14 @@ impl Shell {
                             (IndicatorStyle::Line, true) => (16.0, 3.0, tc.indicator),
                             (IndicatorStyle::Line, false) => (6.0, 3.0, theme.foreground_dim),
                         };
-                        let iy = if tc.position == Edge::Bottom { r.bottom() - ih - 0.5 } else { r.y + 0.5 };
-                        p.fill_round(Rect::new((r.x + (r.w - iw) / 2.0).round(), iy, iw, ih), ih / 2.0, color);
+                        // On the button's side that faces the screen edge.
+                        let mark = match edge {
+                            Edge::Bottom => Rect::new((r.x + (r.w - iw) / 2.0).round(), r.bottom() - ih - 0.5, iw, ih),
+                            Edge::Top => Rect::new((r.x + (r.w - iw) / 2.0).round(), r.y + 0.5, iw, ih),
+                            Edge::Left => Rect::new(r.x + 0.5, (r.y + (r.h - iw) / 2.0).round(), ih, iw),
+                            Edge::Right => Rect::new(r.right() - ih - 0.5, (r.y + (r.h - iw) / 2.0).round(), ih, iw),
+                        };
+                        p.fill_round(mark, ih / 2.0, color);
                     }
                 }
 
@@ -800,12 +865,14 @@ impl Shell {
                     p.fill_round(c, radius, bg);
                 }
                 let cs = clock_style(cfg);
-                if clock.1.is_empty() {
-                    p.text(&clock.0, c, &cs, theme.foreground);
-                } else {
-                    let half = c.h / 2.0;
-                    p.text(&clock.0, Rect::new(c.x, c.y + 2.0, c.w, half - 2.0), &cs, theme.foreground);
-                    p.text(&clock.1, Rect::new(c.x, c.y + half, c.w, half - 2.0), &cs, theme.foreground);
+                let lines = clock_lines(&clock, edge.vertical());
+                if lines.len() == 1 {
+                    p.text(&lines[0], c, &cs, theme.foreground);
+                } else if !lines.is_empty() {
+                    let row = (c.h - 4.0) / lines.len() as f32;
+                    for (k, line) in lines.iter().enumerate() {
+                        p.text(line, Rect::new(c.x, c.y + 2.0 + k as f32 * row, c.w, row), &cs, theme.foreground);
+                    }
                 }
                 // Unread notifications: a count in the clock's corner (a moon with focus on).
                 if unread > 0 || focus {
@@ -831,7 +898,11 @@ impl Shell {
                     if let Some(bg) = state_bg(Hit::ShowDesktop) {
                         p.fill_rect(sd, bg);
                     }
-                    p.line(sd.x + 0.5, bar_h * 0.3, sd.x + 0.5, bar_h * 0.7, theme.menu_border, 1.0);
+                    if edge.vertical() {
+                        p.line(w * 0.3, sd.y + 0.5, w * 0.7, sd.y + 0.5, theme.menu_border, 1.0);
+                    } else {
+                        p.line(sd.x + 0.5, bar_h * 0.3, sd.x + 0.5, bar_h * 0.7, theme.menu_border, 1.0);
+                    }
                 }
             })
         };
@@ -1221,16 +1292,20 @@ impl Shell {
     }
 
     /// Anchor for menus that open from the taskbar.
-    fn taskbar_anchor(&self, x: i32) -> (i32, i32, AnchorKind) {
-        match self.cfg.taskbar.position {
-            Edge::Bottom => (x, self.taskbar.rect.top, AnchorKind::Above),
-            Edge::Top => (x, self.taskbar.rect.bottom, AnchorKind::Below),
+    /// `at`: the part (or the point) it opens from, in screen pixels.
+    pub(super) fn taskbar_anchor(&self, at: PxRect) -> (i32, i32, AnchorKind) {
+        let r = self.taskbar.rect;
+        match self.taskbar.edge {
+            Edge::Bottom => (at.left, r.top, AnchorKind::Above),
+            Edge::Top => (at.left, r.bottom, AnchorKind::Below),
+            Edge::Left => (r.right, at.top, AnchorKind::RightOf),
+            Edge::Right => (r.left, at.top, AnchorKind::LeftOf),
         }
     }
 
     fn button_anchor(&self, i: usize) -> (i32, i32, AnchorKind) {
-        let x = self.button_rect(i).map(|r| r.left).unwrap_or(self.taskbar.rect.left);
-        self.taskbar_anchor(x)
+        let at = self.button_rect(i).unwrap_or(self.taskbar.rect);
+        self.taskbar_anchor(at)
     }
 
     /// The power-user menu (Win+X, or right-click on Start).
@@ -1267,8 +1342,7 @@ impl Shell {
             MenuItem::action(SHOW_DESKTOP, "&Desktop").hint("Win+D"),
         ]);
         let l = self.taskbar.last_layout.clone().unwrap_or_else(|| self.current_layout());
-        let x = self.taskbar.to_screen(l.launcher).left;
-        let (ax, ay, kind) = self.taskbar_anchor(x);
+        let (ax, ay, kind) = self.taskbar_anchor(self.taskbar.to_screen(l.launcher));
         self.show_menu(Purpose::Launcher, items, (ax, ay), kind);
     }
 
@@ -1298,7 +1372,7 @@ impl Shell {
                 items.push(MenuItem::action(GROUP_CLOSE_ALL, format!("&Close all {} windows", many.len())));
             }
         }
-        let (ax, ay, kind) = self.taskbar_anchor(screen.0);
+        let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
         self.show_menu(Purpose::Group(g), items, (ax, ay), kind);
     }
 
@@ -1337,7 +1411,7 @@ impl Shell {
             MenuItem::action(RESTART_SHELL, "Restart wexplorer"),
             MenuItem::action(EXIT_SHELL, if self.mode == Mode::Shell { "Switch to Windows Explorer" } else { "Exit wexplorer" }),
         ];
-        let (ax, ay, kind) = self.taskbar_anchor(screen.0);
+        let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
         self.show_menu(Purpose::Taskbar, items, (ax, ay), kind);
     }
 
@@ -1352,8 +1426,8 @@ impl Shell {
             let label = if g.windows.len() > 1 { format!("{label} ({})", g.windows.len()) } else { label };
             items.push(MenuItem::action(super::popup::ids::OVERFLOW_BASE + k as u32, label).checked(g.is_active(&self.model)));
         }
-        let x = l.overflow.map(|o| self.taskbar.to_screen(o).left).unwrap_or(self.taskbar.rect.left);
-        let (ax, ay, kind) = self.taskbar_anchor(x);
+        let at = l.overflow.map(|o| self.taskbar.to_screen(o)).unwrap_or(self.taskbar.rect);
+        let (ax, ay, kind) = self.taskbar_anchor(at);
         self.show_menu(Purpose::OverflowGroups(rest), items, (ax, ay), kind);
     }
 
@@ -1385,8 +1459,8 @@ impl Shell {
                 MenuItem::action(super::popup::ids::TRAY_BASE + k as u32, tip)
             })
             .collect();
-        let x = l.tray_chevron.map(|c| self.taskbar.to_screen(c).left).unwrap_or(self.taskbar.rect.left);
-        let (ax, ay, kind) = self.taskbar_anchor(x);
+        let at = l.tray_chevron.map(|c| self.taskbar.to_screen(c)).unwrap_or(self.taskbar.rect);
+        let (ax, ay, kind) = self.taskbar_anchor(at);
         self.show_menu(Purpose::TrayOverflow(rest), items, (ax, ay), kind);
     }
 
@@ -1399,7 +1473,7 @@ impl Shell {
             MenuItem::action(VOL_MIXER, "Open volume &mixer"),
             MenuItem::action(SOUND_SETTINGS, "&Sound settings"),
         ];
-        let (ax, ay, kind) = self.taskbar_anchor(screen.0);
+        let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
         self.show_menu(Purpose::Volume, items, (ax, ay), kind);
     }
 
@@ -1415,8 +1489,9 @@ impl Shell {
                 MenuItem::action(super::popup::ids::LANG_BASE + k as u32, format!("{lang}  {region}")).checked(*hkl == current)
             })
             .collect();
-        let x = self.taskbar.last_layout.as_ref().and_then(|l| l.indicators.get(i).copied()).map(|r| self.taskbar.to_screen(r).left);
-        let (ax, ay, kind) = self.taskbar_anchor(x.unwrap_or(self.taskbar.rect.right));
+        let at = self.taskbar.last_layout.as_ref().and_then(|l| l.indicators.get(i).copied()).map(|r| self.taskbar.to_screen(r));
+        let r = self.taskbar.rect;
+        let (ax, ay, kind) = self.taskbar_anchor(at.unwrap_or(PxRect::new(r.right, r.bottom, r.right, r.bottom)));
         self.show_menu(Purpose::Language(layouts.iter().map(|h| h.0 as isize).collect()), items, (ax, ay), kind);
     }
 }
@@ -1612,6 +1687,7 @@ struct Islands<'a> {
     views: &'a [IndicatorView],
     glyph_font: &'a str,
     clock: &'a (String, String),
+    edge: Edge,
     unread: usize,
     focus: bool,
     weather: Option<&'a (String, String, char)>,
@@ -1642,12 +1718,28 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         }
     };
 
+    let vertical = v.edge.vertical();
+    let round = |r: Rect| r.w.min(r.h) / 2.0;
     for r in &l.islands {
-        mat::island(p, *r, r.h / 2.0, t.base, t);
+        mat::island(p, *r, round(*r), t.base, t);
     }
 
-    // The weather.
-    if let (Some(r), Some((top, bottom, glyph))) = (l.weather, v.weather) {
+    // The weather: on a vertical bar its icon over the temperature.
+    if let (true, Some(r), Some((top, _, glyph))) = (vertical, l.weather, v.weather) {
+        layer(p, r, round(r), Hit::Weather, ink);
+        let s = r.w - 2.0 * taskbar::ISLAND_PAD;
+        let icon = Rect::new(r.x + taskbar::ISLAND_PAD, r.y + taskbar::ISLAND_PAD, s, s);
+        let sun = t.tints[0];
+        p.fill_shape(mat::scaled(icon, grow(Hit::Weather)), wex_core::shape::Shape::SoftBurst, sun.container, 0.0);
+        p.text(&glyph.to_string(), icon, &mat::sym_filled((s * 0.56).round()), sun.on_container);
+        let temp = top.split_whitespace().next().unwrap_or_default();
+        p.text(
+            temp,
+            Rect::new(r.x, icon.bottom(), r.w, taskbar::WEATHER_TEXT_H),
+            &mat::text(family, 11.5, Weight::Medium).align(Align::Center),
+            ink,
+        );
+    } else if let (Some(r), Some((top, bottom, glyph))) = (l.weather, v.weather) {
         layer(p, r, r.h / 2.0, Hit::Weather, ink);
         let s = r.h - 2.0 * taskbar::ISLAND_PAD;
         let icon = Rect::new(r.x + taskbar::ISLAND_PAD, r.y + taskbar::ISLAND_PAD, s, s);
@@ -1668,7 +1760,13 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
     layer(p, lr, radius, Hit::Launcher, m.on_primary);
     mat::start_glyph(p, lr, m.on_primary);
 
-    if let Some(sr) = l.search {
+    if let (true, Some(sr)) = (vertical, l.search) {
+        // A round search button: no room for the word.
+        let sr2 = mat::scaled(sr, grow(Hit::Search));
+        p.fill_round(sr2, sr2.h / 2.0, m.surface_container_highest.with_alpha(0.85));
+        layer(p, sr2, sr2.h / 2.0, Hit::Search, ink);
+        p.text(&wex_core::symbols::SEARCH.to_string(), sr2, &mat::sym(18.0).align(Align::Center), ink2);
+    } else if let Some(sr) = l.search {
         let sr2 = mat::scaled(sr, 1.0 + 0.02 * (v.lift)(Hit::Search) - 0.03 * (v.squeeze)(Hit::Search));
         p.fill_round(sr2, sr2.h / 2.0, m.surface_container_highest.with_alpha(0.85));
         layer(p, sr2, sr2.h / 2.0, Hit::Search, ink);
@@ -1704,9 +1802,15 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
             // Running: a dot under it; the active app: a primary dash.
             let active = g.is_active(v.model);
             let (w, c) = if active { (14.0, m.primary) } else { (4.0, ink2.with_alpha(0.8)) };
-            let base =
-                dock.map(|d| if v.cfg.taskbar.position == Edge::Top { d.y + 2.5 } else { d.bottom() - 5.5 }).unwrap_or(r.bottom() + 1.0);
-            p.fill_round(Rect::new((r.x + (r.w - w) / 2.0).round(), base, w, 3.0), 1.5, c);
+            let d = dock.unwrap_or(r.inset(-4.0, -4.0));
+            // Along the dock's side that faces the screen edge.
+            let mark = match v.edge {
+                Edge::Top => Rect::new((r.x + (r.w - w) / 2.0).round(), d.y + 2.5, w, 3.0),
+                Edge::Bottom => Rect::new((r.x + (r.w - w) / 2.0).round(), d.bottom() - 5.5, w, 3.0),
+                Edge::Left => Rect::new(d.x + 2.5, (r.y + (r.h - w) / 2.0).round(), 3.0, w),
+                Edge::Right => Rect::new(d.right() - 5.5, (r.y + (r.h - w) / 2.0).round(), 3.0, w),
+            };
+            p.fill_round(mark, 1.5, c);
         }
     }
     if let Some(o) = l.overflow {
@@ -1718,8 +1822,8 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
 
     // Status: tray icons and indicators in one pill.
     if let Some(sr) = l.status {
-        p.fill_round(sr, sr.h / 2.0, m.surface_container_highest.with_alpha(0.85));
-        layer(p, sr, sr.h / 2.0, Hit::Status, ink);
+        p.fill_round(sr, round(sr), m.surface_container_highest.with_alpha(0.85));
+        layer(p, sr, round(sr), Hit::Status, ink);
         if let Some(c) = l.tray_chevron {
             layer(p, c.inset(1.0, 3.0), 10.0, Hit::TrayChevron, ink);
             p.text(&wex_core::symbols::EXPAND_LESS.to_string(), c, &mat::sym(18.0), ink);
@@ -1762,7 +1866,17 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
     let c = l.clock;
     layer(p, c.inset(0.0, 4.0), 12.0, Hit::Clock, ink);
     let mid = c.y + c.h / 2.0;
-    if v.clock.1.is_empty() {
+    if vertical {
+        let lines = clock_lines(v.clock, true);
+        let n = lines.len().max(1) as f32;
+        let row = 16.0;
+        let y0 = mid - n * row / 2.0;
+        for (k, line) in lines.iter().enumerate() {
+            let last_is_date = k + 1 == lines.len() && !v.clock.1.is_empty();
+            let st = if last_is_date { mat::text(family, 10.5, Weight::Normal) } else { mat::text(family, 13.0, Weight::SemiBold) };
+            p.text(line, Rect::new(c.x, y0 + k as f32 * row, c.w, row), &st.align(Align::Center), if last_is_date { ink2 } else { ink });
+        }
+    } else if v.clock.1.is_empty() {
         p.text(&v.clock.0, c, &mat::text(family, 13.0, Weight::SemiBold).align(Align::Center), ink);
     } else {
         p.text(&v.clock.0, Rect::new(c.x, mid - 17.0, c.w, 18.0), &mat::text(family, 13.0, Weight::SemiBold).align(Align::Center), ink);

@@ -123,6 +123,10 @@ pub enum AnchorKind {
     Below,
     /// Top-left at the cursor, flipped to stay on screen (desktop).
     AtPoint,
+    /// Left edge at the anchor, top at its y (a taskbar on the left).
+    RightOf,
+    /// Right edge at the anchor, top at its y (a taskbar on the right).
+    LeftOf,
 }
 
 pub struct Popup {
@@ -192,6 +196,8 @@ impl Shell {
                 AnchorKind::Above => Point::new(x, (anchor.1 as f32 - h - gap).max(area.y)),
                 AnchorKind::Below => Point::new(x, anchor.1 as f32 + gap),
                 AnchorKind::AtPoint => Point::new(x, anchor.1 as f32),
+                AnchorKind::RightOf => Point::new(anchor.0 as f32 + gap, anchor.1 as f32),
+                AnchorKind::LeftOf => Point::new(anchor.0 as f32 - w - gap, anchor.1 as f32),
             };
             let pos = place_popup(at, w, h, area);
             (pos.x as i32, pos.y as i32)

@@ -274,8 +274,8 @@ const TASKBAR: &[Group] = &[
                 "position",
                 "Position",
                 "Which edge of the screen",
-                &[("bottom", "Bottom"), ("top", "Top")],
-                "edge top bottom",
+                &[("bottom", "Bottom"), ("top", "Top"), ("left", "Left"), ("right", "Right")],
+                "edge top bottom left right vertical side",
             ),
             choice(
                 "taskbar",

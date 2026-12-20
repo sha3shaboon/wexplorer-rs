@@ -181,10 +181,11 @@ impl Shell {
             let _ = o.surface.resize(w as u32, h as u32, mon.dpi);
         }
         let gap = (24.0 * s) as i32;
-        let x = (mon.bounds.left + mon.bounds.right - w) / 2;
-        let y = match self.cfg.taskbar.position {
-            Edge::Bottom => tb.top - gap - h,
-            Edge::Top => tb.bottom + gap,
+        let (x, y) = match self.taskbar.edge {
+            Edge::Bottom => ((mon.bounds.left + mon.bounds.right - w) / 2, tb.top - gap - h),
+            Edge::Top => ((mon.bounds.left + mon.bounds.right - w) / 2, tb.bottom + gap),
+            // A side taskbar: low in the middle of the screen, as with none.
+            Edge::Left | Edge::Right => ((mon.work.left + mon.work.right - w) / 2, mon.work.bottom - gap - h),
         };
         unsafe {
             let _ = SetWindowPos(o.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
