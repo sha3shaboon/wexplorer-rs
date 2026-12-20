@@ -68,9 +68,20 @@ jobs:
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'selftest-dev'
-          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--dev','--selftest',"`"$out`"" -PassThru -Wait
+          New-Item -ItemType Directory -Force $out | Out-Null
+          # Wait for wexplorer itself (-Wait would also wait for what it started).
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--dev','--selftest',"`"$out`"" -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(720000)) {
+            "self-test still running after 12 minutes; stopping it"
+            Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
+            Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
           if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue }
           "exit code: $($p.ExitCode)"
+          $left = Get-Process wex-media -ErrorAction SilentlyContinue
+          if ($left) { "::warning::wex-media still running after the shell self-test: $($left.Id -join ', ')"; $left | Stop-Process -Force }
           exit $p.ExitCode
 
       - name: Task Manager self-test (every page, ending processes, light and dark)

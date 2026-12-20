@@ -190,8 +190,17 @@ pub fn run_loop() {
 /// down at exit (thread-local COM and Direct2D objects) has nothing to say.
 #[cfg(windows)]
 fn quit(code: u32) -> ! {
+    // Whatever letting go waits on, the process ends within two seconds.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        log("letting go took too long: ending now");
+        unsafe {
+            let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code);
+        }
+    });
     let app = app::APP.with(|a| a.borrow_mut().take());
     drop(app);
+    log(&format!("exit {code}"));
     unsafe {
         let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code);
     }
