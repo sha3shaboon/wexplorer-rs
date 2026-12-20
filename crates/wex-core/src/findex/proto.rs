@@ -97,12 +97,14 @@ impl HitOut {
 pub struct Response {
     #[serde(default)]
     pub hits: Vec<HitOut>,
-    /// Matches in the index, before leaving out what the user cannot see.
+    /// Matches the user can see among those looked at. Matches the user
+    /// cannot see are not counted anywhere, so an answer says nothing about
+    /// them, not even that they exist.
     #[serde(default)]
     pub total: usize,
-    /// Left out because the user cannot see them.
+    /// There are more matches than were looked at.
     #[serde(default)]
-    pub hidden: usize,
+    pub more: bool,
     #[serde(default)]
     pub ms: f64,
     /// Every volume is listed and being kept current.
@@ -150,7 +152,7 @@ mod tests {
         let a = Response {
             hits: vec![HitOut { path: r"C:\a\b.txt".into(), dir: false, size: 3, modified: 9 }],
             total: 2,
-            hidden: 1,
+            more: true,
             ready: true,
             mode: "service".into(),
             ..Default::default()

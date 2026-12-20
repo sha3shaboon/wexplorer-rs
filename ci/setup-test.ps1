@@ -81,6 +81,9 @@ $mcmd = Get-Value 'HKLM:\SOFTWARE\Classes\wexplorer.Media.Video\shell\open\comma
 Check 'Media ProgID' ($mcmd -eq "`"$pf\wex-media.exe`" `"%1`"") "$mcmd"
 Check 'Media in Default apps' ((Get-Value 'HKLM:\SOFTWARE\RegisteredApplications' 'wexplorer Media') -eq 'Software\wexplorer\Media\Capabilities')
 Check 'Media offered for .mkv' ((Get-Value 'HKLM:\SOFTWARE\wexplorer\Media\Capabilities\FileAssociations' '.mkv') -eq 'wexplorer.Media.Video')
+$svc = Get-CimInstance Win32_Service -Filter "Name='WexSearch'"
+Check 'search service installed and running' ($svc -and $svc.State -eq 'Running' -and $svc.PathName -eq "`"$pf\wex-search.exe`" --service" -and $svc.StartName -eq 'LocalSystem') "$($svc.State) $($svc.PathName) $($svc.StartName)"
+Check 'search service starts with Windows' ($svc -and $svc.StartMode -eq 'Auto') "$($svc.StartMode)"
 Check 'previous shell kept' ((Get-Value 'HKLM:\SOFTWARE\wexplorer' 'PreviousShell') -eq $before)
 Check 'Settings > Apps entry' ((Get-Value $entry 'UninstallString') -eq "`"$pf\wexplorer-setup.exe`" --uninstall") (Get-Value $entry 'DisplayVersion')
 $cmd = Get-Value 'HKCU:\Software\Classes\Folder\shell\open\command' '(default)'
@@ -101,6 +104,8 @@ $code = Invoke-Setup $setup @('--install', '--quiet')
 Check 'update while running' ($code -eq 0) "exit $code"
 Check 'running exe set aside' (@(Get-ChildItem "$pf\wexplorer.exe.old*").Count -ge 1)
 Check 'new exe in place' (Test-Path "$pf\wexplorer.exe")
+$svc = Get-CimInstance Win32_Service -Filter "Name='WexSearch'"
+Check 'search service running again after the update' ($svc -and $svc.State -eq 'Running') "$($svc.State)"
 Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe'" | Where-Object { $_.ExecutablePath -like "$pf\*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 2
@@ -115,6 +120,7 @@ Check 'edge swipes restored' ("$edgeAfter" -eq "$edgeBefore") "before '$edgeBefo
 $taskmgrAfter = Get-Value $ifeo 'Debugger'
 Check 'Windows'' Task Manager restored' ("$taskmgrAfter" -eq "$taskmgrBefore") "before '$taskmgrBefore', after '$taskmgrAfter'"
 Check 'entry removed' (-not (Test-Path $entry))
+Check 'search service removed' (-not (Get-Service WexSearch -ErrorAction SilentlyContinue))
 Check 'Media unregistered' (-not (Test-Path 'HKLM:\SOFTWARE\Classes\wexplorer.Media.Video') -and -not (Get-Value 'HKLM:\SOFTWARE\RegisteredApplications' 'wexplorer Media'))
 Check 'state removed' (-not (Test-Path 'HKLM:\SOFTWARE\wexplorer'))
 Check 'this account: folder handler removed' (-not (Test-Path 'HKCU:\Software\Classes\Folder\shell\open\command'))

@@ -14,7 +14,7 @@ $out = Join-Path $repo "dist\$name"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out, "$out\docs", "$out\scripts", "$out\deploy", "$out\config" | Out-Null
 
-Copy-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wex-media.exe, target\release\wexplorer-setup.exe, README.md $out
+Copy-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wex-media.exe, target\release\wex-search.exe, target\release\wexplorer-setup.exe, README.md $out
 if (Test-Path target\release\ffmpeg) { Copy-Item -Recurse target\release\ffmpeg "$out\ffmpeg" }
 Copy-Item scripts\*.ps1, scripts\*.cmd "$out\scripts"
 Copy-Item deploy\*.ps1, deploy\*.cmd, deploy\autounattend.xml, deploy\media-associations.xml "$out\deploy"
@@ -35,6 +35,10 @@ Surface mode makes it touch-first on tablets and 2-in-1s (by itself in
 tablet posture, or the quick settings tile): larger, gestures, edge swipes.
 wex-taskmgr.exe is the Task Manager; installed for everyone it opens for
 Ctrl+Shift+Esc, Ctrl+Alt+Del and taskmgr.
+wex-search.exe keeps the names of your files for instant search in Start and
+in folder windows. Installed for everyone it is a service that indexes every
+drive and shows each person only what they can open; otherwise each account
+indexes its own folders.
 wex-media.exe opens photos (with editing), video and music (with a library
 of your Music folder); Space in a folder window is Quick Look. ffmpeg\
 holds FFmpeg's LGPL DLLs it decodes with (see ffmpeg\README.txt).

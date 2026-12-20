@@ -52,15 +52,16 @@ jobs:
         with:
           path: ${{ runner.temp }}/ffmpeg-dl/ffmpeg.zip
           key: ffmpeg-7.1-win64-lgpl-shared-v1
-      - name: One-file setup (wexplorer.exe, wex-taskmgr.exe, wex-media.exe and FFmpeg built into it)
+      - name: One-file setup (wexplorer.exe, wex-taskmgr.exe, wex-media.exe, wex-search.exe and FFmpeg built into it)
         shell: pwsh
         run: |
           $env:WEX_EMBED_EXE = (Resolve-Path target\release\wexplorer.exe).Path
           $env:WEX_EMBED_TASKMGR = (Resolve-Path target\release\wex-taskmgr.exe).Path
           $env:WEX_EMBED_MEDIA = (Resolve-Path target\release\wex-media.exe).Path
+          $env:WEX_EMBED_SEARCH = (Resolve-Path target\release\wex-search.exe).Path
           $env:WEX_EMBED_FFMPEG = (Resolve-Path target\release\ffmpeg).Path
           cargo build --release -p wexplorer-setup
-          Get-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wex-media.exe, target\release\wexplorer-setup.exe | Format-Table Name, Length
+          Get-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wex-media.exe, target\release\wex-search.exe, target\release\wexplorer-setup.exe | Format-Table Name, Length
       - name: Release package (and its scripts find wexplorer.exe)
         shell: pwsh
         run: ci\package.ps1
@@ -73,6 +74,11 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber | Format-List
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime
           "Session: $((Get-Process -Id $PID).SessionId)"
+
+      - name: File search (per-user indexer, then the service on every drive; a standard account sees only what it can open)
+        timeout-minutes: 25
+        shell: pwsh
+        run: ci\search-test.ps1
 
       # 1) Next to explorer.exe: dev mode (AppBar negotiation, no shell claim).
       - name: Self-test in dev mode (explorer running)
@@ -221,6 +227,7 @@ jobs:
             selftest-taskmgr
             selftest-media
             selftest-crash
+            selftest-search
             selftest-soak
           if-no-files-found: warn
 

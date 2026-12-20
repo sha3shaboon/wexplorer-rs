@@ -68,6 +68,50 @@ fn media_exe() -> Option<Cow<'static, [u8]>> {
     fs::read(me.with_file_name("wex-media.exe")).ok().map(Cow::Owned)
 }
 
+/// wex-search.exe: built into this setup, or next to it (None: neither).
+fn search_exe() -> Option<Cow<'static, [u8]>> {
+    if let Some(bytes) = embedded::SEARCH {
+        return Some(Cow::Borrowed(bytes));
+    }
+    let me = std::env::current_exe().ok()?;
+    fs::read(me.with_file_name("wex-search.exe")).ok().map(Cow::Owned)
+}
+
+/// Run `wex-search.exe` with `arg` (hidden), and say how it went.
+fn run_search(exe: &Path, arg: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let out = Process::new(exe).arg(arg).creation_flags(0x0800_0000).output().map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+    }
+}
+
+/// The search service, for everyone: it indexes every fixed drive and
+/// answers each user only with what they can open.
+fn install_search_service(dir: &Path, out: &mut Out) {
+    let exe = dir.join("wex-search.exe");
+    if !exe.exists() {
+        return;
+    }
+    match run_search(&exe, "--install") {
+        Ok(()) => out.note("Search: the wexplorer Search service indexes every drive (each user sees only what they can open)"),
+        Err(e) => out.warn(format!("Search: the service is not installed ({e}); each account indexes its own folders")),
+    }
+}
+
+fn uninstall_search_service(dir: &Path, out: &mut Out) {
+    let exe = dir.join("wex-search.exe");
+    if !exe.exists() {
+        return;
+    }
+    match run_search(&exe, "--uninstall") {
+        Ok(()) => out.note("Search: the service and its index are removed"),
+        Err(e) => out.warn(format!("Search: the service could not be removed: {e}")),
+    }
+}
+
 /// FFmpeg's DLLs and notes: built into this setup, or in `ffmpeg\` next to it.
 fn ffmpeg_files() -> Vec<(String, Cow<'static, [u8]>)> {
     if !embedded::FFMPEG.is_empty() {
@@ -164,6 +208,10 @@ fn write_files(dir: &Path, out: &mut Out) -> Result<PathBuf, String> {
             }
         }
         None => out.warn("wex-media.exe is not built into this setup or next to it: no Media app"),
+    }
+    match search_exe() {
+        Some(bytes) => files::put(&dir.join("wex-search.exe"), &bytes)?,
+        None => out.warn("wex-search.exe is not built into this setup or next to it: Start and Files search names in the open folder only"),
     }
     for (name, text) in plan::SCRIPTS {
         files::put(&dir.join("scripts").join(name), text.as_bytes())?;
@@ -379,6 +427,7 @@ pub fn install_machine(folders: bool, out: &mut Out) -> Result<(), String> {
     }
     release_edges(out);
     replace_taskmgr(&dir.join("wex-taskmgr.exe"), out);
+    install_search_service(&dir, out);
     match register_media(HKEY_LOCAL_MACHINE, &dir) {
         Ok(true) => {
             out.note("Media: offered for photos, videos and music (Settings > Default apps)");
@@ -582,6 +631,7 @@ pub fn uninstall_machine(out: &mut Out) -> Result<(), String> {
         .filter(|d| !d.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(machine_dir);
+    uninstall_search_service(&dir, out);
     if files::remove_dir(&dir) {
         out.note(format!("{} is in use; what is left goes at the next restart", dir.display()));
     } else {
