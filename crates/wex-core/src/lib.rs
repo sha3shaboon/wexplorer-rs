@@ -43,6 +43,7 @@ pub mod symbols;
 pub mod taskbar;
 pub mod taskmgr;
 pub mod textedit;
+pub mod textunits;
 pub mod toast;
 pub mod touch;
 pub mod tray;

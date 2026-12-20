@@ -317,6 +317,7 @@ impl App {
         let page = opts.page.unwrap_or_else(|| Page::parse(&raw.taskmgr.start_page));
         let mut search = TextBox::new(text(&th, th.font_size + 0.5));
         search.placeholder = "Search by name, publisher or PID".into();
+        search.a11y = Some((hwnd, crate::access::SEARCH));
         let elevated = sys::is_elevated();
         let animations = wex_core::access::animations(&raw, &wex_win::access::system());
         let app = App {

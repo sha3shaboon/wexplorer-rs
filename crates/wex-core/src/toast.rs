@@ -222,11 +222,32 @@ impl Activation {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Action {
     pub content: String,
     pub arguments: String,
     pub activation: Activation,
+    /// `hint-inputId`: the button sits beside this text box and sends it.
+    pub input: Option<String>,
+}
+
+/// A text box or a list of choices on a toast (`<input>`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Input {
+    pub id: String,
+    /// Shown above it.
+    pub title: String,
+    pub placeholder: String,
+    /// What it starts with: the text, or the chosen selection's id.
+    pub default: String,
+    /// A list of choices (id, what is shown); empty for a text box.
+    pub choices: Vec<(String, String)>,
+}
+
+impl Input {
+    pub fn is_text(&self) -> bool {
+        self.choices.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -235,6 +256,81 @@ pub struct Progress {
     /// 0..=1, or None for an indeterminate bar.
     pub value: Option<f32>,
     pub status: String,
+    /// `valueStringOverride`, else the value as a percentage.
+    pub value_text: String,
+}
+
+/// A toast attribute's value. Apps can bind values (`{progressValue}`) and
+/// update them later through `NotificationData`, which the store does not
+/// keep with the toast: an unresolved binding reads as nothing.
+fn bound(v: Option<&str>) -> Option<&str> {
+    v.filter(|v| !(v.starts_with('{') && v.ends_with('}')))
+}
+
+/// Where a toast image comes from, as the shell can read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageSource {
+    /// A local file.
+    File(String),
+    /// On the web: Windows downloads these only for apps that allow it;
+    /// the shell does not fetch them.
+    Web(String),
+}
+
+/// Resolves a toast image `src`. `package` is the app's install folder and
+/// `local` its local data folder, for packaged apps (`ms-appx:///`,
+/// `ms-appdata:///local/`). Relative paths are inside the package.
+pub fn resolve_image(src: &str, package: Option<&str>, local: Option<&str>) -> Option<ImageSource> {
+    let src = src.trim();
+    if src.is_empty() {
+        return None;
+    }
+    let lower = src.to_ascii_lowercase();
+    let join = |base: Option<&str>, rest: &str| -> Option<ImageSource> {
+        let rest = percent_decode(rest.trim_start_matches('/')).replace('/', "\\");
+        base.map(|b| ImageSource::File(format!("{}\\{rest}", b.trim_end_matches('\\'))))
+    };
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Some(ImageSource::Web(src.to_owned()));
+    }
+    if let Some(rest) = lower.strip_prefix("file:///").map(|_| &src[8..]) {
+        return Some(ImageSource::File(percent_decode(rest).replace('/', "\\")));
+    }
+    if lower.starts_with("ms-appx:///") || lower.starts_with("ms-appx-web:///") {
+        let rest = &src[src.find(":///").map(|i| i + 4).unwrap_or(0)..];
+        return join(package, rest);
+    }
+    if let Some(rest) = lower.strip_prefix("ms-appdata:///local/").map(|_| &src[20..]) {
+        return join(local, rest);
+    }
+    // Any other scheme (data:, ms-resource:...) is not something to read.
+    if lower.split_once(':').is_some_and(|(scheme, _)| scheme.len() > 1 && scheme.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')) {
+        return None;
+    }
+    // A drive path, or relative to the package.
+    if src.len() > 2 && src.as_bytes()[1] == b':' {
+        return Some(ImageSource::File(src.replace('/', "\\")));
+    }
+    join(package, src)
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = |c: u8| (c as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -249,10 +345,13 @@ pub struct Toast {
     pub body: Vec<String>,
     pub attribution: Option<String>,
     pub app_logo: Option<String>,
+    /// `hint-crop="circle"` on the app logo (a person's picture).
+    pub logo_circle: bool,
     pub hero: Option<String>,
     /// The first inline image.
     pub image: Option<String>,
     pub actions: Vec<Action>,
+    pub inputs: Vec<Input>,
     pub progress: Option<Progress>,
     pub silent: bool,
 }
@@ -304,18 +403,26 @@ pub fn parse_toast(xml: &str) -> Option<Toast> {
                 "image" => {
                     let src = e.attr("src").unwrap_or("").to_owned();
                     match e.attr("placement").map(|p| p.to_ascii_lowercase()).as_deref() {
-                        Some("applogooverride") => t.app_logo = Some(src),
+                        Some("applogooverride") => {
+                            t.logo_circle = e.attr("hint-crop").is_some_and(|c| c.eq_ignore_ascii_case("circle"));
+                            t.app_logo = Some(src);
+                        }
                         Some("hero") => t.hero = Some(src),
                         _ if t.image.is_none() => t.image = Some(src),
                         _ => {}
                     }
                 }
                 "progress" => {
-                    let v = e.attr("value").unwrap_or("");
+                    let value = bound(e.attr("value")).and_then(|v| v.trim().parse::<f32>().ok()).map(|f| f.clamp(0.0, 1.0));
+                    let value_text = match bound(e.attr("valueStringOverride")) {
+                        Some(s) => s.to_owned(),
+                        None => value.map(|v| format!("{}%", (v * 100.0).round() as u32)).unwrap_or_default(),
+                    };
                     t.progress = Some(Progress {
-                        title: e.attr("title").map(str::to_owned),
-                        value: v.parse::<f32>().ok().map(|f| f.clamp(0.0, 1.0)),
-                        status: e.attr("status").unwrap_or("").to_owned(),
+                        title: bound(e.attr("title")).map(str::to_owned),
+                        value,
+                        status: bound(e.attr("status")).unwrap_or("").to_owned(),
+                        value_text,
                     });
                 }
                 "group" | "subgroup" => {
@@ -332,19 +439,57 @@ pub fn parse_toast(xml: &str) -> Option<Toast> {
         t.body = it.collect();
     }
     if let Some(actions) = root.child("actions") {
+        for i in actions.elements().filter(|e| e.name.eq_ignore_ascii_case("input")).take(5) {
+            let Some(id) = i.attr("id").filter(|id| !id.is_empty()) else { continue };
+            let choices: Vec<(String, String)> = i
+                .elements()
+                .filter(|c| c.name.eq_ignore_ascii_case("selection"))
+                .filter_map(|c| Some((c.attr("id")?.to_owned(), c.attr("content").unwrap_or("").to_owned())))
+                .collect();
+            let selection = i.attr("type").is_some_and(|k| k.eq_ignore_ascii_case("selection"));
+            if selection && choices.is_empty() {
+                continue;
+            }
+            let default = match i.attr("defaultInput") {
+                Some(d) => d.to_owned(),
+                None if selection => choices[0].0.clone(),
+                None => String::new(),
+            };
+            t.inputs.push(Input {
+                id: id.to_owned(),
+                title: i.attr("title").unwrap_or("").to_owned(),
+                placeholder: i.attr("placeHolderContent").unwrap_or("").to_owned(),
+                default,
+                choices: if selection { choices } else { Vec::new() },
+            });
+        }
         for a in actions.elements().filter(|a| a.name.eq_ignore_ascii_case("action")) {
             if a.attr("placement").is_some_and(|p| p.eq_ignore_ascii_case("contextMenu")) {
                 continue;
             }
+            let input = a.attr("hint-inputId").filter(|id| t.inputs.iter().any(|i| i.id == *id && i.is_text())).map(str::to_owned);
             t.actions.push(Action {
                 content: a.attr("content").unwrap_or("").to_owned(),
                 arguments: a.attr("arguments").unwrap_or("").to_owned(),
                 activation: Activation::parse(a.attr("activationType")),
+                input,
             });
         }
     }
     t.silent = root.child("audio").is_some_and(|a| a.attr("silent").is_some_and(|s| s.eq_ignore_ascii_case("true")));
     Some(t)
+}
+
+impl Toast {
+    /// The buttons along the bottom (those beside a text box are not).
+    pub fn bottom_actions(&self) -> impl Iterator<Item = (usize, &Action)> {
+        self.actions.iter().enumerate().filter(|(_, a)| a.input.is_none()).take(5)
+    }
+
+    /// The button that sends text box `input` (Enter in it), if any.
+    pub fn send_action(&self, input: &str) -> Option<usize> {
+        self.actions.iter().position(|a| a.input.as_deref() == Some(input))
+    }
 }
 
 /// One notification from the store.
@@ -469,6 +614,56 @@ mod tests {
         assert!(t.title.is_empty());
         assert!(parse_toast("<tile/>").is_none());
         assert!(parse_toast("not xml").is_none());
+    }
+
+    #[test]
+    fn inputs_progress_and_images() {
+        let xml = r#"<toast><visual><binding template="ToastGeneric">
+            <text>Ana</text><text>Lunch?</text>
+            <image placement="appLogoOverride" hint-crop="circle" src="ms-appx:///Assets/ana%20b.png"/>
+            <progress title="{t}" value="{v}" status="Sending" valueStringOverride="3 of 9"/>
+          </binding></visual>
+          <actions>
+            <input id="reply" type="text" placeHolderContent="Type a reply"/>
+            <input id="when" type="selection" title="When"><selection id="1" content="Now"/><selection id="2" content="Later"/></input>
+            <input id="bad" type="selection"/>
+            <action content="Send" arguments="send" hint-inputId="reply" activationType="background"/>
+            <action content="Like" arguments="like"/>
+            <action content="Ghost" arguments="g" hint-inputId="when"/>
+          </actions></toast>"#;
+        let t = parse_toast(xml).unwrap();
+        assert_eq!(t.inputs.len(), 2);
+        assert!(t.inputs[0].is_text() && t.inputs[0].placeholder == "Type a reply");
+        assert_eq!(t.inputs[1].default, "1");
+        assert_eq!(t.inputs[1].choices[1], ("2".to_string(), "Later".to_string()));
+        assert_eq!(t.send_action("reply"), Some(0));
+        // A button can sit only beside a text box.
+        assert_eq!(t.actions[2].input, None);
+        assert_eq!(t.bottom_actions().map(|(i, _)| i).collect::<Vec<_>>(), vec![1, 2]);
+        let p = t.progress.unwrap();
+        assert_eq!((p.title, p.value, p.value_text.as_str()), (None, None, "3 of 9"));
+        assert!(t.logo_circle);
+        let p = parse_toast(
+            r#"<toast><visual><binding template="ToastGeneric"><progress value="0.255" status="x"/></binding></visual></toast>"#,
+        )
+        .unwrap()
+        .progress
+        .unwrap();
+        assert_eq!(p.value_text, "26%");
+        assert_eq!(
+            resolve_image(t.app_logo.as_deref().unwrap(), Some(r"C:\Pkg\"), None),
+            Some(ImageSource::File(r"C:\Pkg\Assets\ana b.png".into()))
+        );
+        assert_eq!(resolve_image("file:///C:/Users/a/x%C3%A9.png", None, None), Some(ImageSource::File(r"C:\Users\a\xé.png".into())));
+        assert_eq!(resolve_image("ms-appdata:///local/i.png", None, Some(r"D:\L")), Some(ImageSource::File(r"D:\L\i.png".into())));
+        assert_eq!(resolve_image("https://x/y.png", None, None), Some(ImageSource::Web("https://x/y.png".into())));
+        assert_eq!(resolve_image(r"C:\a.png", None, None), Some(ImageSource::File(r"C:\a.png".into())));
+        assert_eq!(resolve_image("img.png", None, None), None);
+        assert_eq!(resolve_image("ms-appx:///a.png", None, None), None);
+        assert_eq!(resolve_image("data:abc", Some("C:"), None), None);
+        assert_eq!(resolve_image("", Some("C:"), None), None);
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("%zz%41"), "%zzA");
     }
 
     fn n(id: i64, app: &str, arrival: i64) -> Notification {

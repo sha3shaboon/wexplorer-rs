@@ -1198,6 +1198,7 @@ impl Shell {
         let theme = &self.cfg.theme;
         let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
         search.placeholder = "Search".into();
+        search.a11y = Some((hwnd, wex_core::a11y::id(fax::EDIT, 1)));
         let mode = ViewMode::parse(&self.cfg.files.view).unwrap_or_default();
         let sort = Sort { column: Column::parse(&self.cfg.files.sort).unwrap_or_default(), descending: self.cfg.files.sort_descending };
         let columns = Columns::parse(&self.cfg.files.columns).unwrap_or_default();
@@ -2718,6 +2719,7 @@ impl Shell {
                     let mut tb = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
                     let shown = if nav::is_shell(&loc) { fw.tab().title.clone() } else { loc };
                     tb.edit.set_text_selected(&shown, true);
+                    tb.a11y = Some((hwnd, wex_core::a11y::id(fax::EDIT, 0)));
                     let fw = &mut self.folders[idx];
                     fw.address = Some(tb);
                     set_focus(fw, Focus::Address);
@@ -3040,6 +3042,7 @@ impl Shell {
                 let theme = &self.cfg.theme;
                 let mut tb = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
                 tb.edit.set_text_selected(&shown, true);
+                tb.a11y = Some((hwnd, wex_core::a11y::id(fax::EDIT, 0)));
                 let fw = self.fm(hwnd).unwrap();
                 fw.address = Some(tb);
                 fw.focus = Focus::Address;
@@ -3301,18 +3304,19 @@ impl Shell {
             tree.add(0, Node::button(id(fax::NAV_BUTTON, k), name, px(r)).with_shortcut(keys));
         }
         let addr = fw.address.as_ref().map(|a| a.edit.text().to_owned()).unwrap_or_else(|| t.loc.clone());
+        let addr_sel = fw.address.as_ref().map(|a| a.sel_chars()).unwrap_or((0, 0));
         let focus = if fw.focused { Some(fw.focus) } else { None };
         tree.add(
             0,
             Node::new(id(fax::EDIT, 0), Role::Edit, "Address", px(f.address))
-                .with_value(addr, true)
+                .with_text(addr, true, addr_sel)
                 .with_focus(focus == Some(Focus::Address))
                 .with_shortcut("Alt+D"),
         );
         tree.add(
             0,
             Node::new(id(fax::EDIT, 1), Role::Edit, format!("Search {}", t.title), px(f.search))
-                .with_value(fw.search.edit.text(), true)
+                .with_text(fw.search.edit.text(), true, fw.search.sel_chars())
                 .with_focus(focus == Some(Focus::Search))
                 .with_shortcut("Ctrl+F"),
         );
@@ -3425,6 +3429,15 @@ impl Shell {
                 fw.focus = Focus::Search;
                 fw.search.edit.set_text(&text);
                 self.fm_text_input(hwnd, TextInput::Changed);
+            }
+            (fax::EDIT, Action::SelectText(a, b)) => {
+                let fw = &mut self.folders[idx];
+                match (i, fw.address.as_mut()) {
+                    (0, Some(tb)) => tb.select_chars(a, b),
+                    (0, None) => {}
+                    _ => fw.search.select_chars(a, b),
+                }
+                shell::invalidate(hwnd);
             }
             (fax::CMD, Action::Invoke | Action::Toggle | Action::Expand) => {
                 if let Some(&(c, _)) = self.folders[idx].toolbar(fileops::can_paste()).get(i) {

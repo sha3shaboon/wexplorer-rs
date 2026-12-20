@@ -13,7 +13,7 @@ use crate::app::{with, App, DialogHit, Hit, View};
 
 const NAV: u32 = 10;
 const SETTINGS: u32 = 20;
-const SEARCH: u32 = 21;
+pub const SEARCH: u32 = 21;
 const ACTION: u32 = 22;
 const ELEVATE: u32 = 24;
 const CAPTION: u32 = 25;
@@ -64,7 +64,7 @@ fn build(a: &App) -> Tree {
         t.add(
             0,
             Node { focusable: true, ..Node::new(SEARCH, Role::Edit, "Search", r(f.search)) }
-                .with_value(a.search.edit.text(), true)
+                .with_text(a.search.edit.text(), true, a.search.sel_chars())
                 .with_focus(a.focus == crate::app::Focus::Search),
         );
     }
@@ -214,9 +214,13 @@ pub fn act(a: &mut App, id: u32, action: Action) {
             return;
         }
         SEARCH => {
-            if let Action::SetValue(v) = action {
-                a.search.edit.set_text(&v);
-                a.rebuild();
+            match action {
+                Action::SetValue(v) => {
+                    a.search.edit.set_text(&v);
+                    a.rebuild();
+                }
+                Action::SelectText(s, e) => a.search.select_chars(s, e),
+                _ => {}
             }
             a.focus = crate::app::Focus::Search;
             a.invalidate();

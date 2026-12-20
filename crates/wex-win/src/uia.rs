@@ -31,9 +31,10 @@ use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_NORMAL, WM_APP,
 };
-use windows_core::{IUnknown, IUnknownImpl, BOOL};
+use windows_core::{IUnknown, IUnknownImpl, Interface, Ref, BOOL};
 
 use wex_core::a11y::{Action, Node, Role, Tree};
+use wex_core::textunits::{self, Unit};
 
 /// Posted to a window when a UIA client asked one of its elements to act:
 /// read the requests with [`take_actions`].
@@ -206,6 +207,22 @@ pub fn focus_changed(hwnd: HWND, id: u32) {
     }
 }
 
+/// Tell clients that text box `id` of `hwnd` changed: its text
+/// (`content`), or only its caret or selection.
+pub fn text_changed(hwnd: HWND, id: u32, content: bool) {
+    invalidate(hwnd);
+    if !listening() {
+        return;
+    }
+    let el: IRawElementProviderSimple = Element { hwnd: hwnd.0 as isize, id }.into();
+    unsafe {
+        if content {
+            let _ = UiaRaiseAutomationEvent(&el, UIA_Text_TextChangedEventId);
+        }
+        let _ = UiaRaiseAutomationEvent(&el, UIA_Text_TextSelectionChangedEventId);
+    }
+}
+
 /// Tell clients that the children of `hwnd`'s tree changed (a list was
 /// rebuilt, a page switched).
 pub fn structure_changed(hwnd: HWND) {
@@ -283,7 +300,8 @@ fn bstr(s: &str) -> VARIANT {
     IExpandCollapseProvider,
     IValueProvider,
     IRangeValueProvider,
-    ISelectionItemProvider
+    ISelectionItemProvider,
+    ITextProvider
 )]
 struct Element {
     hwnd: isize,
@@ -345,6 +363,7 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
             UIA_ValuePatternId => n.value.is_some(),
             UIA_RangeValuePatternId => n.range.is_some(),
             UIA_SelectionItemPatternId => n.selected.is_some(),
+            UIA_TextPatternId => n.text_sel.is_some(),
             _ => false,
         };
         if has {
@@ -561,5 +580,218 @@ impl ISelectionItemProvider_Impl for Element_Impl {
             Some(p) => Ok(Element { hwnd: self.hwnd, id: p }.into()),
             None => none(),
         }
+    }
+}
+
+/// The text and selection of text box `id` (None: it is gone or has no text).
+fn text_of(t: &Tree, id: u32) -> Option<(String, (usize, usize), bool, wex_core::geom::PxRect)> {
+    let n = t.find(id)?;
+    let sel = n.text_sel?;
+    let (text, editable) = n.value.clone().unwrap_or_default();
+    Some((text, sel, editable, n.rect))
+}
+
+fn range(hwnd: isize, id: u32, start: usize, end: usize) -> ITextRangeProvider {
+    TextRange { hwnd, id, span: Mutex::new((start, end.max(start))) }.into()
+}
+
+fn ranges_array(list: &[ITextRangeProvider]) -> Result<*mut SAFEARRAY> {
+    unsafe {
+        let sa = SafeArrayCreateVector(windows::Win32::System::Variant::VT_UNKNOWN, 0, list.len() as u32);
+        if sa.is_null() {
+            return Err(hr(0x8007000E));
+        }
+        for (i, r) in list.iter().enumerate() {
+            SafeArrayPutElement(sa, &(i as i32), r.as_raw())?;
+        }
+        Ok(sa)
+    }
+}
+
+#[allow(non_snake_case)]
+impl ITextProvider_Impl for Element_Impl {
+    fn GetSelection(&self) -> Result<*mut SAFEARRAY> {
+        let (_, sel, _, _) = self.read(text_of)?;
+        ranges_array(&[range(self.hwnd, self.id, sel.0, sel.1)])
+    }
+    fn GetVisibleRanges(&self) -> Result<*mut SAFEARRAY> {
+        let (text, _, _, _) = self.read(text_of)?;
+        ranges_array(&[range(self.hwnd, self.id, 0, textunits::len(&text))])
+    }
+    fn RangeFromChild(&self, _child: Ref<IRawElementProviderSimple>) -> Result<ITextRangeProvider> {
+        Err(hr(UIA_E_INVALIDOPERATION))
+    }
+    fn RangeFromPoint(&self, _point: &UiaPoint) -> Result<ITextRangeProvider> {
+        // Positions inside the text are not known here: the caret.
+        let (_, sel, _, _) = self.read(text_of)?;
+        Ok(range(self.hwnd, self.id, sel.1, sel.1))
+    }
+    fn DocumentRange(&self) -> Result<ITextRangeProvider> {
+        let (text, _, _, _) = self.read(text_of)?;
+        Ok(range(self.hwnd, self.id, 0, textunits::len(&text)))
+    }
+    fn SupportedTextSelection(&self) -> Result<SupportedTextSelection> {
+        Ok(SupportedTextSelection_Single)
+    }
+}
+
+/// A range of a text box's characters. Reads the text afresh on each call;
+/// positions past the end are clamped to it.
+#[implement(ITextRangeProvider)]
+struct TextRange {
+    hwnd: isize,
+    id: u32,
+    span: Mutex<(usize, usize)>,
+}
+
+impl TextRange {
+    fn span(&self) -> (usize, usize) {
+        *self.span.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn set_span(&self, v: (usize, usize)) {
+        *self.span.lock().unwrap_or_else(|e| e.into_inner()) = v;
+    }
+    fn element(&self) -> Element {
+        Element { hwnd: self.hwnd, id: self.id }
+    }
+    /// The text, with this range clamped to it.
+    fn text(&self) -> Result<(String, usize, usize, bool, wex_core::geom::PxRect)> {
+        let (text, _, editable, rect) = self.element().read(text_of)?;
+        let n = textunits::len(&text);
+        let (s, e) = self.span();
+        let (s, e) = (s.min(n), e.min(n));
+        self.set_span((s, e));
+        Ok((text, s, e, editable, rect))
+    }
+    fn endpoint(&self, which: TextPatternRangeEndpoint) -> usize {
+        let (s, e) = self.span();
+        if which == TextPatternRangeEndpoint_Start {
+            s
+        } else {
+            e
+        }
+    }
+    /// Sets one endpoint; the other follows if they would cross.
+    fn set_endpoint(&self, which: TextPatternRangeEndpoint, pos: usize) {
+        let (s, e) = self.span();
+        self.set_span(if which == TextPatternRangeEndpoint_Start { (pos, e.max(pos)) } else { (s.min(pos), pos) });
+    }
+}
+
+fn other(r: &Ref<ITextRangeProvider>) -> Result<(isize, u32, (usize, usize))> {
+    let r = r.ok()?;
+    let o = r.cast_object_ref::<TextRange>().map_err(|_| Error::from(windows::Win32::Foundation::E_INVALIDARG))?;
+    Ok((o.hwnd, o.id, *o.span.lock().unwrap_or_else(|e| e.into_inner())))
+}
+
+#[allow(non_snake_case)]
+impl ITextRangeProvider_Impl for TextRange_Impl {
+    fn Clone(&self) -> Result<ITextRangeProvider> {
+        let (s, e) = self.span();
+        Ok(range(self.hwnd, self.id, s, e))
+    }
+    fn Compare(&self, r: Ref<ITextRangeProvider>) -> Result<BOOL> {
+        let (hwnd, id, span) = other(&r)?;
+        Ok((hwnd == self.hwnd && id == self.id && span == self.span()).into())
+    }
+    fn CompareEndpoints(
+        &self,
+        which: TextPatternRangeEndpoint,
+        r: Ref<ITextRangeProvider>,
+        target: TextPatternRangeEndpoint,
+    ) -> Result<i32> {
+        let (_, _, span) = other(&r)?;
+        let theirs = if target == TextPatternRangeEndpoint_Start { span.0 } else { span.1 };
+        Ok(self.endpoint(which) as i32 - theirs as i32)
+    }
+    fn ExpandToEnclosingUnit(&self, unit: TextUnit) -> Result<()> {
+        let (text, s, _, _, _) = self.text()?;
+        self.set_span(textunits::expand(&text, s, Unit::from_uia(unit.0)));
+        Ok(())
+    }
+    fn FindAttribute(&self, _attr: UIA_TEXTATTRIBUTE_ID, _val: &VARIANT, _backward: BOOL) -> Result<ITextRangeProvider> {
+        // One format throughout: no range differs.
+        none()
+    }
+    fn FindText(&self, needle: &BSTR, backward: BOOL, ignore_case: BOOL) -> Result<ITextRangeProvider> {
+        let (text, s, e, _, _) = self.text()?;
+        match textunits::find(&text, s, e, &String::from_utf16_lossy(needle), backward.as_bool(), ignore_case.as_bool()) {
+            Some((a, b)) => Ok(range(self.hwnd, self.id, a, b)),
+            None => none(),
+        }
+    }
+    fn GetAttributeValue(&self, attr: UIA_TEXTATTRIBUTE_ID) -> Result<VARIANT> {
+        let (_, _, _, editable, _) = self.text()?;
+        if attr == UIA_IsReadOnlyAttributeId {
+            return Ok(VARIANT::from(!editable));
+        }
+        let unknown = unsafe { UiaGetReservedNotSupportedValue()? };
+        Ok(VARIANT::from(unknown))
+    }
+    fn GetBoundingRectangles(&self) -> Result<*mut SAFEARRAY> {
+        // Character positions are not in the tree: a range shows as the
+        // box; a caret as a thin line at the box's start.
+        let (_, s, e, _, r) = self.text()?;
+        let (w, h) = (r.width().max(0) as f64, r.height().max(0) as f64);
+        let rect = if s == e { [r.left as f64 + 2.0, r.top as f64, 1.0, h] } else { [r.left as f64, r.top as f64, w, h] };
+        unsafe {
+            let sa = SafeArrayCreateVector(windows::Win32::System::Variant::VT_R8, 0, 4);
+            if sa.is_null() {
+                return Err(hr(0x8007000E));
+            }
+            for (i, v) in rect.iter().enumerate() {
+                SafeArrayPutElement(sa, &(i as i32), (v as *const f64).cast())?;
+            }
+            Ok(sa)
+        }
+    }
+    fn GetEnclosingElement(&self) -> Result<IRawElementProviderSimple> {
+        Ok(self.element().into())
+    }
+    fn GetText(&self, max: i32) -> Result<BSTR> {
+        let (text, s, e, _, _) = self.text()?;
+        let mut t = textunits::slice(&text, s, e);
+        if max >= 0 {
+            t = t.chars().take(max as usize).collect();
+        }
+        Ok(BSTR::from(t))
+    }
+    fn Move(&self, unit: TextUnit, count: i32) -> Result<i32> {
+        let (text, s, e, _, _) = self.text()?;
+        let (span, moved) = textunits::move_range(&text, (s, e), Unit::from_uia(unit.0), count);
+        self.set_span(span);
+        Ok(moved)
+    }
+    fn MoveEndpointByUnit(&self, which: TextPatternRangeEndpoint, unit: TextUnit, count: i32) -> Result<i32> {
+        let (text, _, _, _, _) = self.text()?;
+        let (pos, moved) = textunits::move_endpoint(&text, self.endpoint(which), Unit::from_uia(unit.0), count);
+        self.set_endpoint(which, pos);
+        Ok(moved)
+    }
+    fn MoveEndpointByRange(
+        &self,
+        which: TextPatternRangeEndpoint,
+        r: Ref<ITextRangeProvider>,
+        target: TextPatternRangeEndpoint,
+    ) -> Result<()> {
+        let (_, _, span) = other(&r)?;
+        self.set_endpoint(which, if target == TextPatternRangeEndpoint_Start { span.0 } else { span.1 });
+        Ok(())
+    }
+    fn Select(&self) -> Result<()> {
+        let (_, s, e, _, _) = self.text()?;
+        self.element().act(Action::SelectText(s, e))
+    }
+    fn AddToSelection(&self) -> Result<()> {
+        Err(hr(UIA_E_INVALIDOPERATION))
+    }
+    fn RemoveFromSelection(&self) -> Result<()> {
+        Err(hr(UIA_E_INVALIDOPERATION))
+    }
+    fn ScrollIntoView(&self, _top: BOOL) -> Result<()> {
+        Ok(())
+    }
+    fn GetChildren(&self) -> Result<*mut SAFEARRAY> {
+        ranges_array(&[])
     }
 }

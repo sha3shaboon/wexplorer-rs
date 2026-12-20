@@ -38,6 +38,9 @@ pub struct TextBox {
     /// Draw every character as a dot and keep the text off the clipboard
     /// (passwords).
     pub masked: bool,
+    /// Its element in the window's accessibility tree (window, node id):
+    /// typing and caret moves are told to UI Automation clients.
+    pub a11y: Option<(HWND, u32)>,
     scroll: f32,
     pending_high_surrogate: Option<u16>,
     dragging: bool,
@@ -56,6 +59,7 @@ impl TextBox {
             placeholder: String::new(),
             completion: String::new(),
             masked: false,
+            a11y: None,
             scroll: 0.0,
             pending_high_surrogate: None,
             dragging: false,
@@ -171,8 +175,41 @@ impl TextBox {
         p.pop_clip();
     }
 
+    /// The selection as character offsets (anchor, caret), for the UIA
+    /// text pattern.
+    pub fn sel_chars(&self) -> (usize, usize) {
+        let t = self.edit.text();
+        (wex_core::textunits::char_of(t, self.edit.anchor()), wex_core::textunits::char_of(t, self.edit.caret()))
+    }
+
+    /// Selects characters `start..end` (a UIA client's `Select`).
+    pub fn select_chars(&mut self, start: usize, end: usize) {
+        let t = self.edit.text();
+        let (a, b) = (wex_core::textunits::byte_of(t, start), wex_core::textunits::byte_of(t, end));
+        self.edit.move_to(a, false);
+        self.edit.move_to(b, true);
+        self.announce(TextInput::Moved);
+    }
+
+    /// Tells UIA clients what an input did.
+    fn announce(&self, r: TextInput) -> TextInput {
+        if let Some((hwnd, id)) = self.a11y {
+            match r {
+                TextInput::Changed => crate::uia::text_changed(hwnd, id, true),
+                TextInput::Moved => crate::uia::text_changed(hwnd, id, false),
+                _ => {}
+            }
+        }
+        r
+    }
+
     /// `WM_KEYDOWN`. Clipboard keys need the window that owns the clipboard.
     pub fn key(&mut self, hwnd: HWND, vk: VIRTUAL_KEY) -> TextInput {
+        let r = self.key_inner(hwnd, vk);
+        self.announce(r)
+    }
+
+    fn key_inner(&mut self, hwnd: HWND, vk: VIRTUAL_KEY) -> TextInput {
         let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
         let (ctrl, shift) = (down(VK_CONTROL), down(VK_SHIFT));
         let before = (self.edit.text().to_owned(), self.edit.caret(), self.edit.anchor());
@@ -241,6 +278,11 @@ impl TextBox {
 
     /// `WM_CHAR` (UTF-16 code unit). Control characters are handled in [`key`](Self::key).
     pub fn char(&mut self, unit: u16) -> TextInput {
+        let r = self.char_inner(unit);
+        self.announce(r)
+    }
+
+    fn char_inner(&mut self, unit: u16) -> TextInput {
         if (0xD800..0xDC00).contains(&unit) {
             self.pending_high_surrogate = Some(unit);
             return TextInput::None;
@@ -269,7 +311,7 @@ impl TextBox {
             self.edit.move_to(pos, shift);
             self.dragging = true;
         }
-        TextInput::Moved
+        self.announce(TextInput::Moved)
     }
 
     pub fn mouse_move(&mut self, gfx: &Gfx, pt: Point) -> TextInput {
@@ -281,7 +323,7 @@ impl TextBox {
             return TextInput::None;
         }
         self.edit.move_to(pos, true);
-        TextInput::Moved
+        self.announce(TextInput::Moved)
     }
 
     pub fn mouse_up(&mut self) {

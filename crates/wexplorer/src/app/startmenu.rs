@@ -401,6 +401,7 @@ impl Shell {
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
         textbox.placeholder = "Search apps and settings".into();
+        textbox.a11y = Some((hwnd, wex_core::a11y::id(ax::SEARCH, 0)));
         let s = wex_win::gfx::ui_scale(dpi);
         let lay = self.start_layout(rect.width() as f32 / s, rect.height() as f32 / s);
         super::account::load_in_background((40.0 * s).ceil() as u32);
@@ -1912,7 +1913,7 @@ impl Shell {
         t.add(
             0,
             Node::new(id(ax::SEARCH, 0), Role::Edit, "Search apps, settings and documents", rect_of(Target::Search))
-                .with_value(st.textbox.edit.text(), true)
+                .with_text(st.textbox.edit.text(), true, st.textbox.sel_chars())
                 .with_focus(focus == id(ax::SEARCH, 0)),
         );
         let header = match st.view {
@@ -2028,6 +2029,12 @@ impl Shell {
                 }
                 self.start_search();
             }
+            Action::SelectText(a, b) if target == Target::Search => {
+                if let Some(st) = self.start.as_mut() {
+                    st.textbox.select_chars(a, b);
+                    shell::invalidate(st.hwnd);
+                }
+            }
             Action::Focus | Action::Select => {
                 let Some(st) = self.start.as_mut() else { return };
                 st.sel = match target {
@@ -2041,7 +2048,7 @@ impl Shell {
                 self.start_announce_sel();
             }
             Action::Invoke | Action::Expand | Action::Toggle => self.start_activate(target, false),
-            Action::Collapse | Action::SetValue(_) | Action::SetRange(_) => {}
+            Action::Collapse | Action::SetValue(_) | Action::SetRange(_) | Action::SelectText(..) => {}
         }
     }
 }

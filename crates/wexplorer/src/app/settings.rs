@@ -598,6 +598,7 @@ impl Shell {
         let theme = &self.cfg.theme;
         let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size + 0.5));
         search.placeholder = "Find a setting".into();
+        search.a11y = Some((hwnd, wex_core::a11y::id(sax::SEARCH, 0)));
         let field = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size + 0.5));
         // Wi-Fi state comes from the quick settings' workers.
         let notify = self.controller;
@@ -1520,7 +1521,7 @@ impl Shell {
         tree.add(
             0,
             Node::new(id(sax::SEARCH, 0), Role::Edit, "Find a setting", px(f.search))
-                .with_value(sw.search.edit.text(), true)
+                .with_text(sw.search.edit.text(), true, sw.search.sel_chars())
                 .with_focus(sw.focus == Focus::Search)
                 .with_shortcut("Ctrl+F"),
         );
@@ -1696,6 +1697,13 @@ impl Shell {
         let hit = match cat {
             sax::ACCOUNT => Hit::Account,
             sax::SEARCH => {
+                if let Action::SelectText(a, b) = action {
+                    if let Some(sw) = self.sw(hwnd) {
+                        sw.search.select_chars(a, b);
+                    }
+                    shell::invalidate(hwnd);
+                    return;
+                }
                 if let Action::SetValue(text) = &action {
                     let anim = self.animations;
                     if let Some(sw) = self.sw(hwnd) {

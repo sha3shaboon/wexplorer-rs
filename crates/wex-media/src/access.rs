@@ -75,6 +75,10 @@ pub fn build(a: &App) -> Tree {
                     _ => (a.dialog.as_ref().map(|d| d.field.edit.text().to_string()).unwrap_or_default(), a.dialog.is_some()),
                 };
                 n = n.with_value(text, true).with_focus(focus);
+                if tg.hit == Hit::Search {
+                    let (anchor, caret) = a.search.sel_chars();
+                    n.text_sel = Some((anchor.min(caret), anchor.max(caret)));
+                }
             }
             _ => {}
         }
@@ -90,6 +94,10 @@ pub fn act(a: &mut App, id: u32, action: Action) {
     let Some(i) = id.checked_sub(TARGET) else { return };
     let Some(tg) = a.targets.get(i as usize).cloned() else { return };
     match action {
+        Action::SelectText(s, e) if tg.hit == Hit::Search => {
+            a.search.select_chars(s, e);
+            a.invalidate();
+        }
         Action::SetRange(v) => {
             if let Some((_, lo, hi)) = tg.range {
                 let f = if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 } as f32;

@@ -102,6 +102,7 @@ impl Shell {
             backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
             let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
             textbox.placeholder = "Program, folder, document or website".into();
+            textbox.a11y = Some((hwnd, wex_core::a11y::id(2, 0)));
             self.run = Some(RunBox {
                 hwnd,
                 surface,
@@ -399,7 +400,12 @@ impl Shell {
                 px(Rect::new(MARGIN, 16.0, W - 2.0 * MARGIN, 48.0)),
             ),
         );
-        t.add(0, Node::new(id(2, 0), Role::Edit, "Open", px(input_rect())).with_value(r.textbox.edit.text(), true).with_focus(r.focused));
+        t.add(
+            0,
+            Node::new(id(2, 0), Role::Edit, "Open", px(input_rect()))
+                .with_text(r.textbox.edit.text(), true, r.textbox.sel_chars())
+                .with_focus(r.focused),
+        );
         if let Some(e) = &r.error {
             t.add(0, Node::new(id(3, 0), Role::Text, e.clone(), px(Rect::new(MARGIN, 110.0, W - 2.0 * MARGIN, 20.0))));
         }
@@ -417,6 +423,12 @@ impl Shell {
                     r.error = None;
                 }
                 self.run_update_completion();
+                self.paint_run();
+            }
+            ((2, _), Action::SelectText(a, b)) => {
+                if let Some(r) = self.run.as_mut() {
+                    r.textbox.select_chars(a, b);
+                }
                 self.paint_run();
             }
             ((4, 0), Action::Invoke) => self.run_submit(false),

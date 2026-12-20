@@ -1623,7 +1623,7 @@ impl Shell {
             Action::Invoke | Action::Toggle | Action::Select => true,
             Action::Expand => !open,
             Action::Collapse => open,
-            Action::Focus | Action::SetValue(_) | Action::SetRange(_) => false,
+            Action::Focus | Action::SetValue(_) | Action::SetRange(_) | Action::SelectText(..) => false,
         };
         if !click {
             return;

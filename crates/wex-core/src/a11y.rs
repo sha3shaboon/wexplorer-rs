@@ -114,6 +114,9 @@ pub struct Node {
     pub range: Option<(f64, f64, f64, f64)>,
     /// Supports the SelectionItem pattern: Some(selected).
     pub selected: Option<bool>,
+    /// Supports the Text pattern over the value's text: the selection, as
+    /// character offsets (equal: the caret).
+    pub text_sel: Option<(usize, usize)>,
 }
 
 impl Node {
@@ -137,6 +140,13 @@ impl Node {
     }
     pub fn with_expanded(mut self, expanded: bool) -> Node {
         self.expanded = Some(expanded);
+        self
+    }
+    /// A text box: its text (Value pattern) and its selection (Text
+    /// pattern), in character offsets.
+    pub fn with_text(mut self, text: impl Into<String>, editable: bool, sel: (usize, usize)) -> Node {
+        self.value = Some((text.into(), editable));
+        self.text_sel = Some((sel.0.min(sel.1), sel.0.max(sel.1)));
         self
     }
     pub fn with_value(mut self, text: impl Into<String>, editable: bool) -> Node {
@@ -185,6 +195,8 @@ pub enum Action {
     SetValue(String),
     SetRange(f64),
     Focus,
+    /// Select characters `start..end` of a text box (equal: put the caret).
+    SelectText(usize, usize),
 }
 
 impl Tree {
