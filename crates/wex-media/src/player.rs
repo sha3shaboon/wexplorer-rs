@@ -87,6 +87,8 @@ struct State {
     /// Frames were stepped through while paused: the sound must catch up.
     stepped: bool,
     device: Option<(u32, usize)>,
+    /// The audio thread found no device to play on (it keeps trying).
+    no_device: bool,
     has_audio: bool,
 }
 
@@ -166,6 +168,7 @@ impl Player {
                 preview: true,
                 stepped: false,
                 device: None,
+                no_device: false,
                 has_audio: audio.is_some(),
             }),
             cv: Condvar::new(),
@@ -514,8 +517,9 @@ fn decode_thread(shared: &Arc<Shared>, src: &Source) -> Result<(), String> {
                 st.switch = false;
                 reopen_streams(api, &inputs, &mut streams, st.audio, st.sub);
                 st.has_audio = streams.audio.is_some();
-                if !reopen {
-                    // Refill from where playback is with the new streams.
+                if !reopen && st.seek.is_none() {
+                    // Refill from where playback is with the new streams
+                    // (a seek asked for meanwhile goes where it says).
                     let now = shared.now();
                     let t = clock_of(&mut st, now);
                     seek_locked(&mut st, t, true, now);
@@ -526,8 +530,8 @@ fn decode_thread(shared: &Arc<Shared>, src: &Source) -> Result<(), String> {
                 for k in 0..inputs.count() {
                     let ts = ((t + inputs.start[k]) * AV_TIME_BASE as f64) as i64;
                     let r = unsafe { (api.avformat_seek_file)(inputs.input(k).ctx, -1, i64::MIN, ts, ts, 0) };
-                    if r < 0 || streams.sub.is_some() {
-                        crate::log(&format!("seek input {k} to {t:.3}: {}", if r < 0 { ff::err(api, r) } else { "ok".into() }));
+                    if r < 0 {
+                        crate::log(&format!("seek input {k} to {t:.3}: {}", ff::err(api, r)));
                     }
                 }
                 last = [t; 2];
@@ -592,14 +596,6 @@ fn decode_thread(shared: &Arc<Shared>, src: &Source) -> Result<(), String> {
         } else if let Some((_, dec)) = streams.audio.as_ref().filter(|(i, _)| *i == idx) {
             unsafe { (api.avcodec_send_packet)(dec.ctx, pkt.p) };
             receive(shared, from, raw, false, dec, &frame, &mut conv, serial, &mut skip, inputs.start[k]);
-        } else if from.stream(raw).is_some_and(|s| unsafe { (*s.codecpar).codec_type } == AVMEDIA_TYPE_SUBTITLE)
-            && streams.sub.as_ref().is_none_or(|(i, _)| *i != idx)
-        {
-            crate::log(&format!(
-                "subtitle packet in stream {idx} at {:.2} passed by (showing {:?})",
-                last[k],
-                streams.sub.as_ref().map(|s| s.0)
-            ));
         } else if let Some((si, dec)) = streams.sub.as_ref().filter(|(i, _)| *i == idx) {
             decode_sub(shared, input, *si, dec, &pkt, serial, start_time, &streams);
         }
@@ -759,11 +755,15 @@ fn push_audio(shared: &Arc<Shared>, conv: &mut Convert, f: &AVFrame, pts: f64, s
     let (rate, ch, speed) = {
         let mut st = shared.lock();
         let deadline = Instant::now() + Duration::from_secs(3);
-        while st.device.is_none() && !st.quit && st.has_audio && Instant::now() < deadline {
+        // Not while a seek or a track change waits: those come first, and
+        // with no device at all there is nothing to wait for.
+        let waiting = |st: &State| st.device.is_none() && !st.no_device && !st.quit && st.has_audio && st.seek.is_none() && !st.switch;
+        while waiting(&st) && Instant::now() < deadline {
             st = shared.cv.wait_timeout(st, Duration::from_millis(50)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
         }
         match st.device {
             Some((r, c)) => (r, c, st.speed),
+            None if st.seek.is_some() || st.switch => return,
             None => {
                 st.has_audio = false;
                 return;
@@ -852,7 +852,9 @@ fn decode_sub(shared: &Arc<Shared>, input: &Input, idx: i32, dec: &Decoder, pkt:
         let mut got = 0;
         let r = (api.avcodec_decode_subtitle2)(dec.ctx, &mut sub, &mut got, pkt.p);
         if r < 0 || got == 0 {
-            crate::log(&format!("subtitle packet in stream {idx}: {} (got {got})", if r < 0 { ff::err(api, r) } else { "nothing".into() }));
+            if r < 0 {
+                crate::log(&format!("subtitle packet in stream {idx}: {}", ff::err(api, r)));
+            }
             return;
         }
         let base = secs((*pkt.p).pts, st_info.time_base).unwrap_or(0.0) - start_time;
@@ -923,11 +925,9 @@ fn decode_sub(shared: &Arc<Shared>, input: &Input, idx: i32, dec: &Decoder, pkt:
                 _ => {}
             }
         }
-        crate::log(&format!("subtitle in stream {idx}: {} rects, {} shown, {start:.2} to {end:.2}", sub.num_rects, items.len()));
         (api.avsubtitle_free)(&mut sub);
         let mut st = shared.lock();
         if st.serial != serial {
-            crate::log("subtitle dropped: a seek came between");
             return;
         }
         // Picture subtitles without an end last until the next one.
@@ -953,8 +953,13 @@ fn audio_thread(shared: Arc<Shared>) {
         match play_device(&shared) {
             Ok(()) => return,
             Err(e) => {
-                crate::log(&format!("audio device: {e}"));
                 let mut st = shared.lock();
+                // Said once, not on every retry.
+                if !st.no_device {
+                    crate::log(&format!("audio device: {e}"));
+                }
+                st.no_device = true;
+                shared.cv.notify_all();
                 st.device = None;
                 st.audio_clock = None;
                 if st.quit {
@@ -1026,6 +1031,7 @@ fn play_device(shared: &Arc<Shared>) -> windows::core::Result<()> {
         {
             let mut st = shared.lock();
             st.device = Some((rate, ch));
+            st.no_device = false;
             shared.cv.notify_all();
         }
         let mut running = false;
