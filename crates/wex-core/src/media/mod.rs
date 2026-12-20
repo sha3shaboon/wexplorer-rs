@@ -8,11 +8,14 @@
 
 pub mod edit;
 pub mod library;
+pub mod oauth;
 pub mod queue;
+pub mod spotify;
 pub mod stretch;
 pub mod subs;
 pub mod sync;
 pub mod view;
+pub mod yt;
 
 use std::path::Path;
 
