@@ -825,13 +825,32 @@ screenshots each page. Manual checklist:
 
 ![A YouTube video (a stand-in) playing natively in Media, with subtitles, from the CI self-test](img/media-youtube.png)
 
-## M13 — Deferred items and hardening ⏳
+## M13 — Hardening and deferred items ⏳
 
-- the taskbar on any edge;
-- a mirrored right-to-left file manager;
-- the UIA text pattern;
-- crash dumps;
-- a soak test.
+Four stages, each complete and tested on its own.
+
+### M13a — Crash reports and the soak test ✅
+
+- **Crash reports:** the shell, Task Manager and Media catch panics and
+  unhandled exceptions and write a minidump and a readable report
+  (program, version, message or exception, module and offset, backtrace)
+  to `%LOCALAPPDATA%\wexplorer\crashes`, keeping the newest ten.
+- **Settings → Shell → Crash reports:** how many and when, the last
+  three, *Open folder*, *Copy details* (for an issue) and *Clear*.
+- **Soak test:** `--selftest DIR --soak MINUTES` runs Start, search,
+  quick settings, notifications, Alt-Tab, Task View, folder windows and
+  Settings over and over, with Task Manager and Media cycling their
+  pages, sampling memory, handles and GDI/USER objects and failing on a
+  steady climb. CI soaks for 4 minutes; the *Long soak* workflow soaks
+  nightly for an hour.
+
+CI also crashes each program on purpose (`--crash-test`, opt-in through
+`WEX_CRASH_TEST=1`) and checks for the report and the dump. Manual
+checklist: [M13-TEST-PLAN.md](M13-TEST-PLAN.md).
+
+### M13b — The taskbar on any edge ⏳
+### M13c — Instant file search ⏳
+### M13d — Notifications and accessibility ⏳
 
 ## M14 — Speed and performance ⏳
 

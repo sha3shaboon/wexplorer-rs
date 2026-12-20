@@ -562,6 +562,32 @@ self-test adds a *simulated* bar over part of it.
 In **dev mode** (explorer running) none of that happens. The taskbar
 registers as an AppBar, so explorer reserves space for it.
 
+## Crash reports and the soak test
+
+`wex_win::crash::install` runs first in every program (shell, Task
+Manager, Media). A panic hook and an unhandled-exception filter
+(`SetUnhandledExceptionFilter`) both write a minidump
+(`MiniDumpWriteDump`, with thread info and indirectly referenced memory)
+and a JSON report (`wex_core::crash::Report`: program, version, role, time,
+panic message and location or exception code and `module+offset`,
+thread and a trimmed backtrace) to `%LOCALAPPDATA%\wexplorer\crashes`
+(or `WEX_CRASH_DIR`), keeping the newest ten. The release profile aborts
+on panic, so the hook writes before the process ends; a guard keeps a
+crash inside the handler from recursing. Settings' Shell page reads the
+folder each time it is laid out. `--crash-test panic|exception` crashes
+on purpose, only with `WEX_CRASH_TEST=1`.
+
+`--selftest DIR --soak MINUTES` replaces the self-test's steps with a
+loop of shell actions every 1.2 s, and starts Task Manager and Media with
+their own `--soak MINUTES`, which cycle their pages (Media plays the
+samples when `WEX_MEDIA_SAMPLES` names them). The shell samples each
+process's private bytes, handle count and GDI/USER objects
+(`GetProcessMemoryInfo`, `GetProcessHandleCount`, `GetGuiResources`) about
+60 times; `wex_core::soak::judge` skips a warm-up (a fifth of the run, one
+to ten minutes), fits a line through the rest and fails a counter whose
+fitted growth is above the larger of a fixed allowance and a share of its
+starting value.
+
 ## Testing
 
 - `wex-core` has unit tests for every model, layout and policy decision.
