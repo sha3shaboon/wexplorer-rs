@@ -255,6 +255,33 @@ pub const RADIO_BUTTON_CHECKED: char = '\u{E837}';
 pub const ROUTINE: char = '\u{E20C}';
 pub const TEXT_FIELDS_ALT: char = '\u{E9F1}';
 
+// The media app's symbols.
+pub const REPEAT_ONE: char = '\u{E041}';
+pub const SUBTITLES: char = '\u{E048}';
+pub const SUBTITLES_OFF: char = '\u{EF72}';
+pub const FULLSCREEN: char = '\u{E5D0}';
+pub const FULLSCREEN_EXIT: char = '\u{E5D1}';
+pub const PICTURE_IN_PICTURE_ALT: char = '\u{E911}';
+pub const ROTATE_LEFT: char = '\u{E419}';
+pub const ROTATE_RIGHT: char = '\u{E41A}';
+pub const FLIP: char = '\u{E3E8}';
+pub const CROP: char = '\u{E3BE}';
+pub const ZOOM_IN: char = '\u{E8FF}';
+pub const ZOOM_OUT: char = '\u{E900}';
+pub const LIBRARY_MUSIC: char = '\u{E030}';
+pub const QUEUE_MUSIC: char = '\u{E03D}';
+pub const PLAYLIST_ADD: char = '\u{E03B}';
+pub const PLAYLIST_PLAY: char = '\u{E05F}';
+pub const FORWARD_10: char = '\u{E056}';
+pub const REPLAY_10: char = '\u{E059}';
+pub const AUDIOTRACK: char = '\u{E405}';
+pub const QUEUE_PLAY_NEXT: char = '\u{E066}';
+pub const ASPECT_RATIO: char = '\u{E85B}';
+pub const LIBRARY_ADD: char = '\u{E03C}';
+pub const GENRES: char = '\u{E6EE}';
+pub const FILTER_CENTER_FOCUS: char = '\u{E3DC}';
+pub const CLEAR_ALL: char = '\u{E0B8}';
+
 /// A symbol for a file, from its extension (empty: a folder).
 pub fn for_file(ext: &str) -> char {
     match ext.to_ascii_lowercase().as_str() {

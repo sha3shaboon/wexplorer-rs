@@ -318,6 +318,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wex-media"
+version = "0.15.0"
+dependencies = [
+ "wex-core",
+ "wex-win",
+ "windows",
+ "windows-core",
+ "windows-numerics",
+]
+
+[[package]]
 name = "wex-taskmgr"
 version = "0.15.0"
 dependencies = [

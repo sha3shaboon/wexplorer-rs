@@ -24,6 +24,7 @@ pub struct Config {
     pub accessibility: AccessibilityConfig,
     pub surface: SurfaceConfig,
     pub taskmgr: TaskmgrConfig,
+    pub media: MediaConfig,
     pub weather: crate::weather::WeatherConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
@@ -665,6 +666,38 @@ impl Default for TaskmgrConfig {
             always_on_top: false,
             group_by_type: true,
             cpu_graph: "overall".into(),
+        }
+    }
+}
+
+/// The media app (`wex-media`): its own choices, saved as they change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaConfig {
+    /// 0.0 ..= 1.0.
+    pub volume: f32,
+    pub muted: bool,
+    pub shuffle: bool,
+    /// off, all or one.
+    pub repeat: String,
+    /// The folder the music library is read from (empty: the Music folder).
+    pub music_folder: String,
+    /// Show subtitles when a video has them.
+    pub subtitles: bool,
+    /// Seconds each photo shows in a slideshow.
+    pub slideshow_secs: u32,
+}
+
+impl Default for MediaConfig {
+    fn default() -> Self {
+        Self {
+            volume: 0.8,
+            muted: false,
+            shuffle: false,
+            repeat: "off".into(),
+            music_folder: String::new(),
+            subtitles: true,
+            slideshow_secs: 4,
         }
     }
 }
