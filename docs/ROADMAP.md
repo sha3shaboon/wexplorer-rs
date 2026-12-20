@@ -848,8 +848,50 @@ CI also crashes each program on purpose (`--crash-test`, opt-in through
 `WEX_CRASH_TEST=1`) and checks for the report and the dump. Manual
 checklist: [M13-TEST-PLAN.md](M13-TEST-PLAN.md).
 
-### M13b — The taskbar on any edge ⏳
-### M13c — Instant file search ⏳
+### M13b — The taskbar on any edge ✅
+
+- `[taskbar] position` takes `left` and `right` as well as `bottom` and
+  `top`. A vertical taskbar stacks Start, search and the app buttons from
+  the top, and the tray, status icons and a stacked clock from the bottom.
+  The islands and dock styles run down the side too.
+- The work area, Start, quick settings, the notification center, toasts,
+  menus, tooltips, the volume pop-up, the run box and touch edge swipes
+  all follow the taskbar's edge.
+- **Per monitor:** `[taskbar.edges]` puts one monitor's taskbar on another
+  edge (`DISPLAY2 = "left"`), set from the new *Edges* card on Settings'
+  Taskbar page.
+
+The self-test puts the taskbar on the left (islands), the right (bar) and
+the top (dock). Each time it checks where the taskbar is, its layout, the
+work area and every pop-up, and it gives a stand-in second monitor its
+own edge.
+
+### M13c — Instant file search ✅
+
+- **wex-search**, a new program, keeps an index of every file name:
+  - **The search service** (installed by setup for everyone-installs) reads
+    each fixed NTFS drive's file table and then follows its change journal,
+    so a new, renamed or deleted file shows within a second. It answers
+    each search as the user who asked, so nobody is shown a file they
+    cannot open, nor told how many such files there are.
+  - **Without the service** (per-user installs, *Try now*), the shell
+    starts the account's own indexer. It covers the user's profile, except
+    AppData, and only that user can ask it.
+- **Start** lists matching files and folders under *Files* as you type,
+  below apps and settings.
+- **Folder windows:** the search box searches the folder and every folder
+  below it after a short pause in typing. One Back returns to the folder.
+- Search syntax: words in any order, `"exact phrase"`, `ext:pdf;docx` or
+  `*.pdf`, `folder:` and `file:`.
+- Settings: *Start → Files in search*, *Files → Instant search*.
+
+CI checks the per-user indexer, then the service on every drive with an
+admin account and a standard account. It checks live changes, that search
+answers in under 150 ms, and that the standard account never sees a file
+it cannot open. It also checks that setup installs, updates and removes
+the service. The shell self-test finds new files from Start and from a
+folder window.
+
 ### M13d — Notifications and accessibility ⏳
 
 ## M14 — Speed and performance ⏳

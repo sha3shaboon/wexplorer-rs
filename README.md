@@ -153,6 +153,12 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   own native player through yt-dlp, and download for offline as video or
   sound only; Spotify's playlists and library drive whichever of your
   devices is playing, through Spotify Connect.
+- **Instant file search.** Start lists your files and folders as you type,
+  and a folder window's search box searches every folder below it.
+  `wex-search.exe` keeps the index: as a service that follows every NTFS
+  drive's change journal (installed for everyone) and shows each user only
+  files they can open, or as each account's own indexer of its profile.
+- **Taskbar on any edge:** bottom, top, left or right, each monitor its own.
 - **Install for good:** `wexplorer-setup.exe` installs on a running
   Windows, for everyone or for one account, updates in place and
   uninstalls from Settings > Apps. `deploy\wexplorer-iso.cmd` patches any
@@ -217,7 +223,8 @@ cargo build --release --target x86_64-pc-windows-gnu
 | `crates/wex-win` | Native Windows layer: the D3D11/D2D/DirectWrite/DirectComposition renderer, windows and DPI, menu and text box widgets, icons, backdrops, Core Audio, clipboard, capture. |
 | `crates/wex-taskmgr` | `wex-taskmgr.exe`, the Task Manager: the sampler thread (processes, performance counters, services, sessions, startup apps), the window, its pages and actions, UI Automation, self-test. |
 | `crates/wex-media` | `wex-media.exe`, the media app: FFmpeg bindings (loaded at run time), the decoder and WASAPI audio threads, WIC photos and saving, the library scanner and cover loader, system media controls, the window (photos and the editor, the player, the library, the mini player, Quick Look), UI Automation, self-test. |
-| `crates/wexplorer-setup` | `wexplorer-setup.exe`: installs, updates and removes wexplorer on a running Windows (task dialog or command line), with `wexplorer.exe`, `wex-taskmgr.exe`, `wex-media.exe` and FFmpeg built in. |
+| `crates/wex-search` | `wex-search.exe`: the file search index as a service (every NTFS drive, through the change journal, answering as the asking user) or as one account's indexer of its profile. |
+| `crates/wexplorer-setup` | `wexplorer-setup.exe`: installs, updates and removes wexplorer on a running Windows (task dialog or command line), with `wexplorer.exe`, `wex-taskmgr.exe`, `wex-media.exe`, `wex-search.exe` and FFmpeg built in. |
 | `deploy/` | The ISO patcher (`wexplorer-iso.cmd`, `Build-WexplorerIso.ps1`), offline image servicing (`Add-Wexplorer.ps1`), the IMAPI2 ISO writer and an answer file example. |
 | `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, keyboard hook, desktop and its icons, drag and drop, file operations, the context-menu host, folder windows, Alt-Tab, Task View, virtual desktops, snapping, quick settings and its system backends, the notification store reader, notification center, toasts and OSD, menus, run box, self-test. |
 
@@ -233,7 +240,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M9-TEST-PLAN.md](docs/M9-TEST-PLAN.md),
 [docs/M10-TEST-PLAN.md](docs/M10-TEST-PLAN.md) and
 [docs/M12-TEST-PLAN.md](docs/M12-TEST-PLAN.md),
-[docs/M12.5-TEST-PLAN.md](docs/M12.5-TEST-PLAN.md) for the manual test checklists,
+[docs/M12.5-TEST-PLAN.md](docs/M12.5-TEST-PLAN.md),
+[docs/M13-TEST-PLAN.md](docs/M13-TEST-PLAN.md) for the manual test checklists,
 and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for installing it for good.
 
 ## License

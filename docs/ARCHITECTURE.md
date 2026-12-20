@@ -562,6 +562,55 @@ self-test adds a *simulated* bar over part of it.
 In **dev mode** (explorer running) none of that happens. The taskbar
 registers as an AppBar, so explorer reserves space for it.
 
+## The taskbar on any edge
+
+`wex_core::config::Edge` has all four sides; `TaskbarConfig::edge_for(device)`
+reads `[taskbar.edges]` (device names such as `DISPLAY2`) and falls back
+to `position`. The taskbar layouts are written once for a horizontal bar
+and turned for a vertical one: Start, search and the buttons run down
+from the top, the tray, status icons and a stacked clock up from the
+bottom. Everything placed beside the taskbar (Start, flyouts, the
+notification center, toasts, menus, tooltips, the OSD, the run box) asks
+for the edge of the monitor it opens on. The appbar and the work area
+(shell mode) leave that edge out.
+
+## File search
+
+`wex_core::findex` is the index and is platform independent:
+
+- **Index:** a node per name, with its parent's id. Every folded name sits
+  in one buffer, scanned with `memchr::memmem` for the query's rarest
+  term; a hit's path is built from its parents only when it is shown.
+  Results rank exact and stem matches over prefixes, word starts and
+  substrings, then folders, shallow paths and short names, and push down
+  caches and hidden folders.
+- **Records:** parses `USN_RECORD_V2` (the drive's file table and change
+  journal) and `FILE_NOTIFY_INFORMATION` into changes.
+- **Store:** saves and loads the index with each drive's journal id and
+  position, so a restart catches up instead of listing again.
+- **Proto:** one JSON line asks (`Request`), one answers (`Response`).
+
+`wex-search.exe` runs it two ways:
+
+- `--service` (the *WexSearch* service, LocalSystem, holding only
+  SeChangeNotify, SeImpersonate and SeManageVolume) lists each fixed NTFS
+  drive with `FSCTL_ENUM_USN_DATA` and follows `FSCTL_READ_USN_JOURNAL`
+  every half second. It serves `\\.\pipe\wexplorer-search` (local
+  clients only; SYSTEM and administrators full, authenticated users
+  read/write). For each request it impersonates the client
+  (`ImpersonateNamedPipeClient`) and drops each candidate the client
+  cannot read the attributes of (`GetFileAttributesExW`). Counts cover only
+  what the client can see.
+- `--user` walks the profile (not AppData), follows
+  `ReadDirectoryChangesW` and serves `wexplorer-search-<SID>`, which only
+  that user and SYSTEM can open. The shell starts it when no index answers.
+
+`wex_win::search` asks the service pipe, then the user's. It checks who
+serves the pipe first: the service's process (from the service manager)
+or a process of the same user. Start asks on a worker thread 120 ms after
+typing stops. Folder windows show results as a `search:<scope>|<query>`
+location, which `folder.rs` lists from the index.
+
 ## Crash reports and the soak test
 
 `wex_win::crash::install` runs first in every program (shell, Task

@@ -2,7 +2,7 @@
 
 M13 hardens the shell and fills in what earlier milestones left out. CI
 automates the starred (★) items; its results are in the `selftest-crash`,
-`selftest-soak` and self-test folders of the `selftest-results` artifact,
+`selftest-soak`, `selftest-search` and self-test folders of the `selftest-results` artifact,
 and the nightly *Long soak* workflow's in `soak-results`.
 
 ## Crash reports
@@ -21,3 +21,28 @@ and the nightly *Long soak* workflow's in `soak-results`.
 - [ ] ★ No process's private memory, handles, GDI or USER objects climb beyond their allowance after the warm-up; no crash reports are left; Task Manager and Media finish with exit code 0.
 - [ ] ★ The *Long soak* workflow (nightly, or run by hand with any length) passes for an hour.
 - [ ] Open `soak.csv` in a spreadsheet: each counter levels off after the warm-up.
+
+## The taskbar on any edge
+- [ ] ★ With `position = "left"`, `"right"` and `"top"` the taskbar sits on that edge; Start, search and the app buttons run from the top (or left) and the tray and clock from the bottom (or right).
+- [ ] ★ The work area leaves the taskbar out (shell mode): maximized windows stop at its edge.
+- [ ] ★ Start, quick settings, the notification center and the taskbar's right-click menu open beside it, on the desktop's side.
+- [ ] ★ `[taskbar.edges]` puts another monitor's taskbar on its own edge.
+- [ ] ★ Settings → Taskbar → *Edges* lists each monitor and writes its edge to the config.
+- [ ] The islands and dock styles look right down a side, in light and dark.
+- [ ] Toasts, tooltips, the volume pop-up and the run box sit beside a side or top taskbar.
+- [ ] In surface mode, swiping in from the taskbar's edge still opens it when collapsed.
+- [ ] Dragging an app onto a side taskbar pins it in the right place.
+
+## Instant file search
+- [ ] ★ `wex-search.exe --user` indexes the profile; a file made, renamed or deleted there shows up (or goes) within a few seconds.
+- [ ] ★ Setup (everyone) installs the *wexplorer Search* service (WexSearch), running as LocalSystem and starting automatically; an update keeps it running; uninstalling removes it and its index.
+- [ ] ★ The service lists every fixed NTFS drive (more than 100,000 names on C:) and follows changes within a second or two.
+- [ ] ★ Searches answer in under 150 ms (the median).
+- [ ] ★ A standard account sees its own files and public ones, never a file it cannot open, and nothing in the answer hints that such a file exists.
+- [ ] ★ Start shows matching files and folders under *Files* as you type; clicking a folder opens it.
+- [ ] ★ A folder window's search box lists matches from every folder below after a short pause; Back returns to the folder.
+- [ ] `ext:pdf`, `*.pdf`, `"two words"`, `folder:` and `file:` narrow the results as described.
+- [ ] Turning off *Start → Files in search* leaves only apps and settings in Start; turning off *Files → Instant search* makes the box filter this folder only.
+- [ ] After a restart the service loads its saved index and catches up on changes made while it was stopped, without listing the drive again.
+- [ ] A fixed NTFS drive added later (a new partition or VHD) is indexed within a minute; removable drives are left out.
+- [ ] Task Manager shows the service using little memory and no CPU while idle.
