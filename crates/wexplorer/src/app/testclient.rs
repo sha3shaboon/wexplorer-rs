@@ -7,6 +7,8 @@
 //! `wexplorer --test-client appbar DIR` docks a 100 px bar on the left and logs
 //! what the shell gave it to `DIR\appbar-client.txt`.
 //! `wexplorer --test-client uia DIR` is a UI Automation client: see [`super::uiaclient`].
+//! `wexplorer --test-client popup DIR` shows a stand-in for one of Windows'
+//! own shell pop-ups, and logs every second whether it is still visible.
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -247,8 +249,39 @@ pub fn run(kind: &str, dir: &Path) -> u32 {
             let ok = unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &mut tb) };
             log_line(&format!("taskbar ok={ok} edge={} rect {}", tb.uEdge, rect_text(tb.rc)));
         }
+        "popup" => {
+            let class = wex_win::util::wide(wex_core::leftovers::STAND_IN_CLASS);
+            let ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+            let Some(hwnd) = create(PCWSTR(class.as_ptr()), Some(popup_proc), WS_POPUP, ex) else { return 1 };
+            log_line(&format!("hwnd {:#x}", hwnd.0 as usize));
+            unsafe {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 100, 100, 320, 200, SWP_NOACTIVATE);
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                SetTimer(Some(hwnd), 1, 1000, None);
+            }
+        }
         _ => return 2,
     }
     pump();
     0
+}
+
+unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_TIMER => {
+                log_line(if IsWindowVisible(hwnd).as_bool() { "visible" } else { "hidden" });
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
 }

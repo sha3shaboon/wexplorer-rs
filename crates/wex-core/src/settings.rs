@@ -462,6 +462,13 @@ const NOTIFICATIONS: &[Group] = &[
                 "Show new notifications as they come (they always go to the list)",
                 "toast banners",
             ),
+            toggle(
+                "quick",
+                "hide_windows_popups",
+                "Hide Windows' pop-ups",
+                "Shell mode: hide what Windows' own shell still pops up (wexplorer draws its own)",
+                "leftover system banners flyouts",
+            ),
             toggle("quick", "week_numbers", "Week numbers", "ISO week numbers in the calendar", "calendar weeks"),
         ],
     },

@@ -660,6 +660,9 @@ pub struct QuickConfig {
     pub week_numbers: bool,
     /// Pop-ups for new notifications (shell mode; Explorer shows its own otherwise).
     pub notification_popups: bool,
+    /// Shell mode: hide the pop-ups Windows' own shell hosts still show
+    /// (their quick settings, action center, toasts, volume pop-up).
+    pub hide_windows_popups: bool,
 }
 
 impl Default for QuickConfig {
@@ -686,6 +689,7 @@ impl Default for QuickConfig {
             osd: true,
             week_numbers: false,
             notification_popups: true,
+            hide_windows_popups: true,
         }
     }
 }

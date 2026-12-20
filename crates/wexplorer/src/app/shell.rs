@@ -827,6 +827,7 @@ impl Shell {
         }
         let state_dir = if self.selftest.is_some() { self.opts.selftest.clone() } else { Some(paths::state_dir()) };
         self.quick.start_notifications(self.controller, state_dir.as_deref());
+        self.apply_leftovers();
         let (setup, apps) = (self.cfg.shell.active_setup, self.cfg.shell.run_startup_apps);
         if self.mode == Mode::Shell && (setup || apps) && self.selftest.is_none() && startup::first_run_this_session() {
             startup::spawn(None, setup, apps);
@@ -1126,6 +1127,7 @@ impl Shell {
     }
 
     pub fn on_foreground(&mut self, hwnd: HWND) {
+        super::leftover::foreground(hwnd);
         // Start closes when another app comes to the front. It normally sees
         // its own deactivation; this covers a Start that never got the focus.
         if let Some(st) = &self.start {
@@ -1265,6 +1267,18 @@ impl Shell {
     }
 
     /// Use config `raw` (with the accessibility settings applied) everywhere.
+    /// What of Windows' own leftover pop-ups to hide (see [`super::leftover`]).
+    pub(super) fn apply_leftovers(&self) {
+        use super::leftover::{set, Hide};
+        // The self-test runs on a throwaway machine where Windows' banners
+        // would only take the foreground from the windows under test.
+        set(if (self.mode == Mode::Shell && self.cfg.quick.hide_windows_popups) || self.selftest.is_some() {
+            Hide::All
+        } else {
+            Hide::Nothing
+        });
+    }
+
     pub fn set_config(&mut self, raw: Config) {
         self.apply_config(raw, false);
     }
@@ -1297,6 +1311,7 @@ impl Shell {
         let tray_was = self.tray_enabled();
         let surface_was = self.cfg.surface.active;
         self.cfg = cfg;
+        self.apply_leftovers();
         let zoom = self.cfg.surface.zoom();
         let zoomed = zoom != wex_win::gfx::ui_zoom();
         if zoomed {

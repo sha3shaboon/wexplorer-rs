@@ -43,6 +43,14 @@ impl Backends {
     }
 }
 
+/// A toast button pressed, with what the toast's inputs held.
+#[derive(Debug, Clone)]
+pub struct Reply {
+    pub id: i64,
+    pub args: String,
+    pub inputs: Vec<(String, String)>,
+}
+
 #[derive(Default)]
 pub struct QuickHost {
     pub backends: Option<Backends>,
@@ -60,6 +68,9 @@ pub struct QuickHost {
     /// The first store read has been taken as "already seen".
     pub primed: bool,
     pub osd: Option<super::osd::Osd>,
+    /// The last toast button pressed: notification, its arguments, and what
+    /// the reply boxes and choice lists held (for the self-test).
+    pub last_reply: Option<Reply>,
 }
 
 impl QuickHost {

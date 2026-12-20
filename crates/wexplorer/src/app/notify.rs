@@ -423,7 +423,10 @@ pub enum Activated {
 
 /// Open what a click on the toast (`args` None) or on one of its buttons
 /// (that button's arguments and activation type) asks for.
-pub fn activate(n: &Notification, button: Option<(&str, Activation)>) -> Activated {
+/// `inputs`: what the reply boxes and choice lists hold (id, value); only
+/// apps with a COM activator receive them (packaged apps are started with
+/// the arguments alone).
+pub fn activate(n: &Notification, button: Option<(&str, Activation)>, inputs: &[(String, String)]) -> Activated {
     let (args, kind) = button.unwrap_or((n.toast.launch.as_str(), n.toast.activation));
     if kind == Activation::Protocol && !args.is_empty() {
         let ok = super::launch::shell_open(args);
@@ -448,8 +451,10 @@ pub fn activate(n: &Notification, button: Option<(&str, Activation)>) -> Activat
             CoCreateInstance::<_, INotificationActivationCallback>(&clsid, None, CLSCTX_LOCAL_SERVER).and_then(|cb| {
                 let id = wide(aumid);
                 let a = wide(args);
-                let data: &[NOTIFICATION_USER_INPUT_DATA] = &[];
-                cb.Activate(PCWSTR(id.as_ptr()), PCWSTR(a.as_ptr()), data)
+                let held: Vec<(Vec<u16>, Vec<u16>)> = inputs.iter().map(|(k, v)| (wide(k), wide(v))).collect();
+                let data: Vec<NOTIFICATION_USER_INPUT_DATA> =
+                    held.iter().map(|(k, v)| NOTIFICATION_USER_INPUT_DATA { Key: PCWSTR(k.as_ptr()), Value: PCWSTR(v.as_ptr()) }).collect();
+                cb.Activate(PCWSTR(id.as_ptr()), PCWSTR(a.as_ptr()), &data)
             })
         };
         match r {
@@ -465,12 +470,57 @@ pub fn activate(n: &Notification, button: Option<(&str, Activation)>) -> Activat
 }
 
 /// [`activate`] on a worker thread (launching can block for a while).
-pub fn activate_async(n: Notification, button: Option<(String, Activation)>) {
+pub fn activate_async(n: Notification, button: Option<(String, Activation)>, inputs: Vec<(String, String)>) {
     std::thread::spawn(move || {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         }
-        let r = activate(&n, button.as_ref().map(|(a, k)| (a.as_str(), *k)));
+        if !inputs.is_empty() && n.app.contains('!') {
+            log::info(&format!("notification {}: {} input(s) cannot reach the packaged app {}", n.id, inputs.len(), n.app));
+        }
+        let r = activate(&n, button.as_ref().map(|(a, k)| (a.as_str(), *k)), &inputs);
         log::info(&format!("notification {} from {} opened: {r:?}", n.id, n.app));
     });
+}
+
+/// Where a packaged app (`aumid` = family name `!` app id) is installed, and
+/// its local data folder: for its `ms-appx:///` and `ms-appdata:///local/`
+/// toast images. None for unpackaged apps.
+pub fn package_dirs(aumid: &str) -> (Option<String>, Option<String>) {
+    use windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+    use windows::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
+    let Some((family, _)) = aumid.split_once('!') else { return (None, None) };
+    let local = std::env::var("LOCALAPPDATA").ok().map(|l| format!(r"{l}\Packages\{family}\LocalState"));
+    let fam = wide(family);
+    let install = unsafe {
+        let (mut count, mut len) = (0u32, 0u32);
+        let r = GetPackagesByPackageFamily(PCWSTR(fam.as_ptr()), &mut count, None, &mut len, None);
+        if r != ERROR_INSUFFICIENT_BUFFER || count == 0 {
+            None
+        } else {
+            let mut names = vec![windows::core::PWSTR::null(); count as usize];
+            let mut buf = vec![0u16; len as usize];
+            let r = GetPackagesByPackageFamily(
+                PCWSTR(fam.as_ptr()),
+                &mut count,
+                Some(names.as_mut_ptr()),
+                &mut len,
+                Some(windows::core::PWSTR(buf.as_mut_ptr())),
+            );
+            if r.is_err() || count == 0 {
+                None
+            } else {
+                let full = names[0];
+                let mut plen = 0u32;
+                let _ = GetPackagePathByFullName(PCWSTR(full.0), &mut plen, None);
+                let mut path = vec![0u16; plen.max(1) as usize];
+                if GetPackagePathByFullName(PCWSTR(full.0), &mut plen, Some(windows::core::PWSTR(path.as_mut_ptr()))).is_ok() {
+                    Some(wex_win::util::from_wide(&path))
+                } else {
+                    None
+                }
+            }
+        }
+    };
+    (install, local)
 }

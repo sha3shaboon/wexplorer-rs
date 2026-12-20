@@ -9,6 +9,9 @@
 //!   `select NAME`: that pattern's action on the first element with the name.
 //! - `setvalue NAME=TEXT`, `setrange NAME=NUMBER`.
 //! - `point X Y`: the element at a screen point.
+//! - `text NAME`: through the text pattern, the whole text, the second
+//!   word (found by moving a caret one word on and expanding it), which it
+//!   then selects, and the selection the pattern reports afterwards.
 //! - `sleep MS`.
 //!
 //! Each request's result is one or more lines; the last line is `done`.
@@ -116,6 +119,36 @@ impl Client {
         None
     }
 
+    fn text(&mut self, root: &IUIAutomationElement, name: &str) {
+        let Some(e) = self.find(root, name) else {
+            self.out.push(format!("text {name}: not found"));
+            return;
+        };
+        let got = (|| -> windows::core::Result<String> {
+            unsafe {
+                let p = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)?;
+                let doc = p.DocumentRange()?;
+                let all = doc.GetText(-1).map(|b| b.display().to_string())?;
+                let w = doc.Clone()?;
+                w.MoveEndpointByRange(TextPatternRangeEndpoint_End, &doc, TextPatternRangeEndpoint_Start)?;
+                w.Move(TextUnit_Word, 1)?;
+                w.ExpandToEnclosingUnit(TextUnit_Word)?;
+                let word = w.GetText(-1).map(|b| b.display().to_string())?;
+                w.Select()?;
+                // The selection is made on the window's own thread.
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                let sel = p.GetSelection()?;
+                let first =
+                    if sel.Length()? > 0 { sel.GetElement(0)?.GetText(-1).map(|b| b.display().to_string())? } else { String::new() };
+                Ok(format!("{all:?} word {word:?} selected {first:?}"))
+            }
+        })();
+        match got {
+            Ok(t) => self.out.push(format!("text {name}: {t}")),
+            Err(e) => self.out.push(format!("text {name}: failed: {e}")),
+        }
+    }
+
     fn act(&mut self, root: &IUIAutomationElement, verb: &str, arg: &str) {
         let (name, value) = arg.split_once('=').unwrap_or((arg, ""));
         let Some(e) = self.find(root, name) else {
@@ -200,6 +233,8 @@ pub fn run(dir: &Path) -> u32 {
                 };
                 if verb == "dump" {
                     c.dump(&r);
+                } else if verb == "text" {
+                    c.text(&r, arg);
                 } else {
                     c.act(&r, verb, arg);
                 }

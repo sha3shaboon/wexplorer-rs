@@ -63,19 +63,19 @@ fn ctx<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
     CTX.with(|c| f(&mut c.borrow_mut()))
 }
 
-fn hex(h: windows::Win32::Foundation::HWND) -> String {
+pub(super) fn hex(h: windows::Win32::Foundation::HWND) -> String {
     format!("{:#x}", h.0 as usize)
 }
 
 /// Ask the UIA client process for `lines`.
-fn ask_uia(st: &mut SelfTest, lines: &[String]) {
+pub(super) fn ask_uia(st: &mut SelfTest, lines: &[String]) {
     let _ = std::fs::remove_file(st.dir.join("uia-client.txt"));
     let _ = std::fs::write(st.dir.join("uia-request.txt"), lines.join("\n"));
     st.start_client("uia");
 }
 
 /// The client's answer, once it is complete.
-fn uia_answer(st: &SelfTest) -> Option<String> {
+pub(super) fn uia_answer(st: &SelfTest) -> Option<String> {
     let out = st.client_log("uia");
     out.lines().any(|l| l == "done").then_some(out)
 }

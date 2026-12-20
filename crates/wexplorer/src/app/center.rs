@@ -704,7 +704,7 @@ impl Shell {
                     _ => None,
                 };
                 self.close_center();
-                notify::activate_async(n.clone(), button);
+                notify::activate_async(n.clone(), button, Vec::new());
                 // Opening a notification takes it out of the center, as in Windows.
                 if let Some(store) = &mut self.quick.notifications {
                     store.dismiss(std::slice::from_ref(&n));

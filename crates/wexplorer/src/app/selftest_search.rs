@@ -12,7 +12,7 @@ use wex_core::findex::proto::Request;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
-use super::selftest::{type_text, SelfTest, AFTER, SEARCH};
+use super::selftest::{SelfTest, M13D, SEARCH};
 use super::shell::Shell;
 use super::startmenu::{Found, Row, Target, View};
 
@@ -103,7 +103,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
         }
         2 if st.waited(900) => {
-            type_text(&ctx(|c| c.tag.clone()));
+            // Typing is tested elsewhere; here the query goes straight in,
+            // whatever has the keyboard.
+            let tag = ctx(|c| c.tag.clone());
+            if let Some(start) = sh.start.as_mut() {
+                start.textbox.edit.set_text(&tag);
+            }
+            sh.start_search();
             st.next();
         }
         3 if st.waited(1500) => {
@@ -208,7 +214,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        91 if st.waited(800) => st.goto(AFTER),
+        91 if st.waited(800) => st.goto(M13D),
         _ => {}
     }
 }

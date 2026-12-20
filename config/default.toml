@@ -135,6 +135,7 @@ media_keys = true            # shell mode: volume and media keys (nothing else h
 osd = true                   # show the level when volume changes
 week_numbers = false         # ISO week numbers in the calendar
 notification_popups = true   # shell mode: pop-ups for new notifications (they always go to the notification center)
+hide_windows_popups = true   # shell mode: hide pop-ups Windows' own shell hosts still show (wexplorer draws its own)
 
 [weather]                    # on the taskbar and the desktop, from api.open-meteo.com (free, no account)
 enabled = true

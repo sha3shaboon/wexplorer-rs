@@ -53,7 +53,7 @@ pub struct SelfTest {
     active_setup_planted: bool,
     notepads: Vec<WindowId>,
     cpu_mark: Option<(Instant, u64)>,
-    screenshots: Vec<String>,
+    pub(super) screenshots: Vec<String>,
     /// Buttons on the taskbar before the test opened any window.
     buttons_before: usize,
     /// The window the window-list step picks.
@@ -505,6 +505,8 @@ pub(super) const SURFACE: u32 = 1000;
 pub(super) const EDGES: u32 = 1100;
 /// Instant file search (selftest_search), after the taskbar edges.
 pub(super) const SEARCH: u32 = 1200;
+/// Notifications and accessibility (M13d).
+pub(super) const M13D: u32 = 1300;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1109,6 +1111,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= M13D => super::selftest_m13d::step(sh, st),
         n if n >= SEARCH => super::selftest_search::step(sh, st),
         n if n >= EDGES => super::selftest_edges::step(sh, st),
         n if n >= SURFACE => super::selftest_surface::step(sh, st),

@@ -58,6 +58,7 @@ pub const DESCRIPTION: char = '\u{E873}';
 pub const DRAFT: char = '\u{E66D}';
 pub const POWER_SETTINGS_NEW: char = '\u{F8C7}';
 pub const NOTIFICATIONS: char = '\u{E7F5}';
+pub const SEND: char = '\u{E163}';
 pub const NOTIFICATIONS_OFF: char = '\u{E7F6}';
 pub const NOTIFICATIONS_ACTIVE: char = '\u{E7F7}';
 pub const DO_NOT_DISTURB_ON: char = '\u{F08F}';
