@@ -20,6 +20,7 @@ pub mod desktop;
 pub mod envblock;
 pub mod exthost;
 pub mod files;
+pub mod findex;
 pub mod geom;
 pub mod glass;
 pub mod history;

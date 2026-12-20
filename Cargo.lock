@@ -312,6 +312,7 @@ name = "wex-core"
 version = "0.17.0"
 dependencies = [
  "material-colors",
+ "memchr",
  "serde",
  "serde_json",
  "toml",
