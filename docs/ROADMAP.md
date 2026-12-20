@@ -823,7 +823,7 @@ only, downloading a video and its sound, and the version shown, and
 screenshots each page. Manual checklist:
 [MEDIA-ONLINE-TEST-PLAN.md](MEDIA-ONLINE-TEST-PLAN.md).
 
-![YouTube search in Media, from the CI self-test](img/media-youtube.png)
+![A YouTube video (a stand-in) playing natively in Media, with subtitles, from the CI self-test](img/media-youtube.png)
 
 ## M13 — Deferred items and hardening ⏳
 

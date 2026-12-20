@@ -361,6 +361,8 @@ pub fn run(hwnd: HWND, dir: &Path, samples: Option<&Path>) -> bool {
                 if p.sub_stream().is_none() {
                     p.select_sub(first);
                 }
+                // From the start, so the first cue (1 s to 4 s) is read again.
+                p.seek(0.5, true);
             }
         });
         let cue = wait(7000, |a| a.pv.player.as_ref().is_some_and(|p| !p.subs_at(p.clock()).is_empty()));
@@ -457,7 +459,9 @@ pub fn run(hwnd: HWND, dir: &Path, samples: Option<&Path>) -> bool {
         }
     });
     a(|a| a.open(std::slice::from_ref(&video)));
-    wait(8000, |a| clock(a) > 1.6);
+    // (Opening counts frames from zero again.)
+    let pictures = wait(8000, |a| clock(a) > 1.6 && a.pv.frames > 10 && a.pv.bmp.is_some());
+    run.check("dark video shows pictures", pictures, format!("{} frames, clock {:.2}", a(|a| a.pv.frames), a(|a| clock(a))));
     a(|a| a.pv.controls_until = crate::app::now() + 5.0);
     shot(&mut run, hwnd, dir, "video-dark");
     a(|a| a.stop());

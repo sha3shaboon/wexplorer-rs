@@ -10,6 +10,7 @@ use wex_core::geom::PxRect;
 use wex_core::{Point, Rect};
 
 use crate::app::{with, App, Hit};
+use crate::online::On;
 
 /// A target's id: its place in this frame's list, past the low ids.
 const TARGET: u32 = 100;
@@ -34,7 +35,12 @@ pub fn build(a: &App) -> Tree {
     let (w, h) = a.size();
     let title = if a.is_peek() { "Quick Look" } else { "Media" };
     let mut t = Tree::new(Role::Window, title, px(a.hwnd, s, Rect::new(0.0, 0.0, w, h)));
+    let window = Rect::new(0.0, 0.0, w, h);
     for (i, tg) in a.targets.iter().enumerate() {
+        // Scrolled out of the window: not there until it is scrolled back.
+        if tg.r.w > 0.0 && tg.r.h > 0.0 && !tg.r.intersects(&window) {
+            continue;
+        }
         let id = TARGET + i as u32;
         let r = px(a.hwnd, s, tg.r);
         let interactive = tg.hit != Hit::None;
@@ -58,12 +64,17 @@ pub fn build(a: &App) -> Tree {
             }
             Role::Edit => {
                 n.invoke = false;
-                let text = if tg.hit == Hit::Search {
-                    a.search.edit.text().to_string()
-                } else {
-                    a.dialog.as_ref().map(|d| d.field.edit.text().to_string()).unwrap_or_default()
+                let (text, focus) = match tg.hit {
+                    Hit::Search => (a.search.edit.text().to_string(), a.search_focus),
+                    Hit::On(On::Field(f)) => {
+                        let t = a.online.fields.get(f as usize).map(|b| b.edit.text().to_string()).unwrap_or_default();
+                        // The secret is not read out.
+                        let t = if f == 1 { "•".repeat(t.chars().count().min(24)) } else { t };
+                        (t, a.online.field_focus == Some(f))
+                    }
+                    _ => (a.dialog.as_ref().map(|d| d.field.edit.text().to_string()).unwrap_or_default(), a.dialog.is_some()),
                 };
-                n = n.with_value(text, true).with_focus(a.search_focus || a.dialog.is_some());
+                n = n.with_value(text, true).with_focus(focus);
             }
             _ => {}
         }
@@ -86,7 +97,12 @@ pub fn act(a: &mut App, id: u32, action: Action) {
             }
         }
         Action::SetValue(v) => {
-            if tg.hit == Hit::Search {
+            if let Hit::On(On::Field(f)) = tg.hit {
+                if let Some(b) = a.online.fields.get_mut(f as usize) {
+                    b.edit.set_text(&v);
+                    a.online_fields_done();
+                }
+            } else if tg.hit == Hit::Search {
                 a.search.edit.set_text(&v);
                 a.search_focus = true;
                 a.refilter();
@@ -97,6 +113,8 @@ pub fn act(a: &mut App, id: u32, action: Action) {
         Action::Focus => {
             if tg.hit == Hit::Search {
                 a.search_focus = true;
+            } else if let Hit::On(On::Field(f)) = tg.hit {
+                a.online.field_focus = Some(f);
             }
         }
         _ => {

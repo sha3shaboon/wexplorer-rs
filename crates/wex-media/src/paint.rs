@@ -857,7 +857,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     p.fill_rect(Rect::new(0.0, 0.0, w, h), m.surface_container);
     // The rail.
     p.text(&s(symbols::LIBRARY_MUSIC), Rect::new(16.0, 12.0, 32.0, 32.0), &sym_filled(24.0), m.primary);
-    p.text("Music", Rect::new(52.0, 12.0, 140.0, 32.0), &l.t(18.0, Weight::Medium), m.on_surface);
+    p.text("Media", Rect::new(52.0, 12.0, 140.0, 32.0), &l.t(18.0, Weight::Medium), m.on_surface);
     let bar = !app.queue.is_empty();
     // Eleven pages and a heading: tighter when the window is short.
     let room = h - TOP_H - 16.0 - if bar { BAR_H } else { 0.0 } - 48.0 - 28.0;
