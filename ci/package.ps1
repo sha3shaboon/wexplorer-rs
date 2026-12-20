@@ -19,7 +19,7 @@ if (Test-Path target\release\ffmpeg) { Copy-Item -Recurse target\release\ffmpeg 
 Copy-Item scripts\*.ps1, scripts\*.cmd "$out\scripts"
 Copy-Item deploy\*.ps1, deploy\*.cmd, deploy\autounattend.xml, deploy\media-associations.xml "$out\deploy"
 Copy-Item config\default.toml "$out\config"
-Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md, docs\M12-TEST-PLAN.md, docs\M12.5-TEST-PLAN.md "$out\docs"
+Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md, docs\M12-TEST-PLAN.md, docs\M12.5-TEST-PLAN.md, docs\MEDIA-ONLINE-TEST-PLAN.md "$out\docs"
 @"
 wexplorer $version
 
@@ -38,6 +38,12 @@ Ctrl+Shift+Esc, Ctrl+Alt+Del and taskmgr.
 wex-media.exe opens photos (with editing), video and music (with a library
 of your Music folder); Space in a folder window is Quick Look. ffmpeg\
 holds FFmpeg's LGPL DLLs it decodes with (see ffmpeg\README.txt).
+Media online (Accounts in Media's rail): YouTube search, subscriptions and
+playlists play in Media's own player through yt-dlp (Install yt-dlp on the
+YouTube page fetches it from its GitHub releases), and download for offline
+as video or sound only; Spotify's playlists and library drive whichever of
+your devices plays (Spotify Connect, Premium). Sign-in needs your own
+Google and Spotify client IDs: the Accounts page says where to make them.
 Or by hand, in %APPDATA%\wexplorer\config.toml:
   [theme]    scheme = "tonal_spot"   or "vibrant", "expressive", "fidelity",
                                      "neutral" (Start's sparkle button cycles them)
@@ -47,7 +53,7 @@ Or by hand, in %APPDATA%\wexplorer\config.toml:
   [files]    view = "cards"          or "details", "tiles", "medium", "large", "extra-large"
   [surface]  mode = "auto"           or "on", "off"; scale = 1.25 (1.0 to 1.6)
 
-See docs\M12.5-TEST-PLAN.md, docs\M12-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\M10-TEST-PLAN.md and docs\DEPLOYMENT.md.
+See docs\MEDIA-ONLINE-TEST-PLAN.md, docs\M12.5-TEST-PLAN.md, docs\M12-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\M10-TEST-PLAN.md and docs\DEPLOYMENT.md.
 "@ | Set-Content -Encoding ascii "$out\START-HERE.txt"
 
 # The scripts must find the package's wexplorer.exe, from Windows PowerShell
