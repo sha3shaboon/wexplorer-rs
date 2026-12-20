@@ -153,11 +153,13 @@ pub struct StartConfig {
     pub show_recent: bool,
     /// The Windows key alone opens Start (shell mode).
     pub win_key: bool,
+    /// Search finds files by name too (from the file search index).
+    pub search_files: bool,
 }
 
 impl Default for StartConfig {
     fn default() -> Self {
-        Self { width: 760.0, height: 620.0, columns: 5, align: StartAlign::Left, show_recent: true, win_key: true }
+        Self { width: 760.0, height: 620.0, columns: 5, align: StartAlign::Left, show_recent: true, win_key: true, search_files: true }
     }
 }
 
@@ -775,6 +777,10 @@ pub struct FilesConfig {
     /// What shows through the navigation pane: acrylic (blur of what is
     /// behind), mica, mica_alt or none.
     pub backdrop: Backdrop,
+    /// The search box finds names in every folder below this one (from the
+    /// file search index); without the search service, the shell indexes
+    /// the user's own folders itself.
+    pub search_index: bool,
 }
 
 impl Default for FilesConfig {
@@ -787,6 +793,7 @@ impl Default for FilesConfig {
             preview: false,
             open_folders: true,
             backdrop: Backdrop::Blur,
+            search_index: true,
         }
     }
 }

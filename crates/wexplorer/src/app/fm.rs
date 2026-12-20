@@ -50,6 +50,10 @@ pub const WM_WEX_FMCHANGED: u32 = WM_APP + 19;
 pub const WM_WEX_PREVIEW: u32 = WM_APP + 21;
 /// Relist after changes settle.
 pub const TIMER_FM_RELIST: usize = 9;
+/// Typing paused in the search box: search every folder below.
+pub const TIMER_FM_SEARCH: usize = 14;
+/// How long typing pauses before the index is asked.
+const SEARCH_PAUSE_MS: u32 = 220;
 
 /// Commands of folder windows (menus, the command bar and keys). Item
 /// commands shared with the desktop use the desktop's ids.
@@ -620,6 +624,8 @@ pub struct FmStats {
     pub icons_received: usize,
     pub fileops: u32,
     pub last_fileop: Option<(String, bool, f64)>,
+    /// Searches of every folder below (through the file search index).
+    pub searches: u32,
 }
 
 /// A running file operation, shown as a card over the items.
@@ -677,6 +683,8 @@ pub struct FolderWindow {
     pub rename: Option<Rename>,
     /// Rename the folder "New folder" makes once it shows up.
     rename_new: Option<String>,
+    /// Typed in the search box since the index was last asked.
+    pub search_pending: bool,
     pub hover: Hit,
     pub press: Option<Press>,
     pub band: Option<Rect>,
@@ -934,6 +942,9 @@ fn drive_label(cache: &mut HashMap<String, String>, root: &str) -> String {
 
 /// The title of a location (the tab and window caption).
 fn location_title(loc: &str, drives: &mut HashMap<String, String>) -> String {
+    if let Some((scope, q)) = nav::parse_search(loc) {
+        return format!("\u{201c}{q}\u{201d} in {}", location_title(scope, drives));
+    }
     if nav::is_shell(loc) || loc.to_ascii_lowercase().starts_with("shell:") {
         return item_from_parsing_name(loc).ok().map(|i| display_name(&i, SIGDN_NORMALDISPLAY)).unwrap_or_else(|| loc.to_owned());
     }
@@ -947,6 +958,12 @@ fn location_title(loc: &str, drives: &mut HashMap<String, String>) -> String {
 
 /// The breadcrumbs shown for a location: This PC and the drive's label first.
 pub fn breadcrumbs(loc: &str, drives: &mut HashMap<String, String>, title: &str) -> Vec<nav::Crumb> {
+    if let Some((scope, q)) = nav::parse_search(loc) {
+        let scope_title = location_title(scope, drives);
+        let mut v = breadcrumbs(scope, drives, &scope_title);
+        v.push(nav::Crumb { label: format!("Search \u{201c}{q}\u{201d}"), target: loc.to_owned() });
+        return v;
+    }
     if nav::is_shell(loc) {
         let mut v = Vec::new();
         if loc != THIS_PC && loc.contains('\\') {
@@ -1209,6 +1226,7 @@ impl Shell {
             search,
             rename: None,
             rename_new: None,
+            search_pending: false,
             hover: Hit::None,
             press: None,
             band: None,
@@ -1313,6 +1331,51 @@ impl Shell {
         folder::spawn_list(hwnd, gen, loc.clone(), hide);
         self.fm_watch(hwnd);
         self.fm_update_title(hwnd);
+        shell::invalidate(hwnd);
+    }
+
+    /// Search the folder in view and every folder below it for what the
+    /// search box holds, through the file search index: the tab shows the
+    /// results (one Back returns to the folder). Without an index, the
+    /// box goes on filtering this folder only.
+    pub fn fm_search_everywhere(&mut self, hwnd: HWND) {
+        let Some(fw) = self.fm(hwnd) else { return };
+        fw.search_pending = false;
+        let q = fw.search.edit.text().trim().to_owned();
+        let loc = fw.tab().loc.clone();
+        let in_results = nav::parse_search(&loc);
+        let scope = match in_results {
+            Some((scope, _)) => scope.to_owned(),
+            None if !nav::is_shell(&loc) && !loc.starts_with(r"\\") && !loc.to_ascii_lowercase().starts_with("shell:") => loc.clone(),
+            None => return,
+        };
+        if q.is_empty() {
+            if in_results.is_some() {
+                self.fm_go(hwnd, &scope, None);
+                if let Some(fw) = self.fm(hwnd) {
+                    fw.focus = Focus::Search;
+                }
+            }
+            return;
+        }
+        let target = nav::search_loc(&scope, &q);
+        if target == loc {
+            return;
+        }
+        // Asked once per pause in typing; cheap (a local pipe).
+        if wex_win::search::available().is_none() {
+            log::info("file search: no index; filtering this folder only");
+            return;
+        }
+        let text = fw.search.edit.text().to_owned();
+        // New results replace the last ones in place; the first leave the
+        // folder behind in Back.
+        let back = in_results.map(|_| Visit { loc: target.clone(), scroll: 0.0, focus: None });
+        self.fm_go(hwnd, &target, back);
+        let Some(fw) = self.fm(hwnd) else { return };
+        fw.search.edit.set_text(&text);
+        fw.focus = Focus::Search;
+        fw.stats.searches += 1;
         shell::invalidate(hwnd);
     }
 
@@ -1578,7 +1641,7 @@ impl Shell {
         shell::invalidate(hwnd);
     }
 
-    fn fm_back(&mut self, hwnd: HWND) {
+    pub(super) fn fm_back(&mut self, hwnd: HWND) {
         let Some(fw) = self.fm(hwnd) else { return };
         let cur = fw.tab().visit();
         if let Some(v) = fw.tab_mut().history.back(cur) {
@@ -2275,6 +2338,12 @@ impl Shell {
                 fw.caret_on = !fw.caret_on;
                 shell::invalidate(hwnd);
             }
+            WM_TIMER if wp.0 == TIMER_FM_SEARCH => {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), TIMER_FM_SEARCH);
+                }
+                self.fm_search_everywhere(hwnd);
+            }
             WM_TIMER if wp.0 == TIMER_FM_RELIST => {
                 unsafe {
                     let _ = KillTimer(Some(hwnd), TIMER_FM_RELIST);
@@ -2886,21 +2955,43 @@ impl Shell {
 
     /// A text box took a key or a character.
     fn fm_text_input(&mut self, hwnd: HWND, input: TextInput) {
+        let index = self.cfg.files.search_index;
         let Some(fw) = self.fm(hwnd) else { return };
+        let pending = fw.search_pending;
         fw.caret_on = true;
         shell::invalidate(hwnd);
         match (fw.focus, input) {
             (Focus::Search, TextInput::Changed) => {
                 let q = fw.search.edit.text().to_owned();
-                fw.tab_mut().filter = q;
-                fw.tab_mut().layout.scroll_y = 0.0;
-                fw.rebuild();
+                // This folder at once; every folder below once typing pauses.
+                if nav::parse_search(&fw.tab().loc).is_none() {
+                    fw.tab_mut().filter = q;
+                    fw.tab_mut().layout.scroll_y = 0.0;
+                    fw.rebuild();
+                }
+                if index {
+                    fw.search_pending = true;
+                    unsafe {
+                        SetTimer(Some(hwnd), TIMER_FM_SEARCH, SEARCH_PAUSE_MS, None);
+                    }
+                }
             }
             (Focus::Search, TextInput::Cancel) => {
                 fw.search.edit.set_text("");
                 fw.tab_mut().filter.clear();
                 fw.focus = Focus::Items;
                 fw.rebuild();
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), TIMER_FM_SEARCH);
+                }
+                // Out of the results, back to the folder searched.
+                if let Some((scope, _)) = nav::parse_search(&fw.tab().loc) {
+                    let scope = scope.to_owned();
+                    self.fm_go(hwnd, &scope, None);
+                }
+            }
+            (Focus::Search, TextInput::Submit) if pending => {
+                self.fm_search_everywhere(hwnd);
             }
             (Focus::Search, TextInput::Submit) | (Focus::Search, TextInput::HistoryNewer) => {
                 fw.focus = Focus::Items;

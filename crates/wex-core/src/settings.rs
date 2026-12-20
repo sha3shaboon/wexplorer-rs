@@ -341,6 +341,7 @@ const START: &[Group] = &[Group {
         ),
         toggle("start", "show_recent", "Recent files", "\"Jump back in\" with the files you opened last", "recent jump back files"),
         toggle("start", "win_key", "Windows key", "The Windows key alone opens Start", "keyboard win key"),
+        toggle("start", "search_files", "Files in search", "Search finds your files by name as you type", "files find documents index"),
     ],
 }];
 
@@ -374,6 +375,16 @@ const FILES: &[Group] = &[
             toggle("files", "sort_descending", "Reverse order", "Z to A, newest or biggest first", "descending"),
             toggle("files", "preview", "Preview pane", "Show what a file holds beside the list", "preview pane"),
         ],
+    },
+    Group {
+        title: "Search",
+        settings: &[toggle(
+            "files",
+            "search_index",
+            "Instant search",
+            "The search box finds names in every folder below, as you type",
+            "index find search subfolders everywhere",
+        )],
     },
     Group {
         title: "Opening",

@@ -101,6 +101,11 @@ pub fn spawn_list(target: HWND, generation: u64, loc: String, hide_ext: bool) {
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         let t0 = Instant::now();
+        if let Some((scope, query)) = wex_core::files::nav::parse_search(&loc) {
+            list_search(target, generation, scope, query, hide_ext, t0);
+            CoUninitialize();
+            return;
+        }
         let shell = loc.starts_with("::") || loc.to_ascii_lowercase().starts_with("shell:");
         let result = if shell { list_shell(target, generation, &loc, t0) } else { list_path(target, generation, &loc, hide_ext, t0) };
         if let Err(e) = result {
@@ -214,6 +219,55 @@ fn list_path(target: isize, generation: u64, dir: &str, hide_ext: bool, t0: Inst
     post(target, FolderMsg::Entries { generation, entries: batch, done: true, ms: ms(t0), error: None });
     Ok(())
 }
+
+/// Search results for `query` in `scope` and below, from the file search index.
+fn list_search(target: isize, generation: u64, scope: &str, query: &str, hide_ext: bool, t0: Instant) {
+    let req = wex_core::findex::proto::Request::new(query, Some(scope), SEARCH_LIMIT);
+    match wex_win::search::query(&req, std::time::Duration::from_secs(5)) {
+        Ok(r) => {
+            let mut types = TypeNames::default();
+            let entries = r
+                .hits
+                .iter()
+                .map(|h| {
+                    let file_name = h.name().to_owned();
+                    let ext = if h.dir { String::new() } else { extension(&file_name).to_lowercase() };
+                    let kind = if h.dir { "File folder".to_owned() } else { types.get(&ext) };
+                    Entry {
+                        name: shown_name(&file_name, h.dir, hide_ext),
+                        key: h.path.clone(),
+                        folder: h.dir,
+                        size: h.size,
+                        modified: h.modified,
+                        created: 0,
+                        attrs: if h.dir { attr::DIRECTORY } else { attr::ARCHIVE },
+                        // Where it is, since results come from many folders.
+                        kind: format!("{kind} \u{b7} {}", h.folder()),
+                        file_name,
+                    }
+                })
+                .collect();
+            let error = r.error.clone().or_else(|| (r.hits.is_empty() && !r.ready).then(|| "Search is still indexing".to_owned()));
+            post(target, FolderMsg::Entries { generation, entries, done: true, ms: ms(t0), error });
+        }
+        Err(e) => {
+            log::warn(&format!("file search: {e}"));
+            post(
+                target,
+                FolderMsg::Entries {
+                    generation,
+                    entries: Vec::new(),
+                    done: true,
+                    ms: ms(t0),
+                    error: Some(format!("Search is not available: {e}")),
+                },
+            );
+        }
+    }
+}
+
+/// Results a folder window shows for a search.
+pub const SEARCH_LIMIT: usize = 500;
 
 fn prop_u64(item: &IShellItem2, key: &PROPERTYKEY) -> u64 {
     unsafe { item.GetUInt64(key) }.unwrap_or(0)

@@ -503,6 +503,10 @@ pub(super) const M11: u32 = 900;
 pub(super) const SURFACE: u32 = 1000;
 /// The taskbar on each edge (selftest_edges), after surface mode.
 pub(super) const EDGES: u32 = 1100;
+/// Instant file search (selftest_search), after the taskbar edges.
+pub(super) const SEARCH: u32 = 1200;
+/// The step after every stage (stopping stand-ins, idle CPU, the report).
+pub(super) const AFTER: u32 = 35;
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -1105,6 +1109,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= SEARCH => super::selftest_search::step(sh, st),
         n if n >= EDGES => super::selftest_edges::step(sh, st),
         n if n >= SURFACE => super::selftest_surface::step(sh, st),
         n if n >= M11 => super::selftest_m11::step(sh, st),

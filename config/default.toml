@@ -89,6 +89,7 @@ columns = 5                  # pinned apps per row
 align = "left"               # "left" (above the launcher button) or "center"
 show_recent = true           # recently opened files ("Jump back in")
 win_key = true               # the Windows key alone opens Start (when explorer is not running)
+search_files = true          # search finds your files by name too
 
 [desktop]
 wallpaper = ""               # empty = use the Windows wallpaper setting
@@ -116,6 +117,8 @@ columns = ""                 # e.g. "name:280,modified:170,type:150,size:100"; e
 preview = false              # show the preview pane
 open_folders = true          # Win+E, desktop folders and explorer.exe PATH open wexplorer's own windows
 backdrop = "blur"            # with glass_source = "system", behind folder windows: "blur" (glass, also when inactive), "acrylic", "mica", "mica_alt" or "none"
+search_index = true          # the search box finds names in every folder below; without the search
+                             # service (installed for everyone), your own folders are indexed for you
 
 [switcher]                   # shell mode: these take over Windows' own shortcuts
 alt_tab = true               # Alt+Tab switcher with live previews

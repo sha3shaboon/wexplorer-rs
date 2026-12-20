@@ -84,14 +84,31 @@ impl<T> NavHistory<T> {
     }
 }
 
-/// True for `::{...}` shell locations.
+/// True for `::{...}` shell locations and search results: places that are
+/// not one file system folder.
 pub fn is_shell(loc: &str) -> bool {
-    loc.starts_with("::")
+    loc.starts_with("::") || loc.starts_with(SEARCH)
+}
+
+/// Search results are a location of their own: `search:SCOPE|WHAT`.
+pub const SEARCH: &str = "search:";
+
+/// The location of the results of searching for `query` in `scope` and below.
+pub fn search_loc(scope: &str, query: &str) -> String {
+    format!("{SEARCH}{scope}|{query}")
+}
+
+/// `(scope, query)` of a search location.
+pub fn parse_search(loc: &str) -> Option<(&str, &str)> {
+    loc.strip_prefix(SEARCH)?.split_once('|')
 }
 
 /// The folder above a location: `C:\a\b` -> `C:\a`, `C:\` -> This PC,
 /// `\\server\share\x` -> `\\server\share`. None at the top.
 pub fn parent(loc: &str) -> Option<String> {
+    if let Some((scope, _)) = parse_search(loc) {
+        return Some(scope.to_owned());
+    }
     if is_shell(loc) {
         return (loc != THIS_PC && loc != HOME).then(|| THIS_PC.to_owned()).filter(|_| loc.contains('\\'));
     }
@@ -120,6 +137,11 @@ pub struct Crumb {
 /// (the platform may give them their volume label); a UNC path's first
 /// crumb is `\\server\share`.
 pub fn crumbs(path: &str) -> Vec<Crumb> {
+    if let Some((scope, query)) = parse_search(path) {
+        let mut out = crumbs(scope);
+        out.push(Crumb { label: format!("Search \u{201c}{query}\u{201d}"), target: path.to_owned() });
+        return out;
+    }
     let p = path.replace('/', "\\");
     let mut out = Vec::new();
     let (root, rest) = if let Some(unc) = p.strip_prefix(r"\\") {
@@ -427,5 +449,19 @@ mod tests {
         let s = explorer_args(r#"/select,"C:\Users\me\a b.txt""#);
         assert_eq!(s.loc.as_deref(), Some(r"C:\Users\me"));
         assert_eq!(s.select.as_deref(), Some(r"C:\Users\me\a b.txt"));
+    }
+
+    #[test]
+    fn search_locations() {
+        let loc = search_loc(r"C:\Users\ann", "report | q3");
+        assert_eq!(loc, r"search:C:\Users\ann|report | q3");
+        assert_eq!(parse_search(&loc), Some((r"C:\Users\ann", "report | q3")));
+        assert!(is_shell(&loc));
+        assert_eq!(parent(&loc).as_deref(), Some(r"C:\Users\ann"));
+        let c = crumbs(&loc);
+        assert_eq!(c.len(), 4);
+        assert_eq!(c[3].label, "Search \u{201c}report | q3\u{201d}");
+        assert_eq!(c[3].target, loc);
+        assert_eq!(parse_search(r"C:\x"), None);
     }
 }

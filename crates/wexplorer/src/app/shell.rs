@@ -268,6 +268,7 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
         }
         // A decoded wallpaper and a glass picture: lost, they would never come again.
         Kind::Desktop => msg == super::desktop::WM_WEX_WALLPAPER,
+        Kind::Start => msg == super::filesearch::WM_WEX_FILEHITS,
         Kind::Controller => msg == super::glass::WM_WEX_GLASS || msg == super::weather::WM_WEX_WEATHER,
         _ => false,
     };
@@ -474,6 +475,9 @@ pub fn run(opts: Options) -> u32 {
     } else {
         super::apphost::AppHost::off("dev mode: explorer.exe hosts Store apps")
     };
+
+    // Instant file search: the service, or else this account's own indexer.
+    super::filesearch::ensure_indexer(cfg.files.search_index || cfg.start.search_files);
 
     let controller = match window::create_window(&CreateSpec {
         class: CLASS_CONTROLLER,

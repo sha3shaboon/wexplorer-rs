@@ -44,6 +44,10 @@ use wex_core::symbols;
 const TIMER_HIDE: usize = 20;
 /// Ends the "click again to restart" state.
 const TIMER_CONFIRM: usize = 21;
+/// Typing paused: ask the file search index.
+const TIMER_FILES: usize = 22;
+/// Files shown in Start's results.
+const FILES_SHOWN: usize = 8;
 const CONFIRM_MS: u32 = 4000;
 
 /// Tween keys: hover lifts, presses, the entrance and view changes.
@@ -73,6 +77,8 @@ pub enum Found {
     Setting(usize),
     /// Run what was typed, like the Run box.
     Run(String),
+    /// Index into the files the search index found.
+    File(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,6 +227,10 @@ pub struct StartMenu {
     picture: Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
     /// Folder shortcuts: name, path, symbol.
     places: Vec<(&'static str, String, char)>,
+    /// Files the search index found, and what for.
+    pub file_hits: Vec<wex_core::findex::proto::HitOut>,
+    pub file_query: String,
+    pub file_ms: f64,
 }
 
 /// The folder shortcuts: those that exist, in this order.
@@ -425,6 +435,9 @@ impl Shell {
             opens: 0,
             picture: None,
             places: footer_places(),
+            file_hits: Vec::new(),
+            file_query: String::new(),
+            file_ms: 0.0,
         });
         // Draw once while hidden: text formats, glyph fonts and icon bitmaps
         // are then ready, and the first open costs no more than later ones.
@@ -568,6 +581,9 @@ impl Shell {
         st.confirm_restart = false;
         // Pick up files opened meanwhile, for the next open.
         st.files = recent_files(8);
+        // Found files may have changed by the next search.
+        st.file_query.clear();
+        st.file_hits.clear();
         unsafe {
             let _ = KillTimer(Some(st.hwnd), TIMER_CARET);
             let _ = KillTimer(Some(st.hwnd), TIMER_CONFIRM);
@@ -684,7 +700,13 @@ impl Shell {
         let n_apps = cands.len();
         cands.extend(SETTINGS_PAGES.iter().map(|p| Candidate { name: p.name, keywords: p.keywords, boost: 0 }));
         let hits = rank(&query, &cands, 40);
-        let found: Vec<Found> = hits.iter().map(|&(i, _)| if i < n_apps { Found::App(i) } else { Found::Setting(i - n_apps) }).collect();
+        let mut found: Vec<Found> =
+            hits.iter().map(|&(i, _)| if i < n_apps { Found::App(i) } else { Found::Setting(i - n_apps) }).collect();
+        // Files from the index, once it has answered for this very text.
+        let files = self.cfg.start.search_files && query.chars().count() >= 2;
+        if let Some(st) = self.start.as_ref().filter(|st| files && st.file_query == query) {
+            found.extend((0..st.file_hits.len().min(FILES_SHOWN)).map(Found::File));
+        }
         let mut rows = Vec::new();
         let run = Found::Run(query.clone());
         match found.first() {
@@ -693,6 +715,7 @@ impl Shell {
                 rows.push(Row::Item(best.clone()));
                 let rest_apps: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::App(_))).collect();
                 let rest_settings: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::Setting(_))).collect();
+                let rest_files: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::File(_))).collect();
                 if !rest_apps.is_empty() {
                     rows.push(Row::Header("Apps".into()));
                     rows.extend(rest_apps.into_iter().take(12).map(|f| Row::Item(f.clone())));
@@ -700,6 +723,10 @@ impl Shell {
                 if !rest_settings.is_empty() {
                     rows.push(Row::Header("Settings".into()));
                     rows.extend(rest_settings.into_iter().take(8).map(|f| Row::Item(f.clone())));
+                }
+                if !rest_files.is_empty() {
+                    rows.push(Row::Header("Files".into()));
+                    rows.extend(rest_files.into_iter().map(|f| Row::Item(f.clone())));
                 }
                 rows.push(Row::Header("Command".into()));
                 rows.push(Row::Item(run));
@@ -713,13 +740,22 @@ impl Shell {
             self.start_view_tween();
         }
         let Some(st) = self.start.as_mut() else { return };
+        if files && st.file_query != query {
+            unsafe {
+                SetTimer(Some(st.hwnd), TIMER_FILES, 120, None);
+            }
+        }
+        // The selection stays on the row it was on while files come in.
+        let keep_sel = st.view == View::Search && st.rows.len() > 1 && st.file_query == query;
         st.view = View::Search;
         st.list = ListLayout::new(rows.iter().map(|r| matches!(r, Row::Header(_))));
         st.rows = rows;
         st.rows_revision = u64::MAX;
-        st.sel = Some(1);
+        if !keep_sel {
+            st.sel = Some(1);
+            st.scroll = 0.0;
+        }
         st.keyboard = true;
-        st.scroll = 0.0;
         st.last_search_ms = t0.elapsed().as_secs_f64() * 1000.0;
         shell::invalidate(st.hwnd);
     }
@@ -869,6 +905,7 @@ impl Shell {
         let account = super::account::get();
         let name = first_name();
         let Some(st) = self.start.as_mut() else { return };
+        let file_hits = if st.view == View::Search { st.file_hits.clone() } else { Vec::new() };
         if st.picture.is_none() {
             if let Some(img) = account.and_then(|a| a.picture.as_ref()) {
                 st.picture = gfx.bitmap_from_pixels(img).ok();
@@ -1066,6 +1103,14 @@ impl Shell {
                                         p.text(&s(symbols::TERMINAL), ir, &mat::sym_filled(17.0), m.on_tertiary_container);
                                         (format!("Run \u{201C}{q}\u{201D}"), "Command")
                                     }
+                                    Found::File(k) => {
+                                        let hit = file_hits.get(*k);
+                                        let dir = hit.is_some_and(|h| h.dir);
+                                        let icon = if dir { symbols::FOLDER } else { file_symbol(hit.map(|h| h.name()).unwrap_or("")) };
+                                        p.fill_shape(ir, Shape::Squircle, t.tints[2].container, 0.0);
+                                        p.text(&s(icon), ir, &mat::sym_filled(17.0), t.tints[2].on_container);
+                                        (hit.map(|h| h.name().to_owned()).unwrap_or_default(), if dir { "Folder" } else { "File" })
+                                    }
                                 };
                                 let fg = if is_sel { m.on_secondary_container } else { m.on_surface };
                                 let tr = Rect::new(r.x + 52.0, r.y, r.w - 52.0 - 90.0, r.h);
@@ -1086,7 +1131,7 @@ impl Shell {
                     }
                     if view == View::Search && rows.len() <= 2 && !query.is_empty() {
                         let r = Rect::new(list_rect.x + 12.0, list_rect.y + list.total + 8.0, list_rect.w - 24.0, 24.0);
-                        p.text("No apps or settings match.", r, &small, m.on_surface_variant);
+                        p.text("No apps, settings or files match.", r, &small, m.on_surface_variant);
                     }
                 }
             }
@@ -1361,6 +1406,18 @@ impl Shell {
                     self.hide_start();
                     if let Some(req) = launch::parse(&q, Origin::RunBox, elevate) {
                         self.launch(req);
+                    }
+                }
+                Some(Row::Item(Found::File(k))) => {
+                    let Some(hit) = st.file_hits.get(k).cloned() else { return };
+                    unsafe {
+                        let _ = AllowSetForegroundWindow(ASFW_ANY);
+                    }
+                    self.hide_start();
+                    if hit.dir {
+                        self.open_folder_window(&hit.path);
+                    } else {
+                        self.launch_simple(&hit.path, "", Origin::Start);
                     }
                 }
                 _ => {}
@@ -1657,6 +1714,30 @@ impl Shell {
                 st.caret_on = !st.caret_on;
                 shell::invalidate(hwnd);
             }
+            WM_TIMER if wp.0 == TIMER_FILES => {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), TIMER_FILES);
+                }
+                let st = self.start.as_ref()?;
+                let q = st.textbox.edit.text().trim().to_owned();
+                if st.visible && !q.is_empty() && q != st.file_query {
+                    super::filesearch::ask(hwnd, &q, 40);
+                }
+            }
+            super::filesearch::WM_WEX_FILEHITS => {
+                let got = unsafe { Box::from_raw(lp.0 as *mut super::filesearch::FileHits) };
+                let st = self.start.as_mut()?;
+                if let Some(e) = &got.error {
+                    log::info(&format!("file search: {e}"));
+                }
+                // Only for what the box still holds.
+                if st.textbox.edit.text().trim() == got.query && st.view == View::Search {
+                    st.file_query = got.query;
+                    st.file_hits = got.hits;
+                    st.file_ms = got.ms;
+                    self.start_search();
+                }
+            }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let vk = VIRTUAL_KEY(wp.0 as u16);
                 if !self.start_key(vk) {
@@ -1791,6 +1872,12 @@ impl Shell {
             Found::App(a) => self.catalog.apps.get(*a).map(|a| a.name.clone()).unwrap_or_default(),
             Found::Setting(s) => SETTINGS_PAGES.get(*s).map(|p| format!("{} (settings)", p.name)).unwrap_or_default(),
             Found::Run(q) => format!("Run {q}"),
+            Found::File(k) => self
+                .start
+                .as_ref()
+                .and_then(|st| st.file_hits.get(*k))
+                .map(|h| format!("{} ({} in {})", h.name(), if h.dir { "folder" } else { "file" }, h.folder()))
+                .unwrap_or_default(),
         }
     }
 
@@ -1976,5 +2063,17 @@ impl Shell {
             shell::invalidate(st.hwnd);
         }
         moved
+    }
+}
+
+/// The symbol for a file by its extension.
+fn file_symbol(name: &str) -> char {
+    let ext = wex_core::files::entry::extension(name).to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "heic" | "tif" | "tiff" | "svg" => symbols::IMAGE,
+        "mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" | "m4v" => symbols::MOVIE,
+        "mp3" | "flac" | "wav" | "m4a" | "ogg" | "opus" | "aac" | "wma" => symbols::MUSIC_NOTE,
+        "zip" | "7z" | "rar" | "tar" | "gz" | "cab" => symbols::FOLDER_ZIP,
+        _ => symbols::DESCRIPTION,
     }
 }

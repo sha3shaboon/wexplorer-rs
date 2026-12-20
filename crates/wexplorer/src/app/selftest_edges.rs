@@ -14,11 +14,8 @@ use wex_core::settings::PageId;
 use wex_win::window;
 
 use super::flyout::Page;
-use super::selftest::{SelfTest, EDGES};
+use super::selftest::{SelfTest, EDGES, SEARCH};
 use super::shell::{Mode, Shell};
-
-/// The step after every stage (stopping stand-ins, idle CPU, the report).
-const AFTER: u32 = 35;
 
 #[derive(Default)]
 struct Ctx {
@@ -285,7 +282,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         63 if st.waited(800) => {
             let back = sh.taskbar.edge == sh.cfg.taskbar.position;
             st.check("taskbar_back_on_its_edge", back, format!("{:?}", sh.taskbar.edge));
-            st.goto(AFTER);
+            st.goto(SEARCH);
         }
         _ => {}
     }
