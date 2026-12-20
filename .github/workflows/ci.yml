@@ -74,11 +74,6 @@ jobs:
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime
           "Session: $((Get-Process -Id $PID).SessionId)"
 
-      - name: Crash reports (each program crashes on purpose and leaves a report and a dump)
-        timeout-minutes: 6
-        shell: pwsh
-        run: ci\crash-test.ps1
-
       # 1) Next to explorer.exe: dev mode (AppBar negotiation, no shell claim).
       - name: Self-test in dev mode (explorer running)
         timeout-minutes: 15
@@ -183,6 +178,13 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: ci\soak.ps1 -Minutes 4
+
+      # After the self-tests: Windows Error Reporting answers each crash with a
+      # notification of its own, which would take the foreground from them.
+      - name: Crash reports (each program crashes on purpose and leaves a report and a dump)
+        timeout-minutes: 6
+        shell: pwsh
+        run: ci\crash-test.ps1
 
       - name: Supervisor restarts a crashed shell and falls back to explorer
         shell: pwsh

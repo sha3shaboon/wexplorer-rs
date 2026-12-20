@@ -5,6 +5,10 @@ param([string]$Out = (Join-Path $PWD 'selftest-crash'))
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $failed = 0
+# No Windows Error Reporting dialog or notification for these deliberate crashes.
+$wer = 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting'
+if (-not (Test-Path $wer)) { New-Item $wer | Out-Null }
+Set-ItemProperty $wer -Name DontShowUI -Value 1 -Type DWord
 $summary = @()
 foreach ($exe in 'wexplorer', 'wex-taskmgr', 'wex-media') {
   # Without the opt-in variable, nothing happens.
