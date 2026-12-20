@@ -229,6 +229,7 @@ fn paint(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     paint_groups(p, sw, l);
     paint_links(p, sw, l);
     paint_edit_config(p, sw, l);
+    paint_crashes(p, sw, l);
     if sw.searching() && sw.groups.is_empty() && sw.links.is_empty() {
         let r = Rect::new(f.content.x, f.content.y + 40.0, f.content.w, 40.0);
         let text = format!("No settings match \u{201C}{}\u{201D}", sw.query());
@@ -801,6 +802,57 @@ fn paint_edit_config(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     state(p, r, r.h / 2.0, m.primary, lift(sw, h, l.now), pressed(sw, h));
     p.text(&sym(symbols::CODE), Rect::new(r.x + 16.0, r.y, 22.0, r.h), &mat::sym(18.0), m.primary);
     p.text("Edit config.toml", Rect::new(r.x + 44.0, r.y, r.w - 56.0, r.h), &l.t(13.5, Weight::Medium), m.primary);
+}
+
+/// The Shell page's crash reports: a summary, the last few, and buttons.
+fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
+    use super::settings::{crash_buttons, crash_row, crash_summary, now_secs, CRASH_BUTTONS, CRASH_ROWS};
+    if sw.crash_card.h <= 0.0 {
+        return;
+    }
+    let m = l.m;
+    let card = sw.place(sw.crash_card);
+    let clip = sw.frame.content;
+    if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
+        return;
+    }
+    p.text("Crash reports", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.t(14.0, Weight::Medium), m.primary);
+    p.fill_round(card, 24.0, l.card());
+    let none = sw.crashes.is_empty();
+    let (icon, tone) = if none { (symbols::CHECK_CIRCLE, m.primary) } else { (symbols::ERROR, m.error) };
+    p.fill_round(Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), 20.0, tone.with_alpha(0.14));
+    p.text(&sym(icon), Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), &mat::sym(22.0).align(Align::Center), tone);
+    let head = if none { "Everything has run without crashing".to_string() } else { "Something crashed".to_string() };
+    p.text(&head, Rect::new(card.x + 74.0, card.y + 16.0, card.w - 96.0, 22.0), &l.t(14.5, Weight::Medium), m.on_surface);
+    p.text(
+        &crash_summary(&sw.crashes),
+        Rect::new(card.x + 74.0, card.y + 38.0, card.w - 96.0, 20.0),
+        &l.t(12.5, Weight::Normal),
+        m.on_surface_variant,
+    );
+    let now = now_secs();
+    for (k, (_, r)) in sw.crashes.iter().take(CRASH_ROWS).enumerate() {
+        let row = sw.place(crash_row(sw.crash_card, k));
+        p.line(row.x, row.y, row.right(), row.y, m.outline_variant.with_alpha(0.6), 1.0);
+        let when = wex_core::crash::ago(r.when, now);
+        let ww = 120.0_f32.min(row.w * 0.3);
+        p.text(&r.title(), Rect::new(row.x, row.y, row.w - ww - 8.0, row.h), &l.t(13.0, Weight::Normal), m.on_surface);
+        p.text(
+            &when,
+            Rect::new(row.right() - ww, row.y, ww, row.h),
+            &l.t(12.5, Weight::Normal).align(Align::Trailing),
+            m.on_surface_variant,
+        );
+    }
+    let icons = [symbols::FOLDER_OPEN, symbols::CONTENT_COPY, symbols::DELETE];
+    for (k, r) in crash_buttons(sw.crash_card, sw.crashes.len()).into_iter().enumerate() {
+        let r = sw.place(r);
+        let h = Hit::Crash(k);
+        p.stroke_round(r, r.h / 2.0, m.outline, 1.0);
+        state(p, r, r.h / 2.0, m.primary, lift(sw, h, l.now), pressed(sw, h));
+        p.text(&sym(icons[k]), Rect::new(r.x + 14.0, r.y, 22.0, r.h), &mat::sym(18.0), m.primary);
+        p.text(CRASH_BUTTONS[k], Rect::new(r.x + 40.0, r.y, r.w - 48.0, r.h), &l.t(13.5, Weight::Medium), m.primary);
+    }
 }
 
 /// The keyboard focus ring, and the text field being edited.

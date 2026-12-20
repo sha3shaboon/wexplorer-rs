@@ -4,6 +4,7 @@
 //! - [`window`]: window classes, creation, DPI, deferred actions.
 //! - [`menu`], [`textbox`]: reusable widgets drawn with [`gfx`].
 //! - [`icons`], [`backdrop`], [`capture`], [`clipboard`], [`audio`]: system helpers.
+//! - [`crash`]: minidumps and reports when a program crashes.
 #![cfg(windows)]
 #![allow(clippy::missing_safety_doc)]
 
@@ -12,6 +13,7 @@ pub mod audio;
 pub mod backdrop;
 pub mod capture;
 pub mod clipboard;
+pub mod crash;
 pub mod gfx;
 pub mod icons;
 pub mod menu;

@@ -8,6 +8,10 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
   wexplorer --shell         run the shell in this process, unsupervised
   wexplorer --dev           run next to explorer.exe without claiming the shell
   wexplorer --selftest DIR  automated end-to-end test; writes DIR\\report.json
+  wexplorer --selftest DIR --soak MINUTES
+                            soak test: the same actions over and over, with
+                            Task Manager and Media, watching for leaks;
+                            writes DIR\\soak.csv, soak.txt and report.json
   wexplorer --config FILE   use FILE instead of %APPDATA%\\wexplorer\\config.toml
   wexplorer --test-client tray|appbar|uia DIR
                             stand-in app the self-test uses
@@ -22,6 +26,9 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
   wexplorer --register-folders
                             make opening folders (from any app) use wexplorer,
                             for the current user; --unregister-folders undoes it
+  wexplorer --crash-test panic|exception
+                            crash on purpose, to check crash reports
+                            (only with WEX_CRASH_TEST=1 set)
   wexplorer --version";
 
 #[derive(Debug, Clone, Default)]
@@ -31,6 +38,8 @@ pub struct Options {
     /// Never claim the shell, even if explorer is not running.
     pub dev: bool,
     pub selftest: Option<PathBuf>,
+    /// With `selftest`: a soak test of this many minutes instead.
+    pub soak: Option<f64>,
     pub config: Option<PathBuf>,
     /// Run a self-test stand-in app: (kind, output directory).
     pub test_client: Option<(String, PathBuf)>,
@@ -42,6 +51,8 @@ pub struct Options {
     pub settings: Option<String>,
     /// Take over (true) or give back (false) "open" on folders.
     pub register_folders: Option<bool>,
+    /// Crash on purpose (`panic` or `exception`), to test crash reports.
+    pub crash_test: Option<String>,
     pub help: bool,
     pub version: bool,
 }
@@ -57,6 +68,7 @@ impl Options {
             && self.open.is_none()
             && self.settings.is_none()
             && self.register_folders.is_none()
+            && self.crash_test.is_none()
     }
 
     pub fn role(&self) -> &'static str {
@@ -88,6 +100,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--shell" => o.shell = true,
             "--dev" => o.dev = true,
             "--selftest" => o.selftest = Some(PathBuf::from(it.next().ok_or("--selftest needs a directory")?)),
+            "--soak" => {
+                let m = it.next().ok_or("--soak needs a number of minutes")?;
+                o.soak = Some(m.parse::<f64>().ok().filter(|m| *m > 0.0).ok_or("--soak needs a number of minutes")?);
+            }
             "--config" => o.config = Some(PathBuf::from(it.next().ok_or("--config needs a file")?)),
             "--test-client" => {
                 let kind = it.next().ok_or("--test-client needs a kind")?;
@@ -105,10 +121,14 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--register-folders" => o.register_folders = Some(true),
             "--unregister-folders" => o.register_folders = Some(false),
+            "--crash-test" => o.crash_test = Some(it.next().ok_or("--crash-test needs panic or exception")?),
             "--help" | "-h" | "/?" => o.help = true,
             "--version" | "-V" => o.version = true,
             other => return Err(format!("unknown argument {other:?}\n\n{USAGE}")),
         }
+    }
+    if o.soak.is_some() && o.selftest.is_none() {
+        return Err(format!("--soak goes with --selftest DIR\n\n{USAGE}"));
     }
     Ok(o)
 }

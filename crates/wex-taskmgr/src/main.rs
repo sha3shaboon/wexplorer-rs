@@ -50,6 +50,10 @@ pub fn log(line: &str) {
 struct Args {
     page: Option<wex_core::taskmgr::Page>,
     selftest: Option<std::path::PathBuf>,
+    /// Crash on purpose (`panic` or `exception`), to test crash reports.
+    crash_test: Option<String>,
+    /// Go round the pages for this many minutes, then quit (the soak test).
+    soak: Option<f64>,
     config: Option<std::path::PathBuf>,
     elevated_restart: bool,
     /// Sleep this long and quit (the self-test's stand-in processes).
@@ -67,6 +71,8 @@ fn parse_args(args: &[String]) -> Args {
         match s.as_str() {
             "--page" => a.page = it.next().map(|p| Page::parse(p)),
             "--selftest" => a.selftest = it.next().map(Into::into),
+            "--crash-test" => a.crash_test = it.next().cloned(),
+            "--soak" => a.soak = it.next().and_then(|v| v.parse().ok()),
             "--config" => a.config = it.next().map(Into::into),
             "--elevated-restart" => a.elevated_restart = true,
             "--sleep" => a.sleep = it.next().and_then(|v| v.parse().ok()),
@@ -113,12 +119,17 @@ fn main() {
         *p = Some(log_path);
     }
     log(&format!("wex-taskmgr {} starting: {raw:?}", env!("CARGO_PKG_VERSION")));
+    wex_win::crash::install("wex-taskmgr", if args.selftest.is_some() { "selftest" } else { "app" }, log);
+    if let Some(how) = &args.crash_test {
+        wex_win::crash::crash_test(how);
+        std::process::exit(3);
+    }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     }
     // One window: a second start brings the first to the front.
-    if args.selftest.is_none() {
+    if args.selftest.is_none() && args.soak.is_none() {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(if args.elevated_restart { 3 } else { 0 });
         loop {
             match app::existing() {
@@ -153,6 +164,10 @@ fn main() {
     if let Some(dir) = args.selftest {
         let ok = selftest::run(hwnd, &dir);
         quit(if ok { 0 } else { 1 });
+    }
+    if let Some(m) = args.soak {
+        selftest::soak(m);
+        quit(0);
     }
     unsafe {
         let mut msg = MSG::default();

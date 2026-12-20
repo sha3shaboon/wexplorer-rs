@@ -419,3 +419,25 @@ pub fn run(hwnd: HWND, dir: &Path) -> bool {
     pump(100);
     passed
 }
+
+/// `--soak MINUTES`: goes round the pages (and Settings) until the time is
+/// up, for the shell's soak test to watch for leaks.
+pub fn soak(minutes: f64) {
+    let end = Instant::now() + Duration::from_secs_f64(minutes * 60.0);
+    crate::log(&format!("soak: {minutes} minutes"));
+    let mut rounds = 0u32;
+    while Instant::now() < end {
+        for p in Page::ALL {
+            a(|a| a.go(View::Page(p)));
+            pump(1500);
+            if Instant::now() >= end {
+                break;
+            }
+        }
+        a(|a| a.go(View::Settings));
+        pump(800);
+        rounds += 1;
+    }
+    a(|a| a.go(View::Page(Page::Processes)));
+    crate::log(&format!("soak: done after {rounds} rounds"));
+}

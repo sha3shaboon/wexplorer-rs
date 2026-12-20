@@ -50,6 +50,7 @@ mod selftest_m10;
 mod selftest_m11;
 mod selftest_m8;
 mod selftest_quick;
+mod selftest_soak;
 mod selftest_surface;
 mod selftest_switch;
 mod settings;
@@ -118,7 +119,11 @@ pub fn main() -> u32 {
     }
     let log_path = opts.selftest.as_ref().map(|d| d.join("wexplorer.log")).unwrap_or_else(paths::log_file);
     log::init(&log_path, opts.role());
-    install_panic_hook();
+    wex_win::crash::install("wexplorer", opts.role(), crate::app::log::error);
+    if let Some(how) = &opts.crash_test {
+        wex_win::crash::crash_test(how);
+        return 3;
+    }
     crate::app::log::info(&format!("wexplorer {} starting: {:?}", env!("CARGO_PKG_VERSION"), opts));
 
     if opts.supervise() {
@@ -126,13 +131,6 @@ pub fn main() -> u32 {
     } else {
         shell::run(opts)
     }
-}
-
-fn install_panic_hook() {
-    std::panic::set_hook(Box::new(|info| {
-        let bt = std::backtrace::Backtrace::force_capture();
-        crate::app::log::error(&format!("PANIC: {info}\n{bt}"));
-    }));
 }
 
 fn show_usage_error(msg: &str) {

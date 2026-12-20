@@ -74,6 +74,8 @@ pub struct SelfTest {
     pub cell_before: Option<(u32, u32)>,
     /// The wallpaper was still decoding at the first look: checked at the end.
     wallpaper_late: bool,
+    /// The soak test's state (`--soak`).
+    pub(super) soak: Option<Box<super::selftest_soak::Run>>,
 }
 
 fn cpu_time_100ns() -> u64 {
@@ -134,6 +136,7 @@ impl SelfTest {
             counter: 0,
             cell_before: None,
             wallpaper_late: false,
+            soak: None,
         }
     }
 
@@ -248,7 +251,7 @@ impl SelfTest {
         sh.start.as_ref().is_some_and(|s| unsafe { GetForegroundWindow() } == s.hwnd)
     }
 
-    fn write_report(&self, sh: &Shell, idle_cpu_pct: f64) -> bool {
+    pub(super) fn write_report(&self, sh: &Shell, idle_cpu_pct: f64) -> bool {
         let passed = self.checks.iter().all(|c| c.ok);
         let avg_paint = if sh.stats.paints > 0 { sh.stats.paint_total_ms / sh.stats.paints as f64 } else { 0.0 };
         let checks: Vec<String> = self
@@ -506,6 +509,9 @@ pub fn tick(sh: &mut Shell) {
 }
 
 fn run_step(sh: &mut Shell, st: &mut SelfTest) {
+    if let Some(minutes) = sh.opts.soak {
+        return super::selftest_soak::step(sh, st, minutes);
+    }
     match st.step {
         START if st.waited(1500) => {
             st.saved_start_state = Some(sh.start_state.to_text());

@@ -1,0 +1,55 @@
+name: Long soak
+
+# The shell, Task Manager and Media running the same actions for an hour
+# (or as long as asked), watching for leaks. Nightly, and on demand.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to soak, in minutes
+        default: '60'
+  schedule:
+    - cron: '17 3 * * *'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  soak:
+    name: Soak (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - name: FFmpeg download from an earlier run
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-dl/ffmpeg.zip
+          key: ffmpeg-7.1-win64-lgpl-shared-v1
+      - name: FFmpeg for wex-media and the media samples
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ci\ffmpeg.ps1 -Samples "$PWD\media-samples"
+      - name: Stop explorer.exe (the shell soaks as the real shell)
+        shell: pwsh
+        run: |
+          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -Type DWord
+          Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+      - name: Soak
+        shell: pwsh
+        env:
+          SOAK_MINUTES: ${{ github.event.inputs.minutes || '60' }}
+        run: ci\soak.ps1 -Minutes ([double]$env:SOAK_MINUTES)
+      - name: Upload the soak's results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-results
+          path: selftest-soak
+          if-no-files-found: warn

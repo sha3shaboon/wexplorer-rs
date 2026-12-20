@@ -117,6 +117,9 @@ pub enum Hit {
     Link(usize),
     /// Open config.toml (the Shell page).
     EditConfig,
+    /// The crash card's buttons: 0 open the folder, 1 copy the last
+    /// report's details, 2 clear them all.
+    Crash(usize),
     Content,
 }
 
@@ -166,6 +169,9 @@ pub struct SettingsWindow {
     pub link_rects: Vec<Rect>,
     /// The Shell page's "Edit config.toml" button.
     pub edit_config: Rect,
+    /// The Shell page's crash reports card, and the reports (newest first).
+    pub crash_card: Rect,
+    pub crashes: Vec<(std::path::PathBuf, wex_core::crash::Report)>,
     pub scroll: f32,
     pub content_h: f32,
     pub hover: Hit,
@@ -243,6 +249,14 @@ impl SettingsWindow {
         let mut height = if !self.searching() && self.page == PageId::Home { self.home.height } else { y - model::CARD_GAP };
         if self.edit_config.h > 0.0 {
             height = self.edit_config.bottom();
+            // The crash reports, read each time the page is laid out.
+            self.crashes = wex_win::crash::list(&wex_win::crash::crash_dir());
+            let y = height + model::CARD_GAP + 30.0;
+            self.crash_card = Rect::new(0.0, y, cw, crash_card_h(self.crashes.len()));
+            height = self.crash_card.bottom();
+        } else {
+            self.crash_card = Rect::default();
+            self.crashes.clear();
         }
         self.content_h = height.max(0.0) + 24.0;
         self.clamp_scroll();
@@ -315,8 +329,38 @@ impl SettingsWindow {
         if self.edit_config.h > 0.0 {
             out.push((Hit::EditConfig, self.place(self.edit_config)));
         }
+        for (k, r) in crash_buttons(self.crash_card, self.crashes.len()).into_iter().enumerate() {
+            out.push((Hit::Crash(k), self.place(r)));
+        }
         out
     }
+}
+
+/// How many crash reports the card lists.
+pub const CRASH_ROWS: usize = 3;
+
+/// The crash card's height, for `n` reports.
+pub fn crash_card_h(n: usize) -> f32 {
+    76.0 + n.min(CRASH_ROWS) as f32 * 44.0 + 60.0
+}
+
+/// The crash card's buttons (content coordinates): open the folder, and
+/// with reports, copy the last one's details and clear them.
+pub fn crash_buttons(card: Rect, n: usize) -> Vec<Rect> {
+    if card.h <= 0.0 {
+        return Vec::new();
+    }
+    let y = card.bottom() - 56.0;
+    let widths: &[f32] = if n == 0 { &[150.0] } else { &[150.0, 150.0, 100.0] };
+    let mut x = card.x + 22.0;
+    widths
+        .iter()
+        .map(|w| {
+            let r = Rect::new(x, y, *w, 38.0);
+            x += w + 8.0;
+            r
+        })
+        .collect()
 }
 
 /// The device card's two buttons (content coordinates).
@@ -354,6 +398,7 @@ pub fn hit_key(h: Hit) -> Option<u32> {
         Hit::Update => 5,
         Hit::Wifi => 6,
         Hit::EditConfig => 7,
+        Hit::Crash(k) => 60 + k as u32,
         Hit::Caption(k) => 10 + k as u32,
         Hit::Mode(k) => 20 + k as u32,
         Hit::Device(k) => 30 + k as u32,
@@ -558,6 +603,8 @@ impl Shell {
             home: HomeLayout::default(),
             link_rects: Vec::new(),
             edit_config: Rect::default(),
+            crash_card: Rect::default(),
+            crashes: Vec::new(),
             scroll: 0.0,
             content_h: 0.0,
             hover: Hit::None,
@@ -851,6 +898,7 @@ impl Shell {
                 }
             }
             Hit::EditConfig => self.edit_config(),
+            Hit::Crash(k) => self.settings_crash(hwnd, k),
             Hit::None | Hit::Content => {}
         }
         shell::invalidate(hwnd);
@@ -958,6 +1006,11 @@ impl Shell {
         }
         if sw.edit_config.contains(q) {
             return Hit::EditConfig;
+        }
+        for (k, r) in crash_buttons(sw.crash_card, sw.crashes.len()).into_iter().enumerate() {
+            if r.contains(q) {
+                return Hit::Crash(k);
+            }
         }
         Hit::Content
     }
@@ -1561,6 +1614,19 @@ impl Shell {
         if sw.edit_config.h > 0.0 {
             tree.add(content, Node::button(id(sax::EDIT_CONFIG, 0), "Edit config.toml", px(sw.place(sw.edit_config))));
         }
+        if sw.crash_card.h > 0.0 {
+            let card = tree.add(content, Node::new(id(sax::CRASHES, 0), Role::Group, "Crash reports", px(sw.place(sw.crash_card))));
+            let summary = crash_summary(&sw.crashes);
+            tree.add(card, Node::new(id(sax::CRASH_ROW, 0), Role::Text, summary, px(sw.place(sw.crash_card))));
+            for (k, (_, r)) in sw.crashes.iter().take(CRASH_ROWS).enumerate() {
+                let at = crash_row(sw.crash_card, k);
+                let text = format!("{}, {}", r.title(), wex_core::crash::ago(r.when, now_secs()));
+                tree.add(card, Node::new(id(sax::CRASH_ROW, k + 1), Role::Text, text, px(sw.place(at))));
+            }
+            for (k, r) in crash_buttons(sw.crash_card, sw.crashes.len()).into_iter().enumerate() {
+                tree.add(card, Node::button(id(sax::CRASH, k), CRASH_BUTTONS[k], px(sw.place(r))));
+            }
+        }
         Some(tree)
     }
 
@@ -1609,6 +1675,7 @@ impl Shell {
             sax::CHIP => Hit::Chip(i / 16, i % 16),
             sax::LINK => Hit::Link(i),
             sax::EDIT_CONFIG => Hit::EditConfig,
+            sax::CRASH => Hit::Crash(i),
             _ => return,
         };
         if matches!(action, Action::Invoke | Action::Toggle | Action::Select) || hit == Hit::Search {
@@ -1636,6 +1703,61 @@ mod sax {
     pub const GROUP: u32 = 15;
     pub const SECTION: u32 = 16;
     pub const EDIT_CONFIG: u32 = 17;
+    pub const CRASHES: u32 = 18;
+    pub const CRASH_ROW: u32 = 19;
+    pub const CRASH: u32 = 20;
+}
+
+/// The crash card's buttons' labels.
+pub const CRASH_BUTTONS: [&str; 3] = ["Open folder", "Copy details", "Clear"];
+
+/// A report's row on the crash card (content coordinates).
+pub fn crash_row(card: Rect, k: usize) -> Rect {
+    Rect::new(card.x + 22.0, card.y + 72.0 + k as f32 * 44.0, card.w - 44.0, 44.0)
+}
+
+/// "No crashes so far", or how many and when the last was.
+pub fn crash_summary(crashes: &[(std::path::PathBuf, wex_core::crash::Report)]) -> String {
+    match crashes.first() {
+        None => "No crashes so far".into(),
+        Some((_, r)) => format!(
+            "{} report{}, the last {}. Each holds a dump for debugging.",
+            crashes.len(),
+            if crashes.len() == 1 { "" } else { "s" },
+            wex_core::crash::ago(r.when, now_secs())
+        ),
+    }
+}
+
+/// Now, in seconds since 1970 (as reports keep the time).
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+impl Shell {
+    /// A crash card button.
+    fn settings_crash(&mut self, hwnd: HWND, k: usize) {
+        let dir = wex_win::crash::crash_dir();
+        match k {
+            0 => {
+                let _ = std::fs::create_dir_all(&dir);
+                self.launch_simple(&dir.display().to_string(), "", Origin::Menu);
+            }
+            1 => {
+                let Some(text) = self.sw(hwnd).and_then(|sw| sw.crashes.first().map(|(_, r)| r.details())) else { return };
+                if wex_win::clipboard::set_text(hwnd, &text) {
+                    log::info("settings: copied the last crash report");
+                }
+            }
+            _ => {
+                wex_win::crash::clear(&dir);
+                log::info("settings: cleared the crash reports");
+                if let Some(sw) = self.sw(hwnd) {
+                    sw.relayout();
+                }
+            }
+        }
+    }
 }
 
 /// Touch: drag the page to scroll it.

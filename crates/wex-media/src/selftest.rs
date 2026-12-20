@@ -628,3 +628,43 @@ fn online(run: &mut Run, hwnd: HWND, dir: &Path, samples: &Path) {
     a(|a| a.nav(LibView::Spotify));
     shot(run, hwnd, dir, "spotify-light");
 }
+
+/// `--soak MINUTES`: goes round the library's pages, and with samples plays
+/// a song, shows a photo and plays the video, until the time is up, for
+/// the shell's soak test to watch for leaks.
+pub fn soak(minutes: f64, samples: Option<&Path>) {
+    let end = Instant::now() + Duration::from_secs_f64(minutes * 60.0);
+    crate::log(&format!("soak: {minutes} minutes, samples {samples:?}"));
+    let file = |n: &str| samples.map(|s| s.join(n)).filter(|p| p.exists());
+    let (photo, video) = (file("photo.jpg"), file("video.mp4"));
+    let mut rounds = 0u32;
+    while Instant::now() < end {
+        a(|a| a.show_library());
+        for v in [LibView::Songs, LibView::Albums, LibView::Artists, LibView::Recent, LibView::Downloads, LibView::Accounts] {
+            a(|a| a.nav(v));
+            pump(700);
+        }
+        a(|a| {
+            a.nav(LibView::Songs);
+            let list = a.list();
+            if !list.is_empty() {
+                a.play_tracks(&list, 0, false);
+            }
+        });
+        pump(2500);
+        a(|a| a.stop());
+        if let Some(p) = &photo {
+            a(|a| a.open(std::slice::from_ref(p)));
+            pump(1500);
+        }
+        if let Some(v) = &video {
+            a(|a| a.open(std::slice::from_ref(v)));
+            pump(3000);
+            a(|a| a.stop());
+        }
+        rounds += 1;
+    }
+    a(|a| a.show_library());
+    pump(300);
+    crate::log(&format!("soak: done after {rounds} rounds"));
+}

@@ -74,6 +74,11 @@ jobs:
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime
           "Session: $((Get-Process -Id $PID).SessionId)"
 
+      - name: Crash reports (each program crashes on purpose and leaves a report and a dump)
+        timeout-minutes: 6
+        shell: pwsh
+        run: ci\crash-test.ps1
+
       # 1) Next to explorer.exe: dev mode (AppBar negotiation, no shell claim).
       - name: Self-test in dev mode (explorer running)
         timeout-minutes: 15
@@ -174,6 +179,11 @@ jobs:
           if ($r.mode -ne 'shell') { "expected shell mode, got $($r.mode)"; exit 1 }
           exit $p.ExitCode
 
+      - name: Soak test (shell, Task Manager and Media for 4 minutes, watching memory, handles and GDI/USER objects)
+        timeout-minutes: 10
+        shell: pwsh
+        run: ci\soak.ps1 -Minutes 4
+
       - name: Supervisor restarts a crashed shell and falls back to explorer
         shell: pwsh
         run: |
@@ -208,6 +218,8 @@ jobs:
             selftest-shell
             selftest-taskmgr
             selftest-media
+            selftest-crash
+            selftest-soak
           if-no-files-found: warn
 
       - name: Upload build

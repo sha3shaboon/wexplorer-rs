@@ -71,6 +71,10 @@ struct Args {
     peek: Option<std::path::PathBuf>,
     owner: isize,
     selftest: Option<std::path::PathBuf>,
+    /// Crash on purpose (`panic` or `exception`), to test crash reports.
+    crash_test: Option<String>,
+    /// Go round the pages for this many minutes, then quit (the soak test).
+    soak: Option<f64>,
     samples: Option<std::path::PathBuf>,
     config: Option<std::path::PathBuf>,
     music_dir: Option<std::path::PathBuf>,
@@ -85,6 +89,8 @@ fn parse_args(args: &[String]) -> Args {
             "--peek" => a.peek = it.next().map(Into::into),
             "--owner" => a.owner = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--selftest" => a.selftest = it.next().map(Into::into),
+            "--crash-test" => a.crash_test = it.next().cloned(),
+            "--soak" => a.soak = it.next().and_then(|v| v.parse().ok()),
             "--samples" => a.samples = it.next().map(Into::into),
             "--config" => a.config = it.next().map(Into::into),
             "--music-dir" => a.music_dir = it.next().map(Into::into),
@@ -121,6 +127,11 @@ fn main() {
         *p = Some(log_path);
     }
     log(&format!("wex-media {} starting: {raw:?}", env!("CARGO_PKG_VERSION")));
+    wex_win::crash::install("wex-media", if args.selftest.is_some() { "selftest" } else { "app" }, log);
+    if let Some(how) = &args.crash_test {
+        wex_win::crash::crash_test(how);
+        std::process::exit(3);
+    }
     match ff::version_string() {
         Some(v) => log(&format!("FFmpeg {v}")),
         None => log(&format!("FFmpeg not loaded: {}", ff::load_error().unwrap_or_default())),
@@ -132,7 +143,7 @@ fn main() {
     }
     let files: Vec<std::path::PathBuf> = args.files.iter().map(|f| std::path::absolute(f).unwrap_or_else(|_| f.clone())).collect();
     // One window: a second start hands its files to the first.
-    if args.selftest.is_none() && args.peek.is_none() {
+    if args.selftest.is_none() && args.peek.is_none() && args.soak.is_none() {
         if let Some(h) = app::existing(app::CLASS) {
             log("already open: handing the files over");
             app::send_paths(h, app::COPY_OPEN, &files);
@@ -167,6 +178,10 @@ fn main() {
     if let Some(dir) = args.selftest {
         let ok = selftest::run(hwnd, &dir, args.samples.as_deref());
         quit(if ok { 0 } else { 1 });
+    }
+    if let Some(m) = args.soak {
+        selftest::soak(m, args.samples.as_deref());
+        quit(0);
     }
     run_loop();
     log("closed");
