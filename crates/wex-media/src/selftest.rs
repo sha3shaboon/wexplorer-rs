@@ -366,7 +366,7 @@ pub fn run(hwnd: HWND, dir: &Path, samples: Option<&Path>) -> bool {
             }
         });
         let cue = wait(7000, |a| a.pv.player.as_ref().is_some_and(|p| !p.subs_at(p.clock()).is_empty()));
-        let shown = a(|a| a.pv.player.as_ref().map(|p| (p.sub_stream(), p.clock())));
+        let shown = a(|a| a.pv.player.as_ref().map(|p| (p.sub_stream(), p.clock(), p.subs_kept())));
         run.check("embedded subtitles", cue, format!("{shown:?}"));
         a(|a| a.activate(Hit::Tool(Tool::Subtitles)));
         pump(100);

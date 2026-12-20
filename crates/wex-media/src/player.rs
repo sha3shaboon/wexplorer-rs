@@ -378,6 +378,11 @@ impl Player {
         self.shared.lock().error.clone()
     }
 
+    /// How many of the file's subtitles are kept (shown, due or just gone).
+    pub fn subs_kept(&self) -> usize {
+        self.shared.lock().subs.len()
+    }
+
     /// The file's subtitles showing at `t`.
     pub fn subs_at(&self, t: f64) -> Vec<SubItem> {
         self.shared.lock().subs.iter().filter(|s| s.start <= t && t < s.end).cloned().collect()
@@ -605,7 +610,13 @@ fn reopen_streams(api: &'static Api, inputs: &Inputs, s: &mut Streams, audio: Op
         });
     }
     if s.sub.as_ref().map(|a| a.0) != sub {
-        s.sub = sub.and_then(|i| Decoder::open(api, inputs.stream(i)?).ok().map(|d| (i, d)));
+        s.sub = sub.and_then(|i| match Decoder::open(api, inputs.stream(i)?) {
+            Ok(d) => Some((i, d)),
+            Err(e) => {
+                crate::log(&format!("subtitle stream {i}: {e}"));
+                None
+            }
+        });
     }
 }
 
@@ -830,7 +841,9 @@ fn decode_sub(shared: &Arc<Shared>, input: &Input, idx: i32, dec: &Decoder, pkt:
     unsafe {
         let mut sub: AVSubtitle = std::mem::zeroed();
         let mut got = 0;
-        if (api.avcodec_decode_subtitle2)(dec.ctx, &mut sub, &mut got, pkt.p) < 0 || got == 0 {
+        let r = (api.avcodec_decode_subtitle2)(dec.ctx, &mut sub, &mut got, pkt.p);
+        if r < 0 || got == 0 {
+            crate::log(&format!("subtitle packet in stream {idx}: {} (got {got})", if r < 0 { ff::err(api, r) } else { "nothing".into() }));
             return;
         }
         let base = secs((*pkt.p).pts, st_info.time_base).unwrap_or(0.0) - start_time;
@@ -901,9 +914,11 @@ fn decode_sub(shared: &Arc<Shared>, input: &Input, idx: i32, dec: &Decoder, pkt:
                 _ => {}
             }
         }
+        crate::log(&format!("subtitle in stream {idx}: {} rects, {} shown, {start:.2} to {end:.2}", sub.num_rects, items.len()));
         (api.avsubtitle_free)(&mut sub);
         let mut st = shared.lock();
         if st.serial != serial {
+            crate::log("subtitle dropped: a seek came between");
             return;
         }
         // Picture subtitles without an end last until the next one.
