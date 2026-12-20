@@ -525,8 +525,9 @@ fn decode_thread(shared: &Arc<Shared>, src: &Source) -> Result<(), String> {
             if let Some((t, accurate)) = st.seek.take() {
                 for k in 0..inputs.count() {
                     let ts = ((t + inputs.start[k]) * AV_TIME_BASE as f64) as i64;
-                    unsafe {
-                        (api.avformat_seek_file)(inputs.input(k).ctx, -1, i64::MIN, ts, ts, 0);
+                    let r = unsafe { (api.avformat_seek_file)(inputs.input(k).ctx, -1, i64::MIN, ts, ts, 0) };
+                    if r < 0 || streams.sub.is_some() {
+                        crate::log(&format!("seek input {k} to {t:.3}: {}", if r < 0 { ff::err(api, r) } else { "ok".into() }));
                     }
                 }
                 last = [t; 2];
@@ -591,6 +592,14 @@ fn decode_thread(shared: &Arc<Shared>, src: &Source) -> Result<(), String> {
         } else if let Some((_, dec)) = streams.audio.as_ref().filter(|(i, _)| *i == idx) {
             unsafe { (api.avcodec_send_packet)(dec.ctx, pkt.p) };
             receive(shared, from, raw, false, dec, &frame, &mut conv, serial, &mut skip, inputs.start[k]);
+        } else if from.stream(raw).is_some_and(|s| unsafe { (*s.codecpar).codec_type } == AVMEDIA_TYPE_SUBTITLE)
+            && streams.sub.as_ref().is_none_or(|(i, _)| *i != idx)
+        {
+            crate::log(&format!(
+                "subtitle packet in stream {idx} at {:.2} passed by (showing {:?})",
+                last[k],
+                streams.sub.as_ref().map(|s| s.0)
+            ));
         } else if let Some((si, dec)) = streams.sub.as_ref().filter(|(i, _)| *i == idx) {
             decode_sub(shared, input, *si, dec, &pkt, serial, start_time, &streams);
         }
