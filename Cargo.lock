@@ -321,6 +321,7 @@ dependencies = [
 name = "wex-media"
 version = "0.16.0"
 dependencies = [
+ "serde_json",
  "wex-core",
  "wex-win",
  "windows",

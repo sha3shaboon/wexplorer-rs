@@ -94,11 +94,28 @@ pub enum LibView {
     Playlists,
     Recent,
     Queue,
+    YouTube,
+    Spotify,
+    Downloads,
+    Accounts,
 }
 
 impl LibView {
-    pub const ALL: [LibView; 7] =
-        [LibView::Songs, LibView::Albums, LibView::Artists, LibView::Genres, LibView::Playlists, LibView::Recent, LibView::Queue];
+    pub const ALL: [LibView; 11] = [
+        LibView::Songs,
+        LibView::Albums,
+        LibView::Artists,
+        LibView::Genres,
+        LibView::Playlists,
+        LibView::Recent,
+        LibView::Queue,
+        LibView::YouTube,
+        LibView::Spotify,
+        LibView::Downloads,
+        LibView::Accounts,
+    ];
+    /// The first online page in `ALL`.
+    pub const FIRST_ONLINE: usize = 7;
 
     pub fn title(self) -> &'static str {
         match self {
@@ -109,6 +126,10 @@ impl LibView {
             LibView::Playlists => "Playlists",
             LibView::Recent => "Recently played",
             LibView::Queue => "Now playing",
+            LibView::YouTube => "YouTube",
+            LibView::Spotify => "Spotify",
+            LibView::Downloads => "Downloads",
+            LibView::Accounts => "Accounts",
         }
     }
 
@@ -122,6 +143,10 @@ impl LibView {
             LibView::Playlists => s::QUEUE_MUSIC,
             LibView::Recent => s::HISTORY,
             LibView::Queue => s::PLAYLIST_PLAY,
+            LibView::YouTube => s::SMART_DISPLAY,
+            LibView::Spotify => s::SPEAKER,
+            LibView::Downloads => s::DOWNLOAD,
+            LibView::Accounts => s::ACCOUNT_CIRCLE,
         }
     }
 }
@@ -202,6 +227,7 @@ pub enum Hit {
     Menu(usize),
     Dialog(u8),
     Canvas,
+    On(crate::online::On),
 }
 
 /// A control drawn this frame: where it is, what it does, what it is called.
@@ -231,6 +257,10 @@ pub enum Cmd {
     RemoveFromPlaylist(usize, usize),
     RemoveFromQueue(usize),
     OpenLocation(usize),
+    /// YouTube: play at this height (0: sound only).
+    Quality(u32),
+    /// Spotify: move playback to this device.
+    SpDevice(usize),
 }
 
 pub struct MenuEntry {
@@ -386,6 +416,7 @@ pub struct App {
     pub stats: Stats,
     pub last_input: f64,
     pub focused: bool,
+    pub online: crate::online::Online,
 }
 
 pub struct Options {
@@ -439,6 +470,7 @@ impl App {
         let surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
         wex_win::backdrop::apply_window(hwnd, backdrop(&cfg), th.tokens.dark);
         let mut search = TextBox::new(text(&th, th.font_size + 0.5));
+        let field_style = text(&th, th.font_size + 0.5);
         search.placeholder = "Search songs, artists, albums".into();
         let lib_file = library::library_file(opts.selftest.as_deref());
         let lib_dir = opts.music_dir.clone().unwrap_or_else(|| library::music_dir(&raw.media.music_folder));
@@ -497,6 +529,7 @@ impl App {
             stats: Stats::default(),
             last_input: now(),
             focused: true,
+            online: crate::online::Online::new(crate::net::accounts_file(opts.selftest.as_deref()), field_style),
         };
         APP.with(|a| *a.borrow_mut() = Some(app));
         with(|a| {
@@ -608,12 +641,17 @@ impl App {
     }
 
     pub fn refilter(&mut self) {
+        if self.is_online_view() {
+            // Online pages search when Enter is pressed.
+            self.found = None;
+            return;
+        }
         let q = self.search.edit.text().trim().to_string();
         self.found = if q.is_empty() { None } else { Some(self.lib.search(&q)) };
         self.scroll = 0.0;
     }
 
-    fn set_title(&self, t: &str) {
+    pub fn set_title(&self, t: &str) {
         let w = wide(t);
         unsafe {
             let _ = SetWindowTextW(self.hwnd, PCWSTR(w.as_ptr()));
@@ -875,6 +913,8 @@ impl App {
             return;
         };
         let path = PathBuf::from(path);
+        self.online.current = None;
+        self.online.playing = None;
         self.pv.player = None;
         self.pv.bmp = None;
         self.pv.sub_bmps.clear();
@@ -929,7 +969,7 @@ impl App {
         self.invalidate();
     }
 
-    fn max_video_size(&self) -> (u32, u32) {
+    pub fn max_video_size(&self) -> (u32, u32) {
         window::monitor_of_window(self.hwnd)
             .map(|m| (m.bounds.width().max(640) as u32, m.bounds.height().max(360) as u32))
             .unwrap_or((1920, 1080))
@@ -968,6 +1008,15 @@ impl App {
     }
 
     pub fn next_track(&mut self, ended: bool) {
+        if self.online.playing.is_some() && self.online.current.is_some() {
+            if !self.online_step(1) && ended {
+                if let Some(p) = &self.pv.player {
+                    p.set_paused(true);
+                }
+            }
+            self.invalidate();
+            return;
+        }
         let playing = !ended || self.queue.repeat != Repeat::Off || self.queue.position() + 1 < self.queue.len();
         if self.queue.next(ended).is_some() {
             self.play_current(true);
@@ -992,6 +1041,14 @@ impl App {
                 p.seek(0.0, true);
                 return;
             }
+        }
+        if self.online.current.is_some() {
+            if !self.online_step(-1) {
+                if let Some(p) = &self.pv.player {
+                    p.seek(0.0, true);
+                }
+            }
+            return;
         }
         if self.queue.position() > 0 || self.queue.repeat == Repeat::All {
             self.queue.prev();
@@ -1360,6 +1417,8 @@ impl App {
         self.search.edit.set_text("");
         self.found = None;
         self.mode = Mode::Library;
+        self.online.field_focus = None;
+        self.online_opened();
         self.invalidate();
     }
 
@@ -1374,6 +1433,9 @@ impl App {
     pub fn content_h(&self) -> f32 {
         let b = self.body();
         let header = if self.detail.is_some() { 200.0 } else { 0.0 };
+        if self.is_online_view() {
+            return self.online_content_h();
+        }
         if self.shows_songs() {
             return header + self.list().len() as f32 * ROW_H + 24.0;
         }
@@ -1507,6 +1569,13 @@ impl App {
 
     pub fn run_cmd(&mut self, c: Cmd) {
         match c {
+            Cmd::Quality(h) => self.set_quality(h),
+            Cmd::SpDevice(i) => {
+                if let Some(d) = self.online.sp_devices.get(i) {
+                    let id = d.id.clone();
+                    self.sp_send(wex_core::media::spotify::Command::Transfer(id));
+                }
+            }
             Cmd::Speed(s) => self.set_speed(s),
             Cmd::Sub(s) => {
                 if let Some(p) = &self.pv.player {
@@ -1608,7 +1677,7 @@ impl App {
         Hit::None
     }
 
-    fn target_rect(&self, h: Hit) -> Option<Rect> {
+    pub fn target_rect(&self, h: Hit) -> Option<Rect> {
         self.targets.iter().find(|t| t.hit == h).map(|t| t.r)
     }
 
@@ -1638,7 +1707,9 @@ impl App {
                 self.invalidate();
             }
             Hit::Row(i) => self.activate_row(i),
+            Hit::On(o) => self.online_activate(o),
             Hit::Card(i) => self.open_detail(Detail::Album(i)),
+            Hit::Back if self.is_online_view() => self.online_back(),
             Hit::Back => {
                 self.detail = None;
                 self.scroll = 0.0;
@@ -1814,6 +1885,7 @@ impl App {
                 self.pv.controls_until = now() + 3.0;
             }
             Hit::Volume => self.set_volume(f),
+            Hit::On(o) => self.online_drag(o, f, done),
             Hit::Slider(i) => {
                 let v = f * 2.0 - 1.0;
                 let v = if v.abs() < 0.03 { 0.0 } else { v };
@@ -1965,6 +2037,9 @@ impl App {
                 wait = wait.min(((until - t) * 1000.0) as u32 + 1);
             }
         }
+        let (on_repaint, on_wait) = self.online_tick(t);
+        repaint |= on_repaint;
+        wait = wait.min(on_wait);
         if self.tweens.running(t) {
             repaint = true;
             wait = wait.min(16);
@@ -2070,9 +2145,14 @@ impl App {
             }
             return true;
         }
+        if self.mode == Mode::Library && self.online_field_key(vk) {
+            return true;
+        }
         if self.search_focus && self.mode == Mode::Library {
             let hwnd = self.hwnd;
             match self.search.key(hwnd, VIRTUAL_KEY(vk)) {
+                TextInput::Submit if self.is_online_view() => self.online_submit(),
+                TextInput::None if vk == VK_RETURN.0 && self.is_online_view() => self.online_submit(),
                 TextInput::Changed => self.refilter(),
                 TextInput::Cancel => {
                     self.search_focus = false;
@@ -2245,6 +2325,9 @@ impl App {
             self.invalidate();
             return;
         }
+        if self.mode == Mode::Library && self.online_field_char(unit) {
+            return;
+        }
         if self.mode == Mode::Library && !self.is_peek() {
             if !self.search_focus && unit >= 32 && unit != b' ' as u16 {
                 self.search_focus = true;
@@ -2285,6 +2368,7 @@ impl App {
                         pk.content = PeekContent::Pages(bmps);
                     }
                 }
+                Event::Online(r) => self.online_reply(*r),
                 Event::Text(t) => {
                     if let Some(pk) = self.peek.as_mut() {
                         pk.content = PeekContent::Text(t.lines().take(5000).map(str::to_string).collect());
@@ -2483,6 +2567,17 @@ impl App {
                 if self.search_focus != (h == Hit::Search) {
                     self.search_focus = h == Hit::Search;
                 }
+                let field = if let Hit::On(crate::online::On::Field(i)) = h { Some(i) } else { None };
+                if self.online.field_focus != field {
+                    if self.online.field_focus.is_some() {
+                        self.online_fields_done();
+                    }
+                    self.online.field_focus = field;
+                }
+                if let Some(i) = field {
+                    let gfx = self.gfx.clone();
+                    self.online.fields[i as usize].mouse_down(&gfx, pt, false, msg == WM_LBUTTONDBLCLK);
+                }
                 if h == Hit::Search {
                     let gfx = self.gfx.clone();
                     self.search.mouse_down(&gfx, pt, false, msg == WM_LBUTTONDBLCLK);
@@ -2610,6 +2705,13 @@ impl App {
                 let _ = KillTimer(Some(self.hwnd), TIMER_CARET);
             },
             WM_CLOSE => {
+                crate::log("closing");
+                if self.selftest.is_none() {
+                    crate::exit_soon(0);
+                }
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
                 self.pv.player = None;
                 if let Some(pv) = self.photo.as_mut() {
                     pv.anim = None;
@@ -2619,6 +2721,7 @@ impl App {
                 }
             }
             WM_DESTROY => {
+                crate::log("window gone");
                 wex_win::uia::forget(self.hwnd);
                 unsafe { PostQuitMessage(0) };
             }

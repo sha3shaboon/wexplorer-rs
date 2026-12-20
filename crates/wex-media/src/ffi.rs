@@ -2623,6 +2623,8 @@ crate::ff::ff_api! {
     }
     "avformat-61.dll" {
         fn avformat_version() -> core::ffi::c_uint;
+        fn avformat_network_init() -> core::ffi::c_int;
+        fn avformat_alloc_context() -> *mut AVFormatContext;
         fn avformat_open_input(*mut *mut AVFormatContext, *const core::ffi::c_char, *const AVInputFormat, *mut *mut AVDictionary) -> core::ffi::c_int;
         fn avformat_find_stream_info(*mut AVFormatContext, *mut *mut AVDictionary) -> core::ffi::c_int;
         fn av_find_best_stream(*mut AVFormatContext, AVMediaType, core::ffi::c_int, core::ffi::c_int, *mut *const AVCodec, core::ffi::c_int) -> core::ffi::c_int;

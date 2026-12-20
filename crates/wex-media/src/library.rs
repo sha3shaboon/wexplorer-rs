@@ -26,6 +26,8 @@ pub enum Event {
     /// The pages of a PDF or the text of a file (Quick Look).
     Pages(Vec<Photo>),
     Text(String),
+    /// Something an online page asked for.
+    Online(Box<crate::online::Reply>),
 }
 
 static INBOX: Mutex<Vec<Event>> = Mutex::new(Vec::new());
@@ -48,7 +50,12 @@ pub fn library_file(selftest: Option<&Path>) -> PathBuf {
     if let Some(d) = selftest {
         return d.join("music.json");
     }
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("wexplorer").join("music.json")
+    data_dir().join("music.json")
+}
+
+/// `%LOCALAPPDATA%\wexplorer`
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("wexplorer")
 }
 
 pub fn load_library(file: &Path) -> Library {

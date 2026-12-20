@@ -52,8 +52,9 @@ $bin = Join-Path $root.FullName 'bin'
 
 $dest = Join-Path $repo 'target\release\ffmpeg'
 New-Item -ItemType Directory -Force $dest | Out-Null
-foreach ($dll in 'avutil-59.dll', 'avcodec-61.dll', 'avformat-61.dll', 'swscale-8.dll', 'swresample-5.dll') {
-    Copy-Item (Join-Path $bin $dll) $dest
+foreach ($f in 'avutil-59.dll', 'avcodec-61.dll', 'avformat-61.dll', 'swscale-8.dll', 'swresample-5.dll',
+    'avfilter-10.dll', 'avdevice-61.dll', 'ffmpeg.exe', 'ffprobe.exe') {
+    Copy-Item (Join-Path $bin $f) $dest
 }
 Copy-Item (Join-Path $root.FullName 'LICENSE.txt') (Join-Path $dest 'LICENSE.txt')
 @"
@@ -61,7 +62,9 @@ These DLLs are FFmpeg 7.1 (https://ffmpeg.org), built with only LGPL parts
 (https://github.com/BtbN/FFmpeg-Builds, the lgpl-shared build). FFmpeg is
 licensed under the GNU Lesser General Public License 2.1 or later; see
 LICENSE.txt. wex-media loads them at run time and works with any
-compatible build put here in their place. FFmpeg's source:
+compatible build put here in their place; yt-dlp uses ffmpeg.exe and
+ffprobe.exe to merge YouTube downloads and write their covers and tags.
+FFmpeg's source:
 https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
 "@ | Set-Content -Encoding ascii (Join-Path $dest 'README.txt')
 Get-ChildItem $dest | Format-Table Name, Length
@@ -96,6 +99,9 @@ over two rows
         '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3:s', '-t', '12',
         '-c:v', 'mpeg4', '-q:v', '5', '-c:a', 'aac', '-c:s', 'srt',
         '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=fra', '-metadata:s:s:0', 'language=eng', 'tracks.mkv')
+    # A YouTube stand-in: the picture and the sound as separate streams.
+    Make @('-i', 'video.mp4', '-an', '-c', 'copy', 'ytvideo.mp4')
+    Make @('-i', 'video.mp4', '-vn', '-c', 'copy', 'ytaudio.m4a')
     $lines = @('A text file for Quick Look.', 'Second line.') + (1..60 | ForEach-Object { "Line $_ of the notes" })
     $lines | Set-Content -Encoding utf8 'notes.txt'
     # Songs: two albums by two artists, with covers in the files.

@@ -96,6 +96,8 @@ struct Shared {
     volume: AtomicU32,
     muted: AtomicBool,
     started: Instant,
+    /// Set when the player closes: ends network reads at once.
+    abort: AtomicBool,
 }
 
 impl Shared {
@@ -119,6 +121,20 @@ impl Player {
     /// Opens `path` and starts decoding at `start` seconds.
     pub fn open(path: &Path, start: f64, paused: bool, volume: f32, muted: bool, max_size: (u32, u32)) -> Result<Player, String> {
         let info = ff::probe(path, true)?;
+        Player::start(Source::file(path), info, start, paused, volume, muted, max_size)
+    }
+
+    /// Starts playing what `info` describes (read beforehand, off the
+    /// window's thread for online streams).
+    pub fn start(
+        src: Source,
+        info: Info,
+        start: f64,
+        paused: bool,
+        volume: f32,
+        muted: bool,
+        max_size: (u32, u32),
+    ) -> Result<Player, String> {
         let fps = info.fps;
         let audio = info.of(StreamKind::Audio).iter().find(|s| s.default).or(info.of(StreamKind::Audio).first()).map(|s| s.index);
         let sub = info.of(StreamKind::Subtitle).iter().find(|s| s.default).map(|s| s.index);
@@ -156,6 +172,7 @@ impl Player {
             volume: AtomicU32::new(volume.to_bits()),
             muted: AtomicBool::new(muted),
             started,
+            abort: AtomicBool::new(false),
         });
         let mut threads = Vec::new();
         if audio.is_some() {
@@ -163,12 +180,11 @@ impl Player {
             threads.push(std::thread::Builder::new().name("audio".into()).spawn(move || audio_thread(s)).map_err(|e| e.to_string())?);
         }
         let s = shared.clone();
-        let p = path.to_path_buf();
         threads.push(
             std::thread::Builder::new()
                 .name("decode".into())
                 .spawn(move || {
-                    if let Err(e) = decode_thread(&s, &p) {
+                    if let Err(e) = decode_thread(&s, &src) {
                         crate::log(&format!("decoding stopped: {e}"));
                         s.lock().error = Some(e);
                         s.cv.notify_all();
@@ -375,6 +391,7 @@ impl Player {
 impl Drop for Player {
     fn drop(&mut self) {
         self.shared.lock().quit = true;
+        self.shared.abort.store(true, Ordering::Relaxed);
         self.shared.cv.notify_all();
         for t in self.threads.drain(..) {
             let _ = t.join();
@@ -420,11 +437,53 @@ struct Streams {
     sub: Option<(i32, Decoder)>,
 }
 
-fn decode_thread(shared: &Arc<Shared>, path: &Path) -> Result<(), String> {
+/// The open inputs: the file (or video stream) and, online, a separate
+/// sound stream whose streams are numbered from `EXTRA`.
+struct Inputs {
+    main: Input,
+    extra: Option<Input>,
+    start: [f64; 2],
+}
+
+impl Inputs {
+    /// The input a stream is in, its number there, and which input (0 or 1).
+    fn get(&self, i: i32) -> Option<(&Input, i32, usize)> {
+        if i >= EXTRA {
+            self.extra.as_ref().map(|x| (x, i - EXTRA, 1))
+        } else {
+            Some((&self.main, i, 0))
+        }
+    }
+    fn stream(&self, i: i32) -> Option<&AVStream> {
+        self.get(i).and_then(|(inp, raw, _)| inp.stream(raw))
+    }
+    fn input(&self, k: usize) -> &Input {
+        match (k, &self.extra) {
+            (1, Some(x)) => x,
+            _ => &self.main,
+        }
+    }
+    fn count(&self) -> usize {
+        1 + self.extra.is_some() as usize
+    }
+}
+
+fn decode_thread(shared: &Arc<Shared>, src: &Source) -> Result<(), String> {
     let api = ff::api().ok_or("FFmpeg isn't loaded")?;
-    let input = Input::open(api, path)?;
-    input.find_info()?;
-    let start_time = input.start_time();
+    let main = Input::open_url(api, &src.url, &src.headers, Some(&shared.abort))?;
+    main.find_info()?;
+    let extra = match &src.audio {
+        Some(u) => {
+            let x = Input::open_url(api, u, &src.headers, Some(&shared.abort))?;
+            x.find_info()?;
+            Some(x)
+        }
+        None => None,
+    };
+    let start = [main.start_time(), extra.as_ref().map(|x| x.start_time()).unwrap_or(0.0)];
+    let inputs = Inputs { main, extra, start };
+    let input = &inputs.main;
+    let start_time = start[0];
     let video = input
         .best(AVMEDIA_TYPE_VIDEO)
         .filter(|&i| input.stream(i).is_some_and(|s| s.disposition & AV_DISPOSITION_ATTACHED_PIC as i32 == 0))
@@ -436,6 +495,9 @@ fn decode_thread(shared: &Arc<Shared>, path: &Path) -> Result<(), String> {
     let mut serial;
     let mut skip = Skip::default();
     let mut reopen = true;
+    // Per input: media time of the last packet read, and whether it ended.
+    let mut last = [0.0f64; 2];
+    let mut done = [false; 2];
     loop {
         // Commands.
         {
@@ -445,7 +507,7 @@ fn decode_thread(shared: &Arc<Shared>, path: &Path) -> Result<(), String> {
             }
             if st.switch || reopen {
                 st.switch = false;
-                reopen_streams(api, &input, &mut streams, st.audio, st.sub);
+                reopen_streams(api, &inputs, &mut streams, st.audio, st.sub);
                 st.has_audio = streams.audio.is_some();
                 if !reopen {
                     // Refill from where playback is with the new streams.
@@ -456,10 +518,14 @@ fn decode_thread(shared: &Arc<Shared>, path: &Path) -> Result<(), String> {
                 reopen = false;
             }
             if let Some((t, accurate)) = st.seek.take() {
-                let ts = ((t + start_time) * AV_TIME_BASE as f64) as i64;
-                unsafe {
-                    (api.avformat_seek_file)(input.ctx, -1, i64::MIN, ts, ts, 0);
+                for k in 0..inputs.count() {
+                    let ts = ((t + inputs.start[k]) * AV_TIME_BASE as f64) as i64;
+                    unsafe {
+                        (api.avformat_seek_file)(inputs.input(k).ctx, -1, i64::MIN, ts, ts, 0);
+                    }
                 }
+                last = [t; 2];
+                done = [false; 2];
                 for d in [&streams.video, &streams.audio, &streams.sub].into_iter().flatten() {
                     d.1.flush();
                 }
@@ -482,38 +548,55 @@ fn decode_thread(shared: &Arc<Shared>, path: &Path) -> Result<(), String> {
                 continue;
             }
         }
-        let r = unsafe { (api.av_read_frame)(input.ctx, pkt.p) };
+        // Read from the input that is furthest behind, so the two streams
+        // stay together.
+        let k = (0..inputs.count()).filter(|&k| !done[k]).min_by(|&a, &b| last[a].total_cmp(&last[b])).unwrap_or(0);
+        let from = inputs.input(k);
+        let r = unsafe { (api.av_read_frame)(from.ctx, pkt.p) };
         if r < 0 {
-            // The end (or an error that is as good as it): drain the decoders.
+            if shared.abort.load(Ordering::Relaxed) {
+                break;
+            }
+            // The end (or an error that is as good as it): drain this input's decoders.
+            done[k] = true;
             for (idx, dec) in [&streams.video, &streams.audio].into_iter().flatten() {
-                unsafe { (api.avcodec_send_packet)(dec.ctx, std::ptr::null()) };
-                receive(shared, &input, *idx, dec, &frame, &mut conv, serial, &mut skip, start_time, &streams);
+                if let Some((inp, raw, kk)) = inputs.get(*idx).filter(|g| g.2 == k) {
+                    unsafe { (api.avcodec_send_packet)(dec.ctx, std::ptr::null()) };
+                    let is_video = streams.video.as_ref().is_some_and(|v| v.0 == *idx);
+                    receive(shared, inp, raw, is_video, dec, &frame, &mut conv, serial, &mut skip, inputs.start[kk]);
+                }
             }
-            let mut st = shared.lock();
-            if st.serial == serial {
-                st.eof = true;
+            if done.iter().take(inputs.count()).all(|d| *d) {
+                let mut st = shared.lock();
+                if st.serial == serial {
+                    st.eof = true;
+                }
+                shared.cv.notify_all();
             }
-            shared.cv.notify_all();
             continue;
         }
-        let idx = unsafe { (*pkt.p).stream_index };
-        if let Some((vi, dec)) = streams.video.as_ref().filter(|(i, _)| *i == idx) {
+        let raw = unsafe { (*pkt.p).stream_index };
+        let idx = if k == 1 { raw + EXTRA } else { raw };
+        if let Some(t) = from.stream(raw).and_then(|st| unsafe { secs((*pkt.p).dts, st.time_base).or(secs((*pkt.p).pts, st.time_base)) }) {
+            last[k] = t - inputs.start[k];
+        }
+        if let Some((_, dec)) = streams.video.as_ref().filter(|(i, _)| *i == idx) {
             unsafe { (api.avcodec_send_packet)(dec.ctx, pkt.p) };
-            receive(shared, &input, *vi, dec, &frame, &mut conv, serial, &mut skip, start_time, &streams);
-        } else if let Some((ai, dec)) = streams.audio.as_ref().filter(|(i, _)| *i == idx) {
+            receive(shared, from, raw, true, dec, &frame, &mut conv, serial, &mut skip, inputs.start[k]);
+        } else if let Some((_, dec)) = streams.audio.as_ref().filter(|(i, _)| *i == idx) {
             unsafe { (api.avcodec_send_packet)(dec.ctx, pkt.p) };
-            receive(shared, &input, *ai, dec, &frame, &mut conv, serial, &mut skip, start_time, &streams);
+            receive(shared, from, raw, false, dec, &frame, &mut conv, serial, &mut skip, inputs.start[k]);
         } else if let Some((si, dec)) = streams.sub.as_ref().filter(|(i, _)| *i == idx) {
-            decode_sub(shared, &input, *si, dec, &pkt, serial, start_time, &streams);
+            decode_sub(shared, input, *si, dec, &pkt, serial, start_time, &streams);
         }
         pkt.unref();
     }
     Ok(())
 }
 
-fn reopen_streams(api: &'static Api, input: &Input, s: &mut Streams, audio: Option<i32>, sub: Option<i32>) {
+fn reopen_streams(api: &'static Api, inputs: &Inputs, s: &mut Streams, audio: Option<i32>, sub: Option<i32>) {
     if s.audio.as_ref().map(|a| a.0) != audio {
-        s.audio = audio.and_then(|i| match Decoder::open(api, input.stream(i)?) {
+        s.audio = audio.and_then(|i| match Decoder::open(api, inputs.stream(i)?) {
             Ok(d) => Some((i, d)),
             Err(e) => {
                 crate::log(&format!("audio stream {i}: {e}"));
@@ -522,7 +605,7 @@ fn reopen_streams(api: &'static Api, input: &Input, s: &mut Streams, audio: Opti
         });
     }
     if s.sub.as_ref().map(|a| a.0) != sub {
-        s.sub = sub.and_then(|i| Decoder::open(api, input.stream(i)?).ok().map(|d| (i, d)));
+        s.sub = sub.and_then(|i| Decoder::open(api, inputs.stream(i)?).ok().map(|d| (i, d)));
     }
 }
 
@@ -565,18 +648,17 @@ fn receive(
     shared: &Arc<Shared>,
     input: &Input,
     idx: i32,
+    is_video: bool,
     dec: &Decoder,
     frame: &Frame,
     conv: &mut Convert,
     serial: u64,
     skip: &mut Skip,
     start_time: f64,
-    streams: &Streams,
 ) {
     let api = dec.api;
     let Some(st_info) = input.stream(idx) else { return };
     let tb = st_info.time_base;
-    let is_video = streams.video.as_ref().is_some_and(|v| v.0 == idx);
     loop {
         let r = unsafe { (api.avcodec_receive_frame)(dec.ctx, frame.f) };
         if r < 0 {

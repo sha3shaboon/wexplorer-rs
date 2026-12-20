@@ -354,8 +354,18 @@ pub fn run(hwnd: HWND, dir: &Path, samples: Option<&Path>) -> bool {
         pump(500);
         let chosen = a(|a| a.pv.player.as_ref().and_then(|p| p.audio_stream()));
         run.check("audio track choice", chosen.is_some(), format!("{chosen:?}"));
-        let cue = wait(5000, |a| a.pv.player.as_ref().is_some_and(|p| !p.subs_at(p.clock()).is_empty()));
-        run.check("embedded subtitles", cue, "");
+        // The file marks no subtitle track as the default: pick it as the menu would.
+        a(|a| {
+            if let Some(p) = &a.pv.player {
+                let first = p.info.of(crate::ff::StreamKind::Subtitle).first().map(|s| s.index);
+                if p.sub_stream().is_none() {
+                    p.select_sub(first);
+                }
+            }
+        });
+        let cue = wait(7000, |a| a.pv.player.as_ref().is_some_and(|p| !p.subs_at(p.clock()).is_empty()));
+        let shown = a(|a| a.pv.player.as_ref().map(|p| (p.sub_stream(), p.clock())));
+        run.check("embedded subtitles", cue, format!("{shown:?}"));
         a(|a| a.activate(Hit::Tool(Tool::Subtitles)));
         pump(100);
         run.check("subtitle menu", a(|a| a.menu.as_ref().is_some_and(|m| m.items.len() >= 2)), "");
@@ -406,12 +416,16 @@ pub fn run(hwnd: HWND, dir: &Path, samples: Option<&Path>) -> bool {
                 pump(50);
             }
             run.check("Quick Look closes", exited.is_some_and(|s| s.success()), format!("{exited:?}"));
+            let _ = std::fs::copy(std::env::temp_dir().join("wex-media-peek.log"), dir.join("wex-media-peek.log"));
             if exited.is_none() {
                 let _ = child.kill();
             }
         }
         None => run.check("Quick Look opens", false, "couldn't start it"),
     }
+
+    // ---- Online ----
+    online(&mut run, hwnd, dir, &samples);
 
     // ---- Dark ----
     let _ = std::fs::write(dir.join("config.toml"), "[theme]\nmode = \"dark\"\n");
@@ -447,6 +461,12 @@ pub fn run(hwnd: HWND, dir: &Path, samples: Option<&Path>) -> bool {
     a(|a| a.pv.controls_until = crate::app::now() + 5.0);
     shot(&mut run, hwnd, dir, "video-dark");
     a(|a| a.stop());
+    if a(|a| !a.online.yt.is_empty()) {
+        a(|a| a.nav(LibView::YouTube));
+        shot(&mut run, hwnd, dir, "youtube-search-dark");
+        a(|a| a.nav(LibView::Accounts));
+        shot(&mut run, hwnd, dir, "accounts-dark");
+    }
     a(|a| a.nav(LibView::Songs));
 
     // Speed.
@@ -468,4 +488,139 @@ pub fn run(hwnd: HWND, dir: &Path, samples: Option<&Path>) -> bool {
     );
     let _ = std::fs::write(dir.join("report.json"), report);
     passed
+}
+
+/// The online pages, without the internet: the accounts file, the sign-in
+/// answer on the loopback port, and YouTube through a stand-in yt-dlp that
+/// serves the samples (search, separate picture and sound, subtitles,
+/// quality, downloads).
+fn online(run: &mut Run, hwnd: HWND, dir: &Path, samples: &Path) {
+    use std::io::{Read, Write};
+    use wex_core::media::oauth::Accounts;
+    use wex_core::media::yt::JobState;
+
+    // The accounts file is encrypted for this Windows user.
+    let file = dir.join("accounts-test.dat");
+    let acc = Accounts { spotify_client_id: "wexplorer-test-client".into(), ..Default::default() };
+    crate::net::save_accounts(&file, &acc);
+    let raw = std::fs::read(&file).unwrap_or_default();
+    let plain = String::from_utf8_lossy(&raw).contains("wexplorer-test-client");
+    let back = crate::net::load_accounts(&file);
+    run.check("accounts kept encrypted", !raw.is_empty() && !plain && back == acc, format!("{} bytes", raw.len()));
+    let _ = std::fs::remove_file(&file);
+
+    // Signing in: the browser's answer is caught on a loopback port (a
+    // favicon request first, as browsers do, is not taken for it).
+    match std::net::TcpListener::bind(("127.0.0.1", 0)) {
+        Ok(listener) => {
+            let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+            let browser = std::thread::spawn(move || {
+                let mut answers = Vec::new();
+                for req in
+                    ["GET /favicon.ico HTTP/1.1\r\nHost: x\r\n\r\n", "GET /callback?code=abc123&state=S1 HTTP/1.1\r\nHost: x\r\n\r\n"]
+                {
+                    std::thread::sleep(Duration::from_millis(150));
+                    if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+                        let _ = s.write_all(req.as_bytes());
+                        let mut page = String::new();
+                        let _ = s.read_to_string(&mut page);
+                        answers.push(page);
+                    }
+                }
+                answers
+            });
+            let code = crate::net::wait_for_code(&listener, "S1", Instant::now() + Duration::from_secs(10));
+            let pages = browser.join().unwrap_or_default();
+            let shown = pages.last().is_some_and(|p| p.contains("Signed in"));
+            run.check("sign-in answer caught", code.as_deref() == Ok("abc123") && shown, format!("{code:?}, {} pages", pages.len()));
+        }
+        Err(e) => run.check("sign-in answer caught", false, e.to_string()),
+    }
+
+    // A stand-in yt-dlp: this program, copied as yt-dlp.exe.
+    let tools = dir.join("fake-tools");
+    let _ = std::fs::create_dir_all(&tools);
+    let fake = tools.join("yt-dlp.exe");
+    let copied = std::env::current_exe().and_then(|me| std::fs::copy(me, &fake)).is_ok();
+    std::env::set_var("WEX_FAKE_SAMPLES", samples);
+    std::env::set_var("WEX_YTDLP", &fake);
+    a(|a| {
+        a.online.ytdlp = crate::ytdlp::find();
+        a.online.ytdlp_version.clear();
+        a.nav(LibView::YouTube);
+    });
+    let found = a(|a| a.online.ytdlp.clone());
+    run.check("yt-dlp found", copied && found.as_deref() == Some(fake.as_path()), format!("{found:?}"));
+    if found.is_none() {
+        return;
+    }
+    shot(run, hwnd, dir, "youtube-light");
+
+    // Search.
+    a(|a| {
+        a.search.edit.set_text("test pattern");
+        a.online_submit();
+    });
+    let searched = wait(20000, |a| a.online.yt.first().is_some_and(|p| !p.loading && p.rows.len() >= 3));
+    let (rows, err) = a(|a| a.online.yt.first().map(|p| (p.rows.len(), p.error.clone())).unwrap_or_default());
+    run.check("YouTube search", searched, format!("{rows} results {err:?}"));
+    shot(run, hwnd, dir, "youtube-search-light");
+    a11y(run, "youtube");
+
+    // Playing: the picture and the sound come as separate streams.
+    a(|a| a.activate(Hit::On(crate::online::On::Item(0))));
+    let playing = wait(25000, |a| a.mode == Mode::Player && a.online.current.is_some() && clock(a) > 1.5 && a.pv.frames > 15);
+    let (apart, video, frames, t) = a(|a| {
+        let p = a.pv.player.as_ref();
+        let apart = p.is_some_and(|p| p.audio_stream().is_some_and(|i| i >= crate::ff::EXTRA));
+        (apart, p.is_some_and(|p| p.has_video()), a.pv.frames, clock(a))
+    });
+    run.check(
+        "YouTube plays (picture and sound apart)",
+        playing && apart && video,
+        format!("{frames} frames, clock {t:.1} s, separate sound {apart}"),
+    );
+    let subs = a(|a| a.pv.ext_subs.len());
+    run.check("YouTube subtitles", subs >= 1, format!("{subs} tracks"));
+    a(|a| a.pv.controls_until = crate::app::now() + 5.0);
+    shot(run, hwnd, dir, "youtube-player-light");
+    a11y(run, "youtube player");
+
+    // Sound only, from where it was.
+    let before = a(|a| clock(a));
+    a(|a| a.set_quality(0));
+    let audio_only = wait(20000, |a| {
+        a.online.current.as_ref().is_some_and(|c| c.1 == 0) && a.pv.player.as_ref().is_some_and(|p| !p.has_video()) && clock(a) > 0.0
+    });
+    let after = a(|a| clock(a));
+    run.check("YouTube sound only", audio_only && after + 0.5 >= before, format!("{before:.1} s -> {after:.1} s"));
+    a(|a| {
+        a.stop();
+        a.online.current = None;
+        a.online.playing = None;
+        a.nav(LibView::Downloads);
+    });
+
+    // Downloads: a video, then the sound only.
+    for (audio, name) in [(false, "download a video"), (true, "download the sound")] {
+        a(|a| a.add_download("https://www.youtube.com/watch?v=aaaaaaaaaaa", "Test pattern", audio));
+        let done = wait(30000, |a| a.online.jobs.last().is_some_and(|j| !j.active()) && a.online.running_count() == 0);
+        let state = a(|a| a.online.jobs.last().map(|j| j.state.clone()));
+        let ok = match &state {
+            Some(JobState::Done(p)) => !p.is_empty() && Path::new(p).exists(),
+            _ => false,
+        };
+        run.check(name, done && ok, format!("{state:?}"));
+    }
+    shot(run, hwnd, dir, "downloads-light");
+    a11y(run, "downloads");
+
+    // The accounts page shows yt-dlp's version.
+    a(|a| a.nav(LibView::Accounts));
+    let version = wait(10000, |a| !a.online.ytdlp_version.is_empty());
+    run.check("yt-dlp version shown", version, a(|a| a.online.ytdlp_version.clone()));
+    shot(run, hwnd, dir, "accounts-light");
+    a11y(run, "accounts");
+    a(|a| a.nav(LibView::Spotify));
+    shot(run, hwnd, dir, "spotify-light");
 }

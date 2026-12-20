@@ -411,6 +411,101 @@ pub fn fmt_views(n: u64) -> String {
     format!("{}{unit} views", t.trim_end_matches(".0"))
 }
 
+// ---- The downloads queue ----
+
+/// Where a download is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JobState {
+    Queued,
+    Running,
+    Paused,
+    /// The saved file.
+    Done(String),
+    Failed(String),
+}
+
+/// One download.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Job {
+    pub id: u64,
+    pub url: String,
+    pub title: String,
+    pub keep: Keep,
+    pub state: JobState,
+    pub done: u64,
+    pub total: u64,
+    pub speed: f64,
+    pub eta: f64,
+}
+
+impl Job {
+    pub fn new(id: u64, url: &str, title: &str, keep: Keep) -> Job {
+        Job { id, url: url.into(), title: title.into(), keep, state: JobState::Queued, done: 0, total: 0, speed: 0.0, eta: 0.0 }
+    }
+
+    /// 0..=1 (0 while the size is unknown).
+    pub fn fraction(&self) -> f32 {
+        match self.state {
+            JobState::Done(_) => 1.0,
+            _ if self.total > 0 => (self.done as f64 / self.total as f64).clamp(0.0, 1.0) as f32,
+            _ => 0.0,
+        }
+    }
+
+    /// The line under the title.
+    pub fn status(&self) -> String {
+        let what = match self.keep {
+            Keep::Audio => "Audio".to_string(),
+            Keep::Video(0) => "Video".to_string(),
+            Keep::Video(h) => format!("{h}p"),
+        };
+        match &self.state {
+            JobState::Queued => format!("{what} · Waiting"),
+            JobState::Paused => format!("{what} · Paused at {:.0}%", self.fraction() * 100.0),
+            JobState::Running if self.total == 0 => format!("{what} · Starting…"),
+            JobState::Running => {
+                let mut s = format!("{what} · {:.0}% of {}", self.fraction() * 100.0, fmt_bytes(self.total as f64));
+                if self.speed > 0.0 {
+                    s.push_str(&format!(" · {}/s", fmt_bytes(self.speed)));
+                }
+                if self.eta > 0.0 {
+                    let e = self.eta as u64;
+                    s.push_str(&format!(" · {}:{:02} left", e / 60, e % 60));
+                }
+                s
+            }
+            JobState::Done(path) => {
+                let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+                format!("{what} · Saved as {name}")
+            }
+            JobState::Failed(e) => format!("{what} · {e}"),
+        }
+    }
+
+    /// A progress line from yt-dlp. Each stream of a merged video counts
+    /// from zero again; the bar follows whichever is coming.
+    pub fn progress(&mut self, done: u64, total: u64, speed: f64, eta: f64) {
+        self.state = JobState::Running;
+        self.done = done;
+        self.total = total.max(done);
+        self.speed = speed;
+        self.eta = eta;
+    }
+
+    pub fn active(&self) -> bool {
+        matches!(self.state, JobState::Queued | JobState::Running)
+    }
+}
+
+/// The next queued download to start, when fewer than `max` are running.
+pub fn next_job(jobs: &[Job], max: usize) -> Option<usize> {
+    let running = jobs.iter().filter(|j| j.state == JobState::Running).count();
+    if running >= max {
+        return None;
+    }
+    jobs.iter().position(|j| j.state == JobState::Queued)
+}
+
 // ---- The Data API (the signed-in account) ----
 
 pub const API: &str = "https://www.googleapis.com/youtube/v3";
@@ -651,5 +746,27 @@ mod tests {
         assert_eq!(related_playlists(ch).unwrap(), (Some("LL".into()), Some("UU1".into())));
         assert_eq!(subscriptions(r#"{"error": {"message": "quota"}}"#).err().unwrap(), "quota");
         assert_eq!(api_url("playlists", "mine=true", Some("a b")), format!("{API}/playlists?mine=true&maxResults=50&pageToken=a%20b"));
+    }
+
+    #[test]
+    fn jobs() {
+        let mut j = vec![
+            Job::new(1, "u1", "One", Keep::Video(720)),
+            Job::new(2, "u2", "Two", Keep::Audio),
+            Job::new(3, "u3", "Three", Keep::Video(0)),
+        ];
+        assert_eq!(next_job(&j, 2), Some(0));
+        j[0].progress(50, 200, 1_000_000.0, 75.0);
+        assert_eq!(j[0].status(), "720p · 25% of 0 KB · 1.0 MB/s · 1:15 left");
+        assert_eq!(next_job(&j, 2), Some(1));
+        j[1].state = JobState::Running;
+        assert_eq!(next_job(&j, 2), None);
+        j[1].state = JobState::Done(r"C:\Music\Two [x].m4a".into());
+        assert_eq!(j[1].status(), "Audio · Saved as Two [x].m4a");
+        assert_eq!(j[1].fraction(), 1.0);
+        assert_eq!(next_job(&j, 2), Some(2));
+        assert_eq!(j[2].status(), "Video · Waiting");
+        j[2].state = JobState::Paused;
+        assert!(!j[2].active());
     }
 }

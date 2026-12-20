@@ -272,6 +272,56 @@ impl Tokens {
     }
 }
 
+/// One signed-in account.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Account {
+    pub tokens: Tokens,
+    /// The name the service shows for it.
+    #[serde(default)]
+    pub name: String,
+}
+
+/// The app's keys and accounts, kept encrypted for the Windows user.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Accounts {
+    #[serde(default)]
+    pub google_client_id: String,
+    #[serde(default)]
+    pub google_client_secret: String,
+    #[serde(default)]
+    pub spotify_client_id: String,
+    #[serde(default)]
+    pub google: Option<Account>,
+    #[serde(default)]
+    pub spotify: Option<Account>,
+}
+
+impl Accounts {
+    pub fn from_json(s: &str) -> Accounts {
+        serde_json::from_str(s).unwrap_or_default()
+    }
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
+/// An http(s) URL's parts: secure, host, port, path with query.
+pub fn split_url(url: &str) -> Option<(bool, String, u16, String)> {
+    let (secure, rest) = if let Some(r) = url.strip_prefix("https://") { (true, r) } else { (false, url.strip_prefix("http://")?) };
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => (h, p.parse().ok()?),
+        _ => (authority, if secure { 443 } else { 80 }),
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some((secure, host.to_string(), port, path.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,5 +382,17 @@ mod tests {
         assert_eq!(t2.refresh, "r1");
         let e = Tokens::from_response(r#"{"error":"invalid_grant","error_description":"Bad Request"}"#, 0, None).unwrap_err();
         assert_eq!(e, "invalid_grant Bad Request");
+    }
+
+    #[test]
+    fn urls_and_accounts() {
+        assert_eq!(split_url("https://api.spotify.com/v1/me?x=1"), Some((true, "api.spotify.com".into(), 443, "/v1/me?x=1".into())));
+        assert_eq!(split_url("http://127.0.0.1:43821/callback"), Some((false, "127.0.0.1".into(), 43821, "/callback".into())));
+        assert_eq!(split_url("https://example.com"), Some((true, "example.com".into(), 443, "/".into())));
+        assert_eq!(split_url("ftp://x/y"), None);
+        let mut a = Accounts { spotify_client_id: "cid".into(), ..Default::default() };
+        a.google = Some(Account { tokens: Tokens { access: "a".into(), refresh: "r".into(), expires: 9 }, name: "Me".into() });
+        assert_eq!(Accounts::from_json(&a.to_json()), a);
+        assert_eq!(Accounts::from_json("not json"), Accounts::default());
     }
 }

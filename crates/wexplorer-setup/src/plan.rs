@@ -139,8 +139,20 @@ pub const MEDIA_CAPABILITIES_KEY: &str = r"Software\wexplorer\Media\Capabilities
 pub const MEDIA_APP_NAME: &str = "wexplorer Media";
 pub const REGISTERED_APPS_KEY: &str = r"Software\RegisteredApplications";
 /// The FFmpeg DLLs wex-media loads (in `ffmpeg\` beside it), and the notes that go with them.
-pub const FFMPEG_FILES: [&str; 7] =
-    ["avutil-59.dll", "avcodec-61.dll", "avformat-61.dll", "swscale-8.dll", "swresample-5.dll", "LICENSE.txt", "README.txt"];
+pub const FFMPEG_FILES: [&str; 11] = [
+    "avutil-59.dll",
+    "avcodec-61.dll",
+    "avformat-61.dll",
+    "swscale-8.dll",
+    "swresample-5.dll",
+    // For yt-dlp: merging streams and writing covers and tags into downloads.
+    "avfilter-10.dll",
+    "avdevice-61.dll",
+    "ffmpeg.exe",
+    "ffprobe.exe",
+    "LICENSE.txt",
+    "README.txt",
+];
 
 /// A media file type's ProgID: photos, videos and songs each have one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

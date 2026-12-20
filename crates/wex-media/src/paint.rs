@@ -20,6 +20,8 @@ use wex_win::gfx::{Align, Painter, TextStyle, Weight};
 
 use crate::app::*;
 
+mod online;
+
 pub struct Look<'a> {
     pub th: &'a Theme,
     pub m: &'a Scheme,
@@ -672,6 +674,17 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
     p.text(&sl, sr, &l.t(13.0, Weight::Medium).align(Align::Center), fg);
     reg(app, sr, Hit::Tool(Tool::Speed), &format!("Playback speed {sl}"), Role::SplitButton);
     x = sr.x;
+    // YouTube: the picture's height.
+    if let Some((_, h)) = &app.online.current {
+        let ql = if *h == 0 { "Audio".to_string() } else { format!("{h}p") };
+        let qr = Rect::new(x - 72.0, row + 12.0, 64.0, 32.0);
+        p.stroke_round(qr.inset(0.5, 0.5), 16.0, fg.with_alpha(0.4), 1.0);
+        let hit = Hit::On(crate::online::On::Quality);
+        state(p, app, qr, 16.0, hit, fg);
+        p.text(&ql, qr, &l.t(13.0, Weight::Medium).align(Align::Center), fg);
+        reg(app, qr, hit, &format!("Quality {ql}"), Role::SplitButton);
+        x = qr.x;
+    }
     if x - 150.0 > mid + off + 60.0 {
         let vr = Rect::new(x - 108.0, row + 14.0, 92.0, 28.0);
         let (vol, muted) = (app.volume, app.muted);
@@ -845,9 +858,18 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     // The rail.
     p.text(&s(symbols::LIBRARY_MUSIC), Rect::new(16.0, 12.0, 32.0, 32.0), &sym_filled(24.0), m.primary);
     p.text("Music", Rect::new(52.0, 12.0, 140.0, 32.0), &l.t(18.0, Weight::Medium), m.on_surface);
+    let bar = !app.queue.is_empty();
+    // Eleven pages and a heading: tighter when the window is short.
+    let room = h - TOP_H - 16.0 - if bar { BAR_H } else { 0.0 } - 48.0 - 28.0;
+    let step = (room / LibView::ALL.len() as f32).clamp(40.0, 52.0);
     let mut y = TOP_H + 16.0;
     for (i, v) in LibView::ALL.iter().enumerate() {
-        let r = Rect::new(12.0, y, RAIL_W - 24.0, 48.0);
+        if i == LibView::FIRST_ONLINE {
+            p.fill_rect(Rect::new(28.0, y + 4.0, RAIL_W - 56.0, 1.0), m.outline_variant);
+            p.text("Online", Rect::new(28.0, y + 8.0, RAIL_W - 56.0, 20.0), &l.t(12.0, Weight::Medium), m.on_surface_variant);
+            y += 28.0;
+        }
+        let r = Rect::new(12.0, y, RAIL_W - 24.0, step - 4.0);
         let on = app.lib_view == *v && app.found.is_none();
         if on {
             p.fill_round(r, 24.0, m.secondary_container);
@@ -855,8 +877,11 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         let c = if on { m.on_secondary_container } else { m.on_surface_variant };
         state(p, app, r, 24.0, Hit::Nav(i as u8), c);
         p.text(&s(v.icon()), Rect::new(r.x + 12.0, r.y, 28.0, r.h), &if on { sym_filled(22.0) } else { sym(22.0) }, c);
+        let downloading = app.online.running_count();
         let label = if *v == LibView::Queue && !app.queue.is_empty() {
             format!("{} ({})", v.title(), app.queue.len())
+        } else if *v == LibView::Downloads && downloading > 0 {
+            format!("{} ({downloading})", v.title())
         } else {
             v.title().to_string()
         };
@@ -865,9 +890,8 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         if let Some(t) = app.targets.last_mut() {
             t.on = Some(on);
         }
-        y += 52.0;
+        y += step;
     }
-    let bar = !app.queue.is_empty();
     // The library's state, at the rail's foot.
     let foot = h - if bar { BAR_H } else { 0.0 } - 40.0;
     let status = match app.scanning {
@@ -887,6 +911,14 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     p.fill_round(sr, 20.0, m.surface_container_high);
     p.text(&s(symbols::SEARCH), Rect::new(sr.x + 10.0, sr.y, 24.0, sr.h), &sym(20.0), m.on_surface_variant);
     let field = Rect::new(sr.x + 34.0, sr.y, sr.w - 70.0, sr.h);
+    app.search.placeholder = match app.lib_view {
+        LibView::YouTube => "Search YouTube or paste a link",
+        LibView::Spotify => "Search Spotify",
+        LibView::Downloads => "Paste a YouTube link to download",
+        LibView::Accounts => "Search your music",
+        _ => "Search your music",
+    }
+    .into();
     let (focus, caret) = (app.search_focus, app.caret_on);
     let th = app.theme.clone();
     app.search.paint_text(p, field, &th, focus, caret);
@@ -902,10 +934,24 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         format!("Results for “{}”", app.search.edit.text().trim())
     } else if app.detail.is_some() {
         String::new()
+    } else if let Some(pg) = app.online.page(app.lib_view).filter(|_| online_deep(app)) {
+        pg.title.clone()
     } else {
         app.lib_view.title().to_string()
     };
-    if app.detail.is_some() && app.found.is_none() {
+    if online_deep(app) {
+        icon_button(
+            p,
+            app,
+            Rect::new(body.x + 16.0, TOP_H + 12.0, 40.0, 40.0),
+            symbols::ARROW_BACK,
+            Hit::Back,
+            "Back",
+            m.on_surface,
+            false,
+        );
+        p.text(&title, Rect::new(header.x + 40.0, header.y, header.w - 40.0, header.h), &l.t(22.0, Weight::Normal), m.on_surface);
+    } else if app.detail.is_some() && app.found.is_none() {
         icon_button(
             p,
             app,
@@ -934,10 +980,35 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         (None, LibView::Playlists, false) => action(p, app, symbols::ADD, "New playlist", Tool::NewPlaylist, 1),
         (None, LibView::Queue, false) if app.queue.len() > 1 => action(p, app, symbols::CLEAR_ALL, "Clear", Tool::ClearQueue, 2),
         (None, LibView::Albums | LibView::Artists | LibView::Genres, false) => action(p, app, symbols::REFRESH, "Rescan", Tool::Rescan, 2),
+        (_, LibView::Downloads, _) => {
+            if app.online.jobs.iter().any(|j| matches!(j.state, wex_core::media::yt::JobState::Done(_))) {
+                let w = p.gfx.measure("Clear finished", &style).0 + 52.0;
+                ax -= w + 8.0;
+                pill(p, app, ax, header.y + 4.0, Some(symbols::CLEAR_ALL), "Clear finished", Hit::On(crate::online::On::ClearDone), 2, l);
+            }
+            let w = p.gfx.measure("Download link", &style).0 + 52.0;
+            ax -= w + 8.0;
+            pill(p, app, ax, header.y + 4.0, Some(symbols::DOWNLOAD), "Download link", Hit::On(crate::online::On::DownloadLink), 1, l);
+        }
         _ => {}
     }
     p.push_clip(Rect::new(body.x, body.y, body.w + 16.0, body.h));
     let y0 = body.y - app.scroll;
+    if app.is_online_view() {
+        online::draw(p, app, l, body, y0);
+        p.pop_clip();
+        if let Some((_, title)) = app.online.resolving.clone() {
+            let text = format!("Opening “{title}”…");
+            let r = Rect::new(body.x + 24.0, body.bottom() - 64.0, (body.w - 48.0).min(560.0), 48.0);
+            p.fill_round(r, 16.0, m.inverse_surface);
+            p.text(&text, Rect::new(r.x + 20.0, r.y, r.w - 40.0, r.h), &l.t(14.0, Weight::Medium), m.inverse_on_surface);
+            reg(app, r, Hit::None, &text, Role::StatusBar);
+        }
+        if bar {
+            draw_now_bar(p, app, l, Rect::new(0.0, h - BAR_H, w, BAR_H));
+        }
+        return;
+    }
     if crate::ff::api().is_none() && app.lib.tracks.is_empty() {
         let msg = crate::ff::load_error().unwrap_or_default();
         p.text(
@@ -1057,6 +1128,15 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     p.pop_clip();
     if bar {
         draw_now_bar(p, app, l, Rect::new(0.0, h - BAR_H, w, BAR_H));
+    }
+}
+
+/// An online page opened from another (a playlist, a channel): it has a Back button.
+fn online_deep(app: &App) -> bool {
+    match app.lib_view {
+        LibView::YouTube => app.online.yt.len() > 1,
+        LibView::Spotify => app.online.sp.len() > 1,
+        _ => false,
     }
 }
 

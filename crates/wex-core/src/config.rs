@@ -686,6 +686,10 @@ pub struct MediaConfig {
     pub subtitles: bool,
     /// Seconds each photo shows in a slideshow.
     pub slideshow_secs: u32,
+    /// The tallest picture YouTube plays in (pixels; lower saves data).
+    pub online_quality: u32,
+    /// The tallest picture YouTube downloads keep (0: the best there is).
+    pub download_quality: u32,
 }
 
 impl Default for MediaConfig {
@@ -698,6 +702,8 @@ impl Default for MediaConfig {
             music_folder: String::new(),
             subtitles: true,
             slideshow_secs: 4,
+            online_quality: 1080,
+            download_quality: 1080,
         }
     }
 }

@@ -103,16 +103,16 @@ jobs:
           Get-Process wex-taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force
           exit $p.ExitCode
 
-      - name: Media self-test (photos and editing, video, subtitles, speed, music library, Quick Look; light and dark)
-        timeout-minutes: 10
+      - name: Media self-test (photos and editing, video, subtitles, speed, music library, Quick Look, YouTube through a stand-in yt-dlp; light and dark)
+        timeout-minutes: 13
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'selftest-media'
           New-Item -ItemType Directory -Force $out | Out-Null
           $p = Start-Process target\release\wex-media.exe -ArgumentList '--selftest',"`"$out`"",'--samples',"`"$PWD\media-samples`"" -PassThru `
             -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
-          if (-not $p.WaitForExit(420000)) {
-            "self-test still running after 7 minutes; stopping it"
+          if (-not $p.WaitForExit(600000)) {
+            "self-test still running after 10 minutes; stopping it"
             Get-Content "$out\wex-media.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
             Get-Process wex-media -ErrorAction SilentlyContinue | Stop-Process -Force
             exit 1

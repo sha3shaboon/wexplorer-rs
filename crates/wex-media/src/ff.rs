@@ -7,6 +7,7 @@
 
 use std::ffi::{c_void, CStr, CString};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use windows::core::{PCSTR, PCWSTR};
@@ -82,7 +83,10 @@ fn load() -> Result<Api, String> {
     for d in dirs() {
         if d.join("avutil-59.dll").exists() {
             let api = unsafe { Api::load(&d) }?;
-            unsafe { (api.av_log_set_level)(AV_LOG_QUIET) };
+            unsafe {
+                (api.av_log_set_level)(AV_LOG_QUIET);
+                (api.avformat_network_init)();
+            }
             crate::log(&format!("FFmpeg {} from {}", version(&api), d.display()));
             return Ok(api);
         }
@@ -155,16 +159,98 @@ pub struct Input {
     pub ctx: *mut AVFormatContext,
 }
 
+/// What the player opens: a file, or an online stream (yt-dlp's answer),
+/// whose sound may come from a second stream.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Source {
+    /// A file's path, or an http(s) URL.
+    pub url: String,
+    /// A separate sound stream.
+    pub audio: Option<String>,
+    /// HTTP headers the server wants (User-Agent, Referer...).
+    pub headers: Vec<(String, String)>,
+}
+
+impl Source {
+    pub fn file(path: &Path) -> Source {
+        Source { url: path.to_string_lossy().into_owned(), ..Default::default() }
+    }
+}
+
+/// Stops a blocked network read when the flag is set.
+unsafe extern "C" fn interrupted(flag: *mut c_void) -> i32 {
+    (!flag.is_null() && (*(flag as *const AtomicBool)).load(Ordering::Relaxed)) as i32
+}
+
 impl Input {
     pub fn open(api: &'static Api, path: &Path) -> Result<Input, String> {
-        // FFmpeg's file protocol takes UTF-8 paths on Windows.
-        let c = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "bad path")?;
-        let mut ctx: *mut AVFormatContext = std::ptr::null_mut();
-        let r = unsafe { (api.avformat_open_input)(&mut ctx, c.as_ptr(), std::ptr::null(), std::ptr::null_mut()) };
-        if r < 0 {
-            return Err(err(api, r));
+        Input::open_url(api, &path.to_string_lossy(), &[], None)
+    }
+
+    /// Opens a file or URL. For URLs, `headers` go with every request and
+    /// FFmpeg reconnects when the server drops the connection; `abort`, when
+    /// set, ends a read that is waiting on the network. Online, FFmpeg's
+    /// async protocol reads ahead on its own thread (a few seconds of
+    /// video), so a slow moment on the network doesn't stall the picture.
+    pub fn open_url(api: &'static Api, url: &str, headers: &[(String, String)], abort: Option<&AtomicBool>) -> Result<Input, String> {
+        let online = url.starts_with("http://") || url.starts_with("https://");
+        if online {
+            if let Ok(i) = Input::open_raw(api, &format!("async:{url}"), headers, abort) {
+                return Ok(i);
+            }
         }
-        Ok(Input { api, ctx })
+        Input::open_raw(api, url, headers, abort)
+    }
+
+    fn open_raw(api: &'static Api, url: &str, headers: &[(String, String)], abort: Option<&AtomicBool>) -> Result<Input, String> {
+        // FFmpeg's file protocol takes UTF-8 paths on Windows.
+        let c = CString::new(url.as_bytes()).map_err(|_| "bad path")?;
+        let online = url.contains("http://") || url.contains("https://");
+        unsafe {
+            let mut ctx = (api.avformat_alloc_context)();
+            if ctx.is_null() {
+                return Err("out of memory".into());
+            }
+            if let Some(flag) = abort {
+                (*ctx).interrupt_callback =
+                    AVIOInterruptCB { callback: Some(interrupted), opaque: flag as *const AtomicBool as *mut c_void };
+            }
+            let mut opts: *mut AVDictionary = std::ptr::null_mut();
+            if online {
+                let mut extra = String::new();
+                let mut agent = String::new();
+                for (k, v) in headers {
+                    if k.eq_ignore_ascii_case("user-agent") {
+                        agent = v.clone();
+                    } else {
+                        extra.push_str(&format!("{k}: {v}\r\n"));
+                    }
+                }
+                let mut set = |k: &str, v: &str| {
+                    if let (Ok(k), Ok(v)) = (CString::new(k), CString::new(v)) {
+                        (api.av_dict_set)(&mut opts, k.as_ptr(), v.as_ptr(), 0);
+                    }
+                };
+                if !agent.is_empty() {
+                    set("user_agent", &agent);
+                }
+                if !extra.is_empty() {
+                    set("headers", &extra);
+                }
+                set("reconnect", "1");
+                set("reconnect_streamed", "1");
+                set("reconnect_on_network_error", "1");
+                set("reconnect_delay_max", "4");
+                set("rw_timeout", "15000000");
+            }
+            let r = (api.avformat_open_input)(&mut ctx, c.as_ptr(), std::ptr::null(), &mut opts);
+            (api.av_dict_free)(&mut opts);
+            if r < 0 {
+                // avformat_open_input frees the context when it fails.
+                return Err(err(api, r));
+            }
+            Ok(Input { api, ctx })
+        }
     }
 
     /// Reads enough of the file to know its streams.
@@ -414,8 +500,33 @@ impl Info {
 /// find durations formats don't state (slower: the library scan skips it
 /// when the container already says).
 pub fn probe(path: &Path, deep: bool) -> Result<Info, String> {
+    probe_url(&path.to_string_lossy(), &[], deep)
+}
+
+/// The first audio stream of a separate sound stream is numbered from here.
+pub const EXTRA: i32 = 1 << 16;
+
+/// Reads an online stream (and its separate sound stream, whose streams
+/// are numbered from `EXTRA`). Waits on the network: not for the window's thread.
+pub fn probe_source(src: &Source) -> Result<Info, String> {
+    let mut info = probe_url(&src.url, &src.headers, true)?;
+    if let Some(a) = &src.audio {
+        let extra = probe_url(a, &src.headers, true)?;
+        info.streams.retain(|s| s.kind != StreamKind::Audio);
+        for mut s in extra.streams.into_iter().filter(|s| s.kind == StreamKind::Audio) {
+            s.index += EXTRA;
+            info.streams.push(s);
+        }
+        if info.duration <= 0.0 {
+            info.duration = extra.duration;
+        }
+    }
+    Ok(info)
+}
+
+fn probe_url(url: &str, headers: &[(String, String)], deep: bool) -> Result<Info, String> {
     let api = api().ok_or_else(|| load_error().unwrap_or_default())?;
-    let input = Input::open(api, path)?;
+    let input = Input::open_url(api, url, headers, None)?;
     if deep || input.duration() <= 0.0 {
         input.find_info()?;
     }

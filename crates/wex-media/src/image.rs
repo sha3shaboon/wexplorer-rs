@@ -8,7 +8,7 @@ use windows::core::{Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc, PropVariantToUInt16, PROPVARIANT};
-use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER, STGM_WRITE};
+use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
 
 use wex_core::media::edit::Orient;
 use wex_win::util::wide;
@@ -251,7 +251,7 @@ pub fn save(path: &Path, px: &[u8], w: u32, h: u32) -> Result<(), String> {
     let r = unsafe { save_wic(&tmp, fmt, px, w, h) };
     if let Err(e) = r {
         let _ = std::fs::remove_file(&tmp);
-        return Err(e.message());
+        return Err(format!("{} ({:#010x})", e.message(), e.code().0));
     }
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
@@ -263,7 +263,7 @@ unsafe fn save_wic(path: &Path, fmt: GUID, px: &[u8], w: u32, h: u32) -> windows
     let wic = wic()?;
     let stream = wic.CreateStream()?;
     let p = wide(&path.to_string_lossy());
-    stream.InitializeFromFilename(PCWSTR(p.as_ptr()), STGM_WRITE.0)?;
+    stream.InitializeFromFilename(PCWSTR(p.as_ptr()), windows::Win32::Foundation::GENERIC_WRITE.0)?;
     let enc = wic.CreateEncoder(&fmt, std::ptr::null())?;
     enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
     let mut frame = None;

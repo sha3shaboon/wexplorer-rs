@@ -12,6 +12,8 @@ mod access;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
+mod fake_ytdlp;
+#[cfg(windows)]
 mod ff;
 #[cfg(windows)]
 mod ffi;
@@ -19,6 +21,10 @@ mod ffi;
 mod image;
 #[cfg(windows)]
 mod library;
+#[cfg(windows)]
+mod net;
+#[cfg(windows)]
+mod online;
 #[cfg(windows)]
 mod paint;
 #[cfg(windows)]
@@ -31,6 +37,8 @@ mod selftest;
 mod smtc;
 #[cfg(windows)]
 mod theme;
+#[cfg(windows)]
+mod ytdlp;
 
 #[cfg(windows)]
 mod log_file {
@@ -89,6 +97,9 @@ fn parse_args(args: &[String]) -> Args {
 
 #[cfg(windows)]
 fn main() {
+    if let Some(code) = fake_ytdlp::run_if_asked() {
+        std::process::exit(code);
+    }
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Media::timeBeginPeriod;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
@@ -185,19 +196,27 @@ pub fn run_loop() {
     }
 }
 
+/// Whatever closing waits on, the process ends within two seconds of this.
+#[cfg(windows)]
+pub fn exit_soon(code: u32) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            log("closing took too long: ending now");
+            unsafe {
+                let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code);
+            }
+        });
+    });
+}
+
 /// Let the window's graphics and the player go while everything they use
 /// is still there, then end the process at once: what Windows would tear
 /// down at exit (thread-local COM and Direct2D objects) has nothing to say.
 #[cfg(windows)]
 fn quit(code: u32) -> ! {
-    // Whatever letting go waits on, the process ends within two seconds.
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(2));
-        log("letting go took too long: ending now");
-        unsafe {
-            let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code);
-        }
-    });
+    exit_soon(code);
     let app = app::APP.with(|a| a.borrow_mut().take());
     drop(app);
     log(&format!("exit {code}"));

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 wex-core.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.101"
@@ -38,6 +39,8 @@ features = [
     "Win32_Media_Audio",
     "Win32_Media_KernelStreaming",
     "Win32_Media_Multimedia",
+    "Win32_Networking_WinHttp",
+    "Win32_Security_Cryptography",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
