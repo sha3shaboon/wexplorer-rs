@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/wex-core", "crates/wex-win", "crates/wexplorer", "crates/wex-taskmgr", "crates/wex-media", "crates/wexplorer-setup"]
+members = ["crates/wex-core", "crates/wex-win", "crates/wexplorer", "crates/wex-taskmgr", "crates/wex-media", "crates/wexplorer-setup", "crates/wex-search"]
 
 [workspace.package]
 version = "0.17.0"

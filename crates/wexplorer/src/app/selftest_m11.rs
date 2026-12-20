@@ -65,8 +65,16 @@ fn click(sw: &SettingsWindow, r: Rect) {
 }
 
 /// The row showing `section.key`, with where its control is on the window.
-fn row(sw: &SettingsWindow, section: &str, key: &str) -> Option<(usize, Rect)> {
+/// A setting's row, scrolled into view, and its control on the window.
+fn row(sw: &mut SettingsWindow, section: &str, key: &str) -> Option<(usize, Rect)> {
     let i = sw.layout.rows.iter().position(|r| r.setting.section == section && r.setting.key == key)?;
+    let r = sw.place(sw.layout.rows[i].control);
+    let view = sw.frame.content;
+    if r.y < view.y || r.bottom() > view.bottom() {
+        sw.scroll += r.y - view.y - view.h / 3.0;
+        sw.clamp_scroll();
+        super::shell::invalidate(sw.hwnd);
+    }
     Some((i, sw.place(sw.layout.rows[i].control)))
 }
 

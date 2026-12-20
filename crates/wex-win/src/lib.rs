@@ -17,6 +17,8 @@ pub mod crash;
 pub mod gfx;
 pub mod icons;
 pub mod menu;
+pub mod search;
+pub mod service;
 pub mod textbox;
 pub mod thumb;
 pub mod touch;
