@@ -3506,14 +3506,28 @@ pub(super) fn fm_rename_rect(fw: &FolderWindow, i: usize) -> Rect {
     }
 }
 
-/// The folder icon on the window and its taskbar button.
+/// The folder icon on the window and its taskbar button. The stock icons
+/// are loaded once and shared by every folder window: a window does not
+/// own the icons it is given, so loading them per window leaked two icons
+/// (four GDI objects) each time one opened.
 fn set_window_icon(hwnd: HWND) {
+    use std::sync::OnceLock;
     use windows::Win32::UI::Shell::{SHGetStockIconInfo, SHGSI_ICON, SHGSI_LARGEICON, SHGSI_SMALLICON, SHSTOCKICONINFO, SIID_FOLDER};
-    for (flag, which) in [(SHGSI_LARGEICON, ICON_BIG), (SHGSI_SMALLICON, ICON_SMALL)] {
-        let mut info = SHSTOCKICONINFO { cbSize: std::mem::size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
-        if unsafe { SHGetStockIconInfo(SIID_FOLDER, SHGSI_ICON | flag, &mut info) }.is_ok() {
+    static ICONS: OnceLock<[isize; 2]> = OnceLock::new();
+    let icons = ICONS.get_or_init(|| {
+        [SHGSI_LARGEICON, SHGSI_SMALLICON].map(|flag| {
+            let mut info = SHSTOCKICONINFO { cbSize: std::mem::size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
+            if unsafe { SHGetStockIconInfo(SIID_FOLDER, SHGSI_ICON | flag, &mut info) }.is_ok() {
+                info.hIcon.0 as isize
+            } else {
+                0
+            }
+        })
+    });
+    for (icon, which) in icons.iter().zip([ICON_BIG, ICON_SMALL]) {
+        if *icon != 0 {
             unsafe {
-                SendMessageW(hwnd, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(info.hIcon.0 as isize)));
+                SendMessageW(hwnd, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(*icon)));
             }
         }
     }

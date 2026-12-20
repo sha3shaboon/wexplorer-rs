@@ -107,7 +107,8 @@ Check 'scope_keeps_to_folder' ((Paths $r).Count -eq 3 -and -not ((Paths $r) -lik
 $r = Ask "$tag folder:"
 Check 'folders_only' (Same (Paths $r) "$root\public\$tag-folder") "$((Paths $r) -join '; ')"
 $r = Ask "$tag ext:docx"
-Check 'extension_filter' ((Paths $r).Count -eq 1 -and (Paths $r)[0] -like '*.docx') "$((Paths $r) -join '; ')"
+$e = @(Paths $r)
+Check 'extension_filter' ($e.Count -eq 1 -and $e[0] -like '*.docx') "$((Paths $r) -join '; ')"
 
 # Live: the change journal.
 Set-Content "$root\public\$tag-fresh.txt" 'new'
