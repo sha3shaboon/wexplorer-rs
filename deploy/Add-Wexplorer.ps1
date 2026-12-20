@@ -8,14 +8,16 @@
   mounted VHD. It makes the same changes as install-shell.ps1 -Scope
   Machine, plus what a fresh account needs:
 
-    <root>\Program Files\wexplorer\    wexplorer.exe, wex-taskmgr.exe and wexplorer-setup.exe (when found),
-                                       scripts\*.ps1, VERSION.txt
+    <root>\Program Files\wexplorer\    wexplorer.exe, wex-taskmgr.exe, wex-media.exe with ffmpeg\ and
+                                       wexplorer-setup.exe (when found), scripts\*.ps1, VERSION.txt
     <root>\ProgramData\wexplorer\      config.toml (every new user's starting config)
     SOFTWARE hive                      Winlogon\Shell = "C:\Program Files\wexplorer\wexplorer.exe"
                                        Policies\Microsoft\Windows\EdgeUI\AllowEdgeSwipe = 0 (edge swipes to wexplorer)
                                        Image File Execution Options\taskmgr.exe\Debugger = wex-taskmgr.exe (when found)
                                        Policies\System\EnableFirstLogonAnimation = 0 (unless -KeepFirstLogonAnimation)
                                        Uninstall\wexplorer (Settings > Apps lists it)
+                                       Classes\wexplorer.Media.*, RegisteredApplications (Media, when found)
+    DISM default associations          new users open photos, videos and music in Media (when found)
     Default user hive                  folders opened from any app open in wexplorer (unless -NoFolderHandler)
 
   Every value is read back before the hives are unloaded; a value that did
@@ -82,6 +84,9 @@ if (-not $Config) {
 $scripts = @(Get-ChildItem -File -ErrorAction SilentlyContinue "$repo\scripts\*.ps1", "$PSScriptRoot\scripts\*.ps1", (Join-Path (Split-Path $Exe -Parent) 'scripts\*.ps1') |
     Sort-Object Name -Unique)
 $taskmgr = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wex-taskmgr.exe'), "$repo\target\release\wex-taskmgr.exe")
+$media = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wex-media.exe'), "$repo\target\release\wex-media.exe")
+$ffmpeg = if ($media) { Find-First @((Join-Path (Split-Path $media -Parent) 'ffmpeg')) } else { $null }
+$assocXml = Find-First @("$PSScriptRoot\media-associations.xml", "$repo\deploy\media-associations.xml")
 if (-not $Setup) { $Setup = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wexplorer-setup.exe'), "$repo\target\release\wexplorer-setup.exe") }
 if (-not $Version) {
     $Version = try { (& $Exe --version 2>$null | Select-Object -First 1) } catch { $null }
@@ -107,6 +112,11 @@ New-Item -ItemType Directory -Force -Path $programDir | Out-Null
 Copy-Item -Force $Exe (Join-Path $programDir 'wexplorer.exe')
 if ($Setup) { Copy-Item -Force $Setup (Join-Path $programDir 'wexplorer-setup.exe') }
 if ($taskmgr) { Copy-Item -Force $taskmgr (Join-Path $programDir 'wex-taskmgr.exe') }
+if ($media) {
+    Copy-Item -Force $media (Join-Path $programDir 'wex-media.exe')
+    if ($ffmpeg) { Copy-Item -Recurse -Force $ffmpeg (Join-Path $programDir 'ffmpeg') }
+    else { Write-Warning 'no ffmpeg folder next to wex-media.exe: Media opens photos only' }
+}
 if ($scripts) {
     New-Item -ItemType Directory -Force -Path (Join-Path $programDir 'scripts') | Out-Null
     $scripts | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $programDir 'scripts') }
@@ -178,6 +188,31 @@ try {
         Write-Host "  Task Manager: $installDir\wex-taskmgr.exe"
     }
 
+    if ($media -and $assocXml) {
+        # Media: the ProgIDs, the types "Open with" lists, and the app
+        # registration Settings > Default apps reads (as wexplorer-setup writes).
+        $mediaExe = "$installDir\wex-media.exe"
+        $classes = 'HKLM\WEX_SOFTWARE\Classes'
+        foreach ($kind in 'Photo', 'Video', 'Audio') {
+            $progid = "$classes\wexplorer.Media.$kind"
+            Set-Value $progid '' 'REG_SZ' "$kind (wexplorer Media)"
+            Set-Value "$progid\DefaultIcon" '' 'REG_SZ' "$mediaExe,0"
+            Set-Value "$progid\shell\open" 'FriendlyAppName' 'REG_SZ' 'wexplorer Media'
+            Set-Value "$progid\shell\open\command" '' 'REG_SZ' "`"$mediaExe`" `"%1`""
+        }
+        $caps = 'HKLM\WEX_SOFTWARE\wexplorer\Media\Capabilities'
+        Set-Value $caps 'ApplicationName' 'REG_SZ' 'wexplorer Media'
+        Set-Value $caps 'ApplicationDescription' 'REG_SZ' 'Photos, videos and music, with a music library'
+        Set-Value $caps 'ApplicationIcon' 'REG_SZ' "$mediaExe,0"
+        foreach ($a in ([xml](Get-Content -Raw $assocXml)).DefaultAssociations.Association) {
+            Set-Value "$caps\FileAssociations" $a.Identifier 'REG_SZ' $a.ProgId
+            Set-Value "$classes\$($a.Identifier)\OpenWithProgids" $a.ProgId 'REG_SZ' ''
+        }
+        Set-Value 'HKLM\WEX_SOFTWARE\RegisteredApplications' 'wexplorer Media' 'REG_SZ' 'Software\wexplorer\Media\Capabilities'
+        Set-Value 'HKLM\WEX_SOFTWARE\wexplorer' 'MediaDefaults' 'REG_DWORD' '1'
+        Write-Host "  Media: $mediaExe"
+    }
+
     # The same entry wexplorer-setup.exe writes, so either can remove it.
     $entry = 'HKLM\WEX_SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\wexplorer'
     $uninstallCmd = "`"$installDir\wexplorer-setup.exe`" --uninstall"
@@ -216,5 +251,12 @@ try {
         }
         if ($LASTEXITCODE -ne 0) { Write-Warning "could not unload $h" }
     }
+}
+if ($media -and $assocXml) {
+    # New users open photos, videos and music in Media (DISM services the
+    # image's own hives, so this runs once ours are unloaded).
+    $dismOut = & dism.exe /Image:"$WindowsRoot" /Import-DefaultAppAssociations:"$assocXml" 2>&1
+    if ($LASTEXITCODE -eq 0) { Write-Host '  new users: photos, videos and music open in Media' }
+    else { Write-Warning "DISM could not import the media associations: $($dismOut | Out-String)" }
 }
 Write-Host "Done: $Version"

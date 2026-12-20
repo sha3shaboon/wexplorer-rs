@@ -133,6 +133,86 @@ pub fn is_ours(shell: &str) -> bool {
     shell.to_ascii_lowercase().contains("wexplorer.exe")
 }
 
+/// wex-media's app registration (under HKLM or HKCU `Software\`): what
+/// Settings > Default apps lists, and the file types it offers to open.
+pub const MEDIA_CAPABILITIES_KEY: &str = r"Software\wexplorer\Media\Capabilities";
+pub const MEDIA_APP_NAME: &str = "wexplorer Media";
+pub const REGISTERED_APPS_KEY: &str = r"Software\RegisteredApplications";
+/// The FFmpeg DLLs wex-media loads (in `ffmpeg\` beside it), and the notes that go with them.
+pub const FFMPEG_FILES: [&str; 7] =
+    ["avutil-59.dll", "avcodec-61.dll", "avformat-61.dll", "swscale-8.dll", "swresample-5.dll", "LICENSE.txt", "README.txt"];
+
+/// A media file type's ProgID: photos, videos and songs each have one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKind {
+    Photo,
+    Video,
+    Audio,
+}
+
+impl MediaKind {
+    pub const ALL: [MediaKind; 3] = [MediaKind::Photo, MediaKind::Video, MediaKind::Audio];
+
+    pub fn progid(self) -> &'static str {
+        match self {
+            MediaKind::Photo => "wexplorer.Media.Photo",
+            MediaKind::Video => "wexplorer.Media.Video",
+            MediaKind::Audio => "wexplorer.Media.Audio",
+        }
+    }
+
+    pub fn type_name(self) -> &'static str {
+        match self {
+            MediaKind::Photo => "Photo",
+            MediaKind::Video => "Video",
+            MediaKind::Audio => "Audio",
+        }
+    }
+
+    fn exts(self) -> &'static [&'static str] {
+        use wex_core::media::{AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS};
+        match self {
+            MediaKind::Photo => IMAGE_EXTS,
+            MediaKind::Video => VIDEO_EXTS,
+            MediaKind::Audio => AUDIO_EXTS,
+        }
+    }
+}
+
+/// Every type wex-media offers to open (".jpg" -> photo...). Not ".ts",
+/// which is far more often TypeScript than a video stream.
+pub fn media_associations() -> Vec<(String, MediaKind)> {
+    MediaKind::ALL.iter().flat_map(|&k| k.exts().iter().filter(|e| **e != "ts").map(move |e| (format!(".{e}"), k))).collect()
+}
+
+/// The common types new accounts open in wex-media by default (DISM's
+/// default associations, for images and machine-wide installs).
+pub const MEDIA_DEFAULTS: [&str; 27] = [
+    ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".avif", ".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov",
+    ".wmv", ".mpg", ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma", ".mpeg",
+];
+
+/// DISM's default associations file (`dism /Import-DefaultAppAssociations`).
+pub fn default_associations_xml() -> String {
+    let all = media_associations();
+    let mut x = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<DefaultAssociations>\r\n");
+    for ext in MEDIA_DEFAULTS {
+        if let Some((_, k)) = all.iter().find(|(e, _)| e == ext) {
+            x.push_str(&format!(
+                "  <Association Identifier=\"{ext}\" ProgId=\"{}\" ApplicationName=\"{MEDIA_APP_NAME}\" />\r\n",
+                k.progid()
+            ));
+        }
+    }
+    x.push_str("</DefaultAssociations>\r\n");
+    x
+}
+
+/// The command a media ProgID opens files with.
+pub fn media_command(exe: &str) -> String {
+    format!("{} \"%1\"", quote(exe))
+}
+
 /// Whether taskmgr.exe's `Debugger` value starts wexplorer's Task Manager.
 pub fn is_our_taskmgr(debugger: &str) -> bool {
     debugger.to_ascii_lowercase().contains("wex-taskmgr.exe")
@@ -197,6 +277,21 @@ pub fn same_text(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_types() {
+        let all = media_associations();
+        assert!(all.contains(&(".jpg".into(), MediaKind::Photo)));
+        assert!(all.contains(&(".mkv".into(), MediaKind::Video)));
+        assert!(all.contains(&(".flac".into(), MediaKind::Audio)));
+        assert!(!all.iter().any(|(e, _)| e == ".ts"));
+        let xml = default_associations_xml();
+        assert_eq!(xml.matches("<Association ").count(), MEDIA_DEFAULTS.len());
+        assert!(xml.contains(r#"Identifier=".mp3" ProgId="wexplorer.Media.Audio""#));
+        // The ISO tool reads the same associations from deploy\media-associations.xml.
+        assert!(same_text(include_str!("../../../deploy/media-associations.xml"), &xml), "deploy/media-associations.xml is out of date");
+        assert_eq!(media_command(r"C:\P F\wex-media.exe"), r#""C:\P F\wex-media.exe" "%1""#);
+    }
 
     fn p(args: &[&str]) -> Result<Options, String> {
         parse(args.iter().map(|s| s.to_string()))

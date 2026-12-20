@@ -141,6 +141,13 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   performance graphs for CPU, memory, disks, networks and GPUs, startup
   apps, users, details and services, in the same Material look. It opens
   without UAC and offers *Run as administrator* when an action needs it.
+- **Media.** `wex-media.exe` opens photos (zoom, slideshow, rotate, crop
+  and colour adjustments with Save or Save a copy), video (exact seeking,
+  0.25× to 2× speed, subtitles and audio tracks, full screen) and music,
+  with a library of your Music folder (albums with covers, artists,
+  genres, playlists, a queue with shuffle and repeat), media keys and the
+  lock screen's controls, and a mini player that stays on top. Space in a
+  folder window is **Quick Look**. FFmpeg's LGPL DLLs decode the video.
 - **Install for good:** `wexplorer-setup.exe` installs on a running
   Windows, for everyone or for one account, updates in place and
   uninstalls from Settings > Apps. `deploy\wexplorer-iso.cmd` patches any
@@ -174,10 +181,13 @@ scenario on a fresh Windows VM on every push.
 
 ```powershell
 # On Windows (MSVC toolchain)
-cargo build --release          # target\release\wexplorer.exe, wex-taskmgr.exe, wexplorer-setup.exe
-# one-file setup, with wexplorer.exe and wex-taskmgr.exe inside:
+cargo build --release          # target\release\wexplorer.exe, wex-taskmgr.exe, wex-media.exe, wexplorer-setup.exe
+ci\ffmpeg.ps1                   # FFmpeg 7.1 LGPL DLLs into target\release\ffmpeg\ (and sample media)
+# one-file setup, with everything inside:
 $env:WEX_EMBED_EXE = "$PWD\target\release\wexplorer.exe"
-$env:WEX_EMBED_TASKMGR = "$PWD\target\release\wex-taskmgr.exe"; cargo build --release -p wexplorer-setup
+$env:WEX_EMBED_TASKMGR = "$PWD\target\release\wex-taskmgr.exe"
+$env:WEX_EMBED_MEDIA = "$PWD\target\release\wex-media.exe"
+$env:WEX_EMBED_FFMPEG = "$PWD\target\release\ffmpeg"; cargo build --release -p wexplorer-setup
 cargo test --workspace
 
 # End-to-end self-test on your own machine/VM (writes screenshots + report.json)
@@ -201,7 +211,8 @@ cargo build --release --target x86_64-pc-windows-gnu
 | `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, the app catalog format, search ranking, Start layout and pins, menus, text editing, history, watchdog policy, desktop icon layout, the file manager's locations, listings, sorting, search and view layout, the shortcut key router, Alt-Tab and Task View layouts, snap zones, the calendar grid, quick settings layout, the night light blob, Wi-Fi profiles and the toast XML parser. Unit-tested on any OS. |
 | `crates/wex-win` | Native Windows layer: the D3D11/D2D/DirectWrite/DirectComposition renderer, windows and DPI, menu and text box widgets, icons, backdrops, Core Audio, clipboard, capture. |
 | `crates/wex-taskmgr` | `wex-taskmgr.exe`, the Task Manager: the sampler thread (processes, performance counters, services, sessions, startup apps), the window, its pages and actions, UI Automation, self-test. |
-| `crates/wexplorer-setup` | `wexplorer-setup.exe`: installs, updates and removes wexplorer on a running Windows (task dialog or command line), with `wexplorer.exe` and `wex-taskmgr.exe` built in. |
+| `crates/wex-media` | `wex-media.exe`, the media app: FFmpeg bindings (loaded at run time), the decoder and WASAPI audio threads, WIC photos and saving, the library scanner and cover loader, system media controls, the window (photos and the editor, the player, the library, the mini player, Quick Look), UI Automation, self-test. |
+| `crates/wexplorer-setup` | `wexplorer-setup.exe`: installs, updates and removes wexplorer on a running Windows (task dialog or command line), with `wexplorer.exe`, `wex-taskmgr.exe`, `wex-media.exe` and FFmpeg built in. |
 | `deploy/` | The ISO patcher (`wexplorer-iso.cmd`, `Build-WexplorerIso.ps1`), offline image servicing (`Add-Wexplorer.ps1`), the IMAPI2 ISO writer and an answer file example. |
 | `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, keyboard hook, desktop and its icons, drag and drop, file operations, the context-menu host, folder windows, Alt-Tab, Task View, virtual desktops, snapping, quick settings and its system backends, the notification store reader, notification center, toasts and OSD, menus, run box, self-test. |
 
@@ -216,7 +227,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M8-TEST-PLAN.md](docs/M8-TEST-PLAN.md),
 [docs/M9-TEST-PLAN.md](docs/M9-TEST-PLAN.md),
 [docs/M10-TEST-PLAN.md](docs/M10-TEST-PLAN.md) and
-[docs/M12-TEST-PLAN.md](docs/M12-TEST-PLAN.md) for the manual test checklists,
+[docs/M12-TEST-PLAN.md](docs/M12-TEST-PLAN.md),
+[docs/M12.5-TEST-PLAN.md](docs/M12.5-TEST-PLAN.md) for the manual test checklists,
 and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for installing it for good.
 
 ## License

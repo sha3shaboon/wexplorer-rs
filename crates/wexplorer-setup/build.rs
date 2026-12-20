@@ -1,6 +1,7 @@
 //! Embeds the Windows manifest (Common Controls 6, run without elevation) and,
 //! when `WEX_EMBED_EXE` names a built wexplorer.exe, that exe (and
-//! `WEX_EMBED_TASKMGR` wex-taskmgr.exe), so the setup is one file.
+//! `WEX_EMBED_TASKMGR` wex-taskmgr.exe, `WEX_EMBED_MEDIA` wex-media.exe and
+//! `WEX_EMBED_FFMPEG` the FFmpeg folder's files), so the setup is one file.
 
 use std::env;
 use std::fs;
@@ -29,7 +30,32 @@ fn main() {
         }
         _ => "pub const TASKMGR: Option<&[u8]> = None;\n".to_owned(),
     };
-    fs::write(out.join("embedded.rs"), code + &taskmgr).unwrap();
+    println!("cargo:rerun-if-env-changed=WEX_EMBED_MEDIA");
+    let media = match env::var("WEX_EMBED_MEDIA") {
+        Ok(p) if !p.is_empty() => {
+            let p = fs::canonicalize(&p).unwrap_or_else(|e| panic!("WEX_EMBED_MEDIA={p}: {e}"));
+            println!("cargo:rerun-if-changed={}", p.display());
+            format!("pub const MEDIA: Option<&[u8]> = Some(include_bytes!({:?}));\n", p.display().to_string())
+        }
+        _ => "pub const MEDIA: Option<&[u8]> = None;\n".to_owned(),
+    };
+    // The FFmpeg folder wex-media loads its DLLs from: every file in it.
+    println!("cargo:rerun-if-env-changed=WEX_EMBED_FFMPEG");
+    let mut ffmpeg = String::from("pub const FFMPEG: &[(&str, &[u8])] = &[\n");
+    if let Ok(d) = env::var("WEX_EMBED_FFMPEG") {
+        if !d.is_empty() {
+            let d = fs::canonicalize(&d).unwrap_or_else(|e| panic!("WEX_EMBED_FFMPEG={d}: {e}"));
+            let mut names: Vec<PathBuf> = fs::read_dir(&d).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+            names.sort();
+            for p in names {
+                println!("cargo:rerun-if-changed={}", p.display());
+                let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                ffmpeg.push_str(&format!("    ({name:?}, include_bytes!({:?})),\n", p.display().to_string()));
+            }
+        }
+    }
+    ffmpeg.push_str("];\n");
+    fs::write(out.join("embedded.rs"), code + &taskmgr + &media + &ffmpeg).unwrap();
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

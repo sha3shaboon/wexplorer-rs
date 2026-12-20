@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DefaultAssociations>
+  <Association Identifier=".jpg" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".jpeg" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".png" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".gif" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".bmp" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".tif" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".tiff" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".webp" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".heic" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".avif" ProgId="wexplorer.Media.Photo" ApplicationName="wexplorer Media" />
+  <Association Identifier=".mp4" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+  <Association Identifier=".m4v" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+  <Association Identifier=".mkv" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+  <Association Identifier=".webm" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+  <Association Identifier=".avi" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+  <Association Identifier=".mov" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+  <Association Identifier=".wmv" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+  <Association Identifier=".mpg" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+  <Association Identifier=".mp3" ProgId="wexplorer.Media.Audio" ApplicationName="wexplorer Media" />
+  <Association Identifier=".m4a" ProgId="wexplorer.Media.Audio" ApplicationName="wexplorer Media" />
+  <Association Identifier=".aac" ProgId="wexplorer.Media.Audio" ApplicationName="wexplorer Media" />
+  <Association Identifier=".flac" ProgId="wexplorer.Media.Audio" ApplicationName="wexplorer Media" />
+  <Association Identifier=".wav" ProgId="wexplorer.Media.Audio" ApplicationName="wexplorer Media" />
+  <Association Identifier=".ogg" ProgId="wexplorer.Media.Audio" ApplicationName="wexplorer Media" />
+  <Association Identifier=".opus" ProgId="wexplorer.Media.Audio" ApplicationName="wexplorer Media" />
+  <Association Identifier=".wma" ProgId="wexplorer.Media.Audio" ApplicationName="wexplorer Media" />
+  <Association Identifier=".mpeg" ProgId="wexplorer.Media.Video" ApplicationName="wexplorer Media" />
+</DefaultAssociations>

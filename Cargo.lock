@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "wex-core"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "material-colors",
  "serde",
@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "wex-media"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "wex-core",
  "wex-win",
@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "wex-taskmgr"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "wex-core",
  "wex-win",
@@ -340,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "wex-win"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "wex-core",
  "windows",
@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "wexplorer"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "wex-core",
  "wex-win",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "wexplorer-setup"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "wex-core",
  "windows",

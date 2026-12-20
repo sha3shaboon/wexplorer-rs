@@ -75,6 +75,12 @@ $second = Start-Process "$pf\wex-taskmgr.exe" -PassThru
 $second.WaitForExit(10000) | Out-Null
 Check 'a second Task Manager shows the first' ($second.HasExited -and @(Get-Process wex-taskmgr -ErrorAction SilentlyContinue).Count -eq 1) "exited: $($second.HasExited)"
 Get-Process wex-taskmgr, Taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force
+Check 'Media installed (the built one)' ((Get-FileHash "$pf\wex-media.exe").Hash -eq (Get-FileHash (Join-Path $repo 'target\release\wex-media.exe')).Hash)
+Check 'FFmpeg installed' ((Test-Path "$pf\ffmpeg\avcodec-61.dll") -and (Test-Path "$pf\ffmpeg\LICENSE.txt"))
+$mcmd = Get-Value 'HKLM:\SOFTWARE\Classes\wexplorer.Media.Video\shell\open\command' '(default)'
+Check 'Media ProgID' ($mcmd -eq "`"$pf\wex-media.exe`" `"%1`"") "$mcmd"
+Check 'Media in Default apps' ((Get-Value 'HKLM:\SOFTWARE\RegisteredApplications' 'wexplorer Media') -eq 'Software\wexplorer\Media\Capabilities')
+Check 'Media offered for .mkv' ((Get-Value 'HKLM:\SOFTWARE\wexplorer\Media\Capabilities\FileAssociations' '.mkv') -eq 'wexplorer.Media.Video')
 Check 'previous shell kept' ((Get-Value 'HKLM:\SOFTWARE\wexplorer' 'PreviousShell') -eq $before)
 Check 'Settings > Apps entry' ((Get-Value $entry 'UninstallString') -eq "`"$pf\wexplorer-setup.exe`" --uninstall") (Get-Value $entry 'DisplayVersion')
 $cmd = Get-Value 'HKCU:\Software\Classes\Folder\shell\open\command' '(default)'
@@ -109,6 +115,7 @@ Check 'edge swipes restored' ("$edgeAfter" -eq "$edgeBefore") "before '$edgeBefo
 $taskmgrAfter = Get-Value $ifeo 'Debugger'
 Check 'Windows'' Task Manager restored' ("$taskmgrAfter" -eq "$taskmgrBefore") "before '$taskmgrBefore', after '$taskmgrAfter'"
 Check 'entry removed' (-not (Test-Path $entry))
+Check 'Media unregistered' (-not (Test-Path 'HKLM:\SOFTWARE\Classes\wexplorer.Media.Video') -and -not (Get-Value 'HKLM:\SOFTWARE\RegisteredApplications' 'wexplorer Media'))
 Check 'state removed' (-not (Test-Path 'HKLM:\SOFTWARE\wexplorer'))
 Check 'this account: folder handler removed' (-not (Test-Path 'HKCU:\Software\Classes\Folder\shell\open\command'))
 Test-DefaultHive $false

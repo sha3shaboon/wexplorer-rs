@@ -715,6 +715,69 @@ checklist: [M12-TEST-PLAN.md](M12-TEST-PLAN.md).
 
 ![Task Manager's Performance page in dark mode, from the CI self-test](img/taskmgr-performance-dark.png)
 
+## M12.5 — Media ✅
+
+`wex-media.exe`: photos, video and music in one native app, in the same
+Material look, and Quick Look for the file manager. Its own process, so a
+stuck video never touches the shell.
+
+- **Photos:** opens every format WIC knows (JPEG, PNG, GIF, BMP, TIFF,
+  WebP, HEIC and AVIF with their extensions installed, RAW through the
+  camera codecs) and falls back to FFmpeg for the rest; turned upright
+  from EXIF. Zoom with the wheel, pinch, Ctrl+plus/minus or the toolbar
+  (to the point under the cursor), pan by dragging, double-click to fit or
+  100%. Left/Right walk the folder in its natural order; a slideshow, an
+  info panel (size, camera, date taken), Delete (to the Recycle Bin) and
+  *Open folder*.
+- **Editing:** rotate and flip, crop with handles and aspect ratios (free,
+  original, square, 4:3, 16:9, 3:2), brightness, contrast and saturation,
+  with a live preview; *Save* replaces the file (JPEG, PNG, BMP, TIFF) and
+  *Save a copy* writes `name (edited).ext` beside it.
+- **Video:** FFmpeg decodes it on a thread of its own, sized to the
+  screen; WASAPI plays the sound and is the clock the pictures follow.
+  Seeking is exact (to the frame), speed is 0.25× to 2× with the pitch
+  kept (a WSOLA stretcher), Space/K pause, J/L and the arrow keys skip,
+  `,` and `.` step a frame at a time. Subtitles: the file's own (text or
+  pictures) or `.srt`/`.vtt` beside it; choose them, and the audio track,
+  from the menus. F11 for full screen.
+- **Music library:** the Music folder (or `[media] music_folder`) read into
+  songs, albums with their covers, artists and genres; search across all
+  of it; recently played; playlists (new, add to, rename, delete). A queue
+  with play next, add to queue, shuffle and repeat (all or one), and a
+  now-playing bar under every page.
+- **Media keys and the lock screen:** play/pause, next and previous from
+  the keyboard, the quick settings media card and the lock screen (the
+  system media controls), with title, artist and cover.
+- **Mini player:** a small window that stays on top, resizable, docking to
+  the nearest corner of the screen when dropped.
+- **Quick Look:** Space in a folder window previews the selected photo,
+  video, song, PDF or text file in a window over it; the arrow keys move
+  through the folder, Enter opens the file, Space or Esc closes it.
+  Double-clicking a photo, video or song opens it in Media.
+- **Default apps:** setup (and the image tool) registers Media for every
+  photo, video and audio type, so it appears in *Open with* and Settings >
+  Default apps; new accounts get it as the default for the common types.
+- **FFmpeg** 7.1 is loaded at run time from LGPL-only DLLs in `ffmpeg\`
+  beside `wex-media.exe` (no GPL parts, no avfilter; replaceable by any
+  compatible build). Without them, photos still open through WIC.
+
+The models (queue and shuffle, the library's grouping, sorting and search,
+subtitle parsing, the time stretcher, crop and adjustments, zoom and pan,
+A/V sync) are in `wex_core::media` with unit tests. CI downloads FFmpeg,
+makes sample media with it (photos, a video with a subtitle file, an MKV
+with two audio tracks and a subtitle track, tagged songs with covers), and
+the media self-test drives the library, photos and the editor (saving a
+square, brighter copy and reading it back), video (frames, pause, frame
+step, exact seek, measured 2× speed, tracks and subtitles), the mini
+player and a Quick Look window from another process, checks the UIA tree
+and screenshots each in light and dark. The file manager's self-test opens
+and closes Quick Look with Space; the setup test checks the registration.
+Manual checklist: [M12.5-TEST-PLAN.md](M12.5-TEST-PLAN.md).
+
+![The music library's albums, from the CI self-test](img/media-albums.png)
+
+![A video with subtitles in dark mode, from the CI self-test](img/media-video-dark.png)
+
 ## M13 — Deferred items and hardening ⏳
 
 - the taskbar on any edge;
@@ -734,7 +797,8 @@ checklist: [M12-TEST-PLAN.md](M12-TEST-PLAN.md).
 | Quick settings, notifications, clock flyout | ShellExperienceHost | ✅/🔬 M7 |
 | Alt-Tab, Task View | explorer.exe | ✅ M6 |
 | Run dialog, Win+X, "Open with" chooser | explorer/shell32 | ✅ M1/M3/M5 |
-| Task Manager | taskmgr.exe | ⏳ M12, as a separate app |
+| Task Manager | taskmgr.exe | ✅ M12, as a separate app |
+| Photos, Media Player, Quick Look | Photos / Media Player apps, PowerToys Peek | ✅ M12.5, as a separate app |
 | Volume/brightness pop-ups | explorer / shell | ✅ M7 (suppress native OSD 🔬) |
 | Taskbars on other monitors, UIA for the shell | explorer.exe | ✅ M8 |
 | Lock screen, logon UI | LogonUI.exe | 🔬 credential providers only; full UI not replaceable |

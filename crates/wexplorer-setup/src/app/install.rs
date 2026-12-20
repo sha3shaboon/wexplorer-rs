@@ -59,6 +59,24 @@ fn taskmgr_exe() -> Option<Cow<'static, [u8]>> {
     fs::read(me.with_file_name("wex-taskmgr.exe")).ok().map(Cow::Owned)
 }
 
+/// wex-media.exe: built into this setup, or next to it (None: neither).
+fn media_exe() -> Option<Cow<'static, [u8]>> {
+    if let Some(bytes) = embedded::MEDIA {
+        return Some(Cow::Borrowed(bytes));
+    }
+    let me = std::env::current_exe().ok()?;
+    fs::read(me.with_file_name("wex-media.exe")).ok().map(Cow::Owned)
+}
+
+/// FFmpeg's DLLs and notes: built into this setup, or in `ffmpeg\` next to it.
+fn ffmpeg_files() -> Vec<(String, Cow<'static, [u8]>)> {
+    if !embedded::FFMPEG.is_empty() {
+        return embedded::FFMPEG.iter().map(|(n, b)| (n.to_string(), Cow::Borrowed(*b))).collect();
+    }
+    let Some(dir) = std::env::current_exe().ok().and_then(|me| me.parent().map(|p| p.join("ffmpeg"))) else { return Vec::new() };
+    plan::FFMPEG_FILES.iter().filter_map(|n| fs::read(dir.join(n)).ok().map(|b| (n.to_string(), Cow::Owned(b)))).collect()
+}
+
 /// What is installed where (for the dialog and --status).
 pub struct Installed {
     pub machine: Option<String>,
@@ -132,6 +150,21 @@ fn write_files(dir: &Path, out: &mut Out) -> Result<PathBuf, String> {
         Some(bytes) => files::put(&dir.join("wex-taskmgr.exe"), &bytes)?,
         None => out.warn("wex-taskmgr.exe is not built into this setup or next to it: Windows' Task Manager stays"),
     }
+    match media_exe() {
+        Some(bytes) => {
+            files::put(&dir.join("wex-media.exe"), &bytes)?;
+            let ff = dir.join("ffmpeg");
+            files::sweep(&ff);
+            let found = ffmpeg_files();
+            for (name, bytes) in &found {
+                files::put(&ff.join(name), bytes)?;
+            }
+            if !found.iter().any(|(n, _)| n.ends_with(".dll")) {
+                out.warn("FFmpeg's DLLs are not built into this setup or next to it: Media opens photos only");
+            }
+        }
+        None => out.warn("wex-media.exe is not built into this setup or next to it: no Media app"),
+    }
     for (name, text) in plan::SCRIPTS {
         files::put(&dir.join("scripts").join(name), text.as_bytes())?;
     }
@@ -176,6 +209,76 @@ fn unregister_folders(root: HKEY, prefix: &str) -> bool {
         }
     }
     ok
+}
+
+/// wex-media as an app for photos, videos and music: its ProgIDs, the types'
+/// "Open with" lists, and the registration Settings > Default apps reads.
+/// Windows still asks each account to choose it (the choice is the user's).
+fn register_media(root: HKEY, dir: &Path) -> Result<bool, String> {
+    let exe = dir.join("wex-media.exe");
+    if !exe.exists() {
+        return Ok(false);
+    }
+    let command = plan::media_command(&s(&exe));
+    for k in plan::MediaKind::ALL {
+        let base = format!(r"Software\Classes\{}", k.progid());
+        reg::create(root, &base)?.set_string("", &format!("{} ({})", k.type_name(), plan::MEDIA_APP_NAME))?;
+        reg::create(root, &format!(r"{base}\DefaultIcon"))?.set_string("", &format!("{},0", s(&exe)))?;
+        reg::create(root, &format!(r"{base}\shell\open"))?.set_string("FriendlyAppName", plan::MEDIA_APP_NAME)?;
+        reg::create(root, &format!(r"{base}\shell\open\command"))?.set_string("", &command)?;
+    }
+    let caps = reg::create(root, plan::MEDIA_CAPABILITIES_KEY)?;
+    caps.set_string("ApplicationName", plan::MEDIA_APP_NAME)?;
+    caps.set_string("ApplicationDescription", "Photos, videos and music, with a music library")?;
+    caps.set_string("ApplicationIcon", &format!("{},0", s(&exe)))?;
+    let assoc = reg::create(root, &format!(r"{}\FileAssociations", plan::MEDIA_CAPABILITIES_KEY))?;
+    for (ext, k) in plan::media_associations() {
+        assoc.set_string(&ext, k.progid())?;
+        reg::create(root, &format!(r"Software\Classes\{ext}\OpenWithProgids"))?.set_string(k.progid(), "")?;
+    }
+    reg::create(root, plan::REGISTERED_APPS_KEY)?.set_string(plan::MEDIA_APP_NAME, plan::MEDIA_CAPABILITIES_KEY)?;
+    let app = r"Software\Classes\Applications\wex-media.exe";
+    reg::create(root, app)?.set_string("FriendlyAppName", plan::MEDIA_APP_NAME)?;
+    reg::create(root, &format!(r"{app}\shell\open\command"))?.set_string("", &command)?;
+    Ok(true)
+}
+
+fn unregister_media(root: HKEY) {
+    for k in plan::MediaKind::ALL {
+        reg::delete_tree(root, &format!(r"Software\Classes\{}", k.progid()));
+    }
+    for (ext, k) in plan::media_associations() {
+        if let Some(key) = reg::open(root, &format!(r"Software\Classes\{ext}\OpenWithProgids")) {
+            key.delete(k.progid());
+        }
+    }
+    reg::delete_tree(root, r"Software\wexplorer\Media");
+    reg::delete_tree(root, r"Software\Classes\Applications\wex-media.exe");
+    if let Some(k) = reg::open(root, plan::REGISTERED_APPS_KEY) {
+        k.delete(plan::MEDIA_APP_NAME);
+    }
+}
+
+/// New accounts open photos, videos and music in wex-media (DISM's default
+/// associations; existing accounts choose in Settings > Default apps).
+fn media_defaults_for_new_accounts(dir: &Path, out: &mut Out) {
+    use std::os::windows::process::CommandExt;
+    let xml = dir.join("media-associations.xml");
+    if let Err(e) = files::put(&xml, plan::default_associations_xml().as_bytes()) {
+        return out.warn(format!("Media defaults for new accounts: {e}"));
+    }
+    let arg = format!("/Import-DefaultAppAssociations:{}", s(&xml));
+    let r = Process::new("dism.exe").args(["/Online", "/Quiet", "/NoRestart", &arg]).creation_flags(0x0800_0000).status();
+    match r {
+        Ok(st) if st.success() => {
+            if let Ok(k) = reg::create(HKEY_LOCAL_MACHINE, plan::STATE_KEY) {
+                let _ = k.set_dword("MediaDefaults", 1);
+            }
+            out.note("New accounts: photos, videos and music open in Media")
+        }
+        Ok(st) => out.warn(format!("Media defaults for new accounts: dism exited with {st}")),
+        Err(e) => out.warn(format!("Media defaults for new accounts: dism: {e}")),
+    }
 }
 
 fn notify_associations() {
@@ -276,6 +379,15 @@ pub fn install_machine(folders: bool, out: &mut Out) -> Result<(), String> {
     }
     release_edges(out);
     replace_taskmgr(&dir.join("wex-taskmgr.exe"), out);
+    match register_media(HKEY_LOCAL_MACHINE, &dir) {
+        Ok(true) => {
+            out.note("Media: offered for photos, videos and music (Settings > Default apps)");
+            media_defaults_for_new_accounts(&dir, out);
+            notify_associations();
+        }
+        Ok(false) => {}
+        Err(e) => out.warn(format!("Media is not registered: {e}")),
+    }
     write_entry(HKEY_LOCAL_MACHINE, &dir)?;
     out.note(format!("Settings > Apps: wexplorer {}", plan::VERSION));
     Ok(())
@@ -407,6 +519,14 @@ pub fn install_user(folders: bool, out: &mut Out) -> Result<(), String> {
         notify_associations();
         out.note("Folders open in wexplorer");
     }
+    match register_media(HKEY_CURRENT_USER, &dir) {
+        Ok(true) => {
+            notify_associations();
+            out.note("Media: offered for photos, videos and music (Settings > Default apps)");
+        }
+        Ok(false) => {}
+        Err(e) => out.warn(format!("Media is not registered: {e}")),
+    }
     write_entry(HKEY_CURRENT_USER, &dir)?;
     out.note(format!("Settings > Apps: wexplorer {}", plan::VERSION));
     Ok(())
@@ -435,6 +555,15 @@ pub fn uninstall_machine(out: &mut Out) -> Result<(), String> {
     let shell = plan::restore_shell(previous.as_deref());
     restore_edges(out);
     restore_taskmgr(out);
+    unregister_media(HKEY_LOCAL_MACHINE);
+    if reg::open(HKEY_LOCAL_MACHINE, plan::STATE_KEY).and_then(|k| k.get("MediaDefaults")).is_some() {
+        use std::os::windows::process::CommandExt;
+        let _ = Process::new("dism.exe")
+            .args(["/Online", "/Quiet", "/NoRestart", "/Remove-DefaultAppAssociations"])
+            .creation_flags(0x0800_0000)
+            .status();
+        out.note("New accounts: Windows' default apps again");
+    }
     let winlogon = reg::create(HKEY_LOCAL_MACHINE, plan::WINLOGON_KEY)?;
     if winlogon.string("Shell").map(|v| plan::is_ours(&v)).unwrap_or(true) {
         winlogon.set_string("Shell", &shell)?;
@@ -479,6 +608,7 @@ pub fn uninstall_user(out: &mut Out) -> Result<(), String> {
             out.note("This account's shell setting removed");
         }
     }
+    unregister_media(HKEY_CURRENT_USER);
     if unregister_folders(HKEY_CURRENT_USER, "") {
         notify_associations();
     } else {

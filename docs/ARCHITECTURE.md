@@ -224,6 +224,57 @@ window, installs the Win key hook and starts the startup apps.
   administrator*, which starts it again with `runas` and
   `--page X --elevated-restart` and closes this one.
 
+## Media
+
+- **Its own process** (`wex-media.exe`), one window: a second start hands
+  its files over (`WM_COPYDATA` to the window of class `WexMedia`) and
+  exits. Quick Look is the same program with `--peek FILE --owner HWND`,
+  a separate process and window (`WexMediaPeek`); the file manager starts
+  it on Space, it posts the registered message `WexplorerPeekNav` (wParam:
+  the arrow key) to its owner, and the owner sends the next file with
+  `WM_COPYDATA` kind 2.
+- **FFmpeg** is not linked: `ffi.rs` holds bindgen's types for the 7.1
+  headers (layouts checked at compile time), and `ff.rs` fills a table of
+  function pointers from `avutil-59`, `avcodec-61`, `avformat-61`,
+  `swscale-8` and `swresample-5` (`LoadLibraryExW` from `ffmpeg\` beside
+  the exe). A missing or wrong DLL leaves photos working through WIC and
+  says why in the player.
+- **The player** (`player.rs`): a decode thread demuxes and decodes video
+  into BGRA frames sized to the monitor (swscale), audio into the device's
+  float format (swresample) and through the WSOLA time stretcher
+  (`wex_core::media::stretch`) for speed, and subtitles (text, ASS, or
+  bitmaps premultiplied for Direct2D). A WASAPI thread (shared mode,
+  event-driven) plays the sound and publishes the audio clock; with no
+  device a wall clock takes over. A serial number advanced by every seek
+  makes stale packets and frames drop out. The UI thread's loop waits with
+  `MsgWaitForMultipleObjectsEx` until the next frame is due
+  (`wex_core::media::sync::decide`), uploads it into a reused Direct2D
+  bitmap and paints.
+- **Photos** decode through WIC (EXIF orientation applied, at most 8192
+  px across), animated GIFs through the player; edits are applied to a
+  shrunk copy for the preview and to the full image on save, written back
+  through WIC to a temporary file that replaces the original.
+- **The library** (`library.rs`): a scan thread lists the music folder,
+  reads only new or changed files' tags and durations with FFmpeg
+  (`wex_core::media::library::Library::plan`), and saves
+  `%LOCALAPPDATA%\wexplorer\music.json`; a cover thread decodes album art
+  (embedded pictures, else `cover.jpg`/`folder.jpg`) on demand. Both post
+  their results to the window through an inbox and `WM_APP+1`.
+- **System media controls** (`smtc.rs`):
+  `ISystemMediaTransportControlsInterop::GetForWindow` gives the window
+  its own entry for the media keys, the lock screen and wexplorer's quick
+  settings media card; the button events are posted back as `WM_APP+3`.
+- **Drawing and UIA:** `paint.rs` draws each mode and records every
+  control as a target (rect, hit, label, role, state, range); clicks hit
+  test those targets and `access.rs` builds the UIA tree from them, so
+  what is drawn and what a screen reader sees cannot drift apart.
+- **Registration:** setup writes ProgIDs `wexplorer.Media.Photo/Video/Audio`,
+  `OpenWithProgids` for each type, `Capabilities` and
+  `RegisteredApplications` (Settings > Default apps), and imports
+  `deploy\media-associations.xml` with DISM as the default for new
+  accounts. Existing accounts keep their choices: Windows lets only the
+  user change those.
+
 ## Surface mode and touch
 
 - **The switch** is `[surface] mode`, resolved with the posture

@@ -17,8 +17,27 @@ Set-Location $repo
 $work = Join-Path ($env:RUNNER_TEMP ?? $env:TEMP) 'ffmpeg-dl'
 New-Item -ItemType Directory -Force $work | Out-Null
 $zip = Join-Path $work 'ffmpeg.zip'
-$url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip'
 if (-not (Test-Path $zip)) {
+    # BtbN's builds: the newest release that still has an LGPL shared 7.1 build
+    # (the bindings are for FFmpeg 7.1's ABI: avcodec-61 and friends).
+    $headers = @{ 'User-Agent' = 'wexplorer-ci'; 'Accept' = 'application/vnd.github+json' }
+    if ($env:GITHUB_TOKEN) { $headers.Authorization = "Bearer $env:GITHUB_TOKEN" }
+    $url = $null
+    $seen = @()
+    foreach ($page in 1..3) {
+        $rels = Invoke-RestMethod "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=30&page=$page" -Headers $headers
+        foreach ($r in $rels) {
+            $a = $r.assets | Where-Object { $_.name -match 'win64-lgpl-shared-7\.1\.zip$' } | Select-Object -First 1
+            if ($page -eq 1 -and -not $seen) { $seen = $r.assets.name }
+            if ($a) { $url = $a.browser_download_url; break }
+        }
+        if ($url -or -not $rels) { break }
+    }
+    if (-not $url) {
+        "No win64-lgpl-shared-7.1 build found. The newest release has:"
+        $seen
+        throw 'FFmpeg 7.1 LGPL build not found'
+    }
     "Downloading $url"
     for ($i = 1; $i -le 4; $i++) {
         try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing; break }
