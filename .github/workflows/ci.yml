@@ -35,11 +35,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
       - run: cargo build --release
+      - name: FFmpeg download from an earlier run
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-dl/ffmpeg.zip
+          key: ffmpeg-7.1-win64-lgpl-shared-v1
       - name: FFmpeg for wex-media (LGPL DLLs) and the media samples
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ci\ffmpeg.ps1 -Samples "$PWD\media-samples"
+      - name: Keep the FFmpeg download for later runs
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-dl/ffmpeg.zip
+          key: ffmpeg-7.1-win64-lgpl-shared-v1
       - name: One-file setup (wexplorer.exe, wex-taskmgr.exe, wex-media.exe and FFmpeg built into it)
         shell: pwsh
         run: |

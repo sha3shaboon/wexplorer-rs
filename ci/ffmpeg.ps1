@@ -25,7 +25,17 @@ if (-not (Test-Path $zip)) {
     $url = $null
     $seen = @()
     foreach ($page in 1..3) {
-        $rels = Invoke-RestMethod "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=30&page=$page" -Headers $headers
+        $rels = $null
+        for ($i = 1; $i -le 4; $i++) {
+            try {
+                $rels = Invoke-RestMethod "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=30&page=$page" -Headers $headers
+                break
+            } catch {
+                if ($i -eq 4) { throw }
+                "GitHub's API refused ($($_.Exception.Message)); trying again"
+                Start-Sleep -Seconds (20 * $i)
+            }
+        }
         foreach ($r in $rels) {
             $a = $r.assets | Where-Object { $_.name -match 'win64-lgpl-shared-7\.1\.zip$' } | Select-Object -First 1
             if ($page -eq 1 -and -not $seen) { $seen = $r.assets.name }
