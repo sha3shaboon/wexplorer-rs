@@ -14,7 +14,8 @@ $out = Join-Path $repo "dist\$name"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out, "$out\docs", "$out\scripts", "$out\deploy", "$out\config" | Out-Null
 
-Copy-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wexplorer-setup.exe, README.md $out
+Copy-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wex-media.exe, target\release\wexplorer-setup.exe, README.md $out
+if (Test-Path target\release\ffmpeg) { Copy-Item -Recurse target\release\ffmpeg "$out\ffmpeg" }
 Copy-Item scripts\*.ps1, scripts\*.cmd "$out\scripts"
 Copy-Item deploy\*.ps1, deploy\*.cmd, deploy\autounattend.xml "$out\deploy"
 Copy-Item config\default.toml "$out\config"
