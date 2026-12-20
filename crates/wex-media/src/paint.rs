@@ -149,18 +149,8 @@ fn slider(p: &mut Painter, app: &mut App, r: Rect, v: f32, hit: Hit, label: &str
     if knob || app.hover == hit || app.press == Some(hit) {
         p.fill_circle(r.x + r.w * v, cy, 7.0, fill);
     }
-    app.targets.push(Target {
-        r: Rect::new(r.x - 6.0, r.y, r.w + 12.0, r.h),
-        hit,
-        label: label.to_string(),
-        role: Role::Slider,
-        on: None,
-        range: Some((v as f64, 0.0, 1.0)),
-    });
-    // The hit area is wider than the track; drags measure against the track.
-    if let Some(t) = app.targets.last_mut() {
-        t.r = r;
-    }
+    // Drags measure against the track's own rect (see `App::drag`).
+    app.targets.push(Target { r, hit, label: label.to_string(), role: Role::Slider, on: None, range: Some((v as f64, 0.0, 1.0)) });
 }
 
 fn caption(p: &mut Painter, app: &mut App, right: f32, top: f32, fg: Color) -> f32 {
