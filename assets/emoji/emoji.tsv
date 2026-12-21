@@ -1,0 +1,1871 @@
+# group, emoji, name, t if it takes a skin tone, keywords. From Unicode emoji-test.txt (Emoji 15.0 and earlier) and CLDR annotations; see LICENSE-Unicode.txt.
+smileys	😀	grinning face		cheerful | cheery | happy | laugh | nice | smile | smiling | teeth
+smileys	😃	grinning face with big eyes		awesome | happy | mouth | open | smile | smiling | teeth | yay
+smileys	😄	grinning face with smiling eyes		happy | laugh | lol | mouth | open | smile
+smileys	😁	beaming face with smiling eyes		grin | grinning | happy | nice | smile | teeth
+smileys	😆	grinning squinting face		closed | eyes | haha | hahaha | happy | laugh | lol | mouth | open | rofl | smile | smiling
+smileys	😅	grinning face with sweat		cold | dejected | excited | mouth | nervous | open | smile | smiling | stress | stressed
+smileys	🤣	rolling on the floor laughing		crying | face | funny | haha | happy | hehe | hilarious | joy | lmao | lol | rofl | roflmao | tear
+smileys	😂	face with tears of joy		crying | feels | funny | haha | happy | hehe | hilarious | laugh | lmao | lol | rofl | roflmao
+smileys	🙂	slightly smiling face		happy | smile
+smileys	🙃	upside-down face		hehe | smile
+smileys	🫠	melting face		disappear | dissolve | embarrassed | haha | heat | hot | liquid | lol | sarcasm | sarcastic
+smileys	😉	winking face		flirt | heartbreaker | sexy | slide | tease | winks
+smileys	😊	smiling face with smiling eyes		blush | glad | satisfied | smile
+smileys	😇	smiling face with halo		angel | angelic | angels | blessed | fairy | fairytale | fantasy | happy | innocent | peaceful | smile | spirit | tale
+smileys	🥰	smiling face with hearts		3 | adore | crush | ily | love | romance | smile | you
+smileys	😍	smiling face with heart-eyes		143 | bae | feels | hearts | ily | kisses | love | romance | romantic | smile | xoxo
+smileys	🤩	star-struck		excited | eyes | face | grinning | smile | starry-eyed | wow
+smileys	😘	face blowing a kiss		adorbs | bae | flirt | heart | ily | love | lover | miss | muah | romantic | smooch | xoxo | you
+smileys	😗	kissing face		143 | date | dating | flirt | ily | love | smooch | smooches | xoxo | you
+smileys	☺️	smiling face		happy | outlined | relaxed | smile
+smileys	😚	kissing face with closed eyes		143 | bae | blush | date | dating | flirt | ily | kisses | smooches | xoxo
+smileys	😙	kissing face with smiling eyes		143 | closed | date | dating | flirt | ily | kisses | love | night | smile
+smileys	🥲	smiling face with tear		glad | grateful | happy | joy | pain | proud | relieved | smile | smiley | touched
+smileys	😋	face savoring food		delicious | eat | full | hungry | smile | smiling | tasty | um | yum | yummy
+smileys	😛	face with tongue		awesome | cool | nice | party | stuck-out | sweet
+smileys	😜	winking face with tongue		crazy | epic | eye | funny | joke | loopy | nutty | party | stuck-out | wacky | weirdo | yolo
+smileys	🤪	zany face		crazy | eye | eyes | goofy | large | small
+smileys	😝	squinting face with tongue		closed | eye | eyes | gross | horrible | omg | stuck-out | taste | whatever | yolo
+smileys	🤑	money-mouth face		paid
+smileys	🤗	smiling face with open hands		hug | hugging
+smileys	🤭	face with hand over mouth		giggle | giggling | oops | realization | secret | shock | sudden | surprise | whoops
+smileys	🫢	face with open eyes and hand over mouth		amazement | awe | disbelief | embarrass | gasp | omg | quiet | scared | shock | surprise
+smileys	🫣	face with peeking eye		captivated | embarrass | hide | hiding | peep | scared | shy | stare
+smileys	🤫	shushing face		quiet | shh
+smileys	🤔	thinking face		chin | consider | hmm | ponder | pondering | wondering
+smileys	🫡	saluting face		good | luck | ma’am | OK | respect | salute | sir | troops | yes
+smileys	🤐	zipper-mouth face		keep | quiet | secret | shut
+smileys	🤨	face with raised eyebrow		disapproval | disbelief | distrust | emoji | hmm | mild | skeptic | skeptical | skepticism | surprise | what
+smileys	😐	neutral face		awkward | blank | deadpan | expressionless | fine | jealous | meh | oh | shade | straight | unamused | unhappy | unimpressed | whatever
+smileys	😑	expressionless face		awkward | dead | fine | inexpressive | jealous | meh | not | oh | omg | straight | uh | unhappy | unimpressed | whatever
+smileys	😶	face without mouth		awkward | blank | expressionless | mouthless | mute | quiet | secret | silence | silent | speechless
+smileys	🫥	dotted line face		depressed | disappear | hidden | hide | introvert | invisible | meh | whatever | wtv
+smileys	😶‍🌫️	face in clouds		absentminded | fog | head
+smileys	😏	smirking face		boss | dapper | flirt | homie | kidding | leer | shade | slick | sly | smug | snicker | suave | suspicious | swag
+smileys	😒	unamused face		... | bored | fine | jealous | jel | jelly | pissed | smh | ugh | uhh | unhappy | weird | whatever
+smileys	🙄	face with rolling eyes		eyeroll | shade | ugh | whatever
+smileys	😬	grimacing face		awk | awkward | dentist | grimace | grinning | smile | smiling
+smileys	😮‍💨	face exhaling		blow | blowing | exhale | exhausted | gasp | groan | relief | sigh | smiley | smoke | whisper | whistle
+smileys	🤥	lying face		liar | lie | pinocchio
+smileys	🫨	shaking face		crazy | daze | earthquake | omg | panic | shock | surprise | vibrate | whoa | wow
+smileys	😌	relieved face		calm | peace | relief | zen
+smileys	😔	pensive face		awful | bored | dejected | died | disappointed | losing | lost | sad | sucks
+smileys	😪	sleepy face		crying | good | night | sad | sleeping | tired
+smileys	🤤	drooling face		
+smileys	😴	sleeping face		bed | bedtime | good | goodnight | nap | night | tired | whatever | yawn | zzz
+smileys	😷	face with medical mask		cold | dentist | dermatologist | doctor | dr | germs | medicine | sick
+smileys	🤒	face with thermometer		ill | sick
+smileys	🤕	face with head-bandage		hurt | injury | ouch
+smileys	🤢	nauseated face		gross | nasty | sick | vomit
+smileys	🤮	face vomiting		barf | ew | gross | puke | sick | spew | throw | up
+smileys	🤧	sneezing face		fever | flu | gesundheit | sick | sneeze
+smileys	🥵	hot face		dying | feverish | heat | panting | red-faced | stroke | sweating | tongue
+smileys	🥶	cold face		blue | blue-faced | freezing | frostbite | icicles | subzero | teeth
+smileys	🥴	woozy face		dizzy | drunk | eyes | intoxicated | mouth | tipsy | uneven | wavy
+smileys	😵	face with crossed-out eyes		dead | dizzy | feels | knocked | sick | tired
+smileys	😵‍💫	face with spiral eyes		confused | dizzy | hypnotized | omg | smiley | trouble | whoa | woah | woozy
+smileys	🤯	exploding head		blown | explode | mind | mindblown | no | shocked | way
+smileys	🤠	cowboy hat face		cowgirl
+smileys	🥳	partying face		bday | birthday | celebrate | celebration | excited | happy | hat | hooray | horn
+smileys	🥸	disguised face		eyebrow | glasses | incognito | moustache | mustache | nose | person | spy | tache | tash
+smileys	😎	smiling face with sunglasses		awesome | beach | bright | bro | chilling | cool | rad | relaxed | shades | slay | smile | style | swag | win
+smileys	🤓	nerd face		brainy | clever | expert | geek | gifted | glasses | intelligent | smart
+smileys	🧐	face with monocle		classy | fancy | rich | stuffy | wealthy
+smileys	😕	confused face		befuddled | confusing | dunno | frown | hm | meh | not | sad | sorry | sure
+smileys	🫤	face with diagonal mouth		confused | confusion | disappointed | doubt | doubtful | frustrated | frustration | meh | skeptical | unsure | whatever | wtv
+smileys	😟	worried face		anxious | butterflies | nerves | nervous | sad | stress | stressed | surprised | worry
+smileys	🙁	slightly frowning face		sad
+smileys	☹️	frowning face		sad
+smileys	😮	face with open mouth		believe | forgot | omg | shocked | surprised | sympathy | unbelievable | unreal | whoa | wow | you
+smileys	😯	hushed face		epic | omg | stunned | surprised | whoa | woah
+smileys	😲	astonished face		cost | no | omg | shocked | totally | way
+smileys	😳	flushed face		amazed | awkward | crazy | dazed | dead | disbelief | embarrassed | geez | heat | hot | impressed | jeez | what | wow
+smileys	🥺	pleading face		begging | big | eyes | mercy | not | please | pretty | puppy | sad | why
+smileys	🥹	face holding back tears		admiration | aww | cry | embarrassed | feelings | grateful | gratitude | joy | please | proud | resist | sad
+smileys	😦	frowning face with open mouth		caught | guard | scared | scary | surprise | what | wow
+smileys	😧	anguished face		forgot | scared | scary | stressed | surprise | unhappy | what | wow
+smileys	😨	fearful face		afraid | anxious | blame | scared | worried
+smileys	😰	anxious face with sweat		blue | cold | eek | mouth | nervous | open | rushed | scared | yikes
+smileys	😥	sad but relieved face		anxious | call | close | complicated | disappointed | not | sweat | time | whew
+smileys	😢	crying face		awful | feels | miss | sad | tear | triste | unhappy
+smileys	😭	loudly crying face		bawling | sad | sob | tear | tears | unhappy
+smileys	😱	face screaming in fear		epic | fearful | munch | scared | screamer | shocked | surprised | woah
+smileys	😖	confounded face		annoyed | confused | cringe | distraught | feels | frustrated | mad | sad
+smileys	😣	persevering face		concentrate | concentration | focus | headache | persevere
+smileys	😞	disappointed face		awful | blame | dejected | fail | losing | sad | unhappy
+smileys	😓	downcast face with sweat		close | cold | feels | headache | nervous | sad | scared | yikes
+smileys	😩	weary face		crying | fail | feels | hungry | mad | nooo | sad | sleepy | tired | unhappy
+smileys	😫	tired face		cost | feels | nap | sad | sneeze
+smileys	🥱	yawning face		bedtime | bored | goodnight | nap | night | sleep | sleepy | tired | whatever | zzz
+smileys	😤	face with steam from nose		anger | angry | feels | fume | fuming | furious | fury | mad | triumph | unhappy | won
+smileys	😡	enraged face		anger | angry | feels | mad | maddening | pouting | red | shade | unhappy | upset
+smileys	😠	angry face		anger | blame | feels | frustrated | mad | maddening | rage | shade | unhappy | upset
+smileys	🤬	face with symbols on mouth		censor | cursing | cussing | mad | pissed | swearing
+smileys	😈	smiling face with horns		demon | devil | evil | fairy | fairytale | fantasy | purple | shade | smile | tale
+smileys	👿	angry face with horns		demon | devil | evil | fairy | fairytale | fantasy | imp | mischievous | purple | shade | tale
+smileys	💀	skull		body | dead | death | face | fairy | fairytale | i’m | lmao | monster | tale | yolo
+smileys	☠️	skull and crossbones		dead | death | face | monster
+smileys	💩	pile of poo		bs | comic | doo | dung | face | fml | monster | poop | smelly | smh | stink | stinks | stinky | turd
+smileys	🤡	clown face		
+smileys	👹	ogre		creature | devil | face | fairy | fairytale | fantasy | mask | monster | scary | tale
+smileys	👺	goblin		angry | creature | face | fairy | fairytale | fantasy | mask | mean | monster | tale
+smileys	👻	ghost		boo | creature | excited | face | fairy | fairytale | fantasy | halloween | haunting | monster | scary | silly | tale
+smileys	👽	alien		creature | extraterrestrial | face | fairy | fairytale | fantasy | monster | space | tale | ufo
+smileys	👾	alien monster		creature | extraterrestrial | face | fairy | fairytale | fantasy | game | gamer | games | pixelated | space | tale | ufo
+smileys	🤖	robot		face | monster
+smileys	😺	grinning cat		animal | face | mouth | open | smile | smiling
+smileys	😸	grinning cat with smiling eyes		animal | face | smile
+smileys	😹	cat with tears of joy		animal | face | laugh | laughing | lol
+smileys	😻	smiling cat with heart-eyes		animal | face | love | smile
+smileys	😼	cat with wry smile		animal | face | ironic
+smileys	😽	kissing cat		animal | closed | eye | eyes | face
+smileys	🙀	weary cat		animal | face | oh | surprised
+smileys	😿	crying cat		animal | face | sad | tear
+smileys	😾	pouting cat		animal | face
+smileys	🙈	see-no-evil monkey		embarrassed | face | forbidden | forgot | gesture | hide | omg | prohibited | scared | secret | smh | watch
+smileys	🙉	hear-no-evil monkey		animal | ears | face | forbidden | gesture | listen | not | prohibited | secret | shh | tmi
+smileys	🙊	speak-no-evil monkey		animal | face | forbidden | gesture | not | oops | prohibited | quiet | secret | stealth
+smileys	💌	love letter		heart | mail | romance | valentine
+smileys	💘	heart with arrow		143 | adorbs | cupid | date | emotion | ily | love | romance | valentine
+smileys	💝	heart with ribbon		143 | anniversary | emotion | ily | kisses | valentine | xoxo
+smileys	💖	sparkling heart		143 | emotion | excited | good | ily | kisses | morning | night | sparkle | xoxo
+smileys	💗	growing heart		143 | emotion | excited | heartpulse | ily | kisses | muah | nervous | pulse | xoxo
+smileys	💓	beating heart		143 | cardio | emotion | heartbeat | ily | love | pulsating | pulse
+smileys	💞	revolving hearts		143 | adorbs | anniversary | emotion
+smileys	💕	two hearts		143 | anniversary | date | dating | emotion | ily | kisses | love | loving | xoxo
+smileys	💟	heart decoration		143 | emotion | hearth | purple | white
+smileys	❣️	heart exclamation		bang | heavy | mark | punctuation
+smileys	💔	broken heart		break | crushed | emotion | heartbroken | lonely | sad
+smileys	❤️‍🔥	heart on fire		burn | love | lust | sacred
+smileys	❤️‍🩹	mending heart		healthier | improving | recovering | recuperating | well
+smileys	❤️	red heart		emotion | love
+smileys	🩷	pink heart		143 | adorable | cute | emotion | ily | like | love | special | sweet
+smileys	🧡	orange heart		143
+smileys	💛	yellow heart		143 | cardiac | emotion | ily | love
+smileys	💚	green heart		143 | emotion | ily | love | romantic
+smileys	💙	blue heart		143 | emotion | ily | love | romance
+smileys	🩵	light blue heart		143 | cute | cyan | emotion | ily | like | love | sky | special | teal
+smileys	💜	purple heart		143 | bestest | emotion | ily | love
+smileys	🤎	brown heart		143
+smileys	🖤	black heart		evil | wicked
+smileys	🩶	grey heart		143 | emotion | gray | ily | love | silver | slate | special
+smileys	🤍	white heart		143
+smileys	💋	kiss mark		dating | emotion | heart | kissing | lips | romance | sexy
+smileys	💯	hundred points		100 | a+ | agree | clearly | definitely | faithful | fleek | full | keep | perfect | score | TRUE | truth | yup
+smileys	💢	anger symbol		angry | comic | mad | upset
+smileys	💥	collision		bomb | boom | collide | comic | explode
+smileys	💫	dizzy		comic | shining | shooting | star | stars
+smileys	💦	sweat droplets		comic | drip | drops | splashing | squirt | water | wet | work | workout
+smileys	💨	dashing away		cloud | comic | fart | fast | go | gone | gotta | running | smoke
+smileys	🕳️	hole		
+smileys	💬	speech balloon		bubble | comic | dialog | message | sms | talk | text | typing
+smileys	👁️‍🗨️	eye in speech bubble		balloon | witness
+smileys	🗨️	left speech bubble		balloon | dialog
+smileys	🗯️	right anger bubble		angry | balloon | mad
+smileys	💭	thought balloon		bubble | cartoon | cloud | comic | daydream | decisions | dream | idea | invent | invention | realize | think | thoughts | wonder
+smileys	💤	ZZZ		comic | good | goodnight | night | sleep | sleeping | sleepy | tired
+people	👋	waving hand	t	bye | cya | g2g | greetings | gtg | hello | hey | hi | later | outtie | ttfn | ttyl | wave | yo | you
+people	🤚	raised back of hand	t	backhand
+people	🖐️	hand with fingers splayed	t	raised | stop
+people	✋	raised hand	t	5 | five | high | stop
+people	🖖	vulcan salute	t	finger | hand | hands
+people	🫱	rightwards hand	t	handshake | hold | reach | shake
+people	🫲	leftwards hand	t	handshake | hold | reach | shake
+people	🫳	palm down hand	t	dismiss | drop | dropped | pick | shoo | up
+people	🫴	palm up hand	t	beckon | catch | come | hold | know | lift | me | offer | tell
+people	🫷	leftwards pushing hand	t	block | five | halt | high | hold | pause | refuse | slap | stop | wait
+people	🫸	rightwards pushing hand	t	block | five | halt | high | hold | pause | refuse | slap | stop | wait
+people	👌	OK hand	t	awesome | bet | dope | fleek | fosho | got | gotcha | legit | okay | pinch | rad | sure | sweet | three
+people	🤌	pinched fingers	t	gesture | hand | hold | huh | interrogation | patience | relax | sarcastic | ugh | what | zip
+people	🤏	pinching hand	t	amount | bit | fingers | little | small | sort
+people	✌️	victory hand	t	peace
+people	🤞	crossed fingers	t	hand | luck
+people	🫰	hand with index finger and thumb crossed	t	<3 | expensive | heart | love | money | snap
+people	🤟	love-you gesture	t	fingers | hand | ILY | three
+people	🤘	sign of the horns	t	finger | hand | rock-on
+people	🤙	call me hand	t	hang | loose | Shaka
+people	👈	backhand index pointing left	t	finger
+people	👉	backhand index pointing right	t	finger
+people	👆	backhand index pointing up	t	finger
+people	🖕	middle finger	t	hand
+people	👇	backhand index pointing down	t	finger
+people	☝️	index pointing up	t	finger | hand | this
+people	🫵	index pointing at the viewer	t	finger | hand | poke | you
+people	👍	thumbs up	t	+1 | good | hand | like | yes
+people	👎	thumbs down	t	-1 | bad | dislike | good | hand | no | nope
+people	✊	raised fist	t	clenched | hand | punch | solidarity
+people	👊	oncoming fist	t	absolutely | agree | boom | bro | bruh | bump | clenched | correct | hand | knuckle | pound | punch | rock | ttyl
+people	🤛	left-facing fist	t	leftwards
+people	🤜	right-facing fist	t	rightwards
+people	👏	clapping hands	t	applause | approval | awesome | congrats | congratulations | excited | good | great | homie | job | nice | prayed | well | yay
+people	🙌	raising hands	t	celebration | gesture | hooray | praise | raised
+people	🫶	heart hands	t	<3 | love | you
+people	👐	open hands	t	hug | jazz | swerve
+people	🤲	palms up together	t	cupped | dua | hands | pray | prayer | wish
+people	🤝	handshake	t	agreement | deal | meeting
+people	🙏	folded hands	t	appreciate | ask | beg | blessed | bow | cmon | five | gesture | high | please | pray | thanks | thx
+people	✍️	writing hand	t	write
+people	💅	nail polish	t	bored | care | cosmetics | done | makeup | manicure | whatever
+people	🤳	selfie	t	camera | phone
+people	💪	flexed biceps	t	arm | beast | bench | bodybuilder | bro | curls | gains | gym | jacked | muscle | press | ripped | strong | weightlift
+people	🦾	mechanical arm		accessibility | prosthetic
+people	🦿	mechanical leg		accessibility | prosthetic
+people	🦵	leg	t	bent | foot | kick | knee | limb
+people	🦶	foot	t	ankle | feet | kick | stomp
+people	👂	ear	t	body | ears | hear | hearing | listen | listening | sound
+people	🦻	ear with hearing aid	t	accessibility | hard
+people	👃	nose	t	body | noses | nosey | odor | smell | smells
+people	🧠	brain		intelligent | smart
+people	🫀	anatomical heart		beat | cardiology | heartbeat | organ | pulse | real | red
+people	🫁	lungs		breath | breathe | exhalation | inhalation | organ | respiration
+people	🦷	tooth		dentist | pearly | teeth | white
+people	🦴	bone		bones | dog | skeleton | wishbone
+people	👀	eyes		body | face | googly | look | looking | omg | peep | see | seeing
+people	👁️	eye		1 | body | one
+people	👅	tongue		body | lick | slurp
+people	👄	mouth		beauty | body | kiss | kissing | lips | lipstick
+people	🫦	biting lip		anxious | bite | fear | flirt | flirting | kiss | lipstick | nervous | sexy | uncomfortable | worried | worry
+people	👶	baby	t	babies | children | goo | infant | newborn | pregnant | young
+people	🧒	child	t	bright-eyed | grandchild | kid | young | younger
+people	👦	boy	t	bright-eyed | child | grandson | kid | son | young | younger
+people	👧	girl	t	bright-eyed | child | daughter | granddaughter | kid | Virgo | young | younger | zodiac
+people	🧑	person	t	adult
+people	👱	person: blond hair	t	blond-haired | human
+people	👨	man	t	adult | bro
+people	🧔	person: beard	t	bearded | whiskers
+people	🧔‍♂️	man: beard	t	bearded | whiskers
+people	🧔‍♀️	woman: beard	t	bearded | whiskers
+people	👨‍🦰	man: red hair	t	
+people	👨‍🦱	man: curly hair	t	
+people	👨‍🦳	man: white hair	t	
+people	👨‍🦲	man: bald	t	
+people	👩	woman	t	adult | lady
+people	👩‍🦰	woman: red hair	t	
+people	🧑‍🦰	person: red hair	t	
+people	👩‍🦱	woman: curly hair	t	
+people	🧑‍🦱	person: curly hair	t	
+people	👩‍🦳	woman: white hair	t	
+people	🧑‍🦳	person: white hair	t	
+people	👩‍🦲	woman: bald	t	
+people	🧑‍🦲	person: bald	t	
+people	👱‍♀️	woman: blond hair	t	blond-haired | blonde
+people	👱‍♂️	man: blond hair	t	blond-haired
+people	🧓	older person	t	adult | elderly | grandparent | wise
+people	👴	old man	t	adult | bald | elderly | gramps | grandfather | grandpa | wise
+people	👵	old woman	t	adult | elderly | grandma | grandmother | granny | lady | wise
+people	🙍	person frowning	t	annoyed | disappointed | disgruntled | disturbed | frustrated | gesture | irritated | upset
+people	🙍‍♂️	man frowning	t	annoyed | disappointed | disgruntled | disturbed | frustrated | gesture | irritated | upset
+people	🙍‍♀️	woman frowning	t	annoyed | disappointed | disgruntled | disturbed | frustrated | gesture | irritated | upset
+people	🙎	person pouting	t	disappointed | downtrodden | frown | grimace | scowl | sulk | upset | whine
+people	🙎‍♂️	man pouting	t	disappointed | downtrodden | frown | grimace | scowl | sulk | upset | whine
+people	🙎‍♀️	woman pouting	t	disappointed | downtrodden | frown | grimace | scowl | sulk | upset | whine
+people	🙅	person gesturing NO	t	forbidden | gesture | hand | not | prohibit
+people	🙅‍♂️	man gesturing NO	t	forbidden | gesture | hand | not | prohibit
+people	🙅‍♀️	woman gesturing NO	t	forbidden | gesture | hand | not | prohibit
+people	🙆	person gesturing OK	t	exercise | gesture | hand | omg
+people	🙆‍♂️	man gesturing OK	t	exercise | gesture | hand | omg
+people	🙆‍♀️	woman gesturing OK	t	exercise | gesture | hand | omg
+people	💁	person tipping hand	t	fetch | flick | flip | gossip | sarcasm | sarcastic | sassy | seriously | whatever
+people	💁‍♂️	man tipping hand	t	fetch | flick | flip | gossip | sarcasm | sarcastic | sassy | seriously | whatever
+people	💁‍♀️	woman tipping hand	t	fetch | flick | flip | gossip | sarcasm | sarcastic | sassy | seriously | whatever
+people	🙋	person raising hand	t	gesture | here | know | me | pick | question | raise
+people	🙋‍♂️	man raising hand	t	gesture | here | know | me | pick | question | raise
+people	🙋‍♀️	woman raising hand	t	gesture | here | know | me | pick | question | raise
+people	🧏	deaf person	t	accessibility | ear | gesture | hear
+people	🧏‍♂️	deaf man	t	accessibility | ear | gesture | hear
+people	🧏‍♀️	deaf woman	t	accessibility | ear | gesture | hear
+people	🙇	person bowing	t	apology | ask | beg | favor | forgive | gesture | meditate | meditation | pity | regret | sorry
+people	🙇‍♂️	man bowing	t	apology | ask | beg | favor | forgive | gesture | meditate | meditation | pity | regret | sorry
+people	🙇‍♀️	woman bowing	t	apology | ask | beg | favor | forgive | gesture | meditate | meditation | pity | regret | sorry
+people	🤦	person facepalming	t	again | bewilder | disbelief | exasperation | no | not | oh | omg | shock | smh
+people	🤦‍♂️	man facepalming	t	again | bewilder | disbelief | exasperation | no | not | oh | omg | shock | smh
+people	🤦‍♀️	woman facepalming	t	again | bewilder | disbelief | exasperation | no | not | oh | omg | shock | smh
+people	🤷	person shrugging	t	doubt | dunno | guess | idk | ignorance | indifference | knows | maybe | whatever | who
+people	🤷‍♂️	man shrugging	t	doubt | dunno | guess | idk | ignorance | indifference | knows | maybe | whatever | who
+people	🤷‍♀️	woman shrugging	t	doubt | dunno | guess | idk | ignorance | indifference | knows | maybe | whatever | who
+people	🧑‍⚕️	health worker	t	doctor | healthcare | nurse | therapist
+people	👨‍⚕️	man health worker	t	doctor | healthcare | nurse | therapist
+people	👩‍⚕️	woman health worker	t	doctor | healthcare | nurse | therapist
+people	🧑‍🎓	student	t	graduate
+people	👨‍🎓	man student	t	graduate
+people	👩‍🎓	woman student	t	graduate
+people	🧑‍🏫	teacher	t	instructor | lecturer | professor
+people	👨‍🏫	man teacher	t	instructor | lecturer | professor
+people	👩‍🏫	woman teacher	t	instructor | lecturer | professor
+people	🧑‍⚖️	judge	t	justice | law | scales
+people	👨‍⚖️	man judge	t	justice | law | scales
+people	👩‍⚖️	woman judge	t	justice | law | scales
+people	🧑‍🌾	farmer	t	gardener | rancher
+people	👨‍🌾	man farmer	t	gardener | rancher
+people	👩‍🌾	woman farmer	t	gardener | rancher
+people	🧑‍🍳	cook	t	chef
+people	👨‍🍳	man cook	t	chef
+people	👩‍🍳	woman cook	t	chef
+people	🧑‍🔧	mechanic	t	electrician | plumber | tradesperson
+people	👨‍🔧	man mechanic	t	electrician | plumber | tradesperson
+people	👩‍🔧	woman mechanic	t	electrician | plumber | tradesperson
+people	🧑‍🏭	factory worker	t	assembly | industrial
+people	👨‍🏭	man factory worker	t	assembly | industrial
+people	👩‍🏭	woman factory worker	t	assembly | industrial
+people	🧑‍💼	office worker	t	architect | business | manager | white-collar
+people	👨‍💼	man office worker	t	architect | business | manager | white-collar
+people	👩‍💼	woman office worker	t	architect | business | manager | white-collar
+people	🧑‍🔬	scientist	t	biologist | chemist | engineer | mathematician | physicist
+people	👨‍🔬	man scientist	t	biologist | chemist | engineer | mathematician | physicist
+people	👩‍🔬	woman scientist	t	biologist | chemist | engineer | mathematician | physicist
+people	🧑‍💻	technologist	t	coder | computer | developer | inventor | software
+people	👨‍💻	man technologist	t	coder | computer | developer | inventor | software
+people	👩‍💻	woman technologist	t	coder | computer | developer | inventor | software
+people	🧑‍🎤	singer	t	actor | entertainer | rock | rockstar | star
+people	👨‍🎤	man singer	t	actor | entertainer | rock | rockstar | star
+people	👩‍🎤	woman singer	t	actor | entertainer | rock | rockstar | star
+people	🧑‍🎨	artist	t	palette
+people	👨‍🎨	man artist	t	palette
+people	👩‍🎨	woman artist	t	palette
+people	🧑‍✈️	pilot	t	plane
+people	👨‍✈️	man pilot	t	plane
+people	👩‍✈️	woman pilot	t	plane
+people	🧑‍🚀	astronaut	t	rocket | space
+people	👨‍🚀	man astronaut	t	rocket | space
+people	👩‍🚀	woman astronaut	t	rocket | space
+people	🧑‍🚒	firefighter	t	firetruck
+people	👨‍🚒	man firefighter	t	firetruck
+people	👩‍🚒	woman firefighter	t	firetruck
+people	👮	police officer	t	apprehend | arrest | citation | cop | law | over | pulled | undercover
+people	👮‍♂️	man police officer	t	apprehend | arrest | citation | cop | law | over | pulled | undercover
+people	👮‍♀️	woman police officer	t	apprehend | arrest | citation | cop | law | over | pulled | undercover
+people	🕵️	detective	t	sleuth | spy
+people	🕵️‍♂️	man detective	t	sleuth | spy
+people	🕵️‍♀️	woman detective	t	sleuth | spy
+people	💂	guard	t	buckingham | helmet | london | palace
+people	💂‍♂️	man guard	t	buckingham | helmet | london | palace
+people	💂‍♀️	woman guard	t	buckingham | helmet | london | palace
+people	🥷	ninja	t	assassin | fight | fighter | hidden | person | secret | skills | sly | soldier | stealth | war
+people	👷	construction worker	t	build | fix | hardhat | hat | man | person | rebuild | remodel | repair
+people	👷‍♂️	man construction worker	t	build | fix | hardhat | hat | rebuild | remodel | repair
+people	👷‍♀️	woman construction worker	t	build | fix | hardhat | hat | rebuild | remodel | repair
+people	🫅	person with crown	t	monarch | noble | regal | royal | royalty
+people	🤴	prince	t	crown | fairy | fairytale | fantasy | king | royal | royalty | tale
+people	👸	princess	t	crown | fairy | fairytale | fantasy | queen | royal | royalty | tale
+people	👳	person wearing turban	t	
+people	👳‍♂️	man wearing turban	t	
+people	👳‍♀️	woman wearing turban	t	
+people	👲	person with skullcap	t	Chinese | gua | guapi | hat | mao | pi
+people	🧕	woman with headscarf	t	bandana | hijab | kerchief | mantilla | tichel
+people	🤵	person in tuxedo	t	formal | wedding
+people	🤵‍♂️	man in tuxedo	t	formal | groom | wedding
+people	🤵‍♀️	woman in tuxedo	t	formal | wedding
+people	👰	person with veil	t	wedding
+people	👰‍♂️	man with veil	t	wedding
+people	👰‍♀️	woman with veil	t	bride | wedding
+people	🤰	pregnant woman	t	
+people	🫃	pregnant man	t	belly | bloated | full | overeat
+people	🫄	pregnant person	t	belly | bloated | full | overeat | stuffed
+people	🤱	breast-feeding	t	baby | mom | mother | nursing | woman
+people	👩‍🍼	woman feeding baby	t	mom | mother | nanny | newborn | nursing
+people	👨‍🍼	man feeding baby	t	dad | father | nanny | newborn | nursing
+people	🧑‍🍼	person feeding baby	t	nanny | newborn | nursing | parent
+people	👼	baby angel	t	church | face | fairy | fairytale | fantasy | tale
+people	🎅	Santa Claus	t	celebration | Christmas | fairy | fantasy | father | holiday | merry | tale | xmas
+people	🤶	Mrs. Claus	t	celebration | Christmas | fairy | fantasy | holiday | merry | mother | santa | tale | xmas
+people	🧑‍🎄	Mx Claus	t	celebration | Christmas | fairy | fantasy | holiday | merry | santa | tale | xmas
+people	🦸	superhero	t	good | superpower
+people	🦸‍♂️	man superhero	t	good | superpower
+people	🦸‍♀️	woman superhero	t	good | heroine | superpower
+people	🦹	supervillain	t	bad | criminal | evil | superpower
+people	🦹‍♂️	man supervillain	t	bad | criminal | evil | superpower
+people	🦹‍♀️	woman supervillain	t	bad | criminal | evil | superpower
+people	🧙	mage	t	fantasy | magic | play | sorcerer | sorceress | sorcery | spell | summon | witch | wizard
+people	🧙‍♂️	man mage	t	fantasy | magic | play | sorcerer | sorceress | sorcery | spell | summon | witch | wizard
+people	🧙‍♀️	woman mage	t	fantasy | magic | play | sorcerer | sorceress | sorcery | spell | summon | witch | wizard
+people	🧚	fairy	t	fairytale | fantasy | myth | person | pixie | tale | wings
+people	🧚‍♂️	man fairy	t	fairytale | fantasy | myth | Oberon | person | pixie | Puck | tale | wings
+people	🧚‍♀️	woman fairy	t	fairytale | fantasy | myth | person | pixie | tale | Titania | wings
+people	🧛	vampire	t	blood | Dracula | fangs | halloween | scary | supernatural | teeth | undead
+people	🧛‍♂️	man vampire	t	blood | fangs | halloween | scary | supernatural | teeth | undead
+people	🧛‍♀️	woman vampire	t	blood | fangs | halloween | scary | supernatural | teeth | undead
+people	🧜	merperson	t	creature | fairytale | folklore | ocean | sea | siren | trident
+people	🧜‍♂️	merman	t	creature | fairytale | folklore | Neptune | ocean | Poseidon | sea | siren | trident | Triton
+people	🧜‍♀️	mermaid	t	creature | fairytale | folklore | merwoman | ocean | sea | siren | trident
+people	🧝	elf	t	elves | enchantment | fantasy | folklore | magic | magical | myth
+people	🧝‍♂️	man elf	t	elves | enchantment | fantasy | folklore | magic | magical | myth
+people	🧝‍♀️	woman elf	t	elves | enchantment | fantasy | folklore | magic | magical | myth
+people	🧞	genie		djinn | fantasy | jinn | lamp | myth | rub | wishes
+people	🧞‍♂️	man genie		djinn | fantasy | jinn | lamp | myth | rub | wishes
+people	🧞‍♀️	woman genie		djinn | fantasy | jinn | lamp | myth | rub | wishes
+people	🧟	zombie		apocalypse | dead | halloween | horror | scary | undead | walking
+people	🧟‍♂️	man zombie		apocalypse | dead | halloween | horror | scary | undead | walking
+people	🧟‍♀️	woman zombie		apocalypse | dead | halloween | horror | scary | undead | walking
+people	🧌	troll		fairy | fantasy | monster | tale | trolling
+people	💆	person getting massage	t	face | headache | relax | relaxing | salon | soothe | spa | tension | therapy | treatment
+people	💆‍♂️	man getting massage	t	face | headache | relax | relaxing | salon | soothe | spa | tension | therapy | treatment
+people	💆‍♀️	woman getting massage	t	face | headache | relax | relaxing | salon | soothe | spa | tension | therapy | treatment
+people	💇	person getting haircut	t	barber | beauty | chop | cosmetology | groom | parlor | shears | style
+people	💇‍♂️	man getting haircut	t	barber | beauty | chop | cosmetology | groom | parlor | person | shears | style
+people	💇‍♀️	woman getting haircut	t	barber | beauty | chop | cosmetology | groom | parlor | person | shears | style
+people	🚶	person walking	t	amble | gait | hike | man | pace | pedestrian | stride | stroll
+people	🚶‍♂️	man walking	t	amble | gait | hike | pace | pedestrian | stride | stroll
+people	🚶‍♀️	woman walking	t	amble | gait | hike | pace | pedestrian | stride | stroll
+people	🧍	person standing	t	
+people	🧍‍♂️	man standing	t	
+people	🧍‍♀️	woman standing	t	
+people	🧎	person kneeling	t	knees
+people	🧎‍♂️	man kneeling	t	knees
+people	🧎‍♀️	woman kneeling	t	knees
+people	🧑‍🦯	person with white cane	t	accessibility | blind | probing
+people	👨‍🦯	man with white cane	t	accessibility | blind | probing
+people	👩‍🦯	woman with white cane	t	accessibility | blind | probing
+people	🧑‍🦼	person in motorized wheelchair	t	accessibility
+people	👨‍🦼	man in motorized wheelchair	t	accessibility
+people	👩‍🦼	woman in motorized wheelchair	t	accessibility
+people	🧑‍🦽	person in manual wheelchair	t	accessibility
+people	👨‍🦽	man in manual wheelchair	t	accessibility
+people	👩‍🦽	woman in manual wheelchair	t	accessibility
+people	🏃	person running	t	fast | hurry | marathon | move | quick | race | racing | rush | speed
+people	🏃‍♂️	man running	t	fast | hurry | marathon | move | quick | race | racing | rush | speed
+people	🏃‍♀️	woman running	t	fast | hurry | marathon | move | quick | race | racing | rush | speed
+people	💃	woman dancing	t	dance | dancer | elegant | festive | flair | flamenco | groove | let’s | salsa | tango
+people	🕺	man dancing	t	dance | dancer | elegant | festive | flair | flamenco | groove | let’s | salsa | tango
+people	🕴️	person in suit levitating	t	business
+people	👯	people with bunny ears	t	bestie | bff | counterpart | dancer | double | identical | pair | party | partying | soulmate | twin | twinsies
+people	👯‍♂️	men with bunny ears	t	bestie | bff | counterpart | dancer | double | identical | pair | party | partying | people | soulmate | twin | twinsies
+people	👯‍♀️	women with bunny ears	t	bestie | bff | counterpart | dancer | double | identical | pair | party | partying | people | soulmate | twin | twinsies
+people	🧖	person in steamy room	t	day | luxurious | pamper | relax | sauna | spa | steambath | unwind
+people	🧖‍♂️	man in steamy room	t	day | luxurious | pamper | relax | sauna | spa | steambath | unwind
+people	🧖‍♀️	woman in steamy room	t	day | luxurious | pamper | relax | sauna | spa | steambath | unwind
+people	🧗	person climbing	t	climber | mountain | rock | scale | up
+people	🧗‍♂️	man climbing	t	climber | mountain | rock | scale | up
+people	🧗‍♀️	woman climbing	t	climber | mountain | rock | scale | up
+people	🤺	person fencing		fencer | sword
+people	🏇	horse racing	t	jockey | racehorse | riding | sport
+people	⛷️	skier		snow
+people	🏂	snowboarder	t	ski | sport
+people	🏌️	person golfing	t	ball | birdie | caddy | driving | green | pga | putt | range | tee
+people	🏌️‍♂️	man golfing	t	ball | birdie | caddy | driving | green | pga | putt | range | tee
+people	🏌️‍♀️	woman golfing	t	ball | birdie | caddy | driving | green | pga | putt | range | tee
+people	🏄	person surfing	t	beach | ocean | sport | surfer | swell | waves
+people	🏄‍♂️	man surfing	t	beach | ocean | sport | surfer | swell | waves
+people	🏄‍♀️	woman surfing	t	beach | ocean | person | sport | surfer | swell | waves
+people	🚣	person rowing boat	t	canoe | cruise | fishing | lake | oar | paddle | raft | river | rowboat
+people	🚣‍♂️	man rowing boat	t	canoe | cruise | fishing | lake | oar | paddle | raft | river | rowboat
+people	🚣‍♀️	woman rowing boat	t	canoe | cruise | fishing | lake | oar | paddle | raft | river | rowboat
+people	🏊	person swimming	t	freestyle | sport | swimmer | triathlon
+people	🏊‍♂️	man swimming	t	freestyle | sport | swimmer | triathlon
+people	🏊‍♀️	woman swimming	t	freestyle | sport | swimmer | triathlon
+people	⛹️	person bouncing ball	t	athletic | basketball | championship | dribble | net | player | throw
+people	⛹️‍♂️	man bouncing ball	t	athletic | basketball | championship | dribble | net | player | throw
+people	⛹️‍♀️	woman bouncing ball	t	athletic | basketball | championship | dribble | net | player | throw
+people	🏋️	person lifting weights	t	barbell | bodybuilder | deadlift | lifter | powerlifting | weightlifter | workout
+people	🏋️‍♂️	man lifting weights	t	barbell | bodybuilder | deadlift | lifter | powerlifting | weightlifter | workout
+people	🏋️‍♀️	woman lifting weights	t	barbell | bodybuilder | deadlift | lifter | powerlifting | weightlifter | workout
+people	🚴	person biking	t	bicycle | bicyclist | bike | cycle | cyclist | riding | sport
+people	🚴‍♂️	man biking	t	bicycle | bicyclist | bike | cycle | cyclist | riding | sport
+people	🚴‍♀️	woman biking	t	bicycle | bicyclist | bike | cycle | cyclist | riding | sport
+people	🚵	person mountain biking	t	bicycle | bicyclist | bike | cycle | cyclist | riding | sport
+people	🚵‍♂️	man mountain biking	t	bicycle | bicyclist | bike | cycle | cyclist | riding | sport
+people	🚵‍♀️	woman mountain biking	t	bicycle | bicyclist | bike | cycle | cyclist | riding | sport
+people	🤸	person cartwheeling	t	active | excited | flip | gymnastics | happy | somersault
+people	🤸‍♂️	man cartwheeling	t	active | excited | flip | gymnastics | happy | somersault
+people	🤸‍♀️	woman cartwheeling	t	active | excited | flip | gymnastics | happy | somersault
+people	🤼	people wrestling	t	combat | duel | grapple | ring | tournament | wrestle
+people	🤼‍♂️	men wrestling	t	combat | duel | grapple | ring | tournament | wrestle
+people	🤼‍♀️	women wrestling	t	combat | duel | grapple | ring | tournament | wrestle
+people	🤽	person playing water polo	t	sport | swimming | waterpolo
+people	🤽‍♂️	man playing water polo	t	sport | swimming | waterpolo
+people	🤽‍♀️	woman playing water polo	t	sport | swimming | waterpolo
+people	🤾	person playing handball	t	athletics | catch | chuck | hurl | lob | pitch | sport | throw | toss
+people	🤾‍♂️	man playing handball	t	athletics | catch | chuck | hurl | lob | pitch | sport | throw | toss
+people	🤾‍♀️	woman playing handball	t	athletics | catch | chuck | hurl | lob | pitch | sport | throw | toss
+people	🤹	person juggling	t	act | balance | balancing | handle | juggle | manage | multitask | skill
+people	🤹‍♂️	man juggling	t	act | balance | balancing | handle | juggle | manage | multitask | skill
+people	🤹‍♀️	woman juggling	t	act | balance | balancing | handle | juggle | manage | multitask | skill
+people	🧘	person in lotus position	t	cross | legged | legs | meditation | peace | relax | serenity | yoga | yogi | zen
+people	🧘‍♂️	man in lotus position	t	cross | legged | legs | meditation | peace | relax | serenity | yoga | yogi | zen
+people	🧘‍♀️	woman in lotus position	t	cross | legged | legs | meditation | peace | relax | serenity | yoga | yogi | zen
+people	🛀	person taking bath	t	bathtub | tub
+people	🛌	person in bed	t	bedtime | good | goodnight | hotel | nap | night | sleep | tired | zzz
+people	🧑‍🤝‍🧑	people holding hands		bae | bestie | bff | couple | dating | flirt | friends | twins
+people	👭	women holding hands	t	bae | bestie | bff | couple | dating | flirt | friends | girls | sisters | twins
+people	👫	woman and man holding hands	t	bae | bestie | bff | couple | dating | flirt | friends | twins
+people	👬	men holding hands	t	bae | bestie | bff | boys | brothers | couple | dating | flirt | friends | twins
+people	💏	kiss	t	anniversary | babe | bae | couple | date | dating | heart | love | mwah | person | romance | together | xoxo
+people	👩‍❤️‍💋‍👨	kiss: woman, man		
+people	👨‍❤️‍💋‍👨	kiss: man, man		
+people	👩‍❤️‍💋‍👩	kiss: woman, woman		
+people	💑	couple with heart	t	anniversary | babe | bae | dating | kiss | love | person | relationship | romance | together | you
+people	👩‍❤️‍👨	couple with heart: woman, man		
+people	👨‍❤️‍👨	couple with heart: man, man		
+people	👩‍❤️‍👩	couple with heart: woman, woman		
+people	👨‍👩‍👦	family: man, woman, boy		
+people	👨‍👩‍👧	family: man, woman, girl		
+people	👨‍👩‍👧‍👦	family: man, woman, girl, boy		
+people	👨‍👩‍👦‍👦	family: man, woman, boy, boy		
+people	👨‍👩‍👧‍👧	family: man, woman, girl, girl		
+people	👨‍👨‍👦	family: man, man, boy		
+people	👨‍👨‍👧	family: man, man, girl		
+people	👨‍👨‍👧‍👦	family: man, man, girl, boy		
+people	👨‍👨‍👦‍👦	family: man, man, boy, boy		
+people	👨‍👨‍👧‍👧	family: man, man, girl, girl		
+people	👩‍👩‍👦	family: woman, woman, boy		
+people	👩‍👩‍👧	family: woman, woman, girl		
+people	👩‍👩‍👧‍👦	family: woman, woman, girl, boy		
+people	👩‍👩‍👦‍👦	family: woman, woman, boy, boy		
+people	👩‍👩‍👧‍👧	family: woman, woman, girl, girl		
+people	👨‍👦	family: man, boy		
+people	👨‍👦‍👦	family: man, boy, boy		
+people	👨‍👧	family: man, girl		
+people	👨‍👧‍👦	family: man, girl, boy		
+people	👨‍👧‍👧	family: man, girl, girl		
+people	👩‍👦	family: woman, boy		
+people	👩‍👦‍👦	family: woman, boy, boy		
+people	👩‍👧	family: woman, girl		
+people	👩‍👧‍👦	family: woman, girl, boy		
+people	👩‍👧‍👧	family: woman, girl, girl		
+people	🗣️	speaking head		face | silhouette
+people	👤	bust in silhouette		mysterious | shadow
+people	👥	busts in silhouette		bff | everyone | friend | friends | people
+people	🫂	people hugging		comfort | embrace | farewell | friendship | goodbye | hello | love | thanks
+people	👪	family		child
+people	👣	footprints		barefoot | clothing | omw | walk
+nature	🐵	monkey face		animal | banana
+nature	🐒	monkey		animal | banana
+nature	🦍	gorilla		animal
+nature	🦧	orangutan		animal | ape | monkey
+nature	🐶	dog face		adorbs | animal | pet | puppies | puppy
+nature	🐕	dog		animal | animals | dogs | pet
+nature	🦮	guide dog		accessibility | animal | blind
+nature	🐕‍🦺	service dog		accessibility | animal | assistance
+nature	🐩	poodle		animal | dog | fluffy
+nature	🐺	wolf		animal | face
+nature	🦊	fox		animal | face
+nature	🦝	raccoon		animal | curious | sly
+nature	🐱	cat face		animal | kitten | kitty | pet
+nature	🐈	cat		animal | animals | cats | kitten | pet
+nature	🐈‍⬛	black cat		animal | feline | halloween | meow | unlucky
+nature	🦁	lion		alpha | animal | face | Leo | mane | order | rawr | roar | safari | strong | zodiac
+nature	🐯	tiger face		animal | big | cat | predator
+nature	🐅	tiger		animal | big | cat | predator | zoo
+nature	🐆	leopard		animal | big | cat | predator | zoo
+nature	🐴	horse face		animal | dressage | equine | farm | horses
+nature	🫎	moose		alces | animal | antlers | elk | mammal
+nature	🫏	donkey		animal | ass | burro | hinny | mammal | mule | stubborn
+nature	🐎	horse		animal | equestrian | farm | racehorse | racing
+nature	🦄	unicorn		face
+nature	🦓	zebra		animal | stripe
+nature	🦌	deer		animal
+nature	🦬	bison		animal | buffalo | herd | wisent
+nature	🐮	cow face		animal | farm | milk | moo
+nature	🐂	ox		animal | animals | bull | farm | Taurus | zodiac
+nature	🐃	water buffalo		animal | zoo
+nature	🐄	cow		animal | animals | farm | milk | moo
+nature	🐷	pig face		animal | bacon | farm | pork
+nature	🐖	pig		animal | bacon | farm | pork | sow
+nature	🐗	boar		animal | pig
+nature	🐽	pig nose		animal | face | farm | smell | snout
+nature	🐏	ram		animal | Aries | horns | male | sheep | zodiac | zoo
+nature	🐑	ewe		animal | baa | farm | female | fluffy | lamb | sheep | wool
+nature	🐐	goat		animal | Capricorn | farm | milk | zodiac
+nature	🐪	camel		animal | desert | dromedary | hump | one
+nature	🐫	two-hump camel		animal | bactrian | desert
+nature	🦙	llama		alpaca | animal | guanaco | vicuña | wool
+nature	🦒	giraffe		animal | spots
+nature	🐘	elephant		animal
+nature	🦣	mammoth		animal | extinction | large | tusk | wooly
+nature	🦏	rhinoceros		animal
+nature	🦛	hippopotamus		animal
+nature	🐭	mouse face		animal
+nature	🐁	mouse		animal | animals
+nature	🐀	rat		animal
+nature	🐹	hamster		animal | face | pet
+nature	🐰	rabbit face		animal | bunny | pet
+nature	🐇	rabbit		animal | bunny | pet
+nature	🐿️	chipmunk		animal | squirrel
+nature	🦫	beaver		animal | dam | teeth
+nature	🦔	hedgehog		animal | spiny
+nature	🦇	bat		animal | vampire
+nature	🐻	bear		animal | face | grizzly | growl | honey
+nature	🐻‍❄️	polar bear		animal | arctic | white
+nature	🐨	koala		animal | australia | bear | down | face | marsupial | under
+nature	🐼	panda		animal | bamboo | face
+nature	🦥	sloth		lazy | slow
+nature	🦦	otter		animal | fishing | playful
+nature	🦨	skunk		animal | stink
+nature	🦘	kangaroo		animal | joey | jump | marsupial
+nature	🦡	badger		animal | honey | pester
+nature	🐾	paw prints		feet | paws
+nature	🦃	turkey		bird | gobble | thanksgiving
+nature	🐔	chicken		animal | bird | ornithology
+nature	🐓	rooster		animal | bird | ornithology
+nature	🐣	hatching chick		animal | baby | bird | egg
+nature	🐤	baby chick		animal | bird | ornithology
+nature	🐥	front-facing baby chick		animal | bird | newborn | ornithology
+nature	🐦	bird		animal | ornithology
+nature	🐧	penguin		animal | antarctica | bird | ornithology
+nature	🕊️	dove		bird | fly | ornithology | peace
+nature	🦅	eagle		animal | bird | ornithology
+nature	🦆	duck		animal | bird | ornithology
+nature	🦢	swan		animal | bird | cygnet | duckling | ornithology | ugly
+nature	🦉	owl		animal | bird | ornithology | wise
+nature	🦤	dodo		animal | bird | extinction | large | ornithology
+nature	🪶	feather		bird | flight | light | plumage
+nature	🦩	flamingo		animal | bird | flamboyant | ornithology | tropical
+nature	🦚	peacock		animal | bird | colorful | ornithology | ostentatious | peahen | pretty | proud
+nature	🦜	parrot		animal | bird | ornithology | pirate | talk
+nature	🪽	wing		angelic | ascend | aviation | bird | fly | flying | heavenly | mythology | soar
+nature	🐦‍⬛	black bird		animal | beak | caw | corvid | crow | ornithology | raven | rook
+nature	🪿	goose		animal | bird | duck | flock | fowl | gaggle | gander | geese | honk | ornithology | silly
+nature	🐸	frog		animal | face
+nature	🐊	crocodile		animal | zoo
+nature	🐢	turtle		animal | terrapin | tortoise
+nature	🦎	lizard		animal | reptile
+nature	🐍	snake		animal | bearer | Ophiuchus | serpent | zodiac
+nature	🐲	dragon face		animal | fairy | fairytale | tale
+nature	🐉	dragon		animal | fairy | fairytale | knights | tale
+nature	🦕	sauropod		brachiosaurus | brontosaurus | dinosaur | diplodocus
+nature	🦖	T-Rex		dinosaur | Tyrannosaurus
+nature	🐳	spouting whale		animal | beach | face | ocean
+nature	🐋	whale		animal | beach | ocean
+nature	🐬	dolphin		animal | beach | flipper | ocean
+nature	🦭	seal		animal | lion | ocean
+nature	🐟	fish		animal | dinner | fishes | fishing | Pisces | zodiac
+nature	🐠	tropical fish		animal | fishes
+nature	🐡	blowfish		animal
+nature	🦈	shark		animal | fish
+nature	🐙	octopus		animal | creature | ocean
+nature	🐚	spiral shell		animal | beach | conch | sea
+nature	🪸	coral		change | climate | ocean | reef | sea
+nature	🪼	jellyfish		animal | aquarium | burn | invertebrate | life | marine | ocean | ouch | plankton | sea | sting | stinger | tentacles
+nature	🦀	crab		Cancer | zodiac
+nature	🦞	lobster		animal | bisque | claws | seafood
+nature	🦐	shrimp		food | shellfish | small
+nature	🦑	squid		animal | food | mollusk
+nature	🦪	oyster		diving | pearl
+nature	🐌	snail		animal | escargot | garden | nature | slug
+nature	🦋	butterfly		insect | pretty
+nature	🐛	bug		animal | garden | insect
+nature	🐜	ant		animal | garden | insect
+nature	🐝	honeybee		animal | bumblebee | insect | nature | spring
+nature	🪲	beetle		animal | bug | insect
+nature	🐞	lady beetle		animal | garden | insect | ladybird | ladybug | nature
+nature	🦗	cricket		animal | bug | grasshopper | insect | Orthoptera
+nature	🪳	cockroach		animal | insect | pest
+nature	🕷️	spider		animal | insect
+nature	🕸️	spider web		
+nature	🦂	scorpion		Scorpius | zodiac
+nature	🦟	mosquito		bite | disease | fever | insect | malaria | pest | virus
+nature	🪰	fly		animal | disease | insect | maggot | pest | rotting
+nature	🪱	worm		animal | annelid | earthworm | parasite
+nature	🦠	microbe		amoeba | bacteria | science | virus
+nature	💐	bouquet		anniversary | birthday | date | flower | love | plant | romance
+nature	🌸	cherry blossom		flower | plant | spring | springtime
+nature	💮	white flower		
+nature	🪷	lotus		beauty | Buddhism | calm | flower | Hinduism | peace | purity | serenity
+nature	🏵️	rosette		plant
+nature	🌹	rose		beauty | elegant | flower | love | plant | red | valentine
+nature	🥀	wilted flower		dying
+nature	🌺	hibiscus		flower | plant
+nature	🌻	sunflower		outdoors | plant
+nature	🌼	blossom		buttercup | dandelion | flower | plant
+nature	🌷	tulip		blossom | flower | growth | plant
+nature	🪻	hyacinth		bloom | bluebonnet | flower | indigo | lavender | lilac | lupine | plant | purple | shrub | snapdragon | spring | violet
+nature	🌱	seedling		plant | sapling | sprout | young
+nature	🪴	potted plant		decor | grow | house | nurturing
+nature	🌲	evergreen tree		christmas | forest | pine
+nature	🌳	deciduous tree		forest | green | habitat | shedding
+nature	🌴	palm tree		beach | plant | tropical
+nature	🌵	cactus		desert | drought | nature | plant
+nature	🌾	sheaf of rice		ear | grain | grains | plant
+nature	🌿	herb		leaf | plant
+nature	☘️	shamrock		irish | plant
+nature	🍀	four leaf clover		4 | four-leaf | irish | lucky | plant
+nature	🍁	maple leaf		falling
+nature	🍂	fallen leaf		autumn | falling
+nature	🍃	leaf fluttering in wind		blow
+nature	🪹	empty nest		branch | home | nesting
+nature	🪺	nest with eggs		bird | branch | nesting
+nature	🍄	mushroom		fungus | toadstool
+food	🍇	grapes		Dionysus | fruit
+food	🍈	melon		cantaloupe | fruit
+food	🍉	watermelon		fruit
+food	🍊	tangerine		c | citrus | fruit | nectarine | orange | vitamin
+food	🍋	lemon		citrus | fruit | sour
+food	🍌	banana		fruit | potassium
+food	🍍	pineapple		colada | fruit | pina | tropical
+food	🥭	mango		food | fruit | tropical
+food	🍎	red apple		diet | food | fruit | health | ripe
+food	🍏	green apple		fruit
+food	🍐	pear		fruit
+food	🍑	peach		fruit
+food	🍒	cherries		berries | cherry | fruit | red
+food	🍓	strawberry		fruit
+food	🫐	blueberries		berry | bilberry | blueberry | food | fruit
+food	🥝	kiwi fruit		food
+food	🍅	tomato		food | fruit | vegetable
+food	🫒	olive		food
+food	🥥	coconut		colada | palm | piña
+food	🥑	avocado		food | fruit
+food	🍆	eggplant		aubergine | vegetable
+food	🥔	potato		food | vegetable
+food	🥕	carrot		food | vegetable
+food	🌽	ear of corn		crops | farm | maize | maze
+food	🌶️	hot pepper		
+food	🫑	bell pepper		capsicum | food | vegetable
+food	🥒	cucumber		food | pickle | vegetable
+food	🥬	leafy green		bok | burgers | cabbage | choy | kale | lettuce | salad
+food	🥦	broccoli		cabbage | wild
+food	🧄	garlic		flavoring
+food	🧅	onion		flavoring
+food	🥜	peanuts		food | vegetable
+food	🫘	beans		food | kidney | legume | small
+food	🌰	chestnut		almond | plant
+food	🫚	ginger root		beer | health | herb | natural | spice
+food	🫛	pea pod		beans | beanstalk | edamame | legume | soybean | vegetable | veggie
+food	🍞	bread		carbs | food | grain | loaf | restaurant | toast | wheat
+food	🥐	croissant		bread | breakfast | crescent | food | french | roll
+food	🥖	baguette bread		food | french
+food	🫓	flatbread		arepa | food | gordita | lavash | naan | pita
+food	🥨	pretzel		convoluted | twisted
+food	🥯	bagel		bakery | bread | breakfast | schmear
+food	🥞	pancakes		breakfast | crêpe | food | hotcake
+food	🧇	waffle		breakfast | indecisive | iron
+food	🧀	cheese wedge		
+food	🍖	meat on bone		
+food	🍗	poultry leg		bone | chicken | drumstick | hungry | turkey
+food	🥩	cut of meat		chop | lambchop | porkchop | red | steak
+food	🥓	bacon		breakfast | food | meat
+food	🍔	hamburger		eat | fast | food | hungry
+food	🍟	french fries		fast | food
+food	🍕	pizza		cheese | food | hungry | pepperoni | slice
+food	🌭	hot dog		frankfurter | hotdog | sausage
+food	🥪	sandwich		bread
+food	🌮	taco		mexican
+food	🌯	burrito		mexican | wrap
+food	🫔	tamale		food | mexican | pamonha | wrapped
+food	🥙	stuffed flatbread		falafel | food | gyro | kebab
+food	🧆	falafel		chickpea | meatball
+food	🥚	egg		breakfast | food
+food	🍳	cooking		breakfast | easy | egg | fry | frying | over | pan | restaurant | side | sunny | up
+food	🥘	shallow pan of food		casserole | paella
+food	🍲	pot of food		soup | stew
+food	🫕	fondue		cheese | chocolate | food | melted | pot | ski
+food	🥣	bowl with spoon		breakfast | cereal | congee | oatmeal | porridge
+food	🥗	green salad		food
+food	🍿	popcorn		movie
+food	🧈	butter		dairy
+food	🧂	salt		condiment | flavor | mad | salty | shaker | taste | upset
+food	🥫	canned food		
+food	🍱	bento box		food
+food	🍘	rice cracker		food
+food	🍙	rice ball		food | Japanese
+food	🍚	cooked rice		food
+food	🍛	curry rice		food
+food	🍜	steaming bowl		chopsticks | food | noodle | pho | ramen | soup
+food	🍝	spaghetti		food | meatballs | pasta | restaurant
+food	🍠	roasted sweet potato		food
+food	🍢	oden		food | kebab | restaurant | seafood | skewer | stick
+food	🍣	sushi		food
+food	🍤	fried shrimp		prawn | tempura
+food	🍥	fish cake with swirl		food | pastry | restaurant
+food	🥮	moon cake		autumn | festival | yuèbǐng
+food	🍡	dango		dessert | Japanese | skewer | stick | sweet
+food	🥟	dumpling		empanada | gyōza | jiaozi | pierogi | potsticker
+food	🥠	fortune cookie		prophecy
+food	🥡	takeout box		chopsticks | delivery | food | oyster | pail
+food	🍦	soft ice cream		dessert | food | icecream | restaurant | serve | sweet
+food	🍧	shaved ice		dessert | restaurant | sweet
+food	🍨	ice cream		dessert | food | restaurant | sweet
+food	🍩	doughnut		breakfast | dessert | donut | food | sweet
+food	🍪	cookie		chip | chocolate | dessert | sweet
+food	🎂	birthday cake		bday | celebration | dessert | happy | pastry | sweet
+food	🍰	shortcake		dessert | pastry | slice | sweet
+food	🧁	cupcake		bakery | dessert | sprinkles | sugar | sweet | treat
+food	🥧	pie		apple | filling | fruit | meat | pastry | pumpkin | slice
+food	🍫	chocolate bar		candy | dessert | halloween | sweet | tooth
+food	🍬	candy		cavities | dessert | halloween | restaurant | sweet | tooth | wrapper
+food	🍭	lollipop		candy | dessert | food | restaurant | sweet
+food	🍮	custard		dessert | pudding | sweet
+food	🍯	honey pot		barrel | bear | food | honeypot | jar | sweet
+food	🍼	baby bottle		babies | birth | born | drink | infant | milk | newborn
+food	🥛	glass of milk		drink
+food	☕	hot beverage		cafe | caffeine | chai | coffee | drink | morning | steaming | tea
+food	🫖	teapot		brew | drink | food
+food	🍵	teacup without handle		beverage | drink | oolong
+food	🍶	sake		bar | beverage | bottle | cup | drink | restaurant
+food	🍾	bottle with popping cork		bar | drink
+food	🍷	wine glass		alcohol | bar | beverage | booze | club | drink | drinking | drinks | restaurant
+food	🍸	cocktail glass		alcohol | bar | booze | club | drink | drinking | drinks | mad | martini | men
+food	🍹	tropical drink		alcohol | bar | booze | club | cocktail | drinking | drinks | drunk | mai | party | tai | tropics
+food	🍺	beer mug		alcohol | ale | bar | booze | drink | drinking | drinks | octoberfest | oktoberfest | pint | stein | summer
+food	🍻	clinking beer mugs		alcohol | bar | booze | bottoms | cheers | drinking | drinks
+food	🥂	clinking glasses		celebrate | drink
+food	🥃	tumbler glass		liquor | scotch | shot | whiskey | whisky
+food	🫗	pouring liquid		accident | drink | empty | glass | oops | spill | water
+food	🥤	cup with straw		drink | juice | malt | soda | soft | water
+food	🧋	bubble tea		boba | food | milk | pearl
+food	🧃	beverage box		juice | straw | sweet
+food	🧉	mate		drink
+food	🧊	ice		cold | cube | iceberg
+food	🥢	chopsticks		hashi | jeotgarak | kuaizi
+food	🍽️	fork and knife with plate		cooking | dinner | eat
+food	🍴	fork and knife		breakfast | breaky | cooking | cutlery | delicious | dinner | eat | feed | food | hungry | lunch | restaurant | yum | yummy
+food	🥄	spoon		eat | tableware
+food	🔪	kitchen knife		chef | cooking | hocho | tool | weapon
+food	🫙	jar		condiment | container | empty | nothing | sauce | store
+food	🏺	amphora		Aquarius | cooking | drink | jug | tool | weapon | zodiac
+travel	🌍	globe showing Europe-Africa		earth | world
+travel	🌎	globe showing Americas		earth | world
+travel	🌏	globe showing Asia-Australia		earth | world
+travel	🌐	globe with meridians		earth | internet | web | world | worldwide
+travel	🗺️	world map		
+travel	🗾	map of Japan		
+travel	🧭	compass		direction | magnetic | navigation | orienteering
+travel	🏔️	snow-capped mountain		cold
+travel	⛰️	mountain		
+travel	🌋	volcano		eruption | mountain | nature
+travel	🗻	mount fuji		mountain | nature
+travel	🏕️	camping		
+travel	🏖️	beach with umbrella		
+travel	🏜️	desert		
+travel	🏝️	desert island		
+travel	🏞️	national park		
+travel	🏟️	stadium		
+travel	🏛️	classical building		
+travel	🏗️	building construction		crane
+travel	🧱	brick		bricks | clay | mortar | wall
+travel	🪨	rock		boulder | heavy | solid | stone | tough
+travel	🪵	wood		log | lumber | timber
+travel	🛖	hut		home | house | roundhouse | shelter | yurt
+travel	🏘️	houses		
+travel	🏚️	derelict house		home
+travel	🏠	house		building | country | heart | home | ranch | settle | simple | suburban | suburbia | where
+travel	🏡	house with garden		building | country | heart | home | ranch | settle | simple | suburban | suburbia | where
+travel	🏢	office building		city | cubical | job
+travel	🏣	Japanese post office		building
+travel	🏤	post office		building | European
+travel	🏥	hospital		building | doctor | medicine
+travel	🏦	bank		building
+travel	🏨	hotel		building
+travel	🏩	love hotel		building
+travel	🏪	convenience store		24 | building | hours
+travel	🏫	school		building
+travel	🏬	department store		building
+travel	🏭	factory		building
+travel	🏯	Japanese castle		building
+travel	🏰	castle		building | European
+travel	💒	wedding		chapel | hitched | nuptials | romance
+travel	🗼	Tokyo tower		
+travel	🗽	Statue of Liberty		new | ny | nyc | york
+travel	⛪	church		bless | chapel | Christian | cross | religion
+travel	🕌	mosque		islam | masjid | Muslim | religion
+travel	🛕	hindu temple		
+travel	🕍	synagogue		Jew | Jewish | judaism | religion | temple
+travel	⛩️	shinto shrine		religion
+travel	🕋	kaaba		hajj | islam | Muslim | religion | umrah
+travel	⛲	fountain		
+travel	⛺	tent		camping
+travel	🌁	foggy		
+travel	🌃	night with stars		
+travel	🏙️	cityscape		
+travel	🌄	sunrise over mountains		morning
+travel	🌅	sunrise		morning | nature
+travel	🌆	cityscape at dusk		building | evening | landscape | sun | sunset
+travel	🌇	sunset		building | dusk
+travel	🌉	bridge at night		
+travel	♨️	hot springs		hotsprings | steaming
+travel	🎠	carousel horse		entertainment
+travel	🛝	playground slide		amusement | park | playing | sliding | theme
+travel	🎡	ferris wheel		amusement | park | theme
+travel	🎢	roller coaster		amusement | park | theme
+travel	💈	barber pole		cut | fresh | haircut | shave
+travel	🎪	circus tent		
+travel	🚂	locomotive		caboose | engine | railway | steam | train | trains | travel
+travel	🚃	railway car		electric | train | tram | travel | trolleybus
+travel	🚄	high-speed train		railway | shinkansen
+travel	🚅	bullet train		high-speed | nose | railway | shinkansen | speed | travel
+travel	🚆	train		arrived | choo | railway
+travel	🚇	metro		subway | travel
+travel	🚈	light rail		arrived | monorail | railway
+travel	🚉	station		railway | train
+travel	🚊	tram		trolleybus
+travel	🚝	monorail		vehicle
+travel	🚞	mountain railway		car | trip
+travel	🚋	tram car		bus | trolley | trolleybus
+travel	🚌	bus		school | vehicle
+travel	🚍	oncoming bus		cars
+travel	🚎	trolleybus		tram
+travel	🚐	minibus		drive | van | vehicle
+travel	🚑	ambulance		emergency | vehicle
+travel	🚒	fire engine		truck
+travel	🚓	police car		5–0 | cops | patrol
+travel	🚔	oncoming police car		
+travel	🚕	taxi		cab | cabbie | car | drive | vehicle | yellow
+travel	🚖	oncoming taxi		cab | cabbie | cars | drove | hail | yellow
+travel	🚗	automobile		car | driving | vehicle
+travel	🚘	oncoming automobile		car | cars | drove | vehicle
+travel	🚙	sport utility vehicle		car | drive | recreational | sportutility
+travel	🛻	pickup truck		automobile | car | flatbed | pick-up | transportation
+travel	🚚	delivery truck		car | drive | vehicle
+travel	🚛	articulated lorry		car | drive | move | semi | truck | vehicle
+travel	🚜	tractor		vehicle
+travel	🏎️	racing car		zoom
+travel	🏍️	motorcycle		racing
+travel	🛵	motor scooter		
+travel	🦽	manual wheelchair		accessibility
+travel	🦼	motorized wheelchair		accessibility
+travel	🛺	auto rickshaw		tuk
+travel	🚲	bicycle		bike | class | cycling | cyclist | gang | ride | spin | spinning
+travel	🛴	kick scooter		
+travel	🛹	skateboard		skater | wheels
+travel	🛼	roller skate		blades | skates | sport
+travel	🚏	bus stop		busstop
+travel	🛣️	motorway		highway | road
+travel	🛤️	railway track		train
+travel	🛢️	oil drum		
+travel	⛽	fuel pump		diesel | fuelpump | gas | gasoline | station
+travel	🛞	wheel		car | circle | tire | turn | vehicle
+travel	🚨	police car light		alarm | alert | beacon | emergency | revolving | siren
+travel	🚥	horizontal traffic light		intersection | signal | stop | stoplight
+travel	🚦	vertical traffic light		drove | intersection | signal | stop | stoplight
+travel	🛑	stop sign		octagonal
+travel	🚧	construction		barrier
+travel	⚓	anchor		ship | tool
+travel	🛟	ring buoy		float | life | lifesaver | preserver | rescue | safety | save | saver | swim
+travel	⛵	sailboat		resort | sailing | sea | yacht
+travel	🛶	canoe		boat
+travel	🚤	speedboat		billionaire | lake | luxury | millionaire | summer | travel
+travel	🛳️	passenger ship		
+travel	⛴️	ferry		boat | passenger
+travel	🛥️	motor boat		motorboat
+travel	🚢	ship		boat | passenger | travel
+travel	✈️	airplane		aeroplane | fly | flying | jet | travel
+travel	🛩️	small airplane		aeroplane
+travel	🛫	airplane departure		aeroplane | check-in | departures
+travel	🛬	airplane arrival		aeroplane | arrivals | arriving | landing
+travel	🪂	parachute		hang-glide | parasail | skydive
+travel	💺	seat		chair
+travel	🚁	helicopter		roflcopter | travel | vehicle
+travel	🚟	suspension railway		
+travel	🚠	mountain cableway		gondola | lift | ski
+travel	🚡	aerial tramway		cable | car | gondola | ropeway
+travel	🛰️	satellite		space
+travel	🚀	rocket		launch | rockets | space | travel
+travel	🛸	flying saucer		aliens | extra | terrestrial | UFO
+travel	🛎️	bellhop bell		hotel
+travel	🧳	luggage		bag | packing | roller | suitcase | travel
+travel	⌛	hourglass done		sand | time | timer
+travel	⏳	hourglass not done		flowing | hours | sand | timer | waiting | yolo
+travel	⌚	watch		clock | time
+travel	⏰	alarm clock		hours | hrs | late | time | waiting
+travel	⏱️	stopwatch		clock | time
+travel	⏲️	timer clock		
+travel	🕰️	mantelpiece clock		time
+travel	🕛	twelve o’clock		12 | 12:00 | time
+travel	🕧	twelve-thirty		12 | 12:30 | 30 | clock | time
+travel	🕐	one o’clock		1 | 1:00 | time
+travel	🕜	one-thirty		1 | 1:30 | 30 | clock | time
+travel	🕑	two o’clock		2 | 2:00 | time
+travel	🕝	two-thirty		2 | 2:30 | 30 | clock | time
+travel	🕒	three o’clock		3 | 3:00 | time
+travel	🕞	three-thirty		3 | 3:30 | 30 | clock | time
+travel	🕓	four o’clock		4 | 4:00 | time
+travel	🕟	four-thirty		30 | 4 | 4:30 | clock | time
+travel	🕔	five o’clock		5 | 5:00 | time
+travel	🕠	five-thirty		30 | 5 | 5:30 | clock | time
+travel	🕕	six o’clock		6 | 6:00 | time
+travel	🕡	six-thirty		30 | 6 | 6:30 | clock
+travel	🕖	seven o’clock		0 | 7 | 7:00
+travel	🕢	seven-thirty		30 | 7 | 7:30 | clock
+travel	🕗	eight o’clock		8 | 8:00 | time
+travel	🕣	eight-thirty		30 | 8 | 8:30 | clock | time
+travel	🕘	nine o’clock		9 | 9:00 | time
+travel	🕤	nine-thirty		30 | 9 | 9:30 | clock | time
+travel	🕙	ten o’clock		0 | 10 | 10:00
+travel	🕥	ten-thirty		10 | 10:30 | 30 | clock | time
+travel	🕚	eleven o’clock		11 | 11:00 | time
+travel	🕦	eleven-thirty		11 | 11:30 | 30 | clock | time
+travel	🌑	new moon		dark | space
+travel	🌒	waxing crescent moon		dreams | space
+travel	🌓	first quarter moon		space
+travel	🌔	waxing gibbous moon		space
+travel	🌕	full moon		space
+travel	🌖	waning gibbous moon		space
+travel	🌗	last quarter moon		space
+travel	🌘	waning crescent moon		space
+travel	🌙	crescent moon		ramadan | space
+travel	🌚	new moon face		space
+travel	🌛	first quarter moon face		space
+travel	🌜	last quarter moon face		dreams
+travel	🌡️	thermometer		weather
+travel	☀️	sun		bright | rays | space | sunny | weather
+travel	🌝	full moon face		bright
+travel	🌞	sun with face		beach | bright | day | heat | shine | sunny | sunshine | weather
+travel	🪐	ringed planet		saturn | saturnine
+travel	⭐	star		astronomy | medium | stars | white
+travel	🌟	glowing star		glittery | night | shining | sparkle
+travel	🌠	shooting star		falling | night | space
+travel	🌌	milky way		space
+travel	☁️	cloud		weather
+travel	⛅	sun behind cloud		cloudy | weather
+travel	⛈️	cloud with lightning and rain		thunder | thunderstorm
+travel	🌤️	sun behind small cloud		weather
+travel	🌥️	sun behind large cloud		weather
+travel	🌦️	sun behind rain cloud		weather
+travel	🌧️	cloud with rain		weather
+travel	🌨️	cloud with snow		cold | weather
+travel	🌩️	cloud with lightning		weather
+travel	🌪️	tornado		cloud | weather | whirlwind
+travel	🌫️	fog		cloud | weather
+travel	🌬️	wind face		blow | cloud
+travel	🌀	cyclone		dizzy | hurricane | twister | typhoon | weather
+travel	🌈	rainbow		gay | genderqueer | glbt | glbtq | lesbian | lgbt | lgbtq | lgbtqia | nature | pride | queer | trans | transgender | weather
+travel	🌂	closed umbrella		clothing | rain
+travel	☂️	umbrella		clothing | rain
+travel	☔	umbrella with rain drops		clothing | weather
+travel	⛱️	umbrella on ground		rain | sun
+travel	⚡	high voltage		danger | electric | electricity | lightning | nature | thunder | thunderbolt | zap
+travel	❄️	snowflake		cold | weather
+travel	☃️	snowman		cold
+travel	⛄	snowman without snow		cold
+travel	☄️	comet		space
+travel	🔥	fire		af | burn | flame | hot | lit | litaf | tool
+travel	💧	droplet		cold | comic | nature | sad | sweat | tear | water | weather
+travel	🌊	water wave		nature | ocean | surf | surfer | surfing
+activities	🎃	jack-o-lantern		celebration | halloween | pumpkin
+activities	🎄	Christmas tree		celebration
+activities	🎆	fireworks		boom | celebration | entertainment | yolo
+activities	🎇	sparkler		boom | celebration | fireworks
+activities	🧨	firecracker		dynamite | explosive | fireworks | light | pop | popping | spark
+activities	✨	sparkles		* | magic | star
+activities	🎈	balloon		birthday | celebrate | celebration
+activities	🎉	party popper		awesome | birthday | celebrate | celebration | excited | hooray | tada | woohoo
+activities	🎊	confetti ball		celebrate | celebration | party | woohoo
+activities	🎋	tanabata tree		banner | celebration | Japanese
+activities	🎍	pine decoration		bamboo | celebration | Japanese | plant
+activities	🎎	Japanese dolls		celebration | festival
+activities	🎏	carp streamer		celebration
+activities	🎐	wind chime		bell | celebration
+activities	🎑	moon viewing ceremony		celebration
+activities	🧧	red envelope		gift | good | hóngbāo | lai | luck | money | see
+activities	🎀	ribbon		celebration
+activities	🎁	wrapped gift		birthday | bow | box | celebration | christmas | present | surprise
+activities	🎗️	reminder ribbon		celebration
+activities	🎟️	admission tickets		
+activities	🎫	ticket		admission | stub
+activities	🎖️	military medal		award | celebration
+activities	🏆	trophy		champion | champs | prize | slay | sport | victory | win | winning
+activities	🏅	sports medal		award | gold | winner
+activities	🥇	1st place medal		first | gold
+activities	🥈	2nd place medal		second | silver
+activities	🥉	3rd place medal		bronze | third
+activities	⚽	soccer ball		football | futbol | sport
+activities	⚾	baseball		sport
+activities	🥎	softball		glove | sports | underarm
+activities	🏀	basketball		hoop | sport
+activities	🏐	volleyball		game
+activities	🏈	american football		bowl | sport | super
+activities	🏉	rugby football		sport
+activities	🎾	tennis		ball | racquet | sport
+activities	🥏	flying disc		ultimate
+activities	🎳	bowling		ball | game | sport | strike
+activities	🏏	cricket game		ball | bat
+activities	🏑	field hockey		ball | game | stick
+activities	🏒	ice hockey		game | puck | stick
+activities	🥍	lacrosse		ball | goal | sports | stick
+activities	🏓	ping pong		ball | bat | game | paddle | pingpong | table | tennis
+activities	🏸	badminton		birdie | game | racquet | shuttlecock
+activities	🥊	boxing glove		
+activities	🥋	martial arts uniform		judo | karate | taekwondo
+activities	🥅	goal net		
+activities	⛳	flag in hole		golf | sport
+activities	⛸️	ice skate		skating
+activities	🎣	fishing pole		entertainment | sport
+activities	🤿	diving mask		scuba | snorkeling
+activities	🎽	running shirt		athletics | sash
+activities	🎿	skis		snow | sport
+activities	🛷	sled		luge | sledge | sleigh | snow | toboggan
+activities	🥌	curling stone		game | rock
+activities	🎯	bullseye		dart | direct | entertainment | game | hit | target
+activities	🪀	yo-yo		fluctuate | toy
+activities	🪁	kite		fly | soar
+activities	🔫	water pistol		gun | handgun | revolver | tool | weapon
+activities	🎱	pool 8 ball		8ball | billiard | eight | game
+activities	🔮	crystal ball		fairy | fairytale | fantasy | fortune | future | magic | tale | tool
+activities	🪄	magic wand		magician | witch | wizard
+activities	🎮	video game		controller | entertainment
+activities	🕹️	joystick		game | video | videogame
+activities	🎰	slot machine		casino | gamble | gambling | game | slots
+activities	🎲	game die		dice | entertainment
+activities	🧩	puzzle piece		clue | interlocking | jigsaw
+activities	🧸	teddy bear		plaything | plush | stuffed | toy
+activities	🪅	piñata		candy | celebrate | celebration | cinco | de | festive | mayo | party | pinada | pinata
+activities	🪩	mirror ball		dance | disco | glitter | party
+activities	🪆	nesting dolls		babooshka | baboushka | babushka | matryoshka | russia
+activities	♠️	spade suit		card | game
+activities	♥️	heart suit		card | emotion | game | hearts
+activities	♦️	diamond suit		card | game
+activities	♣️	club suit		card | clubs | game
+activities	♟️	chess pawn		dupe | expendable
+activities	🃏	joker		card | game | wildcard
+activities	🀄	mahjong red dragon		game
+activities	🎴	flower playing cards		game | Japanese
+activities	🎭	performing arts		actor | actress | entertainment | mask | theater | theatre | thespian
+activities	🖼️	framed picture		art | museum | painting
+activities	🎨	artist palette		artsy | arty | colorful | creative | entertainment | museum | painter | painting
+activities	🧵	thread		needle | sewing | spool | string
+activities	🪡	sewing needle		embroidery | stitches | sutures | tailoring | thread
+activities	🧶	yarn		ball | crochet | knit
+activities	🪢	knot		cord | rope | tangled | tie | twine | twist
+objects	👓	glasses		clothing | eye | eyeglasses | eyewear
+objects	🕶️	sunglasses		dark | eye | eyewear
+objects	🥽	goggles		dive | eye | protection | scuba | swimming | welding
+objects	🥼	lab coat		clothes | doctor | dr | experiment | jacket | scientist | white
+objects	🦺	safety vest		emergency
+objects	👔	necktie		clothing | employed | serious | shirt
+objects	👕	t-shirt		blue | casual | clothes | clothing | collar | dressed | shopping | tshirt | weekend
+objects	👖	jeans		blue | casual | clothes | clothing | denim | dressed | pants | shopping | trousers | weekend
+objects	🧣	scarf		bundle | cold | neck | up
+objects	🧤	gloves		hand
+objects	🧥	coat		brr | bundle | cold | jacket | up
+objects	🧦	socks		stocking
+objects	👗	dress		clothes | clothing | dressed | fancy | shopping
+objects	👘	kimono		clothing | comfortable
+objects	🥻	sari		clothing | dress
+objects	🩱	one-piece swimsuit		bathing
+objects	🩲	briefs		bathing | one-piece | suit | swimsuit | underwear
+objects	🩳	shorts		bathing | pants | suit | swimsuit | underwear
+objects	👙	bikini		bathing | beach | clothing | pool | suit | swim
+objects	👚	woman’s clothes		blouse | clothing | collar | dress | dressed | lady | shirt | shopping
+objects	🪭	folding hand fan		clack | clap | cool | cooling | dance | flirt | flutter | hot | shy
+objects	👛	purse		clothes | clothing | coin | dress | fancy | handbag | shopping
+objects	👜	handbag		clothes | clothing | dress | lady | purse | shopping
+objects	👝	clutch bag		clothes | clothing | dress | handbag | pouch | purse
+objects	🛍️	shopping bags		hotel
+objects	🎒	backpack		backpacking | bag | bookbag | education | rucksack | satchel | school
+objects	🩴	thong sandal		beach | flip | flop | sandals | shoe | thongs | zōri
+objects	👞	man’s shoe		brown | clothes | clothing | feet | foot | kick | shoes | shopping
+objects	👟	running shoe		athletic | clothes | clothing | fast | kick | shoes | shopping | sneaker | tennis
+objects	🥾	hiking boot		backpacking | brown | camping | outdoors | shoe
+objects	🥿	flat shoe		ballet | comfy | flats | slip-on | slipper
+objects	👠	high-heeled shoe		clothes | clothing | dress | fashion | heels | shoes | shopping | stiletto | woman
+objects	👡	woman’s sandal		clothing | shoe
+objects	🩰	ballet shoes		dance
+objects	👢	woman’s boot		clothes | clothing | dress | shoe | shoes | shopping
+objects	🪮	hair pick		Afro | comb | groom
+objects	👑	crown		clothing | family | king | medieval | queen | royal | royalty | win
+objects	👒	woman’s hat		clothes | clothing | garden | hats | party
+objects	🎩	top hat		clothes | clothing | fancy | formal | magic | tophat
+objects	🎓	graduation cap		celebration | clothing | education | hat | scholar
+objects	🧢	billed cap		baseball | bent | dad | hat
+objects	🪖	military helmet		army | soldier | war | warrior
+objects	⛑️	rescue worker’s helmet		aid | cross | face | hat
+objects	📿	prayer beads		clothing | necklace | religion
+objects	💄	lipstick		cosmetics | date | makeup
+objects	💍	ring		diamond | engaged | engagement | married | romance | shiny | sparkling | wedding
+objects	💎	gem stone		diamond | engagement | jewel | money | romance | wedding
+objects	🔇	muted speaker		quiet | silent | sound
+objects	🔈	speaker low volume		soft | sound
+objects	🔉	speaker medium volume		sound
+objects	🔊	speaker high volume		loud | music | sound
+objects	📢	loudspeaker		address | communication | public | sound
+objects	📣	megaphone		cheering | sound
+objects	📯	postal horn		
+objects	🔔	bell		break | church | sound
+objects	🔕	bell with slash		forbidden | mute | no | not | prohibited | quiet | silent | sound
+objects	🎼	musical score		note
+objects	🎵	musical note		sound
+objects	🎶	musical notes		sound
+objects	🎙️	studio microphone		music
+objects	🎚️	level slider		music
+objects	🎛️	control knobs		music
+objects	🎤	microphone		karaoke | music | sing | sound
+objects	🎧	headphone		earbud | sound
+objects	📻	radio		entertainment | tbt | video
+objects	🎷	saxophone		instrument | music
+objects	🎺	trumpet		instrument | music
+objects	🪗	accordion		box | concertina | instrument | music | squeeze | squeezebox
+objects	🎸	guitar		instrument | music | strat
+objects	🎹	musical keyboard		instrument | piano
+objects	🎻	violin		instrument | music
+objects	🪕	banjo		music | stringed
+objects	🥁	drum		drumsticks | music
+objects	🪘	long drum		beat | conga | instrument | rhythm
+objects	🪇	maracas		cha | dance | instrument | music | party | percussion | rattle | shake | shaker
+objects	🪈	flute		band | fife | flautist | instrument | marching | music | orchestra | piccolo | pipe | recorder | woodwind
+objects	📱	mobile phone		cell | communication | telephone
+objects	📲	mobile phone with arrow		build | call | cell | communication | receive | telephone
+objects	☎️	telephone		
+objects	📞	telephone receiver		communication | voip
+objects	📟	pager		communication
+objects	📠	fax machine		communication
+objects	🔋	battery		
+objects	🪫	low battery		drained | electronic | energy | power
+objects	🔌	electric plug		electricity
+objects	💻	laptop		computer | office | pc | personal
+objects	🖥️	desktop computer		monitor
+objects	🖨️	printer		computer
+objects	⌨️	keyboard		computer
+objects	🖱️	computer mouse		
+objects	🖲️	trackball		computer
+objects	💽	computer disk		minidisk | optical
+objects	💾	floppy disk		computer
+objects	💿	optical disk		blu-ray | CD | computer | dvd
+objects	📀	dvd		Blu-ray | cd | computer | disk | optical
+objects	🧮	abacus		calculation | calculator
+objects	🎥	movie camera		bollywood | cinema | film | hollywood | record
+objects	🎞️	film frames		cinema | movie
+objects	📽️	film projector		cinema | movie | video
+objects	🎬	clapper board		action | movie
+objects	📺	television		tv | video
+objects	📷	camera		photo | selfie | snap | tbt | trip | video
+objects	📸	camera with flash		video
+objects	📹	video camera		camcorder | tbt
+objects	📼	videocassette		old | school | tape | vcr | vhs
+objects	🔍	magnifying glass tilted left		lab | left-pointing | science | search | tool
+objects	🔎	magnifying glass tilted right		contact | lab | right-pointing | science | search | tool
+objects	🕯️	candle		light
+objects	💡	light bulb		comic | electric | idea
+objects	🔦	flashlight		electric | tool | torch
+objects	🏮	red paper lantern		bar | light | restaurant
+objects	🪔	diya lamp		light | oil
+objects	📔	notebook with decorative cover		decorated | education | school | writing
+objects	📕	closed book		education
+objects	📖	open book		education | fantasy | knowledge | library | novels | reading
+objects	📗	green book		education | fantasy | library | reading
+objects	📘	blue book		education | fantasy | library | reading
+objects	📙	orange book		education | fantasy | library | reading
+objects	📚	books		education | fantasy | knowledge | library | novels | reading | school | study
+objects	📓	notebook		
+objects	📒	ledger		notebook
+objects	📃	page with curl		document | paper
+objects	📜	scroll		paper
+objects	📄	page facing up		document | paper
+objects	📰	newspaper		communication
+objects	🗞️	rolled-up newspaper		
+objects	📑	bookmark tabs		marker
+objects	🔖	bookmark		
+objects	🏷️	label		tag
+objects	🪙	coin		dollar | euro | gold | metal | money | rich | silver | treasure
+objects	💰	money bag		bank | bet | billion | cash | cost | dollar | gold | million | moneybag | paid | paying | pot | rich | win
+objects	💴	yen banknote		bill | currency | money
+objects	💵	dollar banknote		bill | currency | money
+objects	💶	euro banknote		100 | bill | currency | money | rich
+objects	💷	pound banknote		bill | billion | cash | currency | money | pounds
+objects	💸	money with wings		bank | banknote | bill | billion | cash | dollar | fly | million | note | pay
+objects	💳	credit card		bank | cash | charge | money | pay
+objects	🧾	receipt		accounting | bookkeeping | evidence | invoice | proof
+objects	💹	chart increasing with yen		bank | currency | graph | growth | market | money | rise | trend | upward
+objects	✉️	envelope		e-mail | email | letter
+objects	📧	e-mail		email | letter
+objects	📨	incoming envelope		delivering | e-mail | email | letter | mail | receive | sent
+objects	📩	envelope with arrow		communication | down | e-mail | email | letter | mail | outgoing | send | sent
+objects	📤	outbox tray		email | letter | mail | sent
+objects	📥	inbox tray		email | letter | mail | receive | zero
+objects	📦	package		box | communication | delivery | parcel | shipping
+objects	📫	closed mailbox with raised flag		communication | postbox
+objects	📪	closed mailbox with lowered flag		postbox
+objects	📬	open mailbox with raised flag		postbox
+objects	📭	open mailbox with lowered flag		postbox
+objects	📮	postbox		mail | mailbox
+objects	🗳️	ballot box with ballot		
+objects	✏️	pencil		
+objects	✒️	black nib		pen
+objects	🖋️	fountain pen		
+objects	🖊️	pen		ballpoint
+objects	🖌️	paintbrush		painting
+objects	🖍️	crayon		
+objects	📝	memo		communication | media | notes | pencil
+objects	💼	briefcase		office
+objects	📁	file folder		
+objects	📂	open file folder		
+objects	🗂️	card index dividers		
+objects	📅	calendar		date
+objects	📆	tear-off calendar		
+objects	🗒️	spiral notepad		
+objects	🗓️	spiral calendar		pad
+objects	📇	card index		old | rolodex | school
+objects	📈	chart increasing		data | graph | growth | right | trend | up | upward
+objects	📉	chart decreasing		data | down | downward | graph | negative | trend
+objects	📊	bar chart		data | graph
+objects	📋	clipboard		do | list | notes
+objects	📌	pushpin		collage
+objects	📍	round pushpin		location | map
+objects	📎	paperclip		
+objects	🖇️	linked paperclips		
+objects	📏	straight ruler		angle | edge | math | straightedge
+objects	📐	triangular ruler		angle | math | set | slide | triangle
+objects	✂️	scissors		cut | cutting | paper | tool
+objects	🗃️	card file box		
+objects	🗄️	file cabinet		filing | paper
+objects	🗑️	wastebasket		can | garbage | trash
+objects	🔒	locked		closed | private
+objects	🔓	unlocked		cracked | open
+objects	🔏	locked with pen		ink | nib | privacy
+objects	🔐	locked with key		bike | closed | secure
+objects	🔑	key		keys | lock | major | password | unlock
+objects	🗝️	old key		clue | lock
+objects	🔨	hammer		home | improvement | repairs | tool
+objects	🪓	axe		chop | hatchet | split | wood
+objects	⛏️	pick		hammer | mining | tool
+objects	⚒️	hammer and pick		tool
+objects	🛠️	hammer and wrench		spanner | tool
+objects	🗡️	dagger		knife | weapon
+objects	⚔️	crossed swords		weapon
+objects	💣	bomb		boom | comic | dangerous | explosion | hot
+objects	🪃	boomerang		rebound | repercussion | weapon
+objects	🏹	bow and arrow		archer | archery | Sagittarius | tool | weapon | zodiac
+objects	🛡️	shield		weapon
+objects	🪚	carpentry saw		carpenter | cut | lumber | tool | trim
+objects	🔧	wrench		home | improvement | spanner | tool
+objects	🪛	screwdriver		flathead | handy | tool
+objects	🔩	nut and bolt		home | improvement | tool
+objects	⚙️	gear		cog | cogwheel | tool
+objects	🗜️	clamp		compress | tool | vice
+objects	⚖️	balance scale		justice | Libra | scales | tool | weight | zodiac
+objects	🦯	white cane		accessibility | blind | probing
+objects	🔗	link		links
+objects	⛓️	chains		
+objects	🪝	hook		catch | crook | curve | ensnare | point | selling
+objects	🧰	toolbox		chest | mechanic | red
+objects	🧲	magnet		attraction | horseshoe | magnetic | negative | positive | shape | u
+objects	🪜	ladder		climb | rung | step
+objects	⚗️	alembic		chemistry | tool
+objects	🧪	test tube		chemist | chemistry | experiment | lab | science
+objects	🧫	petri dish		bacteria | biologist | biology | culture | lab
+objects	🧬	dna		biologist | evolution | gene | genetics | life
+objects	🔬	microscope		experiment | lab | science | tool
+objects	🔭	telescope		contact | extraterrestrial | science | tool
+objects	📡	satellite antenna		aliens | contact | dish | science
+objects	💉	syringe		doctor | flu | medicine | needle | shot | sick | tool | vaccination
+objects	🩸	drop of blood		bleed | donation | injury | medicine | menstruation
+objects	💊	pill		doctor | drugs | medicated | medicine | pills | sick | vitamin
+objects	🩹	adhesive bandage		
+objects	🩼	crutch		aid | cane | disability | help | hurt | injured | mobility | stick
+objects	🩺	stethoscope		doctor | heart | medicine
+objects	🩻	x-ray		bones | doctor | medical | skeleton | skull | xray
+objects	🚪	door		back | closet | front
+objects	🛗	elevator		accessibility | hoist | lift
+objects	🪞	mirror		makeup | reflection | reflector | speculum
+objects	🪟	window		air | frame | fresh | opening | transparent | view
+objects	🛏️	bed		hotel | sleep
+objects	🛋️	couch and lamp		hotel
+objects	🪑	chair		seat | sit
+objects	🚽	toilet		bathroom
+objects	🪠	plunger		cup | force | plumber | poop | suction | toilet
+objects	🚿	shower		water
+objects	🛁	bathtub		
+objects	🪤	mouse trap		bait | cheese | lure | mousetrap | snare
+objects	🪒	razor		sharp | shave
+objects	🧴	lotion bottle		moisturizer | shampoo | sunscreen
+objects	🧷	safety pin		diaper | punk | rock
+objects	🧹	broom		cleaning | sweeping | witch
+objects	🧺	basket		farming | laundry | picnic
+objects	🧻	roll of paper		toilet | towels
+objects	🪣	bucket		cask | pail | vat
+objects	🧼	soap		bar | bathing | clean | cleaning | lather | soapdish
+objects	🫧	bubbles		burp | clean | floating | pearl | soap | underwater
+objects	🪥	toothbrush		bathroom | clean | dental | hygiene | teeth | toiletry
+objects	🧽	sponge		absorbing | cleaning | porous | soak
+objects	🧯	fire extinguisher		quench
+objects	🛒	shopping cart		trolley
+objects	🚬	cigarette		smoking
+objects	⚰️	coffin		dead | death | vampire
+objects	🪦	headstone		cemetery | dead | grave | graveyard | memorial | rip | tomb | tombstone
+objects	⚱️	funeral urn		ashes | death
+objects	🧿	nazar amulet		bead | blue | charm | evil-eye | talisman
+objects	🪬	hamsa		amulet | Fatima | fortune | guide | hand | Mary | Miriam | palm | protect | protection
+objects	🗿	moai		face | moyai | statue | stoneface | travel
+objects	🪧	placard		demonstration | notice | picket | plaque | protest | sign
+objects	🪪	identification card		credentials | document | license | security
+symbols	🏧	ATM sign		automated | bank | cash | money | teller
+symbols	🚮	litter in bin sign		litterbin
+symbols	🚰	potable water		drinking
+symbols	♿	wheelchair symbol		access | handicap
+symbols	🚹	men’s room		bathroom | lavatory | man | restroom | toilet | WC
+symbols	🚺	women’s room		bathroom | lavatory | restroom | toilet | WC | woman
+symbols	🚻	restroom		bathroom | lavatory | toilet | WC
+symbols	🚼	baby symbol		changing
+symbols	🚾	water closet		bathroom | lavatory | restroom | toilet | WC
+symbols	🛂	passport control		
+symbols	🛃	customs		packing
+symbols	🛄	baggage claim		arrived | bags | case | checked | journey | packing | plane | ready | travel | trip
+symbols	🛅	left luggage		baggage | case | locker
+symbols	⚠️	warning		caution
+symbols	🚸	children crossing		pedestrian | traffic
+symbols	⛔	no entry		do | fail | forbidden | not | pass | prohibited | traffic
+symbols	🚫	prohibited		entry | forbidden | no | not | smoke
+symbols	🚳	no bicycles		bike | forbidden | not | prohibited
+symbols	🚭	no smoking		forbidden | not | prohibited | smoke
+symbols	🚯	no littering		forbidden | not | prohibited
+symbols	🚱	non-potable water		dry | non-drinking | prohibited
+symbols	🚷	no pedestrians		forbidden | not | prohibited
+symbols	📵	no mobile phones		cell | forbidden | not | prohibited | telephone
+symbols	🔞	no one under eighteen		18 | age | forbidden | not | prohibited | restriction | underage
+symbols	☢️	radioactive		sign
+symbols	☣️	biohazard		sign
+symbols	⬆️	up arrow		cardinal | direction | north
+symbols	↗️	up-right arrow		direction | intercardinal | northeast
+symbols	➡️	right arrow		cardinal | direction | east
+symbols	↘️	down-right arrow		direction | intercardinal | southeast
+symbols	⬇️	down arrow		cardinal | direction | south
+symbols	↙️	down-left arrow		direction | intercardinal | southwest
+symbols	⬅️	left arrow		cardinal | direction | west
+symbols	↖️	up-left arrow		direction | intercardinal | northwest
+symbols	↕️	up-down arrow		
+symbols	↔️	left-right arrow		
+symbols	↩️	right arrow curving left		
+symbols	↪️	left arrow curving right		
+symbols	⤴️	right arrow curving up		
+symbols	⤵️	right arrow curving down		
+symbols	🔃	clockwise vertical arrows		refresh | reload
+symbols	🔄	counterclockwise arrows button		again | anticlockwise | deja | refresh | rewindershins | vu
+symbols	🔙	BACK arrow		
+symbols	🔚	END arrow		
+symbols	🔛	ON! arrow		mark
+symbols	🔜	SOON arrow		brb | omw
+symbols	🔝	TOP arrow		homie | up
+symbols	🛐	place of worship		pray | religion
+symbols	⚛️	atom symbol		atheist
+symbols	🕉️	om		Hindu | religion
+symbols	✡️	star of David		Jew | Jewish | judaism | religion
+symbols	☸️	wheel of dharma		Buddhist | religion
+symbols	☯️	yin yang		difficult | lives | religion | tao | taoist | total | yinyang
+symbols	✝️	latin cross		christ | Christian | religion
+symbols	☦️	orthodox cross		Christian | religion
+symbols	☪️	star and crescent		islam | Muslim | ramadan | religion
+symbols	☮️	peace symbol		healing | peaceful
+symbols	🕎	menorah		candelabrum | candlestick | hanukkah | jewish | judaism | religion
+symbols	🔯	dotted six-pointed star		fortune | jewish | judaism
+symbols	🪯	khanda		Deg | Fateh | Khalsa | religion | Sikh | Sikhism | Tegh
+symbols	♈	Aries		horoscope | ram | zodiac
+symbols	♉	Taurus		bull | horoscope | ox | zodiac
+symbols	♊	Gemini		horoscope | twins | zodiac
+symbols	♋	Cancer		crab | horoscope | zodiac
+symbols	♌	Leo		horoscope | lion | zodiac
+symbols	♍	Virgo		horoscope | zodiac
+symbols	♎	Libra		balance | horoscope | justice | scales | zodiac
+symbols	♏	Scorpio		horoscope | scorpion | Scorpius | zodiac
+symbols	♐	Sagittarius		archer | horoscope | zodiac
+symbols	♑	Capricorn		goat | horoscope | zodiac
+symbols	♒	Aquarius		bearer | horoscope | water | zodiac
+symbols	♓	Pisces		fish | horoscope | zodiac
+symbols	⛎	Ophiuchus		bearer | serpent | snake | zodiac
+symbols	🔀	shuffle tracks button		arrow | crossed
+symbols	🔁	repeat button		arrow | clockwise
+symbols	🔂	repeat single button		arrow | clockwise | once
+symbols	▶️	play button		arrow | right | triangle
+symbols	⏩	fast-forward button		arrow | double
+symbols	⏭️	next track button		arrow | scene | triangle
+symbols	⏯️	play or pause button		arrow | right | triangle
+symbols	◀️	reverse button		arrow | left | triangle
+symbols	⏪	fast reverse button		arrow | double | rewind
+symbols	⏮️	last track button		arrow | previous | scene | triangle
+symbols	🔼	upwards button		arrow | red
+symbols	⏫	fast up button		arrow | double
+symbols	🔽	downwards button		arrow | red
+symbols	⏬	fast down button		arrow | double
+symbols	⏸️	pause button		bar | double | vertical
+symbols	⏹️	stop button		square
+symbols	⏺️	record button		circle
+symbols	⏏️	eject button		
+symbols	🎦	cinema		camera | film | movie
+symbols	🔅	dim button		brightness | low
+symbols	🔆	bright button		brightness | light
+symbols	📶	antenna bars		cell | communication | mobile | phone | signal | telephone
+symbols	🛜	wireless		broadband | computer | connectivity | hotspot | internet | network | router | smartphone | wi-fi | wifi | wlan
+symbols	📳	vibration mode		cell | communication | mobile | phone | telephone
+symbols	📴	mobile phone off		cell | telephone
+symbols	♀️	female sign		woman
+symbols	♂️	male sign		man
+symbols	⚧️	transgender symbol		
+symbols	✖️	multiply		× | cancel | multiplication | sign | x
+symbols	➕	plus		+
+symbols	➖	minus		- | − | heavy | math | sign
+symbols	➗	divide		÷ | division | heavy | math | sign
+symbols	🟰	heavy equals sign		answer | equality | math
+symbols	♾️	infinity		forever | unbounded | universal
+symbols	‼️	double exclamation mark		! | !! | bangbang | punctuation
+symbols	⁉️	exclamation question mark		! | !? | ? | interrobang | punctuation
+symbols	❓	red question mark		? | punctuation
+symbols	❔	white question mark		? | outlined | punctuation
+symbols	❕	white exclamation mark		! | bang | outlined | punctuation
+symbols	❗	red exclamation mark		! | bang | punctuation
+symbols	〰️	wavy dash		punctuation
+symbols	💱	currency exchange		bank | money
+symbols	💲	heavy dollar sign		billion | cash | charge | currency | million | money | pay
+symbols	⚕️	medical symbol		aesculapius | medicine | staff
+symbols	♻️	recycling symbol		recycle
+symbols	⚜️	fleur-de-lis		knights
+symbols	🔱	trident emblem		anchor | poseidon | ship | tool
+symbols	📛	name badge		
+symbols	🔰	Japanese symbol for beginner		chevron | green | leaf | tool | yellow
+symbols	⭕	hollow red circle		heavy | large
+symbols	✅	check mark button		✓ | checked | checkmark | complete | completed | done | fixed | tick
+symbols	☑️	check box with check		✓ | ballot | checked | done | off | tick
+symbols	✔️	check mark		✓ | checked | checkmark | done | heavy | tick
+symbols	❌	cross mark		× | cancel | multiplication | multiply | x
+symbols	❎	cross mark button		× | multiplication | multiply | square | x
+symbols	➰	curly loop		
+symbols	➿	double curly loop		
+symbols	〽️	part alternation mark		
+symbols	✳️	eight-spoked asterisk		*
+symbols	✴️	eight-pointed star		*
+symbols	❇️	sparkle		*
+symbols	©️	copyright		
+symbols	®️	registered		
+symbols	™️	trade mark		TM | trademark
+symbols	#️⃣	keycap: #		
+symbols	*️⃣	keycap: *		
+symbols	0️⃣	keycap: 0		zero
+symbols	1️⃣	keycap: 1		one
+symbols	2️⃣	keycap: 2		two
+symbols	3️⃣	keycap: 3		three
+symbols	4️⃣	keycap: 4		four
+symbols	5️⃣	keycap: 5		five
+symbols	6️⃣	keycap: 6		six
+symbols	7️⃣	keycap: 7		seven
+symbols	8️⃣	keycap: 8		eight
+symbols	9️⃣	keycap: 9		nine
+symbols	🔟	keycap: 10		
+symbols	🔠	input latin uppercase		ABCD | letters
+symbols	🔡	input latin lowercase		abcd | letters
+symbols	🔢	input numbers		1234
+symbols	🔣	input symbols		& | % | ♪ | 〒
+symbols	🔤	input latin letters		abc | alphabet
+symbols	🅰️	A button (blood type)		
+symbols	🆎	AB button (blood type)		
+symbols	🅱️	B button (blood type)		
+symbols	🆑	CL button		
+symbols	🆒	COOL button		
+symbols	🆓	FREE button		
+symbols	ℹ️	information		
+symbols	🆔	ID button		identity
+symbols	Ⓜ️	circled M		
+symbols	🆕	NEW button		
+symbols	🆖	NG button		
+symbols	🅾️	O button (blood type)		
+symbols	🆗	OK button		okay
+symbols	🅿️	P button		parking
+symbols	🆘	SOS button		help
+symbols	🆙	UP! button		mark
+symbols	🆚	VS button		versus
+symbols	🈁	Japanese “here” button		katakana
+symbols	🈂️	Japanese “service charge” button		katakana
+symbols	🈷️	Japanese “monthly amount” button		ideograph
+symbols	🈶	Japanese “not free of charge” button		ideograph
+symbols	🈯	Japanese “reserved” button		ideograph
+symbols	🉐	Japanese “bargain” button		ideograph
+symbols	🈹	Japanese “discount” button		ideograph
+symbols	🈚	Japanese “free of charge” button		ideograph
+symbols	🈲	Japanese “prohibited” button		ideograph
+symbols	🉑	Japanese “acceptable” button		ideograph
+symbols	🈸	Japanese “application” button		ideograph
+symbols	🈴	Japanese “passing grade” button		ideograph
+symbols	🈳	Japanese “vacancy” button		ideograph
+symbols	㊗️	Japanese “congratulations” button		ideograph
+symbols	㊙️	Japanese “secret” button		ideograph
+symbols	🈺	Japanese “open for business” button		ideograph
+symbols	🈵	Japanese “no vacancy” button		ideograph
+symbols	🔴	red circle		geometric
+symbols	🟠	orange circle		
+symbols	🟡	yellow circle		
+symbols	🟢	green circle		
+symbols	🔵	blue circle		geometric
+symbols	🟣	purple circle		
+symbols	🟤	brown circle		
+symbols	⚫	black circle		geometric
+symbols	⚪	white circle		geometric
+symbols	🟥	red square		card | penalty
+symbols	🟧	orange square		
+symbols	🟨	yellow square		card | penalty
+symbols	🟩	green square		
+symbols	🟦	blue square		
+symbols	🟪	purple square		
+symbols	🟫	brown square		
+symbols	⬛	black large square		geometric
+symbols	⬜	white large square		geometric
+symbols	◼️	black medium square		geometric
+symbols	◻️	white medium square		geometric
+symbols	◾	black medium-small square		geometric
+symbols	◽	white medium-small square		geometric
+symbols	▪️	black small square		geometric
+symbols	▫️	white small square		geometric
+symbols	🔶	large orange diamond		geometric
+symbols	🔷	large blue diamond		geometric
+symbols	🔸	small orange diamond		geometric
+symbols	🔹	small blue diamond		geometric
+symbols	🔺	red triangle pointed up		geometric
+symbols	🔻	red triangle pointed down		geometric
+symbols	💠	diamond with a dot		comic | geometric
+symbols	🔘	radio button		geometric
+symbols	🔳	white square button		geometric | outlined
+symbols	🔲	black square button		geometric
+flags	🏁	chequered flag		checkered | finish | flags | game | race | racing | sport | win
+flags	🚩	triangular flag		construction | golf | post
+flags	🎌	crossed flags		celebration | Japanese
+flags	🏴	black flag		waving
+flags	🏳️	white flag		waving
+flags	🏳️‍🌈	rainbow flag		bisexual | gay | genderqueer | glbt | glbtq | lesbian | lgbt | lgbtq | lgbtqia | pride | queer | trans | transgender
+flags	🏳️‍⚧️	transgender flag		blue | light | pink | white
+flags	🏴‍☠️	pirate flag		Jolly | plunder | Roger | treasure
+flags	🇦🇨	flag: Ascension Island		
+flags	🇦🇩	flag: Andorra		
+flags	🇦🇪	flag: United Arab Emirates		
+flags	🇦🇫	flag: Afghanistan		
+flags	🇦🇬	flag: Antigua & Barbuda		
+flags	🇦🇮	flag: Anguilla		
+flags	🇦🇱	flag: Albania		
+flags	🇦🇲	flag: Armenia		
+flags	🇦🇴	flag: Angola		
+flags	🇦🇶	flag: Antarctica		
+flags	🇦🇷	flag: Argentina		
+flags	🇦🇸	flag: American Samoa		
+flags	🇦🇹	flag: Austria		
+flags	🇦🇺	flag: Australia		
+flags	🇦🇼	flag: Aruba		
+flags	🇦🇽	flag: Åland Islands		
+flags	🇦🇿	flag: Azerbaijan		
+flags	🇧🇦	flag: Bosnia & Herzegovina		
+flags	🇧🇧	flag: Barbados		
+flags	🇧🇩	flag: Bangladesh		
+flags	🇧🇪	flag: Belgium		
+flags	🇧🇫	flag: Burkina Faso		
+flags	🇧🇬	flag: Bulgaria		
+flags	🇧🇭	flag: Bahrain		
+flags	🇧🇮	flag: Burundi		
+flags	🇧🇯	flag: Benin		
+flags	🇧🇱	flag: St. Barthélemy		
+flags	🇧🇲	flag: Bermuda		
+flags	🇧🇳	flag: Brunei		
+flags	🇧🇴	flag: Bolivia		
+flags	🇧🇶	flag: Caribbean Netherlands		
+flags	🇧🇷	flag: Brazil		
+flags	🇧🇸	flag: Bahamas		
+flags	🇧🇹	flag: Bhutan		
+flags	🇧🇻	flag: Bouvet Island		
+flags	🇧🇼	flag: Botswana		
+flags	🇧🇾	flag: Belarus		
+flags	🇧🇿	flag: Belize		
+flags	🇨🇦	flag: Canada		
+flags	🇨🇨	flag: Cocos (Keeling) Islands		
+flags	🇨🇩	flag: Congo - Kinshasa		
+flags	🇨🇫	flag: Central African Republic		
+flags	🇨🇬	flag: Congo - Brazzaville		
+flags	🇨🇭	flag: Switzerland		
+flags	🇨🇮	flag: Côte d’Ivoire		
+flags	🇨🇰	flag: Cook Islands		
+flags	🇨🇱	flag: Chile		
+flags	🇨🇲	flag: Cameroon		
+flags	🇨🇳	flag: China		
+flags	🇨🇴	flag: Colombia		
+flags	🇨🇵	flag: Clipperton Island		
+flags	🇨🇷	flag: Costa Rica		
+flags	🇨🇺	flag: Cuba		
+flags	🇨🇻	flag: Cape Verde		
+flags	🇨🇼	flag: Curaçao		
+flags	🇨🇽	flag: Christmas Island		
+flags	🇨🇾	flag: Cyprus		
+flags	🇨🇿	flag: Czechia		
+flags	🇩🇪	flag: Germany		
+flags	🇩🇬	flag: Diego Garcia		
+flags	🇩🇯	flag: Djibouti		
+flags	🇩🇰	flag: Denmark		
+flags	🇩🇲	flag: Dominica		
+flags	🇩🇴	flag: Dominican Republic		
+flags	🇩🇿	flag: Algeria		
+flags	🇪🇦	flag: Ceuta & Melilla		
+flags	🇪🇨	flag: Ecuador		
+flags	🇪🇪	flag: Estonia		
+flags	🇪🇬	flag: Egypt		
+flags	🇪🇭	flag: Western Sahara		
+flags	🇪🇷	flag: Eritrea		
+flags	🇪🇸	flag: Spain		
+flags	🇪🇹	flag: Ethiopia		
+flags	🇪🇺	flag: European Union		
+flags	🇫🇮	flag: Finland		
+flags	🇫🇯	flag: Fiji		
+flags	🇫🇰	flag: Falkland Islands		
+flags	🇫🇲	flag: Micronesia		
+flags	🇫🇴	flag: Faroe Islands		
+flags	🇫🇷	flag: France		
+flags	🇬🇦	flag: Gabon		
+flags	🇬🇧	flag: United Kingdom		
+flags	🇬🇩	flag: Grenada		
+flags	🇬🇪	flag: Georgia		
+flags	🇬🇫	flag: French Guiana		
+flags	🇬🇬	flag: Guernsey		
+flags	🇬🇭	flag: Ghana		
+flags	🇬🇮	flag: Gibraltar		
+flags	🇬🇱	flag: Greenland		
+flags	🇬🇲	flag: Gambia		
+flags	🇬🇳	flag: Guinea		
+flags	🇬🇵	flag: Guadeloupe		
+flags	🇬🇶	flag: Equatorial Guinea		
+flags	🇬🇷	flag: Greece		
+flags	🇬🇸	flag: South Georgia & South Sandwich Islands		
+flags	🇬🇹	flag: Guatemala		
+flags	🇬🇺	flag: Guam		
+flags	🇬🇼	flag: Guinea-Bissau		
+flags	🇬🇾	flag: Guyana		
+flags	🇭🇰	flag: Hong Kong SAR China		
+flags	🇭🇲	flag: Heard Island & McDonald Islands		
+flags	🇭🇳	flag: Honduras		
+flags	🇭🇷	flag: Croatia		
+flags	🇭🇹	flag: Haiti		
+flags	🇭🇺	flag: Hungary		
+flags	🇮🇨	flag: Canary Islands		
+flags	🇮🇩	flag: Indonesia		
+flags	🇮🇪	flag: Ireland		
+flags	🇮🇱	flag: Israel		
+flags	🇮🇲	flag: Isle of Man		
+flags	🇮🇳	flag: India		
+flags	🇮🇴	flag: British Indian Ocean Territory		
+flags	🇮🇶	flag: Iraq		
+flags	🇮🇷	flag: Iran		
+flags	🇮🇸	flag: Iceland		
+flags	🇮🇹	flag: Italy		
+flags	🇯🇪	flag: Jersey		
+flags	🇯🇲	flag: Jamaica		
+flags	🇯🇴	flag: Jordan		
+flags	🇯🇵	flag: Japan		
+flags	🇰🇪	flag: Kenya		
+flags	🇰🇬	flag: Kyrgyzstan		
+flags	🇰🇭	flag: Cambodia		
+flags	🇰🇮	flag: Kiribati		
+flags	🇰🇲	flag: Comoros		
+flags	🇰🇳	flag: St. Kitts & Nevis		
+flags	🇰🇵	flag: North Korea		
+flags	🇰🇷	flag: South Korea		
+flags	🇰🇼	flag: Kuwait		
+flags	🇰🇾	flag: Cayman Islands		
+flags	🇰🇿	flag: Kazakhstan		
+flags	🇱🇦	flag: Laos		
+flags	🇱🇧	flag: Lebanon		
+flags	🇱🇨	flag: St. Lucia		
+flags	🇱🇮	flag: Liechtenstein		
+flags	🇱🇰	flag: Sri Lanka		
+flags	🇱🇷	flag: Liberia		
+flags	🇱🇸	flag: Lesotho		
+flags	🇱🇹	flag: Lithuania		
+flags	🇱🇺	flag: Luxembourg		
+flags	🇱🇻	flag: Latvia		
+flags	🇱🇾	flag: Libya		
+flags	🇲🇦	flag: Morocco		
+flags	🇲🇨	flag: Monaco		
+flags	🇲🇩	flag: Moldova		
+flags	🇲🇪	flag: Montenegro		
+flags	🇲🇫	flag: St. Martin		
+flags	🇲🇬	flag: Madagascar		
+flags	🇲🇭	flag: Marshall Islands		
+flags	🇲🇰	flag: North Macedonia		
+flags	🇲🇱	flag: Mali		
+flags	🇲🇲	flag: Myanmar (Burma)		
+flags	🇲🇳	flag: Mongolia		
+flags	🇲🇴	flag: Macao SAR China		
+flags	🇲🇵	flag: Northern Mariana Islands		
+flags	🇲🇶	flag: Martinique		
+flags	🇲🇷	flag: Mauritania		
+flags	🇲🇸	flag: Montserrat		
+flags	🇲🇹	flag: Malta		
+flags	🇲🇺	flag: Mauritius		
+flags	🇲🇻	flag: Maldives		
+flags	🇲🇼	flag: Malawi		
+flags	🇲🇽	flag: Mexico		
+flags	🇲🇾	flag: Malaysia		
+flags	🇲🇿	flag: Mozambique		
+flags	🇳🇦	flag: Namibia		
+flags	🇳🇨	flag: New Caledonia		
+flags	🇳🇪	flag: Niger		
+flags	🇳🇫	flag: Norfolk Island		
+flags	🇳🇬	flag: Nigeria		
+flags	🇳🇮	flag: Nicaragua		
+flags	🇳🇱	flag: Netherlands		
+flags	🇳🇴	flag: Norway		
+flags	🇳🇵	flag: Nepal		
+flags	🇳🇷	flag: Nauru		
+flags	🇳🇺	flag: Niue		
+flags	🇳🇿	flag: New Zealand		
+flags	🇴🇲	flag: Oman		
+flags	🇵🇦	flag: Panama		
+flags	🇵🇪	flag: Peru		
+flags	🇵🇫	flag: French Polynesia		
+flags	🇵🇬	flag: Papua New Guinea		
+flags	🇵🇭	flag: Philippines		
+flags	🇵🇰	flag: Pakistan		
+flags	🇵🇱	flag: Poland		
+flags	🇵🇲	flag: St. Pierre & Miquelon		
+flags	🇵🇳	flag: Pitcairn Islands		
+flags	🇵🇷	flag: Puerto Rico		
+flags	🇵🇸	flag: Palestinian Territories		
+flags	🇵🇹	flag: Portugal		
+flags	🇵🇼	flag: Palau		
+flags	🇵🇾	flag: Paraguay		
+flags	🇶🇦	flag: Qatar		
+flags	🇷🇪	flag: Réunion		
+flags	🇷🇴	flag: Romania		
+flags	🇷🇸	flag: Serbia		
+flags	🇷🇺	flag: Russia		
+flags	🇷🇼	flag: Rwanda		
+flags	🇸🇦	flag: Saudi Arabia		
+flags	🇸🇧	flag: Solomon Islands		
+flags	🇸🇨	flag: Seychelles		
+flags	🇸🇩	flag: Sudan		
+flags	🇸🇪	flag: Sweden		
+flags	🇸🇬	flag: Singapore		
+flags	🇸🇭	flag: St. Helena, Ascension & Tristan da Cunha		
+flags	🇸🇮	flag: Slovenia		
+flags	🇸🇯	flag: Svalbard & Jan Mayen		
+flags	🇸🇰	flag: Slovakia		
+flags	🇸🇱	flag: Sierra Leone		
+flags	🇸🇲	flag: San Marino		
+flags	🇸🇳	flag: Senegal		
+flags	🇸🇴	flag: Somalia		
+flags	🇸🇷	flag: Suriname		
+flags	🇸🇸	flag: South Sudan		
+flags	🇸🇹	flag: São Tomé & Príncipe		
+flags	🇸🇻	flag: El Salvador		
+flags	🇸🇽	flag: Sint Maarten		
+flags	🇸🇾	flag: Syria		
+flags	🇸🇿	flag: Eswatini		
+flags	🇹🇦	flag: Tristan da Cunha		
+flags	🇹🇨	flag: Turks & Caicos Islands		
+flags	🇹🇩	flag: Chad		
+flags	🇹🇫	flag: French Southern and Antarctic Lands		
+flags	🇹🇬	flag: Togo		
+flags	🇹🇭	flag: Thailand		
+flags	🇹🇯	flag: Tajikistan		
+flags	🇹🇰	flag: Tokelau		
+flags	🇹🇱	flag: Timor-Leste		
+flags	🇹🇲	flag: Turkmenistan		
+flags	🇹🇳	flag: Tunisia		
+flags	🇹🇴	flag: Tonga		
+flags	🇹🇷	flag: Türkiye		
+flags	🇹🇹	flag: Trinidad & Tobago		
+flags	🇹🇻	flag: Tuvalu		
+flags	🇹🇼	flag: Taiwan		
+flags	🇹🇿	flag: Tanzania		
+flags	🇺🇦	flag: Ukraine		
+flags	🇺🇬	flag: Uganda		
+flags	🇺🇲	flag: U.S. Outlying Islands		
+flags	🇺🇳	flag: United Nations		
+flags	🇺🇸	flag: United States		
+flags	🇺🇾	flag: Uruguay		
+flags	🇺🇿	flag: Uzbekistan		
+flags	🇻🇦	flag: Vatican City		
+flags	🇻🇨	flag: St. Vincent & Grenadines		
+flags	🇻🇪	flag: Venezuela		
+flags	🇻🇬	flag: British Virgin Islands		
+flags	🇻🇮	flag: U.S. Virgin Islands		
+flags	🇻🇳	flag: Vietnam		
+flags	🇻🇺	flag: Vanuatu		
+flags	🇼🇫	flag: Wallis & Futuna		
+flags	🇼🇸	flag: Samoa		
+flags	🇽🇰	flag: Kosovo		
+flags	🇾🇪	flag: Yemen		
+flags	🇾🇹	flag: Mayotte		
+flags	🇿🇦	flag: South Africa		
+flags	🇿🇲	flag: Zambia		
+flags	🇿🇼	flag: Zimbabwe		
+flags	🏴󠁧󠁢󠁥󠁮󠁧󠁿	flag: England		
+flags	🏴󠁧󠁢󠁳󠁣󠁴󠁿	flag: Scotland		
+flags	🏴󠁧󠁢󠁷󠁬󠁳󠁿	flag: Wales		

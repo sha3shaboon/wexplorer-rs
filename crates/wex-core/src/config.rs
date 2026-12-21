@@ -25,6 +25,7 @@ pub struct Config {
     pub surface: SurfaceConfig,
     pub taskmgr: TaskmgrConfig,
     pub media: MediaConfig,
+    pub capture: CaptureConfig,
     pub weather: crate::weather::WeatherConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
@@ -691,6 +692,29 @@ impl Default for QuickConfig {
             notification_popups: true,
             hide_windows_popups: true,
         }
+    }
+}
+
+/// Clipboard history, emoji, screenshots and screen recording.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CaptureConfig {
+    /// Shell mode: Win+V clipboard history, Win+. and Win+; emoji.
+    pub clipboard: bool,
+    /// Shell mode: Win+Shift+S screenshots, Win+Shift+R screen recording.
+    pub screenshot: bool,
+    /// Shell mode: Print Screen takes a screenshot.
+    pub print_screen: bool,
+    /// Where Save puts screenshots and recordings; empty: Pictures\Screenshots
+    /// and Videos\Captures.
+    pub folder: String,
+    /// Frames a second in screen recordings.
+    pub record_fps: u32,
+}
+
+impl Default for CaptureConfig {
+    fn default() -> Self {
+        Self { clipboard: true, screenshot: true, print_screen: true, folder: String::new(), record_fps: 30 }
     }
 }
 

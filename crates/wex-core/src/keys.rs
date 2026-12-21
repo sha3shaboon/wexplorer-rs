@@ -23,10 +23,16 @@ pub const VK_DELETE: u32 = 0x2E;
 pub const VK_A: u32 = 0x41;
 pub const VK_D: u32 = 0x44;
 pub const VK_N: u32 = 0x4E;
+pub const VK_R: u32 = 0x52;
+pub const VK_S: u32 = 0x53;
+pub const VK_V: u32 = 0x56;
 pub const VK_Z: u32 = 0x5A;
 pub const VK_LWIN: u32 = 0x5B;
 pub const VK_RWIN: u32 = 0x5C;
+pub const VK_SNAPSHOT: u32 = 0x2C;
 pub const VK_F4: u32 = 0x73;
+pub const VK_OEM_1: u32 = 0xBA;
+pub const VK_OEM_PERIOD: u32 = 0xBE;
 pub const VK_LSHIFT: u32 = 0xA0;
 pub const VK_RSHIFT: u32 = 0xA1;
 pub const VK_LCONTROL: u32 = 0xA2;
@@ -101,6 +107,14 @@ pub enum Command {
     QuickSettings,
     /// Win+N or Win+Alt+D: the calendar (and notifications).
     Calendar,
+    /// Win+V: clipboard history.
+    Clipboard,
+    /// Win+. or Win+;: emoji and symbols.
+    Emoji,
+    /// Win+Shift+S, or Print Screen: a screenshot.
+    Screenshot,
+    /// Win+Shift+R: record the screen (again to stop).
+    Record,
 }
 
 impl Command {
@@ -123,6 +137,10 @@ impl Command {
             Command::SnapLayouts => 80,
             Command::QuickSettings => 90,
             Command::Calendar => 91,
+            Command::Clipboard => 100,
+            Command::Emoji => 101,
+            Command::Screenshot => 102,
+            Command::Record => 103,
         }
     }
 
@@ -145,6 +163,10 @@ impl Command {
             80 => Command::SnapLayouts,
             90 => Command::QuickSettings,
             91 => Command::Calendar,
+            100 => Command::Clipboard,
+            101 => Command::Emoji,
+            102 => Command::Screenshot,
+            103 => Command::Record,
             _ => return None,
         })
     }
@@ -169,10 +191,26 @@ pub struct KeyFlags {
     pub snap: bool,
     /// Win+A, Win+N, Win+Alt+D.
     pub flyouts: bool,
+    /// Win+V, Win+. and Win+;.
+    pub clipboard: bool,
+    /// Win+Shift+S and Win+Shift+R.
+    pub screenshot: bool,
+    /// Print Screen alone takes a screenshot too.
+    pub print_screen: bool,
 }
 
 impl KeyFlags {
-    pub const ALL: KeyFlags = KeyFlags { win_alone: true, alt_tab: true, task_view: true, desktops: true, snap: true, flyouts: true };
+    pub const ALL: KeyFlags = KeyFlags {
+        win_alone: true,
+        alt_tab: true,
+        task_view: true,
+        desktops: true,
+        snap: true,
+        flyouts: true,
+        clipboard: true,
+        screenshot: true,
+        print_screen: true,
+    };
 }
 
 #[derive(Debug, Clone)]
@@ -259,6 +297,9 @@ impl Router {
             };
             return self.swallow(vk, cmd);
         }
+        if vk == VK_SNAPSHOT && !self.win && !self.alt && !self.ctrl && !self.shift && self.flags.print_screen {
+            return self.swallow(vk, Some(Command::Screenshot));
+        }
         if vk == VK_TAB && self.alt && !self.win && self.flags.alt_tab {
             self.switching = true;
             return self.swallow(vk, Some(Command::SwitcherOpen { back: self.shift }));
@@ -277,6 +318,10 @@ impl Router {
                 (VK_D, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::New)),
                 (VK_F4, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::Close)),
                 (VK_Z, false, false) if f.snap => Some(Command::SnapLayouts),
+                (VK_V, false, false) if f.clipboard => Some(Command::Clipboard),
+                (VK_OEM_PERIOD | VK_OEM_1, false, false) if f.clipboard => Some(Command::Emoji),
+                (VK_S, false, true) if f.screenshot => Some(Command::Screenshot),
+                (VK_R, false, true) if f.screenshot => Some(Command::Record),
                 (_, false, false) if f.snap && arrow.is_some() => arrow.map(Command::Snap),
                 (VK_LEFT | VK_RIGHT, false, true) if f.snap => arrow.map(Command::MoveMonitor),
                 _ => None,
@@ -523,6 +568,34 @@ mod tests {
         let mut off = Router::new(KeyFlags { flyouts: false, ..KeyFlags::ALL });
         assert_eq!(run(&mut off, &[(VK_LWIN, D), (VK_A, D)])[1], (Verdict::Pass, None));
         for c in [Command::QuickSettings, Command::Calendar] {
+            assert_eq!(Command::from_code(c.code()), Some(c));
+        }
+    }
+
+    #[test]
+    fn clipboard_emoji_and_screenshots() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_V, D), (VK_V, U), (VK_LWIN, U)]);
+        assert_eq!(out[1], (Verdict::Swallow, Some(Command::Clipboard)));
+        assert_eq!(out[2].0, Verdict::Swallow);
+        assert_eq!(out[3].0, Verdict::ReplayMasked);
+        for k in [VK_OEM_PERIOD, VK_OEM_1] {
+            let out = run(&mut r, &[(VK_LWIN, D), (k, D), (k, U), (VK_LWIN, U)]);
+            assert_eq!(out[1], (Verdict::Swallow, Some(Command::Emoji)));
+        }
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LSHIFT, D), (VK_S, D), (VK_S, U), (VK_LSHIFT, U), (VK_LWIN, U)]);
+        assert_eq!(out[2], (Verdict::Swallow, Some(Command::Screenshot)));
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LSHIFT, D), (VK_R, D), (VK_R, U), (VK_LSHIFT, U), (VK_LWIN, U)]);
+        assert_eq!(out[2], (Verdict::Swallow, Some(Command::Record)));
+        // Win+S alone is not ours; Print Screen alone is, with modifiers not.
+        assert_eq!(run(&mut r, &[(VK_LWIN, D), (VK_S, D), (VK_S, U), (VK_LWIN, U)])[1], (Verdict::Pass, None));
+        let out = run(&mut r, &[(VK_SNAPSHOT, D), (VK_SNAPSHOT, U)]);
+        assert_eq!(out, vec![(Verdict::Swallow, Some(Command::Screenshot)), (Verdict::Swallow, None)]);
+        assert_eq!(run(&mut r, &[(VK_LMENU, D), (VK_SNAPSHOT, D), (VK_SNAPSHOT, U), (VK_LMENU, U)])[1], (Verdict::Pass, None));
+        let mut off = Router::new(KeyFlags { clipboard: false, screenshot: false, print_screen: false, ..KeyFlags::ALL });
+        assert_eq!(run(&mut off, &[(VK_LWIN, D), (VK_V, D)])[1], (Verdict::Pass, None));
+        assert_eq!(run(&mut off, &[(VK_SNAPSHOT, D)])[0], (Verdict::Pass, None));
+        for c in [Command::Clipboard, Command::Emoji, Command::Screenshot, Command::Record] {
             assert_eq!(Command::from_code(c.code()), Some(c));
         }
     }

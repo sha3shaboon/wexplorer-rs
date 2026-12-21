@@ -866,6 +866,9 @@ impl Shell {
                 desktops: sw.virtual_desktops,
                 snap: sw.snap,
                 flyouts: self.cfg.quick.hotkeys,
+                clipboard: self.cfg.capture.clipboard,
+                screenshot: self.cfg.capture.screenshot,
+                print_screen: self.cfg.capture.screenshot && self.cfg.capture.print_screen,
             };
             self.winkey = winkey::install(self.controller, flags);
         }

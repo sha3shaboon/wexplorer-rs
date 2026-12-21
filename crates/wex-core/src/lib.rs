@@ -10,6 +10,7 @@ pub mod activesetup;
 pub mod appbar;
 pub mod calendar;
 pub mod catalog;
+pub mod clip;
 pub mod clock;
 pub mod cmdline;
 pub mod color;

@@ -137,6 +137,13 @@ week_numbers = false         # ISO week numbers in the calendar
 notification_popups = true   # shell mode: pop-ups for new notifications (they always go to the notification center)
 hide_windows_popups = true   # shell mode: hide pop-ups Windows' own shell hosts still show (wexplorer draws its own)
 
+[capture]                    # clipboard history, emoji, screenshots and screen recording
+clipboard = true             # shell mode: Win+V clipboard history (Windows' own), Win+. and Win+; emoji and symbols
+screenshot = true            # shell mode: Win+Shift+S screenshot, Win+Shift+R record the screen (again to stop)
+print_screen = true          # shell mode: Print Screen takes a screenshot
+folder = ""                  # where Save puts them; empty: Pictures\Screenshots and Videos\Captures
+record_fps = 30
+
 [weather]                    # on the taskbar and the desktop, from api.open-meteo.com (free, no account)
 enabled = true
 city = ""                    # e.g. "Lisbon" or "Paris, France"; empty: Windows' location (if location services allow)
