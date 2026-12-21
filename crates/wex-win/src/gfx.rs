@@ -1221,6 +1221,13 @@ impl Painter<'_> {
         unsafe { self.ctx.DrawBitmap(bmp, Some(&rect_f(dst)), opacity, mode, None, None) }
     }
 
+    /// A still picture (the wallpaper) made for the size it is drawn at:
+    /// copied pixel for pixel, which costs next to nothing, instead of being
+    /// resampled every frame. Pictures of another size are resampled.
+    pub fn picture(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32) {
+        self.icon(bmp, dst, opacity)
+    }
+
     /// Fill `r` with `bmp` repeated, starting at `r`'s top-left corner.
     pub fn tile(&mut self, bmp: &ID2D1Bitmap1, r: Rect) {
         if self.mirror.is_some() {

@@ -88,6 +88,9 @@ pub struct FrameStats {
     pub draw: Series,
     pub end: Series,
     pub present: Series,
+    /// Drawing plus EndDraw: the work a frame costs. The rest of a frame's
+    /// time is Present waiting for the screen, which only paces it.
+    pub work: Series,
     /// The first frame (resources made, fonts loaded) is kept apart.
     pub first: Option<Frame>,
 }
@@ -110,6 +113,7 @@ impl Recorder {
         s.draw.add(f.draw);
         s.end.add(f.end);
         s.present.add(f.present);
+        s.work.add(f.draw + f.end);
     }
 
     pub fn latency(&mut self, what: &str, ms: f32) {
@@ -123,14 +127,19 @@ impl Recorder {
             .iter()
             .filter_map(|b| {
                 let got = match b.what {
-                    What::Frames { surface, quantile } => {
-                        let all: Vec<&FrameStats> =
-                            self.frames.iter().filter(|(k, _)| surface == "*" || k.as_str() == surface).map(|(_, v)| v).collect();
-                        let n: u64 = all.iter().map(|s| s.total.count()).sum();
+                    What::Frames { surface, quantile } | What::Work { surface, quantile } => {
+                        let work = matches!(b.what, What::Work { .. });
+                        let all: Vec<&Series> = self
+                            .frames
+                            .iter()
+                            .filter(|(k, _)| surface == "*" || k.as_str() == surface)
+                            .map(|(_, v)| if work { &v.work } else { &v.total })
+                            .collect();
+                        let n: u64 = all.iter().map(|s| s.count()).sum();
                         if n < 5 {
                             return None;
                         }
-                        all.iter().map(|s| if quantile >= 1.0 { s.total.max() } else { s.total.quantile(quantile) }).fold(0.0, f32::max)
+                        all.iter().map(|s| if quantile >= 1.0 { s.max() } else { s.quantile(quantile) }).fold(0.0, f32::max)
                     }
                     What::Latency { name, quantile } => {
                         let s = self.latency.get(name)?;
@@ -155,7 +164,7 @@ impl Recorder {
             .iter()
             .map(|(k, s)| {
                 format!(
-                    "{:?}: {{\"frames\": {}, \"first_ms\": {}, \"p50_ms\": {}, \"p95_ms\": {}, \"max_ms\": {}, \"draw_p95_ms\": {}, \"end_p95_ms\": {}, \"present_p95_ms\": {}}}",
+                    "{:?}: {{\"frames\": {}, \"first_ms\": {}, \"p50_ms\": {}, \"p95_ms\": {}, \"max_ms\": {}, \"draw_p95_ms\": {}, \"end_p95_ms\": {}, \"present_p95_ms\": {}, \"work_p50_ms\": {}, \"work_p95_ms\": {}}}",
                     k,
                     s.total.count() + u64::from(s.first.is_some()),
                     r(s.first.map(|f| f.total()).unwrap_or(0.0)),
@@ -165,6 +174,8 @@ impl Recorder {
                     r(s.draw.quantile(0.95)),
                     r(s.end.quantile(0.95)),
                     r(s.present.quantile(0.95)),
+                    r(s.work.quantile(0.5)),
+                    r(s.work.quantile(0.95)),
                 )
             })
             .collect();
@@ -182,6 +193,12 @@ pub enum What {
     /// The frames of one surface ("*": the worst surface), at a quantile
     /// (1.0: the slowest frame).
     Frames {
+        surface: &'static str,
+        quantile: f32,
+    },
+    /// Like `Frames`, but only the work (drawing and EndDraw), without
+    /// the wait for the screen.
+    Work {
         surface: &'static str,
         quantile: f32,
     },
@@ -228,7 +245,8 @@ pub mod lat {
 /// still manage; a real one does much better.
 pub const BUDGETS: &[Budget] = &[
     Budget { name: "frames_p95", what: What::Frames { surface: "*", quantile: 0.95 }, limit: 33.0 },
-    Budget { name: "frames_p50", what: What::Frames { surface: "*", quantile: 0.5 }, limit: 16.0 },
+    Budget { name: "frame_work_p95", what: What::Work { surface: "*", quantile: 0.95 }, limit: 16.0 },
+    Budget { name: "frame_work_p50", what: What::Work { surface: "*", quantile: 0.5 }, limit: 8.0 },
     Budget { name: "start_opens", what: What::Latency { name: lat::START_OPEN, quantile: 0.5 }, limit: 50.0 },
     Budget { name: "quick_settings_opens", what: What::Latency { name: lat::QUICK_OPEN, quantile: 0.5 }, limit: 50.0 },
     Budget { name: "notification_center_opens", what: What::Latency { name: lat::CENTER_OPEN, quantile: 0.5 }, limit: 60.0 },
@@ -289,6 +307,7 @@ mod tests {
         let v = r.against(BUDGETS, Some(100.0));
         let get = |n: &str| v.iter().find(|x| x.name == n).cloned();
         assert!(get("frames_p95").unwrap().ok);
+        assert_eq!(get("frame_work_p50").unwrap().got, 5.0, "the worst surface");
         assert_eq!(get("start_opens").unwrap().got, 14.0);
         assert!(get("private_memory").unwrap().ok);
         // Nothing measured: no verdict.

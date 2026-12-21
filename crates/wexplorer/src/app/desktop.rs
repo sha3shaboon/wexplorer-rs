@@ -239,7 +239,7 @@ impl Shell {
                     if mode == WallpaperMode::Tile {
                         p.tile(bmp, *m);
                     } else {
-                        p.bitmap(bmp, m.place_image(iw, ih, mode), 1.0);
+                        p.picture(bmp, m.place_image(iw, ih, mode), 1.0);
                     }
                     p.pop_clip();
                 }

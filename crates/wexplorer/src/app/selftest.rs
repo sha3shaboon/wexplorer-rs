@@ -53,6 +53,8 @@ pub struct SelfTest {
     active_setup_planted: bool,
     notepads: Vec<WindowId>,
     cpu_mark: Option<(Instant, u64)>,
+    /// Frames drawn per surface when the idle measurement began.
+    idle_frames: Vec<(String, u64)>,
     pub(super) screenshots: Vec<String>,
     /// Buttons on the taskbar before the test opened any window.
     buttons_before: usize,
@@ -133,6 +135,7 @@ impl SelfTest {
             active_setup_planted: false,
             notepads: Vec::new(),
             cpu_mark: None,
+            idle_frames: Vec::new(),
             screenshots: Vec::new(),
             buttons_before: 0,
             list_target: None,
@@ -1114,13 +1117,24 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         // going set off (and the last stage's config changes) settle first.
         36 if st.cpu_mark.is_none() && st.waited(2000) => {
             st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
+            st.idle_frames = frame_counts();
             st.restart();
         }
         36 if st.cpu_mark.is_some() && st.waited(3000) => {
             let (t0, c0) = st.cpu_mark.unwrap_or((Instant::now(), cpu_time_100ns()));
             let wall_100ns = t0.elapsed().as_nanos() as f64 / 100.0;
             let pct = (cpu_time_100ns() - c0) as f64 / wall_100ns.max(1.0) * 100.0;
-            st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s"));
+            // What drew while nothing should have: the first suspects.
+            let before = std::mem::take(&mut st.idle_frames);
+            let drew: Vec<String> = frame_counts()
+                .into_iter()
+                .filter_map(|(k, n)| {
+                    let was = before.iter().find(|(b, _)| *b == k).map(|(_, m)| *m).unwrap_or(0);
+                    (n > was).then(|| format!("{k} {}", n - was))
+                })
+                .collect();
+            let drew = if drew.is_empty() { "no frames".to_owned() } else { format!("frames: {}", drew.join(", ")) };
+            st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s; {drew}"));
             st.check("launches_succeeded", st.launch_errors.is_empty(), st.launch_errors.join("; "));
             // Speed and memory budgets (wex_core::perf::BUDGETS).
             let measured = wex_win::gfx::perf();
@@ -1168,4 +1182,9 @@ pub fn test_config() -> String {
         .replace("animations = \"auto\"", "animations = \"off\"")
         .replace("city = \"\"", "city = \"Lisbon, Portugal\"")
         .replace("view = \"cards\"", "view = \"details\"")
+}
+
+/// Frames drawn so far, per surface.
+fn frame_counts() -> Vec<(String, u64)> {
+    wex_win::gfx::perf().frames.iter().map(|(k, v)| (k.clone(), v.total.count() + u64::from(v.first.is_some()))).collect()
 }
