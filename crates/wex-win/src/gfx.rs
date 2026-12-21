@@ -52,6 +52,11 @@ pub struct Gfx {
     /// The blurred wallpaper glass surfaces draw behind their tint (see
     /// [`Painter::backdrop`]); None leaves glass to Windows' blur.
     pub glass: RefCell<Option<GlassPicture>>,
+    /// Backdrops already drawn (see [`Painter::backdrop`]), newest last,
+    /// and backdrops asked for once (a size that changes every frame is
+    /// never kept).
+    backdrops: RefCell<Vec<(String, ID2D1Bitmap1)>>,
+    backdrops_seen: RefCell<Vec<String>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
     /// Material shapes as outlines of radius [`SHAPE_UNIT`] around 0,0.
     shapes: RefCell<HashMap<Shape, ID2D1PathGeometry1>>,
@@ -221,6 +226,8 @@ impl Gfx {
                 round: RefCell::new(None),
                 embedded: std::cell::OnceCell::new(),
                 glass: RefCell::new(None),
+                backdrops: RefCell::new(Vec::new()),
+                backdrops_seen: RefCell::new(Vec::new()),
                 rtl: std::cell::Cell::new(false),
             }))
         }
@@ -425,6 +432,30 @@ impl Gfx {
                 img.stride,
                 &props,
             )
+        }
+    }
+
+    /// Draw into a new `w` x `h` pixel picture (96 DPI: one unit, one
+    /// pixel, until `draw` sets a transform), off any surface.
+    pub fn render_offscreen(&self, w: u32, h: u32, draw: impl FnOnce(&ID2D1DeviceContext) -> Result<()>) -> Result<ID2D1Bitmap1> {
+        unsafe {
+            let ctx = self.d2d_device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET,
+                colorContext: std::mem::ManuallyDrop::new(None),
+            };
+            let bmp = ctx.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &props)?;
+            ctx.SetTarget(&bmp);
+            ctx.BeginDraw();
+            ctx.Clear(Some(&color_f(Color::TRANSPARENT)));
+            let drawn = draw(&ctx);
+            ctx.EndDraw(None, None)?;
+            ctx.SetTarget(None);
+            drawn?;
+            Ok(bmp)
         }
     }
 }
@@ -837,7 +868,15 @@ impl Surface {
             // Where the surface is on screen, for the glass behind it.
             let mut at = windows::Win32::Foundation::POINT::default();
             let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &mut at);
-            let mut p = Painter { ctx: &self.ctx, brush: &self.brush, gfx: &self.gfx, origin: (at.x, at.y), scale: self.scale(), mirror };
+            let mut p = Painter {
+                ctx: &self.ctx,
+                brush: &self.brush,
+                gfx: &self.gfx,
+                origin: (at.x, at.y),
+                scale: self.scale(),
+                mirror,
+                label: self.label,
+            };
             p.clear(Color::TRANSPARENT);
             if let Some(w) = mirror {
                 self.ctx.SetTransform(&flip_about(w));
@@ -866,6 +905,64 @@ impl Surface {
     }
 }
 
+/// A screen rectangle (pixels) in a surface's DIPs, for a surface whose
+/// top-left corner is at `origin` on screen.
+fn local_rect(origin: (i32, i32), scale: f32, x: f32, y: f32, w: f32, h: f32) -> Rect {
+    let s = scale.max(0.01);
+    Rect::new((x - origin.0 as f32) / s, (y - origin.1 as f32) / s, w / s, h / s)
+}
+
+/// Fill the rounded rect `r` (local DIPs) with the part of the glass
+/// picture that lies under it; `to_local` turns screen pixels into local DIPs.
+fn fill_backdrop(
+    ctx: &ID2D1DeviceContext,
+    g: &GlassPicture,
+    r: Rect,
+    radius: f32,
+    to_local: impl Fn(f32, f32, f32, f32) -> Rect,
+) -> Result<()> {
+    let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+    let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
+        extendModeX: D2D1_EXTEND_MODE_CLAMP,
+        extendModeY: D2D1_EXTEND_MODE_CLAMP,
+        interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
+    };
+    unsafe {
+        let solid = ctx.CreateSolidColorBrush(&color_f(g.background.with_alpha(1.0)), None)?;
+        ctx.FillRoundedRectangle(&rr, &solid);
+        let size = g.bitmap.GetSize();
+        if size.width <= 0.0 || size.height <= 0.0 {
+            return Ok(());
+        }
+        let brush = ctx.CreateBitmapBrush(&g.bitmap, Some(&props), None)?;
+        let several = g.pieces.len() > 1;
+        for piece in &g.pieces {
+            let m = piece.monitor;
+            let mon = to_local(m.left as f32, m.top as f32, m.width() as f32, m.height() as f32);
+            if several && !mon.intersects(&r) {
+                continue;
+            }
+            let img = to_local(piece.image.x, piece.image.y, piece.image.w, piece.image.h);
+            brush.SetTransform(&windows_numerics::Matrix3x2 {
+                m11: img.w / size.width,
+                m12: 0.0,
+                m21: 0.0,
+                m22: img.h / size.height,
+                m31: img.x,
+                m32: img.y,
+            });
+            if several {
+                ctx.PushAxisAlignedClip(&rect_f(mon), D2D1_ANTIALIAS_MODE_ALIASED);
+            }
+            ctx.FillRoundedRectangle(&rr, &brush);
+            if several {
+                ctx.PopAxisAlignedClip();
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Immediate-mode drawing helpers over a Direct2D device context, in DIPs.
 pub struct Painter<'a> {
     ctx: &'a ID2D1DeviceContext,
@@ -877,6 +974,8 @@ pub struct Painter<'a> {
     /// The surface's width when it is drawn mirrored (and not inside
     /// [`Painter::upright`]).
     mirror: Option<f32>,
+    /// The surface's name, for measurements.
+    label: &'static str,
 }
 
 /// `r` (DIPs) with its corners on whole device pixels at `scale`. The size
@@ -1007,12 +1106,6 @@ impl Painter<'_> {
         unsafe { self.ctx.DrawRoundedRectangle(&rr, &b, width, None) }
     }
 
-    /// A screen rect (pixels) in this surface's coordinates (DIPs).
-    fn screen_to_local(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
-        let s = self.scale.max(0.01);
-        Rect::new((x - self.origin.0 as f32) / s, (y - self.origin.1 as f32) / s, w / s, h / s)
-    }
-
     /// Fill the rounded rect `r` with the blurred wallpaper that lies under
     /// it on screen ([`Gfx::glass`]). Returns false (drawing nothing) when
     /// there is none, and glass is left to Windows' blur.
@@ -1026,44 +1119,83 @@ impl Painter<'_> {
         if r.is_empty() {
             return true;
         }
-        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
-        let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
-            extendModeX: D2D1_EXTEND_MODE_CLAMP,
-            extendModeY: D2D1_EXTEND_MODE_CLAMP,
-            interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
-        };
-        unsafe {
-            self.ctx.FillRoundedRectangle(&rr, self.brush(g.background.with_alpha(1.0)));
-            let size = g.bitmap.GetSize();
-            if size.width <= 0.0 || size.height <= 0.0 {
-                return true;
-            }
-            let Ok(brush) = self.ctx.CreateBitmapBrush(&g.bitmap, Some(&props), None) else { return true };
-            let several = g.pieces.len() > 1;
-            for piece in &g.pieces {
-                let m = piece.monitor;
-                let mon = self.screen_to_local(m.left as f32, m.top as f32, m.width() as f32, m.height() as f32);
-                if several && !mon.intersects(&r) {
-                    continue;
-                }
-                let img = self.screen_to_local(piece.image.x, piece.image.y, piece.image.w, piece.image.h);
-                brush.SetTransform(&windows_numerics::Matrix3x2 {
-                    m11: img.w / size.width,
-                    m12: 0.0,
-                    m21: 0.0,
-                    m22: img.h / size.height,
-                    m31: img.x,
-                    m32: img.y,
-                });
-                if several {
-                    self.ctx.PushAxisAlignedClip(&rect_f(mon), D2D1_ANTIALIAS_MODE_ALIASED);
-                }
-                self.ctx.FillRoundedRectangle(&rr, &brush);
-                if several {
-                    self.ctx.PopAxisAlignedClip();
-                }
-            }
+        // Filling a big rounded shape from a stretched picture is costly
+        // without a GPU, and the same every frame: it is drawn once into a
+        // picture of its own, then copied pixel for pixel.
+        let mut t = windows_numerics::Matrix3x2::default();
+        unsafe { self.ctx.GetTransform(&mut t) };
+        if t == windows_numerics::Matrix3x2::identity() && self.cached_backdrop(g, r, radius) {
+            return true;
         }
+        let (origin, scale) = (self.origin, self.scale);
+        let _ = fill_backdrop(self.ctx, g, r, radius, |x, y, w, h| local_rect(origin, scale, x, y, w, h));
+        true
+    }
+
+    /// Draw the backdrop for `r` from (or into) the backdrop cache. False if
+    /// it is not kept (yet) or could not be made: the caller draws it.
+    fn cached_backdrop(&mut self, g: &GlassPicture, r: Rect, radius: f32) -> bool {
+        let s = self.scale.max(0.01);
+        // Whole device pixels around `r`.
+        let (x0, y0) = ((r.x * s).floor(), (r.y * s).floor());
+        let (x1, y1) = (((r.x + r.w) * s).ceil(), ((r.y + r.h) * s).ceil());
+        let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        if w == 0 || h == 0 || w > 8192 || h > 8192 {
+            return false;
+        }
+        let key = format!(
+            "{:p}|{:?}|{:?}|{:?}|{radius}|{s}|{:?}",
+            g.bitmap.as_raw(),
+            g.background,
+            self.origin,
+            (r.x, r.y, r.w, r.h),
+            g.pieces.len()
+        );
+        let found = {
+            let mut cache = self.gfx.backdrops.borrow_mut();
+            match cache.iter().position(|(k, _)| *k == key) {
+                Some(i) => {
+                    let e = cache.remove(i);
+                    let b = e.1.clone();
+                    cache.push(e);
+                    Some(b)
+                }
+                None => None,
+            }
+        };
+        let bmp = match found {
+            Some(b) => b,
+            None => {
+                // Kept only once asked for twice the same.
+                let mut seen = self.gfx.backdrops_seen.borrow_mut();
+                if !seen.contains(&key) {
+                    if seen.len() >= 16 {
+                        seen.remove(0);
+                    }
+                    seen.push(key);
+                    return false;
+                }
+                seen.retain(|k| *k != key);
+                drop(seen);
+                let (origin, ox, oy) = (self.origin, x0, y0);
+                let Ok(b) = self.gfx.render_offscreen(w, h, |ctx| {
+                    unsafe {
+                        ctx.SetTransform(&windows_numerics::Matrix3x2 { m11: s, m12: 0.0, m21: 0.0, m22: s, m31: -ox, m32: -oy });
+                    }
+                    fill_backdrop(ctx, g, r, radius, |x, y, w, h| local_rect(origin, s, x, y, w, h))
+                }) else {
+                    return false;
+                };
+                let mut cache = self.gfx.backdrops.borrow_mut();
+                if cache.len() >= 8 {
+                    cache.remove(0);
+                }
+                cache.push((key, b.clone()));
+                b
+            }
+        };
+        let dst = Rect::new(x0 / s, y0 / s, w as f32 / s, h as f32 / s);
+        unsafe { self.ctx.DrawBitmap(&bmp, Some(&rect_f(dst)), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) };
         true
     }
 
@@ -1250,8 +1382,8 @@ impl Painter<'_> {
                 d.exact += 1;
             } else {
                 d.resampled += 1;
-                let e = format!("{}x{}px->{:.1}x{:.1}px", size.width, size.height, dst.w * self.scale, dst.h * self.scale);
-                if d.examples.len() < 8 && !d.examples.contains(&e) {
+                let e = format!("{} {}->{:.0}px", self.label, size.width, dst.w * self.scale);
+                if d.examples.len() < 16 && !d.examples.contains(&e) {
                     d.examples.push(e);
                 }
             }
