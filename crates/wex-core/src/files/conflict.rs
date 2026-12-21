@@ -13,7 +13,7 @@ pub enum Resolve {
     Replace,
     /// The one there stays; the pasted item is left out.
     Skip,
-    /// Both stay: the pasted one gets a numbered name ("a (2).txt").
+    /// Both stay: the pasted one gets a new name (Windows chooses it: "a - Copy.txt").
     KeepBoth,
 }
 

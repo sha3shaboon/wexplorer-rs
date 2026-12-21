@@ -620,7 +620,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         83 if st.waited(500) => {
             let dst = arch_dir(st).join("conf-dst");
-            // The pasted one under a new name (Windows chooses it: "a (2).txt").
+            // The pasted one under a new name (Windows chooses it: "a - Copy.txt").
             let both = std::fs::read_dir(&dst)
                 .into_iter()
                 .flatten()

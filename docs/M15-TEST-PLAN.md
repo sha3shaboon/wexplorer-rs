@@ -45,6 +45,6 @@ tool as the test left it.
 
 ## Paste conflicts
 - [ ] ★ Pasting items whose names are taken shows one dialog with each pair side by side: a preview, the size and date, and which is newer.
-- [ ] ★ *Keep both* names the pasted one "name (2)"; *Skip* leaves those out and pastes the rest; *Replace* puts the pasted ones in place.
+- [ ] ★ *Keep both* gives the pasted one a new name (Windows chooses it: "name - Copy"); *Skip* leaves those out and pastes the rest; *Replace* puts the pasted ones in place.
 - [ ] *Cancel* (or Esc) pastes nothing. Pasting into the folder the items came from still makes "name - Copy" without asking.
 - [ ] The same dialog asks for pastes on the desktop.
