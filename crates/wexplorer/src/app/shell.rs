@@ -219,7 +219,7 @@ pub struct Shell {
     last_toggle: Option<(Instant, u8)>,
     /// The window that took the focus from the open menu, if any.
     pub menu_deactivated_to: Option<HWND>,
-    winkey: Option<WinKey>,
+    pub winkey: Option<WinKey>,
     /// Windows minimized by "show desktop", restored by pressing it again.
     pub desktop_shown: Vec<WindowId>,
     pub selftest: Option<SelfTest>,

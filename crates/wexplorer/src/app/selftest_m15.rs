@@ -13,7 +13,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_LSHIFT, VK_LWI
 
 use wex_core::clip::Tab;
 use wex_core::geom::PxRect;
-use wex_core::keys::{VK_OEM_PERIOD, VK_R, VK_S, VK_V};
+use wex_core::keys::{Command, VK_OEM_PERIOD, VK_R, VK_S, VK_V};
 use wex_core::snip::Purpose;
 use wex_win::window;
 
@@ -45,6 +45,18 @@ thread_local! {
 
 fn ctx<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
     CTX.with(|c| f(&mut c.borrow_mut()))
+}
+
+/// The shortcut Win (and Shift) with `vk`, as a person presses it. The
+/// keyboard hook is only installed when wexplorer is the shell; in dev
+/// mode Explorer owns these keys, so the command the hook would give is
+/// run directly.
+fn press(sh: &mut Shell, shift: bool, vk: u32, cmd: Command) {
+    if sh.winkey.is_some() {
+        chord(shift, vk);
+    } else {
+        sh.key_command(cmd);
+    }
 }
 
 /// Win (and Shift) with `vk`, as a person presses them.
@@ -198,7 +210,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             if let Some(h) = sh.run.as_ref().map(|r| r.hwnd) {
                 super::startmenu::force_foreground(h);
             }
-            chord(false, VK_OEM_PERIOD);
+            press(sh, false, VK_OEM_PERIOD, Command::Emoji);
             st.next();
         }
         2 if st.waited(900) => {
@@ -234,7 +246,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             if let Some(h) = sh.run.as_ref().map(|r| r.hwnd) {
                 super::startmenu::force_foreground(h);
             }
-            chord(false, VK_V);
+            press(sh, false, VK_V, Command::Clipboard);
             st.next();
         }
         6 if st.waited(2000) => {
@@ -270,7 +282,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let _ = std::fs::create_dir_all(&folder);
             ctx(|c| c.folder = Some(std::mem::replace(&mut sh.cfg.capture.folder, folder.to_string_lossy().into_owned())));
             sh.selftest_holds_snip = true;
-            chord(true, VK_S);
+            press(sh, true, VK_S, Command::Screenshot);
             st.next();
         }
         21 if st.waited(1200) => {
@@ -332,7 +344,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.check("screen_recording_saved", false, "ffmpeg.exe isn't beside wexplorer.exe");
                 return st.goto(M15 + DONE);
             }
-            chord(true, VK_R);
+            press(sh, true, VK_R, Command::Record);
             st.next();
         }
         41 if st.waited(1200) => {
@@ -351,7 +363,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("recording_control_shown", rec.is_some(), format!("{rec:?}"));
             st.shot(sh, "9c-recording");
             // The same shortcut stops it.
-            chord(true, VK_R);
+            press(sh, true, VK_R, Command::Record);
             st.next();
         }
         43 => {
@@ -608,14 +620,20 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         83 if st.waited(500) => {
             let dst = arch_dir(st).join("conf-dst");
-            let both = dst.join("a (2).txt");
-            if both.exists() || st.waited(10_000) {
+            // The pasted one under a new name (Windows chooses it: "a (2).txt").
+            let both = std::fs::read_dir(&dst)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| !p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("a.txt")));
+            let new = both.as_ref().and_then(|b| std::fs::read_to_string(b).ok()).unwrap_or_default();
+            if !new.is_empty() || st.waited(10_000) {
                 let old = std::fs::read_to_string(dst.join("a.txt")).unwrap_or_default();
-                let new = std::fs::read_to_string(&both).unwrap_or_default();
                 st.check(
                     "paste_keep_both",
                     old == "the one already here" && new == "the pasted one",
-                    format!("a.txt {old:?}, a (2).txt {new:?}"),
+                    format!("a.txt {old:?}, {both:?} {new:?}"),
                 );
                 sh.fm_command(files_hwnd(), super::deskicons::cmd::PASTE);
                 let asked = sh.conflict.is_some();
