@@ -508,7 +508,7 @@ impl Shell {
                     match &mark {
                         mat::Mark::Picture(b) => {
                             p.fill_round(ir, 11.0, m.surface_container_highest.with_alpha(a));
-                            p.bitmap(b, ir.inset(7.0, 7.0), a);
+                            p.icon(b, ir.inset(7.0, 7.0), a);
                         }
                         mat::Mark::Symbol(c) => {
                             p.fill_round(ir, 11.0, tint.container.with_alpha(a));

@@ -862,6 +862,15 @@ pub struct Painter<'a> {
     mirror: Option<f32>,
 }
 
+/// `r` (DIPs) with its corners on whole device pixels at `scale`. The size
+/// is rounded on its own, so an icon keeps its size wherever it lands.
+pub fn snap_to_pixels(r: Rect, scale: f32) -> Rect {
+    let s = scale.max(0.01);
+    let (x, y) = ((r.x * s).round() / s, (r.y * s).round() / s);
+    let (w, h) = ((r.w * s).round().max(1.0) / s, (r.h * s).round().max(1.0) / s);
+    Rect::new(x, y, w, h)
+}
+
 /// x -> `w` - x.
 fn flip_about(w: f32) -> windows_numerics::Matrix3x2 {
     windows_numerics::Matrix3x2 { m11: -1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: w, m32: 0.0 }
@@ -1196,6 +1205,20 @@ impl Painter<'_> {
             return self.upright(dst, |p| p.bitmap(bmp, dst, opacity));
         }
         unsafe { self.ctx.DrawBitmap(bmp, Some(&rect_f(dst)), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) }
+    }
+
+    /// An icon: `dst` is moved onto whole device pixels, so the icon's own
+    /// pixels land on the screen's instead of being smeared between two,
+    /// and an icon made at exactly the drawn size is copied pixel for pixel.
+    pub fn icon(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32) {
+        let dst = snap_to_pixels(dst, self.scale);
+        if self.mirror.is_some() {
+            return self.upright(dst, |p| p.icon(bmp, dst, opacity));
+        }
+        let size = unsafe { bmp.GetPixelSize() };
+        let exact = (size.width as f32 - dst.w * self.scale).abs() < 0.5 && (size.height as f32 - dst.h * self.scale).abs() < 0.5;
+        let mode = if exact { D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC };
+        unsafe { self.ctx.DrawBitmap(bmp, Some(&rect_f(dst)), opacity, mode, None, None) }
     }
 
     /// Fill `r` with `bmp` repeated, starting at `r`'s top-left corner.

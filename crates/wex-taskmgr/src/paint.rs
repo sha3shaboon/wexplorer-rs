@@ -378,7 +378,7 @@ fn paint_table(p: &mut Painter, app: &App, l: &Look, page: Page, icons: &[Option
                 }
                 let ic = Rect::new(x0, r.y + (r.h - 18.0) / 2.0, 18.0, 18.0);
                 match icons.get(k).and_then(|b| b.as_ref()) {
-                    Some(b) => p.bitmap(b, ic, if row.dim { 0.5 } else { 1.0 }),
+                    Some(b) => p.icon(b, ic, if row.dim { 0.5 } else { 1.0 }),
                     None => {
                         let glyph = match &row.item {
                             Item::Service(_) => symbols::SETTINGS_APPLICATIONS,

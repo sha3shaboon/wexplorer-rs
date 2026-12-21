@@ -131,7 +131,7 @@ pub fn paint_card(p: &mut Painter, card: &Card, look: &CardLook, title_h: f32, t
     let icon_s = 16.0;
     let ix = card.frame.x + 10.0;
     if let Some(icon) = look.icon {
-        p.bitmap(icon, Rect::new(ix, card.frame.y + (title_h - icon_s) / 2.0, icon_s, icon_s), 1.0);
+        p.icon(icon, Rect::new(ix, card.frame.y + (title_h - icon_s) / 2.0, icon_s, icon_s), 1.0);
     }
     let close = close_rect(card, title_h);
     let text_right = if look.hovered { close.x - 4.0 } else { card.frame.right() - 8.0 };
@@ -150,7 +150,7 @@ pub fn paint_card(p: &mut Painter, card: &Card, look: &CardLook, title_h: f32, t
         p.fill_round(t, 4.0, theme.input_background);
         if let Some(big) = look.big_icon.or(look.icon) {
             let s = (t.h * 0.4).clamp(16.0, 64.0);
-            p.bitmap(big, Rect::new(t.x + (t.w - s) / 2.0, t.y + (t.h - s) / 2.0, s, s), 1.0);
+            p.icon(big, Rect::new(t.x + (t.w - s) / 2.0, t.y + (t.h - s) / 2.0, s, s), 1.0);
         }
     }
 }

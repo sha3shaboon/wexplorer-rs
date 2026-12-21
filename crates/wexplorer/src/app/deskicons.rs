@@ -507,7 +507,7 @@ impl Shell {
                 p.text(&sym.to_string(), r, &super::mat::sym_filled((r.h * 0.48).round()), fg.with_alpha(a));
             } else {
                 match desk.bitmaps.get(&it.stamp) {
-                    Some(b) => p.bitmap(b, icon, if faded { 0.5 } else { 1.0 }),
+                    Some(b) => p.icon(b, icon, if faded { 0.5 } else { 1.0 }),
                     None => p.fill_round(icon.inset(icon.w * 0.12, icon.h * 0.12), 4.0, white.with_alpha(0.12)),
                 }
             }

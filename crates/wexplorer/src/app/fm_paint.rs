@@ -861,7 +861,7 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
         let key = icon_key(e, px, thumbs);
         let icon = fw.icons.get(&key).and_then(|b| b.as_ref());
         let draw_icon = |p: &mut Painter, at: Rect| match icon {
-            Some(b) => p.bitmap(b, at, opacity),
+            Some(b) => p.icon(b, at, opacity),
             None => {
                 let s = if e.folder { symbols::FOLDER } else { symbols::for_file(&e.ext()) };
                 p.text(&s.to_string(), at, &mat::sym_filled((at.w * 0.8).max(12.0)), m.on_surface_variant.with_alpha(0.6 * opacity));
@@ -1176,7 +1176,7 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
             let s = 96.0;
             let icon = Rect::new(inner.x + (inner.w - s) / 2.0, y + 24.0, s, s);
             if let Some(Some(b)) = entry.and_then(|e| fw.icons.get(&icon_key(e, px, thumbs))) {
-                p.bitmap(b, icon, 1.0);
+                p.icon(b, icon, 1.0);
             } else {
                 let tint = l.tint(&entry.map(|e| e.name.to_lowercase()).unwrap_or_default());
                 p.fill_shape(icon, Shape::Cookie9, tint.container, 0.0);

@@ -334,9 +334,11 @@ unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp:
 }
 
 /// The size Start's app icons are decoded at (32 DIPs on the primary monitor).
+/// The pixel size Start's app icons are made at: the size they are drawn
+/// at in the pinned grid (see `mat::app`), so they are copied pixel for pixel there.
 fn start_icon_px() -> u32 {
     let dpi = window::primary_monitor().map(|m| m.dpi).unwrap_or(96);
-    (32.0 * wex_win::gfx::ui_scale(dpi)).round() as u32
+    (super::mat::PICTURE_IN_48 * wex_win::gfx::ui_scale(dpi)).round() as u32
 }
 
 pub const CLASS_CONTROLLER: &str = "WexShellController";

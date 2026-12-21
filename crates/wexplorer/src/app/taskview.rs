@@ -370,7 +370,7 @@ impl Shell {
                 let total = d.icons.len() as f32 * (s + 6.0) - 6.0;
                 let mut x = d.rect.x + (d.rect.w - total) / 2.0;
                 for icon in &d.icons {
-                    p.bitmap(icon, Rect::new(x, d.rect.y + 26.0, s, s), 1.0);
+                    p.icon(icon, Rect::new(x, d.rect.y + 26.0, s, s), 1.0);
                     x += s + 6.0;
                 }
                 p.text(&d.label, Rect::new(d.rect.x + 8.0, d.rect.bottom() - 34.0, d.rect.w - 16.0, 26.0), &label, theme.foreground);

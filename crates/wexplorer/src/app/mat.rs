@@ -88,6 +88,9 @@ pub fn tint_of(t: &Tokens, key: &str) -> Tint {
     t.tints[shape::tint_for_key(key)]
 }
 
+/// How big an app's own picture is drawn inside a 48-DIP shape.
+pub const PICTURE_IN_48: f32 = 30.0;
+
 /// An app in its tonal shape, filling the square `r`. `lift` (0..1) is
 /// hover: a state layer; `dim` fades minimized apps.
 #[allow(clippy::too_many_arguments)]
@@ -109,9 +112,9 @@ pub fn app(p: &mut Painter, r: Rect, key: &str, m: &Mark, t: &Tokens, family: &s
             if lift > 0.0 {
                 p.fill_shape(r, sh, t.m.on_surface.with_alpha(0.08 * lift), 0.0);
             }
-            let s = (r.h * 0.62).round();
+            let s = (r.h * PICTURE_IN_48 / 48.0).round();
             let ir = Rect::new((r.x + (r.w - s) / 2.0).round(), (r.y + (r.h - s) / 2.0).round(), s, s);
-            p.bitmap(b, ir, alpha);
+            p.icon(b, ir, alpha);
         }
         Mark::Letter(l) => {
             p.fill_shape(r, sh, tint.container.with_alpha(tint.container.a * alpha), 0.0);

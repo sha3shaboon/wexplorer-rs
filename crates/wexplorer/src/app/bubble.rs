@@ -185,7 +185,7 @@ impl Shell {
             if kind != 0 {
                 let ir = Rect::new(x, 16.0, 20.0, 20.0);
                 match (kind, &icon) {
-                    (NIIF_USER, Some(bmp)) => p.bitmap(bmp, ir, 1.0),
+                    (NIIF_USER, Some(bmp)) => p.icon(bmp, ir, 1.0),
                     _ => {
                         let (c, ch) = match kind {
                             NIIF_WARNING => (theme.tokens.caution, "!"),

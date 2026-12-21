@@ -784,7 +784,7 @@ impl Shell {
                     let ir = Rect::new(ix.round(), (r.y + (r.h - icon) / 2.0).round(), icon, icon);
                     let dim = g.all_minimized(model);
                     match button_icons.get(i).cloned().flatten() {
-                        Some(bmp) => p.bitmap(&bmp, ir, if dim { 0.75 } else { 1.0 }),
+                        Some(bmp) => p.icon(&bmp, ir, if dim { 0.75 } else { 1.0 }),
                         None => letter_icon(p, ir, &labels[i], cfg),
                     }
                     if g.windows.len() > 1 {
@@ -840,7 +840,7 @@ impl Shell {
                     }
                     let ir = Rect::new((r.x + (r.w - 16.0) / 2.0).round(), (r.y + (r.h - 16.0) / 2.0).round(), 16.0, 16.0);
                     match tray_icons.get(slot) {
-                        Some((Some(bmp), _)) => p.bitmap(bmp, ir, 1.0),
+                        Some((Some(bmp), _)) => p.icon(bmp, ir, 1.0),
                         Some((None, tip)) => letter_icon(p, ir, tip, cfg),
                         None => {}
                     }
@@ -1833,7 +1833,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
             layer(p, r.inset(1.0, 3.0), 10.0, Hit::Tray(slot), ink);
             let ir = Rect::new((r.x + (r.w - 16.0) / 2.0).round(), (r.y + (r.h - 16.0) / 2.0).round(), 16.0, 16.0);
             match v.tray_icons.get(slot) {
-                Some((Some(bmp), _)) => p.bitmap(bmp, ir, 1.0),
+                Some((Some(bmp), _)) => p.icon(bmp, ir, 1.0),
                 Some((None, tip)) => {
                     let st = TextStyle::new(family, 10.0).align(Align::Center).weight(Weight::SemiBold);
                     p.fill_circle(ir.x + 8.0, ir.y + 8.0, 8.0, m.secondary_container);
