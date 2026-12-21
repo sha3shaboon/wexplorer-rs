@@ -30,8 +30,10 @@ on the next frame, and uses no CPU while you're not touching it.
     a round top bar, filter chips and a Cards view with previews.
 
 Since then: a Settings app (M11), Task Manager (M12), media (M12.5),
-hardening, file search and accessibility (M13), and speed (M14): every
-surface is timed against a budget in CI, and icons are drawn pixel for pixel.
+hardening, file search and accessibility (M13), speed (M14): every
+surface is timed against a budget in CI, and icons are drawn pixel for
+pixel; and everyday tools (M15): clipboard history and emoji, screenshots
+and screen recording, archives as folders, Properties and paste conflicts.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -246,7 +248,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M12-TEST-PLAN.md](docs/M12-TEST-PLAN.md),
 [docs/M12.5-TEST-PLAN.md](docs/M12.5-TEST-PLAN.md),
 [docs/M13-TEST-PLAN.md](docs/M13-TEST-PLAN.md),
-[docs/M14-TEST-PLAN.md](docs/M14-TEST-PLAN.md) for the manual test checklists,
+[docs/M14-TEST-PLAN.md](docs/M14-TEST-PLAN.md),
+[docs/M15-TEST-PLAN.md](docs/M15-TEST-PLAN.md) for the manual test checklists,
 and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for installing it for good.
 
 ## License

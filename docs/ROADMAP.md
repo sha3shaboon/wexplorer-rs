@@ -965,6 +965,33 @@ PC with a graphics card does better.
 | Folder test | 20,000 files | 100,000 files in 0.4 s |
 | Start / quick settings open (median) | 6–12 ms | 4–5 ms |
 
+## M15 — Everyday tools ✅
+
+- **Clipboard history and emoji (Win+V, Win+.):** one Material panel
+  with Windows' own clipboard history (pin, remove, clear; the same
+  history as Windows keeps), emoji with search and skin tones, symbols
+  and kaomoji. A choice is typed or pasted into the window that had
+  focus.
+- **Screenshots (Win+Shift+S, Print Screen):** the screen freezes under
+  an overlay: a rectangle, a window or the whole screen. The picture goes
+  on the clipboard and into a toast whose *Save* button keeps it (in
+  Pictures\Screenshots, or a folder set in Settings).
+- **Screen recording (Win+Shift+R):** a rectangle is recorded to MP4 by
+  the bundled FFmpeg (Windows' own H.264 encoder where there is one), with
+  the pointer, and a small control that is left out of the video.
+- **Archives as folders:** zip, 7z, tar and gz/xz/bz2 open in Files as
+  read-only folders, read in Rust (no shell extension). Opening a file in
+  one takes it out first; Copy, *Extract here*, *Extract all* and
+  *Compress to ZIP / 7z* run with the progress card and can be cancelled.
+  Names that would escape the folder are refused.
+- **Properties:** a Material sheet for files, folders, drives and
+  selections. A folder's size is counted while it is open; owner, access,
+  the app that opens a file, dates, SHA-256 and CRC-32 on asking, and
+  Read-only and Hidden as chips. *More…* opens Windows' own dialog, with
+  its other tabs.
+- **Paste conflicts:** names that are taken are asked about once, with
+  each pair shown side by side: Replace, Keep both or Skip.
+
 ## Beyond Explorer: other replaceable UI
 
 | Surface | Owner today | Feasibility |
