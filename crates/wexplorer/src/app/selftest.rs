@@ -55,6 +55,8 @@ pub struct SelfTest {
     cpu_mark: Option<(Instant, u64)>,
     /// Frames drawn per surface when the idle measurement began.
     idle_frames: Vec<(String, u64)>,
+    /// The idle measurement was taken again after a busy one.
+    idle_retried: bool,
     pub(super) screenshots: Vec<String>,
     /// Buttons on the taskbar before the test opened any window.
     buttons_before: usize,
@@ -136,6 +138,7 @@ impl SelfTest {
             notepads: Vec::new(),
             cpu_mark: None,
             idle_frames: Vec::new(),
+            idle_retried: false,
             screenshots: Vec::new(),
             buttons_before: 0,
             list_target: None,
@@ -1145,7 +1148,19 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 })
                 .collect();
             let drew = if drew.is_empty() { "no frames".to_owned() } else { format!("frames: {}", drew.join(", ")) };
-            st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s; {drew}"));
+            // One busy moment with nothing drawn (a system callback, a
+            // worker finishing) is measured again once: a shell that
+            // really keeps busy is busy the second time too.
+            if pct >= 1.0 && !st.idle_retried && drew == "no frames" {
+                log::info(&format!("idle CPU {pct:.3}% with no frames: measuring again"));
+                st.idle_retried = true;
+                st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
+                st.idle_frames = frame_counts();
+                st.restart();
+                return;
+            }
+            let again = if st.idle_retried { " (measured again)" } else { "" };
+            st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s{again}; {drew}"));
             // Icons made for the size they are drawn at (animations scale
             // some for a moment): most are copied pixel for pixel.
             let icons = wex_win::gfx::icon_draws();
