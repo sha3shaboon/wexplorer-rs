@@ -35,6 +35,9 @@ pub struct Desktop {
     wallpaper_key: String,
     /// Bumped on every reload so a slow, outdated decode is ignored.
     generation: u64,
+    /// The parts (DIPs) the widgets' animation asked to redraw: when
+    /// nothing else changed, the next frame draws only those.
+    anim_dirty: Option<Vec<Rect>>,
 }
 
 /// A wallpaper decoded on a worker thread.
@@ -89,6 +92,7 @@ impl Desktop {
             wallpaper_path: String::new(),
             wallpaper_key: String::new(),
             generation: 0,
+            anim_dirty: None,
         };
         d.reload_wallpaper(cfg);
         Ok(d)
@@ -202,13 +206,63 @@ impl Desktop {
     }
 }
 
+/// The parts of the desktop the widgets cover (DIPs, with room for their
+/// shadows and hover lift): the clock column, and the right column.
+fn widget_parts(l: &wex_core::widgets::WidgetLayout) -> Vec<Rect> {
+    let union = |rs: &[Rect]| {
+        let mut it = rs.iter();
+        let first = *it.next()?;
+        Some(it.fold(first, |a, b| {
+            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+            Rect::new(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
+        }))
+    };
+    let pad = |r: Rect| Rect::new(r.x - 24.0, r.y - 24.0, r.w + 48.0, r.h + 48.0);
+    let mut out: Vec<Rect> = union(&[l.clock, l.date, l.chips]).into_iter().map(pad).collect();
+    if l.column {
+        let mut right = vec![l.today, l.focus];
+        right.extend(l.battery);
+        out.extend(union(&right).map(pad));
+    }
+    out
+}
+
+/// True if the window's update region is inside `parts` (DIPs): nothing
+/// but the widgets' own animation asked for a frame.
+fn only_these_changed(hwnd: HWND, parts: &[Rect], scale: f32) -> bool {
+    use windows::Win32::Graphics::Gdi::*;
+    unsafe {
+        let update = CreateRectRgn(0, 0, 0, 0);
+        let ours = CreateRectRgn(0, 0, 0, 0);
+        let mut ok = false;
+        if GetUpdateRgn(hwnd, update, false) != RGN_ERROR {
+            for r in parts {
+                let one = CreateRectRgn(
+                    (r.x * scale).floor() as i32,
+                    (r.y * scale).floor() as i32,
+                    ((r.x + r.w) * scale).ceil() as i32,
+                    ((r.y + r.h) * scale).ceil() as i32,
+                );
+                CombineRgn(Some(ours), Some(ours), Some(one), RGN_OR);
+                let _ = DeleteObject(one.into());
+            }
+            ok = CombineRgn(Some(update), Some(update), Some(ours), RGN_DIFF) == NULLREGION;
+        }
+        let _ = DeleteObject(update.into());
+        let _ = DeleteObject(ours.into());
+        ok
+    }
+}
+
 impl Shell {
     fn paint_desktop(&mut self) {
         let t0 = Instant::now();
         let widget_view = self.widget_view();
         let Some(d) = &mut self.desktop else { return };
-        shell::validate_paint(d.hwnd);
         let scale = d.surface.scale();
+        // Only the widgets' animation asked for this frame: draw just them.
+        let partial = d.anim_dirty.take().filter(|rs| only_these_changed(d.hwnd, rs, scale));
+        shell::validate_paint(d.hwnd);
         let origin = d.origin;
         let to_dip = |r: PxRect| {
             Rect::new(
@@ -229,7 +283,7 @@ impl Shell {
         let theme = &self.cfg.theme;
         let desk = &mut self.desk;
         let focused = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == d.hwnd;
-        let result = d.surface.draw(|p| {
+        let result = d.surface.draw_in(partial.as_deref(), |p| {
             p.clear(bg);
             if let Some(bmp) = &wallpaper {
                 let size = unsafe { bmp.GetPixelSize() };
@@ -256,8 +310,25 @@ impl Shell {
         match result {
             Ok(()) if moving => {
                 self.record_paint(t0);
-                // The entrance and hover springs: frames paced by vsync.
-                shell::invalidate(hwnd);
+                // The entrance and hover springs: frames paced by vsync,
+                // of the widgets' parts of the screen alone.
+                let parts = widget_view.as_ref().map(|v| widget_parts(&v.layout)).unwrap_or_default();
+                for r in &parts {
+                    let px = windows::Win32::Foundation::RECT {
+                        left: (r.x * scale).floor() as i32,
+                        top: (r.y * scale).floor() as i32,
+                        right: ((r.x + r.w) * scale).ceil() as i32,
+                        bottom: ((r.y + r.h) * scale).ceil() as i32,
+                    };
+                    unsafe {
+                        let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(hwnd), Some(&px), false);
+                    }
+                }
+                if parts.is_empty() {
+                    shell::invalidate(hwnd);
+                } else if let Some(d) = &mut self.desktop {
+                    d.anim_dirty = Some(parts);
+                }
             }
             Ok(()) => self.record_paint(t0),
             Err(e) => self.render_failed("desktop", &e),

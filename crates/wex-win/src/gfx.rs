@@ -596,6 +596,10 @@ pub struct Surface {
     label: &'static str,
     /// Signalled when the swapchain can take a new frame.
     waitable: Option<Rc<Waitable>>,
+    /// What the last frame redrew (pixels), or `None` for all of it: a
+    /// partial frame draws into the buffer of the frame before, so it
+    /// must cover what that one changed too.
+    last_dirty: RefCell<Option<Vec<windows::Win32::Foundation::RECT>>>,
     /// Frames drawn since the window was last seen hidden (for
     /// [`slow_frames`]).
     shown_frames: Cell<u32>,
@@ -756,6 +760,7 @@ impl Surface {
                 mirror: false,
                 label: "other",
                 waitable,
+                last_dirty: RefCell::new(None),
                 shown_frames: Cell::new(0),
             };
             s.bind_target()?;
@@ -891,6 +896,7 @@ impl Surface {
         self.height = height;
         self.dpi = dpi as f32;
         self.zoom = zoom;
+        self.last_dirty.replace(None);
         self.bind_target()
     }
 
@@ -929,7 +935,45 @@ impl Surface {
 
     /// Draw a frame and present it.
     pub fn draw(&mut self, f: impl FnOnce(&mut Painter)) -> Result<()> {
+        let mut f = Some(f);
+        self.draw_in(None, |p| {
+            if let Some(f) = f.take() {
+                f(p)
+            }
+        })
+    }
+
+    /// Like [`Surface::draw`], but only `dirty` (DIPs) changed: `f` draws
+    /// once into each of those rectangles (and those the frame before
+    /// changed), clipped to it, and the screen is told so. For animations
+    /// in parts of a large surface, whose every full frame would cost a
+    /// whole screen of pixels.
+    pub fn draw_in(&mut self, dirty: Option<&[Rect]>, mut f: impl FnMut(&mut Painter)) -> Result<()> {
         let mirror = self.mirror.then(|| self.size_dip().0);
+        let s = self.scale();
+        let (w, h) = (self.width as i32, self.height as i32);
+        let px = |r: Rect| {
+            let r = self.mirror_rect(r);
+            windows::Win32::Foundation::RECT {
+                left: ((r.x * s).floor() as i32).clamp(0, w),
+                top: ((r.y * s).floor() as i32).clamp(0, h),
+                right: (((r.x + r.w) * s).ceil() as i32).clamp(0, w),
+                bottom: (((r.y + r.h) * s).ceil() as i32).clamp(0, h),
+            }
+        };
+        let now: Option<Vec<windows::Win32::Foundation::RECT>> = dirty
+            .map(|d| d.iter().map(|r| px(*r)).filter(|r| r.right > r.left && r.bottom > r.top).take(MAX_DIRTY).collect())
+            .filter(|v: &Vec<_>| !v.is_empty());
+        let before = self.last_dirty.replace(now.clone());
+        // The pixels to draw: this frame's change and the last one's.
+        let clips: Option<Vec<windows::Win32::Foundation::RECT>> = match (&now, before) {
+            (Some(a), Some(b)) => {
+                let mut all = a.clone();
+                all.extend(b.into_iter().filter(|r| !a.contains(r)));
+                Some(all)
+            }
+            _ => None,
+        };
         let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f32() * 1000.0;
         let tw = std::time::Instant::now();
         // Not for a window still hidden: nothing takes its frames yet. And
@@ -958,18 +1002,47 @@ impl Surface {
                 mirror,
                 label: self.label,
             };
-            p.clear(Color::TRANSPARENT);
-            if let Some(w) = mirror {
-                self.ctx.SetTransform(&flip_about(w));
-            }
-            f(&mut p);
-            if mirror.is_some() {
-                self.ctx.SetTransform(&windows_numerics::Matrix3x2::identity());
+            let passes: Vec<Option<Rect>> = match &clips {
+                // In DIPs, before any mirroring (the clip is set untransformed).
+                Some(c) => c
+                    .iter()
+                    .map(|c| {
+                        Some(Rect::new(c.left as f32 / s, c.top as f32 / s, (c.right - c.left) as f32 / s, (c.bottom - c.top) as f32 / s))
+                    })
+                    .collect(),
+                None => vec![None],
+            };
+            for clip in passes {
+                if let Some(r) = clip {
+                    self.ctx.PushAxisAlignedClip(&rect_f(r), D2D1_ANTIALIAS_MODE_ALIASED);
+                }
+                p.clear(Color::TRANSPARENT);
+                if let Some(w) = mirror {
+                    self.ctx.SetTransform(&flip_about(w));
+                }
+                f(&mut p);
+                if mirror.is_some() {
+                    self.ctx.SetTransform(&windows_numerics::Matrix3x2::identity());
+                }
+                if clip.is_some() {
+                    self.ctx.PopAxisAlignedClip();
+                }
             }
             let t1 = std::time::Instant::now();
             self.ctx.EndDraw(None, None)?;
             let t2 = std::time::Instant::now();
-            self.swapchain.Present(1, DXGI_PRESENT(0)).ok()?;
+            match now {
+                Some(mut r) => {
+                    let params = DXGI_PRESENT_PARAMETERS {
+                        DirtyRectsCount: r.len() as u32,
+                        pDirtyRects: r.as_mut_ptr(),
+                        pScrollRect: std::ptr::null_mut(),
+                        pScrollOffset: std::ptr::null_mut(),
+                    };
+                    self.swapchain.Present1(1, DXGI_PRESENT(0), &params).ok()?;
+                }
+                None => self.swapchain.Present(1, DXGI_PRESENT(0)).ok()?,
+            }
             let t3 = std::time::Instant::now();
             let f = wex_core::perf::Frame { wait: ms(tw, t0), draw: ms(t0, t1), end: ms(t1, t2), present: ms(t2, t3) };
             PERF.with(|p| p.borrow_mut().frame(self.label, f));
@@ -1001,6 +1074,9 @@ impl Surface {
         Ok(())
     }
 }
+
+/// The most rectangles a partial frame tells the screen about.
+const MAX_DIRTY: usize = 4;
 
 /// A screen rectangle (pixels) in a surface's DIPs, for a surface whose
 /// top-left corner is at `origin` on screen.

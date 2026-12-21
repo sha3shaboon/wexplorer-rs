@@ -593,6 +593,11 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         ONE_WINDOW => {
             let found = SelfTest::find_notepads(sh);
             let fg = tracker::id_of(unsafe { GetForegroundWindow() });
+            if found.len() == 1 && found[0] != fg && st.waited(4000) {
+                // Opened behind something (Windows keeps the foreground
+                // from new windows at times): bring it forward.
+                super::sysactions::bring_to_front(tracker::hwnd_of(found[0]));
+            }
             if found.len() == 1 && found[0] == fg && st.waited(1000) {
                 st.notepads = found;
                 let id = st.notepads[0];
