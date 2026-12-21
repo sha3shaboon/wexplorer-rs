@@ -98,6 +98,7 @@ pub enum Kind {
     Edge,
     Clip,
     Snip,
+    Props,
 }
 
 #[derive(Debug, Default)]
@@ -202,6 +203,9 @@ pub struct Shell {
     pub last_recording: Option<(PathBuf, String, u64)>,
     /// The self-test drives the overlay while another window is in front.
     pub selftest_holds_snip: bool,
+    /// Open Properties sheets.
+    pub sheets: Vec<super::props::Sheet>,
+    pub next_sheet: u64,
     pub history: History,
     /// Installed apps (Start Menu shortcuts and packaged apps).
     pub catalog: Catalog,
@@ -295,6 +299,7 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
                 || msg == super::weather::WM_WEX_WEATHER
                 || msg == super::cliphistory::WM_WEX_CLIPS
                 || msg == super::snip::WM_WEX_RECORDED
+                || msg == super::props::WM_WEX_PROPS
         }
         _ => false,
     };
@@ -348,6 +353,7 @@ wndproc!(osd_proc, Kind::Osd);
 wndproc!(edge_proc, Kind::Edge);
 wndproc!(clip_proc, Kind::Clip);
 wndproc!(snip_proc, Kind::Snip);
+wndproc!(props_proc, Kind::Props);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -388,9 +394,10 @@ pub const CLASS_OSD: &str = "WexOsd";
 pub const CLASS_EDGE: &str = "WexEdgeSwipe";
 pub const CLASS_CLIP: &str = "WexClipPanel";
 pub const CLASS_SNIP: &str = "WexSnip";
+pub const CLASS_PROPS: &str = "WexProperties";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 23] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 24] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -414,6 +421,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_EDGE, Some(edge_proc), WNDCLASS_STYLES(0)),
         (CLASS_CLIP, Some(clip_proc), CS_DROPSHADOW),
         (CLASS_SNIP, Some(snip_proc), WNDCLASS_STYLES(0)),
+        (CLASS_PROPS, Some(props_proc), CS_DROPSHADOW),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -625,6 +633,8 @@ pub fn run(opts: Options) -> u32 {
         last_saved: None,
         last_recording: None,
         selftest_holds_snip: false,
+        sheets: Vec::new(),
+        next_sheet: 1,
         history,
         catalog: Catalog::default(),
         start: None,
@@ -827,6 +837,7 @@ impl Shell {
             Kind::Edge => self.edge_message(hwnd, msg, wp, lp),
             Kind::Clip => self.clip_message(hwnd, msg, wp, lp),
             Kind::Snip => self.snip_message(hwnd, msg, wp, lp),
+            Kind::Props => self.props_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -930,6 +941,11 @@ impl Shell {
             super::glass::WM_WEX_GLASS => {
                 let made = unsafe { Box::from_raw(lp.0 as *mut super::glass::Made) };
                 self.glass_made(*made);
+                Some(LRESULT(0))
+            }
+            super::props::WM_WEX_PROPS => {
+                let m = unsafe { Box::from_raw(lp.0 as *mut super::props::Msg) };
+                self.props_news(*m);
                 Some(LRESULT(0))
             }
             super::snip::WM_WEX_RECORDED => {

@@ -42,6 +42,7 @@ mod openfolder;
 mod osd;
 mod paths;
 mod popup;
+mod props;
 mod quickhost;
 mod quicklook;
 mod radios;

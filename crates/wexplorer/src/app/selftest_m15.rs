@@ -25,6 +25,7 @@ const TEXT: &str = "wexplorer clipboard test";
 const SNIP: u32 = 20;
 const REC: u32 = 40;
 const ARC: u32 = 60;
+const PROPS: u32 = 70;
 const DONE: u32 = 90;
 
 #[derive(Default)]
@@ -33,6 +34,8 @@ struct Ctx {
     shot_rect: Option<PxRect>,
     /// The folder window of the archive steps.
     files: isize,
+    /// The Properties sheet of those steps.
+    sheet: isize,
 }
 
 thread_local! {
@@ -492,8 +495,82 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                         windows::Win32::Foundation::LPARAM(0),
                     );
                 }
-                st.goto(M15 + DONE);
+                st.goto(M15 + PROPS);
             }
+        }
+        // Properties: a folder's size is counted; a file's hashes are worked
+        // out on asking and match; Read-only applies at once.
+        PROPS => {
+            let src = arch_dir(st).join("src");
+            let h = sh.open_props(vec![src.to_string_lossy().into_owned()]);
+            st.check("properties_sheet_opens", h.is_some(), format!("for {}", src.display()));
+            match h {
+                Some(h) => {
+                    ctx(|c| c.sheet = h.0 as isize);
+                    st.next();
+                }
+                None => st.goto(M15 + DONE),
+            }
+        }
+        71 if st.waited(500) => {
+            let h = ctx(|c| c.sheet);
+            let info = sh.sheets.iter().find(|s| s.hwnd.0 as isize == h).map(|s| s.info.clone());
+            if info.as_ref().is_some_and(|i| i.size.done && !i.kind.is_empty()) || st.waited(10_000) {
+                let src = arch_dir(st).join("src");
+                let want =
+                    ["a.txt", "deep\\b.txt"].iter().map(|f| std::fs::metadata(src.join(f)).map(|m| m.len()).unwrap_or(0)).sum::<u64>();
+                let i = info.unwrap_or_default();
+                let ok = i.size.done && i.size.files == 2 && i.size.folders == 1 && i.size.bytes == want;
+                st.check(
+                    "properties_counts_folder",
+                    ok,
+                    format!("{:?} (want {want} bytes in 2 files, 1 folder); type {:?}", i.size, i.kind),
+                );
+                st.check(
+                    "properties_owner_and_access",
+                    i.owner.is_some() && i.access == Some(wex_core::props::Access::Change),
+                    format!("owner {:?}, access {:?}", i.owner, i.access),
+                );
+                st.shot(sh, "9e-properties");
+                sh.close_props(windows::Win32::Foundation::HWND(h as *mut _));
+                let file = src.join("a.txt");
+                let h = sh.open_props(vec![file.to_string_lossy().into_owned()]);
+                if let Some(h) = h {
+                    ctx(|c| c.sheet = h.0 as isize);
+                    // The Hashes button, as a screen reader presses it.
+                    sh.props_a11y_act(h, wex_core::a11y::id(4, 2), wex_core::a11y::Action::Invoke);
+                }
+                st.next();
+            }
+        }
+        72 if st.waited(500) => {
+            let h = windows::Win32::Foundation::HWND(ctx(|c| c.sheet) as *mut _);
+            let info = sh.sheets.iter().find(|s| s.hwnd == h).map(|s| s.info.clone()).unwrap_or_default();
+            let done = matches!(info.hashes, wex_core::props::Hashes::Done { .. } | wex_core::props::Hashes::Failed(_));
+            if done || st.waited(10_000) {
+                use sha2::Digest;
+                let bytes = std::fs::read(arch_dir(st).join("src").join("a.txt")).unwrap_or_default();
+                let want = wex_core::props::hex(&sha2::Sha256::digest(&bytes));
+                let got = match &info.hashes {
+                    wex_core::props::Hashes::Done { sha256, .. } => sha256.clone(),
+                    other => format!("{other:?}"),
+                };
+                st.check("properties_hashes", got == want, format!("SHA-256 {got}"));
+                st.check("properties_opens_with", info.opens_with.is_some(), format!("{:?}", info.opens_with));
+                // Read-only on, then off again.
+                sh.props_a11y_act(h, wex_core::a11y::id(3, 0), wex_core::a11y::Action::Invoke);
+                st.next();
+            }
+        }
+        73 if st.waited(300) => {
+            let h = windows::Win32::Foundation::HWND(ctx(|c| c.sheet) as *mut _);
+            let file = arch_dir(st).join("src").join("a.txt");
+            let ro = std::fs::metadata(&file).map(|m| m.permissions().readonly()).unwrap_or(false);
+            sh.props_a11y_act(h, wex_core::a11y::id(3, 0), wex_core::a11y::Action::Invoke);
+            let back = !std::fs::metadata(&file).map(|m| m.permissions().readonly()).unwrap_or(true);
+            st.check("properties_read_only_chip", ro && back, format!("set: {ro}, cleared again: {back}"));
+            sh.close_props(h);
+            st.goto(M15 + DONE);
         }
         DONE if st.waited(600) => {
             sh.selftest_holds_snip = false;

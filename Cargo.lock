@@ -708,6 +708,8 @@ dependencies = [
 name = "wexplorer"
 version = "0.19.0"
 dependencies = [
+ "crc32fast",
+ "sha2",
  "wex-archive",
  "wex-core",
  "wex-win",

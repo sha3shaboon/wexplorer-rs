@@ -1932,7 +1932,15 @@ impl Shell {
                     self.fm_start_rename(hwnd, i);
                 }
             }
-            dcmd::PROPERTIES => self.show_properties(if keys.is_empty() { vec![loc] } else { keys }),
+            dcmd::PROPERTIES => {
+                // In an archive: the archive's own.
+                let keys = match &fw.tab().archive {
+                    Some((a, _)) => vec![a.clone()],
+                    None if keys.is_empty() => vec![loc],
+                    None => keys,
+                };
+                self.show_properties(keys);
+            }
             dcmd::NEW_FOLDER => {
                 if nav::is_shell(&loc) {
                     return true;

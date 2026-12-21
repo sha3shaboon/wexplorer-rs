@@ -425,7 +425,17 @@ impl Shell {
     }
 
     /// The Properties window of items (in the host, or here if it is off).
+    /// Properties: our sheet for files, folders and drives; Windows' own
+    /// dialog for anything else (and from the sheet's More button).
     pub fn show_properties(&mut self, keys: Vec<String>) {
+        if super::props::ours(&keys) && self.open_props(keys.clone()).is_some() {
+            return;
+        }
+        self.classic_properties(keys);
+    }
+
+    /// Windows' own Properties dialog, with every tab.
+    pub fn classic_properties(&mut self, keys: Vec<String>) {
         let notify = self.controller;
         if self.cfg.shell.shell_extensions && self.ext.verb(notify, "properties", keys.clone()) {
             return;
