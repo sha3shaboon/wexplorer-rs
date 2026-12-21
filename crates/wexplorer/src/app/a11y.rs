@@ -84,6 +84,7 @@ impl Shell {
             Kind::Clip => self.clip_a11y(),
             Kind::Snip => self.snip_a11y(hwnd),
             Kind::Props => self.props_a11y(hwnd),
+            Kind::Conflict => self.conflict_a11y(),
             Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => None,
         }
     }
@@ -118,6 +119,7 @@ impl Shell {
             Kind::Clip => self.clip_a11y_act(id, action),
             Kind::Snip => self.snip_a11y_act(hwnd, id, action),
             Kind::Props => self.props_a11y_act(hwnd, id, action),
+            Kind::Conflict => self.conflict_a11y_act(id, action),
             Kind::Osd | Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => {}
         }
     }

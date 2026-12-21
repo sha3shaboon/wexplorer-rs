@@ -26,6 +26,7 @@ const SNIP: u32 = 20;
 const REC: u32 = 40;
 const ARC: u32 = 60;
 const PROPS: u32 = 70;
+const CONF: u32 = 80;
 const DONE: u32 = 90;
 
 #[derive(Default)]
@@ -570,9 +571,90 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let back = !std::fs::metadata(&file).map(|m| m.permissions().readonly()).unwrap_or(true);
             st.check("properties_read_only_chip", ro && back, format!("set: {ro}, cleared again: {back}"));
             sh.close_props(h);
-            st.goto(M15 + DONE);
+            st.goto(M15 + CONF);
+        }
+        // Pasting over a name that is taken asks first: Keep both, Skip, Replace.
+        CONF => {
+            let (src, dst) = (arch_dir(st).join("conf-src"), arch_dir(st).join("conf-dst"));
+            let made = (|| -> std::io::Result<()> {
+                std::fs::create_dir_all(&src)?;
+                std::fs::create_dir_all(&dst)?;
+                std::fs::write(src.join("a.txt"), "the pasted one")?;
+                std::fs::write(dst.join("a.txt"), "the one already here")
+            })();
+            let copied = made.is_ok() && super::fileops::set_clipboard(&[src.join("a.txt").to_string_lossy().into_owned()], false).is_ok();
+            let h = copied.then(|| sh.open_folder_window(&dst.to_string_lossy())).flatten();
+            st.check("conflict_test_setup", h.is_some(), format!("{made:?}; on the clipboard: {copied}"));
+            match h {
+                Some(h) => {
+                    ctx(|c| c.files = h.0 as isize);
+                    st.next();
+                }
+                None => st.goto(M15 + DONE),
+            }
+        }
+        81 if st.waited(800) => {
+            if files_view(sh).is_some_and(|v| !v.1) || st.waited(10_000) {
+                sh.fm_command(files_hwnd(), super::deskicons::cmd::PASTE);
+                st.next();
+            }
+        }
+        82 if st.waited(600) => {
+            let names: Vec<String> = sh.conflict.as_ref().map(|c| c.conflicts.iter().map(|k| k.name.clone()).collect()).unwrap_or_default();
+            st.check("paste_conflict_asks", names == ["a.txt"], format!("the dialog lists {names:?}"));
+            st.shot(sh, "9f-conflict");
+            sh.conflict_choose(super::conflict::Choice::KeepBoth);
+            st.next();
+        }
+        83 if st.waited(500) => {
+            let dst = arch_dir(st).join("conf-dst");
+            let both = dst.join("a (2).txt");
+            if both.exists() || st.waited(10_000) {
+                let old = std::fs::read_to_string(dst.join("a.txt")).unwrap_or_default();
+                let new = std::fs::read_to_string(&both).unwrap_or_default();
+                st.check(
+                    "paste_keep_both",
+                    old == "the one already here" && new == "the pasted one",
+                    format!("a.txt {old:?}, a (2).txt {new:?}"),
+                );
+                sh.fm_command(files_hwnd(), super::deskicons::cmd::PASTE);
+                let asked = sh.conflict.is_some();
+                sh.conflict_choose(super::conflict::Choice::Skip);
+                st.counter = asked as u32;
+                st.next();
+            }
+        }
+        84 if st.waited(1500) => {
+            let dst = arch_dir(st).join("conf-dst");
+            let files = std::fs::read_dir(&dst).map(|r| r.count()).unwrap_or(0);
+            let old = std::fs::read_to_string(dst.join("a.txt")).unwrap_or_default();
+            st.check(
+                "paste_skip",
+                st.counter == 1 && files == 2 && old == "the one already here",
+                format!("asked: {}; {files} files; a.txt {old:?}", st.counter == 1),
+            );
+            sh.fm_command(files_hwnd(), super::deskicons::cmd::PASTE);
+            sh.conflict_choose(super::conflict::Choice::Replace);
+            st.next();
+        }
+        85 if st.waited(500) => {
+            let dst = arch_dir(st).join("conf-dst");
+            let now = std::fs::read_to_string(dst.join("a.txt")).unwrap_or_default();
+            if now == "the pasted one" || st.waited(10_000) {
+                st.check("paste_replace", now == "the pasted one", format!("a.txt {now:?}"));
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        Some(files_hwnd()),
+                        windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+                        windows::Win32::Foundation::WPARAM(0),
+                        windows::Win32::Foundation::LPARAM(0),
+                    );
+                }
+                st.goto(M15 + DONE);
+            }
         }
         DONE if st.waited(600) => {
+            sh.close_conflict();
             sh.selftest_holds_snip = false;
             sh.close_snip();
             if let Some(f) = ctx(|c| c.folder.take()) {

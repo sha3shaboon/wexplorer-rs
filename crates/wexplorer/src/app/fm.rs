@@ -1918,7 +1918,7 @@ impl Shell {
             }
             dcmd::PASTE => {
                 if !nav::is_shell(&loc) {
-                    self.fm_fileop(hwnd, FileOp::Paste { dest: loc });
+                    self.paste_checked(loc, super::conflict::PasteTo::Folder(hwnd.0 as isize));
                 }
             }
             dcmd::DELETE => {
@@ -2076,6 +2076,13 @@ impl Shell {
         self.cfg.files.sort_descending = fw.sort.descending;
         self.cfg.files.columns = fw.columns.to_text();
         self.cfg.files.preview = fw.preview_on;
+    }
+
+    /// A paste whose conflicts were settled.
+    pub(super) fn fm_paste_op(&mut self, hwnd: HWND, op: FileOp) {
+        if self.fm(hwnd).is_some() {
+            self.fm_fileop(hwnd, op);
+        }
     }
 
     fn fm_fileop(&mut self, hwnd: HWND, op: FileOp) {

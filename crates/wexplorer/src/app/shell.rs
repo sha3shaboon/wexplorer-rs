@@ -99,6 +99,7 @@ pub enum Kind {
     Clip,
     Snip,
     Props,
+    Conflict,
 }
 
 #[derive(Debug, Default)]
@@ -206,6 +207,8 @@ pub struct Shell {
     /// Open Properties sheets.
     pub sheets: Vec<super::props::Sheet>,
     pub next_sheet: u64,
+    /// The paste conflict dialog.
+    pub conflict: Option<super::conflict::ConflictBox>,
     pub history: History,
     /// Installed apps (Start Menu shortcuts and packaged apps).
     pub catalog: Catalog,
@@ -300,6 +303,7 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
                 || msg == super::cliphistory::WM_WEX_CLIPS
                 || msg == super::snip::WM_WEX_RECORDED
                 || msg == super::props::WM_WEX_PROPS
+                || msg == super::conflict::WM_WEX_CONFLICT
         }
         _ => false,
     };
@@ -354,6 +358,7 @@ wndproc!(edge_proc, Kind::Edge);
 wndproc!(clip_proc, Kind::Clip);
 wndproc!(snip_proc, Kind::Snip);
 wndproc!(props_proc, Kind::Props);
+wndproc!(conflict_proc, Kind::Conflict);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -395,9 +400,10 @@ pub const CLASS_EDGE: &str = "WexEdgeSwipe";
 pub const CLASS_CLIP: &str = "WexClipPanel";
 pub const CLASS_SNIP: &str = "WexSnip";
 pub const CLASS_PROPS: &str = "WexProperties";
+pub const CLASS_CONFLICT: &str = "WexConflict";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 24] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 25] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -422,6 +428,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_CLIP, Some(clip_proc), CS_DROPSHADOW),
         (CLASS_SNIP, Some(snip_proc), WNDCLASS_STYLES(0)),
         (CLASS_PROPS, Some(props_proc), CS_DROPSHADOW),
+        (CLASS_CONFLICT, Some(conflict_proc), CS_DROPSHADOW),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -635,6 +642,7 @@ pub fn run(opts: Options) -> u32 {
         selftest_holds_snip: false,
         sheets: Vec::new(),
         next_sheet: 1,
+        conflict: None,
         history,
         catalog: Catalog::default(),
         start: None,
@@ -838,6 +846,7 @@ impl Shell {
             Kind::Clip => self.clip_message(hwnd, msg, wp, lp),
             Kind::Snip => self.snip_message(hwnd, msg, wp, lp),
             Kind::Props => self.props_message(hwnd, msg, wp, lp),
+            Kind::Conflict => self.conflict_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -941,6 +950,11 @@ impl Shell {
             super::glass::WM_WEX_GLASS => {
                 let made = unsafe { Box::from_raw(lp.0 as *mut super::glass::Made) };
                 self.glass_made(*made);
+                Some(LRESULT(0))
+            }
+            super::conflict::WM_WEX_CONFLICT => {
+                let p = unsafe { Box::from_raw(lp.0 as *mut super::conflict::Preview) };
+                self.conflict_preview(*p);
                 Some(LRESULT(0))
             }
             super::props::WM_WEX_PROPS => {

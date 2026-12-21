@@ -1115,7 +1115,7 @@ impl Shell {
 
     fn desk_paste(&mut self) {
         if let Some(dest) = deskitems::user_desktop() {
-            self.desk_fileop(FileOp::Paste { dest });
+            self.paste_checked(dest, super::conflict::PasteTo::Desktop);
         }
     }
 

@@ -37,9 +37,12 @@ pub enum FileOp {
         keys: Vec<String>,
         permanent: bool,
     },
-    /// What is on the clipboard, into the folder `dest`.
+    /// What is on the clipboard, into the folder `dest`: names already
+    /// there are handled as `resolve` says, and `skip` is left out.
     Paste {
         dest: String,
+        resolve: wex_core::files::conflict::Resolve,
+        skip: Vec<String>,
     },
     NewFolder {
         dest: String,
@@ -364,12 +367,28 @@ unsafe fn perform(op: &FileOp, owner: HWND, ui: Ui, notify: isize, created: &Ref
                 }
                 fo.DeleteItems(&item_array(keys)?)?;
             }
-            FileOp::Paste { dest } => {
+            FileOp::Paste { dest, resolve, skip } => {
+                use wex_core::files::conflict::Resolve;
                 let data = OleGetClipboard()?;
-                let items: IShellItemArray = SHCreateShellItemArrayFromDataObject(&data)?;
+                let items: IShellItemArray = if skip.is_empty() {
+                    SHCreateShellItemArrayFromDataObject(&data)?
+                } else {
+                    let keys: Vec<String> =
+                        clipboard_keys().0.into_iter().filter(|k| !skip.iter().any(|s| s.eq_ignore_ascii_case(k))).collect();
+                    if keys.is_empty() {
+                        return Ok(());
+                    }
+                    item_array(&keys)?
+                };
                 let dest = item_from_parsing_name(dest)?;
-                // Pasting into the folder the items came from makes "name - Copy".
-                flags |= FOF_RENAMEONCOLLISION.0;
+                if *resolve == Resolve::Replace {
+                    // Over what is there, without asking again.
+                    flags |= FOF_NOCONFIRMATION.0;
+                } else {
+                    // Keep both; also, pasting into the folder the items came
+                    // from makes "name - Copy".
+                    flags |= FOF_RENAMEONCOLLISION.0;
+                }
                 move_paste = preferred_effect(&data).is_some_and(|e| e.0 & DROPEFFECT_MOVE.0 != 0);
                 if move_paste {
                     fo.MoveItems(&items, &dest)?;
@@ -473,13 +492,20 @@ pub fn can_paste() -> bool {
 
 /// Keys on the clipboard to be moved (drawn faded on the desktop).
 pub fn cut_keys() -> Vec<String> {
+    match clipboard_keys() {
+        (keys, true) => keys,
+        _ => Vec::new(),
+    }
+}
+
+/// The items on the clipboard, and whether they were cut.
+pub fn clipboard_keys() -> (Vec<String>, bool) {
     unsafe {
-        let Ok(data) = OleGetClipboard() else { return Vec::new() };
-        if !preferred_effect(&data).is_some_and(|e| e.0 & DROPEFFECT_MOVE.0 != 0) {
-            return Vec::new();
-        }
-        let Ok(items) = SHCreateShellItemArrayFromDataObject::<_, IShellItemArray>(&data) else { return Vec::new() };
+        let Ok(data) = OleGetClipboard() else { return (Vec::new(), false) };
+        let cut = preferred_effect(&data).is_some_and(|e| e.0 & DROPEFFECT_MOVE.0 != 0);
+        let Ok(items) = SHCreateShellItemArrayFromDataObject::<_, IShellItemArray>(&data) else { return (Vec::new(), cut) };
         let n = items.GetCount().unwrap_or(0);
-        (0..n).filter_map(|i| items.GetItemAt(i).ok()).map(|it| display_name(&it, SIGDN_DESKTOPABSOLUTEPARSING)).collect()
+        let keys = (0..n).filter_map(|i| items.GetItemAt(i).ok()).map(|it| display_name(&it, SIGDN_DESKTOPABSOLUTEPARSING)).collect();
+        (keys, cut)
     }
 }

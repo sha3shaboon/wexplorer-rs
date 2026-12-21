@@ -2,6 +2,7 @@
 //! virtualized item layout, selection, navigation and tabs. The Windows side
 //! enumerates folders, draws, and does the file operations.
 
+pub mod conflict;
 pub mod entry;
 pub mod nav;
 pub mod progress;

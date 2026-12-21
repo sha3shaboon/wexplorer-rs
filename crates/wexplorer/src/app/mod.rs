@@ -15,6 +15,7 @@ mod catalog;
 mod center;
 mod cliphistory;
 mod clippanel;
+mod conflict;
 mod deskicons;
 mod deskitems;
 mod desktop;
