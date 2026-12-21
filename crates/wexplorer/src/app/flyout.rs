@@ -29,6 +29,7 @@ use wex_win::textbox::{TextBox, TextInput};
 use wex_win::util::{loword, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
+use super::bluetooth::BtSnapshot;
 use super::indicators::{battery_glyph, BatteryState};
 use super::launch::Origin;
 use super::log;
@@ -65,6 +66,7 @@ pub enum Page {
     Wifi,
     Sound,
     Project,
+    Bluetooth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +93,8 @@ enum Part {
     Switch,
     Row(usize),
     RowButton(usize),
+    /// The second button of an open row (a Bluetooth device's Remove).
+    RowButton2(usize),
     Password,
     More,
     Edit,
@@ -144,6 +148,8 @@ pub(super) struct View {
     battery: Option<BatteryState>,
     wlan: WlanSnapshot,
     wifi_on: Option<bool>,
+    bt: BtSnapshot,
+    bt_on: Option<bool>,
     glyph_font: String,
 }
 
@@ -197,6 +203,8 @@ struct RowGeom {
     rect: Rect,
     password: Option<Rect>,
     button: Option<Rect>,
+    /// Left of `button`: an open row's second action.
+    button2: Option<Rect>,
 }
 
 fn list_rows(heights: &[(bool, bool)], width: f32, scroll: f32, bottom: f32) -> Vec<RowGeom> {
@@ -214,9 +222,10 @@ fn list_rows(heights: &[(bool, bool)], width: f32, scroll: f32, bottom: f32) -> 
             h += 40.0;
             r
         });
+        let button2 = button.map(|b| Rect::new(b.x - 8.0 - b.w, b.y, b.w, b.h));
         let rect = Rect::new(0.0, y, width, h);
         if rect.bottom() > HEADER_H && rect.y < bottom {
-            out.push(RowGeom { index: i, rect, password, button });
+            out.push(RowGeom { index: i, rect, password, button, button2 });
         }
         y += h;
     }
@@ -421,6 +430,11 @@ impl Shell {
     }
 
     pub fn close_flyout(&mut self) -> bool {
+        if self.flyout.as_ref().is_some_and(|f| f.page == Page::Bluetooth) {
+            if let Some(b) = &self.quick.backends {
+                b.bluetooth.page(false);
+            }
+        }
         match self.flyout.take() {
             Some(f) => {
                 unsafe {
@@ -464,9 +478,16 @@ impl Shell {
 
     pub fn quick_page(&mut self, page: Page) {
         let outputs = if page == Page::Sound { wex_win::audio::outputs() } else { Vec::new() };
-        if page == Page::Wifi {
-            if let Some(b) = &self.quick.backends {
-                b.wlan.scan();
+        let was = self.flyout.as_ref().map(|f| f.page);
+        if let Some(b) = &self.quick.backends {
+            match page {
+                Page::Wifi => b.wlan.scan(),
+                Page::Bluetooth => b.bluetooth.page(true),
+                Page::Project => b.bluetooth.find_displays(),
+                _ => {}
+            }
+            if was == Some(Page::Bluetooth) && page != Page::Bluetooth {
+                b.bluetooth.page(false);
             }
         }
         if let Some(f) = &mut self.flyout {
@@ -492,6 +513,7 @@ impl Shell {
         let media = b.and_then(|b| b.media.as_ref()).and_then(|m| m.snapshot());
         let sys = self.flyout.as_ref().map(|f| f.sys).unwrap_or_default();
         let connected = wlan.networks.iter().find(|n| n.connected).map(|n| n.name.clone());
+        let bt = b.map(|b| b.bluetooth.snapshot()).unwrap_or_default();
         let tiles = quick::tiles_from_config(&self.cfg.quick.tiles)
             .into_iter()
             .map(|kind| {
@@ -501,7 +523,11 @@ impl Shell {
                         radios.wifi.is_some() || wlan.adapter,
                         if radios.wifi == Some(true) { connected.clone() } else { None },
                     ),
-                    TileKind::Bluetooth => (radios.bluetooth == Some(true), radios.bluetooth.is_some(), None),
+                    TileKind::Bluetooth => (
+                        radios.bluetooth == Some(true),
+                        radios.bluetooth.is_some(),
+                        bt.devices.iter().find(|d| d.connected && radios.bluetooth == Some(true)).map(|d| d.name.clone()),
+                    ),
                     TileKind::Airplane => (radios.airplane == Some(true), radios.airplane.is_some(), None),
                     TileKind::NightLight => (sys.night == Some(true), true, None),
                     TileKind::DarkMode => (sys.dark == Some(true), sys.dark.is_some(), None),
@@ -524,6 +550,8 @@ impl Shell {
             battery: ind.and_then(|i| i.battery),
             wlan,
             wifi_on: radios.wifi,
+            bt,
+            bt_on: radios.bluetooth,
             glyph_font: ind.map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into()),
         }
     }
@@ -783,6 +811,7 @@ impl Shell {
                     let title = match page {
                         Page::Wifi => "Wi-Fi",
                         Page::Sound => "Sound output",
+                        Page::Bluetooth => "Bluetooth",
                         _ => "Project",
                     };
                     let back = Rect::new(12.0, 12.0, 32.0, 32.0);
@@ -792,10 +821,13 @@ impl Shell {
                     p.text(&glyph(0xE72B), back, &g(14.0), theme.foreground);
                     let st = TextStyle::new(&theme.font_family, theme.font_size + 3.0).weight(Weight::SemiBold);
                     p.text(title, Rect::new(52.0, 12.0, w - 140.0, 32.0), &st, theme.foreground);
-                    if page == Page::Wifi {
-                        if let Some(on) = view.wifi_on {
-                            draw_switch(p, Rect::new(w - 20.0 - 44.0, 18.0, 44.0, 20.0), on, true, &theme);
-                        }
+                    let radio = match page {
+                        Page::Wifi => view.wifi_on,
+                        Page::Bluetooth => view.bt_on,
+                        _ => None,
+                    };
+                    if let Some(on) = radio {
+                        draw_switch(p, Rect::new(w - 20.0 - 44.0, 18.0, 44.0, 20.0), on, true, &theme);
                     }
                     let list_bottom = h - FOOTER_H;
                     p.push_clip(Rect::new(0.0, HEADER_H, w, list_bottom - HEADER_H));
@@ -888,9 +920,82 @@ impl Shell {
                                 p.text(&o.name, Rect::new(56.0, row.rect.y, w - 72.0, ROW_H), &st, theme.foreground);
                             }
                         }
-                        _ => {
-                            let shape = vec![(false, false); 4];
+                        Page::Bluetooth => {
+                            let bt = &view.bt;
+                            let shape: Vec<(bool, bool)> =
+                                bt.devices.iter().map(|d| (expanded.as_deref() == Some(d.id.as_bytes()), false)).collect();
+                            let empty = if !bt.ready {
+                                Some("Looking for Bluetooth…")
+                            } else if !bt.adapter {
+                                Some("No Bluetooth adapter")
+                            } else if view.bt_on == Some(false) {
+                                Some("Bluetooth is off")
+                            } else if bt.devices.is_empty() {
+                                Some("Looking for devices…")
+                            } else {
+                                None
+                            };
+                            if let Some(e) = empty {
+                                p.text(e, Rect::new(20.0, HEADER_H + 8.0, w - 40.0, 24.0), &text, theme.foreground_dim);
+                            }
                             for row in list_rows(&shape, w, scroll, list_bottom) {
+                                let d = &bt.devices[row.index];
+                                let open = shape[row.index].0;
+                                let rr = row.rect.inset(8.0, 2.0);
+                                if open {
+                                    p.fill_round(rr, 6.0, theme.foreground.with_alpha(0.06));
+                                } else if hover_on(Part::Row(row.index)) {
+                                    p.fill_round(rr, 6.0, hover_bg);
+                                }
+                                if d.connected {
+                                    p.fill_round(Rect::new(rr.x, rr.y + 16.0, 3.0, ROW_H - 36.0), 1.5, theme.accent);
+                                }
+                                let top = Rect::new(0.0, row.rect.y, w, ROW_H);
+                                let ic = if d.connected { theme.accent } else { theme.foreground };
+                                p.text(&s(d.kind.symbol()), Rect::new(12.0, top.y, 40.0, ROW_H), &mat::sym(20.0), ic);
+                                p.text(&d.name, Rect::new(56.0, top.y + 8.0, w - 72.0, 20.0), &text, theme.foreground);
+                                let status = if bt.busy.as_deref() == Some(d.id.as_str()) { "Working…".to_owned() } else { d.status() };
+                                p.text(&status, Rect::new(56.0, top.y + 28.0, w - 72.0, 18.0), &small, theme.foreground_dim);
+                                let actions = d.actions();
+                                for (b, (k, a)) in [row.button, row.button2].into_iter().zip(actions.iter().enumerate()) {
+                                    let Some(b) = b else { continue };
+                                    let main = k == 0 && *a != wex_core::bluetooth::DevAction::Remove;
+                                    let bg = if main { theme.accent } else { theme.foreground.with_alpha(0.08) };
+                                    let fg = if main { on_color(theme.accent) } else { theme.foreground };
+                                    let alpha = if bt.busy.is_some() { 0.4 } else { 1.0 };
+                                    p.fill_round(b, 4.0, bg.with_alpha(bg.a * alpha));
+                                    p.text(a.label(), b, &text.clone().align(Align::Center), fg.with_alpha(alpha));
+                                }
+                            }
+                            if let Some(msg) = &bt.message {
+                                let r = Rect::new(16.0, list_bottom - 26.0, w - 32.0, 22.0);
+                                p.fill_rect(r, theme.menu_background);
+                                p.text(msg, r, &small, theme.foreground);
+                            }
+                        }
+                        _ => {
+                            let displays = &view.bt.displays;
+                            let shape = vec![(false, false); 4 + displays.len()];
+                            for row in list_rows(&shape, w, scroll, list_bottom) {
+                                if let Some(d) = row.index.checked_sub(4).and_then(|i| displays.get(i)) {
+                                    let rr = row.rect.inset(8.0, 2.0);
+                                    if hover_on(Part::Row(row.index)) {
+                                        p.fill_round(rr, 6.0, hover_bg);
+                                    }
+                                    let busy = view.bt.busy.as_deref() == Some(d.id.as_str());
+                                    let icon = if d.connected { symbols::CAST_CONNECTED } else { symbols::CAST };
+                                    p.text(&s(icon), Rect::new(12.0, row.rect.y, 40.0, ROW_H), &mat::sym(20.0), theme.foreground);
+                                    p.text(&d.name, Rect::new(56.0, row.rect.y + 8.0, w - 72.0, 20.0), &text, theme.foreground);
+                                    let status = if busy {
+                                        "Connecting…"
+                                    } else if d.connected {
+                                        "Wireless display, select to disconnect"
+                                    } else {
+                                        "Wireless display"
+                                    };
+                                    p.text(status, Rect::new(56.0, row.rect.y + 28.0, w - 72.0, 18.0), &small, theme.foreground_dim);
+                                    continue;
+                                }
                                 let t = Topology::ALL[row.index];
                                 let rr = row.rect.inset(8.0, 2.0);
                                 if topology == Some(t) {
@@ -910,6 +1015,7 @@ impl Shell {
                     let more = match page {
                         Page::Wifi => "More Wi-Fi settings",
                         Page::Sound => "More volume settings",
+                        Page::Bluetooth => "More Bluetooth settings",
                         _ => "Display settings",
                     };
                     let mr = Rect::new(20.0, footer.y, w - 40.0, footer.h);
@@ -979,7 +1085,7 @@ impl Shell {
         if Rect::new(12.0, 12.0, 32.0, 32.0).contains(pt) {
             return Some(Part::Back);
         }
-        if f.page == Page::Wifi && Rect::new(w - 20.0 - 44.0, 14.0, 44.0, 28.0).contains(pt) {
+        if matches!(f.page, Page::Wifi | Page::Bluetooth) && Rect::new(w - 20.0 - 44.0, 14.0, 44.0, 28.0).contains(pt) {
             return Some(Part::Switch);
         }
         let list_bottom = h - FOOTER_H;
@@ -993,6 +1099,9 @@ impl Shell {
         for row in list_rows(&shape, w, f.scroll, list_bottom) {
             if row.button.is_some_and(|b| b.contains(pt)) {
                 return Some(Part::RowButton(row.index));
+            }
+            if row.button2.is_some_and(|b| b.contains(pt)) && self.row_has_second(row.index) {
+                return Some(Part::RowButton2(row.index));
             }
             if row.password.is_some_and(|b| b.contains(pt)) {
                 return Some(Part::Password);
@@ -1018,9 +1127,48 @@ impl Shell {
                     .collect()
             }
             Page::Sound => vec![(false, false); f.outputs.len()],
-            Page::Project => vec![(false, false); 4],
+            Page::Project => {
+                let n = self.quick.backends.as_ref().map(|b| b.bluetooth.snapshot().displays.len()).unwrap_or(0);
+                vec![(false, false); 4 + n]
+            }
+            Page::Bluetooth => {
+                let bt = self.quick.backends.as_ref().map(|b| b.bluetooth.snapshot()).unwrap_or_default();
+                bt.devices.iter().map(|d| (f.expanded.as_deref() == Some(d.id.as_bytes()), false)).collect()
+            }
             Page::Main => Vec::new(),
         }
+    }
+
+    /// An open Bluetooth row with two buttons (Connect and Remove).
+    fn row_has_second(&self, i: usize) -> bool {
+        self.flyout.as_ref().is_some_and(|f| f.page == Page::Bluetooth) && self.bt_device(i).is_some_and(|d| d.actions().len() > 1)
+    }
+
+    fn bt_device(&self, i: usize) -> Option<wex_core::bluetooth::Device> {
+        self.quick.backends.as_ref()?.bluetooth.snapshot().devices.get(i).cloned()
+    }
+
+    fn bt_row(&mut self, i: usize) {
+        let Some(d) = self.bt_device(i) else { return };
+        if let Some(f) = &mut self.flyout {
+            f.expanded = if f.expanded.as_deref() == Some(d.id.as_bytes()) { None } else { Some(d.id.as_bytes().to_vec()) };
+        }
+        self.refresh_flyout();
+    }
+
+    fn bt_button(&mut self, i: usize, which: usize) {
+        let Some(d) = self.bt_device(i) else { return };
+        let Some(&action) = d.actions().get(which) else { return };
+        if let Some(b) = &self.quick.backends {
+            log::info(&format!("bluetooth {:?} {}", action, d.name));
+            b.bluetooth.act(&d, action);
+        }
+        if action == wex_core::bluetooth::DevAction::Remove {
+            if let Some(f) = &mut self.flyout {
+                f.expanded = None;
+            }
+        }
+        self.refresh_flyout();
     }
 
     fn quick_list_height(&self) -> f32 {
@@ -1138,11 +1286,11 @@ impl Shell {
                     self.quick_tile(k);
                 }
             }
-            Part::TileChevron(i) => {
-                if kinds.get(i) == Some(&TileKind::Wifi) {
-                    self.quick_page(Page::Wifi);
-                }
-            }
+            Part::TileChevron(i) => match kinds.get(i) {
+                Some(TileKind::Wifi) => self.quick_page(Page::Wifi),
+                Some(TileKind::Bluetooth) => self.quick_page(Page::Bluetooth),
+                _ => {}
+            },
             Part::VolumeIcon => self.toggle_mute(),
             Part::VolumeChevron => self.quick_page(Page::Sound),
             Part::VolumeTrack | Part::BrightnessTrack => {
@@ -1197,11 +1345,12 @@ impl Shell {
                 }
             }
             Part::Back => self.quick_page(Page::Main),
-            Part::Switch => self.quick_tile(TileKind::Wifi),
+            Part::Switch => self.quick_tile(if page == Page::Bluetooth { TileKind::Bluetooth } else { TileKind::Wifi }),
             Part::More => {
                 let target = match page {
                     Page::Wifi => "ms-settings:network-wifi",
                     Page::Sound => "ms-settings:sound",
+                    Page::Bluetooth => "ms-settings:bluetooth",
                     _ => "ms-settings:display",
                 };
                 self.close_flyout();
@@ -1224,14 +1373,24 @@ impl Shell {
                         self.refresh_flyout();
                     }
                 }
+                Page::Project if i >= 4 => {
+                    let d = self.quick.backends.as_ref().and_then(|b| b.bluetooth.snapshot().displays.get(i - 4).cloned());
+                    if let (Some(d), Some(b)) = (d, &self.quick.backends) {
+                        log::info(&format!("wireless display {}: {}", if d.connected { "disconnect" } else { "connect" }, d.name));
+                        b.bluetooth.project(&d);
+                    }
+                }
                 Page::Project => {
                     sysset::set_topology(Topology::ALL[i.min(3)]);
                     self.refresh_sys_state();
                     self.refresh_flyout();
                 }
+                Page::Bluetooth => self.bt_row(i),
                 Page::Main => {}
             },
+            Part::RowButton(i) if page == Page::Bluetooth => self.bt_button(i, 0),
             Part::RowButton(i) => self.wifi_button(i),
+            Part::RowButton2(i) => self.bt_button(i, 1),
             Part::Password => {
                 let gfx = self.gfx.clone();
                 if let Some(tb) = self.flyout.as_mut().and_then(|f| f.password.as_mut()) {
@@ -1487,6 +1646,7 @@ fn part_node(p: Part) -> u32 {
         Part::Power => id(3, 15),
         Part::Row(i) => id(4, i),
         Part::RowButton(i) => id(5, i),
+        Part::RowButton2(i) => id(6, i),
     }
 }
 
@@ -1497,6 +1657,7 @@ fn node_part(n: u32) -> Option<Part> {
         (2, i) => Part::TileChevron(i),
         (4, i) => Part::Row(i),
         (5, i) => Part::RowButton(i),
+        (6, i) => Part::RowButton2(i),
         (3, k) => [
             Part::VolumeIcon,
             Part::VolumeTrack,
@@ -1561,7 +1722,7 @@ impl Shell {
             return out;
         }
         out.push((Part::Back, Rect::new(12.0, 12.0, 32.0, 32.0)));
-        if f.page == Page::Wifi {
+        if matches!(f.page, Page::Wifi | Page::Bluetooth) {
             out.push((Part::Switch, Rect::new(w - 20.0 - 44.0, 14.0, 44.0, 28.0)));
         }
         let list_bottom = h - FOOTER_H;
@@ -1572,6 +1733,9 @@ impl Shell {
             }
             if let Some(b) = row.button {
                 out.push((Part::RowButton(row.index), b));
+            }
+            if let Some(b) = row.button2.filter(|_| self.row_has_second(row.index)) {
+                out.push((Part::RowButton2(row.index), b));
             }
         }
         out.push((Part::More, Rect::new(16.0, list_bottom, w - 32.0, FOOTER_H)));
@@ -1589,12 +1753,14 @@ impl Shell {
             Page::Wifi => "Wi-Fi",
             Page::Sound => "Sound output",
             Page::Project => "Project",
+            Page::Bluetooth => "Bluetooth",
         };
         let view = self.quick_view();
         let wlan = &view.wlan;
         let topology = f.sys.topology;
         let outputs = f.outputs.clone();
         let expanded = self.quick_expanded_index();
+        let f_expanded_bt = self.flyout.as_ref().and_then(|f| f.expanded.clone());
         let mut t = Tree::new(Role::Window, title, origin);
         for (part, r) in self.quick_parts() {
             let rect = super::a11y::to_px(origin, scale, r);
@@ -1652,11 +1818,15 @@ impl Shell {
                 }
                 Part::MediaNext => Node::button(nid, "Next track", rect),
                 Part::Back => Node::button(nid, "Back", rect),
-                Part::Switch => Node::new(nid, Role::ToggleButton, "Wi-Fi", rect).with_toggle(view.wifi_on == Some(true)).with_focus(false),
+                Part::Switch => {
+                    let (name, on) = if page == Page::Bluetooth { ("Bluetooth", view.bt_on) } else { ("Wi-Fi", view.wifi_on) };
+                    Node::new(nid, Role::ToggleButton, name, rect).with_toggle(on == Some(true)).with_focus(false)
+                }
                 Part::More => {
                     let name = match page {
                         Page::Wifi => "More Wi-Fi settings",
                         Page::Sound => "More sound settings",
+                        Page::Bluetooth => "More Bluetooth settings",
                         _ => "More display settings",
                     };
                     Node::button(nid, name, rect)
@@ -1673,12 +1843,29 @@ impl Shell {
                         let Some(o) = outputs.get(i) else { continue };
                         Node::item(nid, Role::ListItem, o.name.clone(), rect).with_selected(o.default)
                     }
+                    Page::Project if i >= 4 => {
+                        let Some(d) = view.bt.displays.get(i - 4) else { continue };
+                        let what = if d.connected { "wireless display, connected" } else { "wireless display" };
+                        Node::item(nid, Role::ListItem, format!("{}, {what}", d.name), rect)
+                    }
+                    Page::Bluetooth => {
+                        let Some(d) = view.bt.devices.get(i) else { continue };
+                        Node::item(nid, Role::ListItem, format!("{}, {}", d.name, d.status()), rect)
+                            .with_expanded(f_expanded_bt.as_deref() == Some(d.id.as_bytes()))
+                    }
                     Page::Project => {
                         let tp = Topology::ALL[i.min(3)];
                         Node::item(nid, Role::ListItem, tp.label(), rect).with_selected(topology == Some(tp))
                     }
                     Page::Main => continue,
                 },
+                Part::RowButton(i) | Part::RowButton2(i) if page == Page::Bluetooth => {
+                    let k = usize::from(matches!(part, Part::RowButton2(_)));
+                    let Some(d) = view.bt.devices.get(i) else { continue };
+                    let Some(a) = d.actions().get(k).copied() else { continue };
+                    Node::button(nid, format!("{} {}", a.label(), d.name), rect)
+                }
+                Part::RowButton2(_) => continue,
                 Part::RowButton(i) => {
                     let connected = wlan.networks.get(i).is_some_and(|n| n.connected);
                     Node::button(nid, if connected { "Disconnect" } else { "Connect" }, rect)

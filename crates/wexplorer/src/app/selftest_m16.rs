@@ -21,6 +21,7 @@ use wex_core::settings::PageId;
 use wex_core::snap::{frac_rect, zone_frac, Frac, Zone};
 use wex_win::{backdrop, window};
 
+use super::flyout::Page;
 use super::launch::{self, Origin};
 use super::log;
 use super::selftest::{SelfTest, AFTER, M16};
@@ -33,6 +34,7 @@ use super::tracker;
 const BARS: u32 = 0;
 const NOTE: u32 = 20;
 const SNAP: u32 = 40;
+const BT: u32 = 60;
 const AUMID: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
 const HEADER: &str = "wexplorer header test";
 const DONE: u32 = 90;
@@ -424,6 +426,45 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
             }
+            st.goto(M16 + BT);
+        }
+        // The Bluetooth page: the CI machine has no adapter, so it must say
+        // so (or list what there is) without trouble.
+        BT if st.waited(800) => {
+            sh.open_quick_settings(None, Page::Bluetooth);
+            st.next();
+        }
+        61 if st.waited(3000) => {
+            let snap = sh.quick.backends.as_ref().map(|b| b.bluetooth.snapshot()).unwrap_or_default();
+            let page = sh.quick_settings_page();
+            let tree = sh.quick_a11y();
+            let named = tree.as_ref().is_some_and(|t| t.nodes.first().is_some_and(|n| n.name == "Bluetooth"));
+            st.check(
+                "bluetooth_page_opens",
+                page == Some(Page::Bluetooth) && snap.ready && named,
+                format!(
+                    "page {page:?}, ready {}, adapter {}, {} device(s), scanning {}, a11y named {named}",
+                    snap.ready,
+                    snap.adapter,
+                    snap.devices.len(),
+                    snap.scanning
+                ),
+            );
+            st.shot(sh, "m16-08-bluetooth");
+            sh.quick_page(Page::Project);
+            st.next();
+        }
+        62 if st.waited(3000) => {
+            let snap = sh.quick.backends.as_ref().map(|b| b.bluetooth.snapshot()).unwrap_or_default();
+            let page = sh.quick_settings_page();
+            let rows = sh.quick_a11y().map(|t| t.nodes.iter().filter(|n| n.role == wex_core::a11y::Role::ListItem).count()).unwrap_or(0);
+            st.check(
+                "project_page_lists_displays",
+                page == Some(Page::Project) && rows == 4 + snap.displays.len(),
+                format!("page {page:?}, {rows} rows, {} wireless display(s)", snap.displays.len()),
+            );
+            st.shot(sh, "m16-09-project");
+            sh.close_flyout();
             st.goto(M16 + DONE);
         }
         DONE if st.waited(600) => {

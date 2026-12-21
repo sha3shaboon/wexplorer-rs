@@ -27,6 +27,8 @@ version = "0.101"
 features = [
     "ApplicationModel",
     "ApplicationModel_DataTransfer",
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
     "Devices_Geolocation",
     "Devices_Radios",
     "Foundation",
@@ -36,6 +38,7 @@ features = [
     "Storage_Streams",
     "UI",
     "UI_Notifications",
+    "UI_ViewManagement",
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Globalization",

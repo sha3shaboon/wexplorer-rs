@@ -11,6 +11,7 @@ use std::path::Path;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
+use super::bluetooth::Bluetooth;
 use super::brightness::Brightness;
 use super::media::Media;
 use super::notify::Notifications;
@@ -24,9 +25,11 @@ pub const CHANGED_WLAN: usize = 2;
 pub const CHANGED_BRIGHTNESS: usize = 3;
 pub const CHANGED_MEDIA: usize = 4;
 pub const CHANGED_NOTIFY: usize = 5;
+pub const CHANGED_BLUETOOTH: usize = 6;
 
 pub struct Backends {
     pub radios: Radios,
+    pub bluetooth: Bluetooth,
     pub wlan: Wlan,
     pub brightness: Brightness,
     pub media: Option<Media>,
@@ -36,6 +39,7 @@ impl Backends {
     pub fn start(notify: HWND, media: bool) -> Backends {
         Backends {
             radios: Radios::start(notify),
+            bluetooth: Bluetooth::start(notify),
             wlan: Wlan::start(notify),
             brightness: Brightness::start(notify),
             media: media.then(|| Media::start(notify)),

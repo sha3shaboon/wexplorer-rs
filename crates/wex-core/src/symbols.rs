@@ -510,6 +510,13 @@ pub fn mirrored(c: char) -> Option<char> {
     })
 }
 
+// Bluetooth devices and casting (M16).
+pub const MOUSE: char = '\u{E323}';
+pub const SMARTPHONE: char = '\u{E7BA}';
+pub const WATCH: char = '\u{E334}';
+pub const BLUETOOTH_CONNECTED: char = '\u{E1A8}';
+pub const BLUETOOTH_SEARCHING: char = '\u{E60F}';
+
 #[cfg(test)]
 mod tests {
     use super::*;

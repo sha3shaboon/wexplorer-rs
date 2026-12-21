@@ -9,6 +9,7 @@ mod apps;
 mod archives;
 mod args;
 mod bars;
+mod bluetooth;
 mod brightness;
 mod bubble;
 mod catalog;

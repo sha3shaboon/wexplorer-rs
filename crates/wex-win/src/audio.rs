@@ -200,6 +200,56 @@ pub fn outputs() -> Vec<Output> {
     run().unwrap_or_default()
 }
 
+/// Connect (`true`) or disconnect a paired Bluetooth audio device, found by
+/// its address (twelve lowercase hex digits): Windows' own one-shot
+/// reconnect and disconnect properties on the device's audio filters (what
+/// the Sound settings' Connect button does). Returns how many filters took
+/// the request; 0 means no endpoint belongs to that address.
+pub fn bluetooth_audio(address_hex: &str, connect: bool) -> usize {
+    use windows::Win32::Media::Audio::{eAll, IDeviceTopology, DEVICE_STATEMASK_ALL};
+    use windows::Win32::Media::KernelStreaming::{
+        IKsControl, KSPROPSETID_BtAudio, KSIDENTIFIER, KSPROPERTY_ONESHOT_DISCONNECT, KSPROPERTY_ONESHOT_RECONNECT, KSPROPERTY_TYPE_GET,
+    };
+    let want = address_hex.to_lowercase();
+    let run = || -> Result<usize> {
+        unsafe {
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)?;
+            let list = en.EnumAudioEndpoints(eAll, windows::Win32::Media::Audio::DEVICE_STATE(DEVICE_STATEMASK_ALL))?;
+            let mut filters: Vec<String> = Vec::new();
+            for i in 0..list.GetCount()? {
+                let Ok(dev) = list.Item(i) else { continue };
+                let Ok(topo) = dev.Activate::<IDeviceTopology>(CLSCTX_ALL, None) else { continue };
+                let Ok(conn) = topo.GetConnector(0) else { continue };
+                let Ok(p) = conn.GetDeviceIdConnectedTo() else { continue };
+                let id = p.to_string().unwrap_or_default();
+                windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+                let lower = id.to_lowercase();
+                let bluetooth = ["bthenum", "bthhfenum", "bthleenum"].iter().any(|b| lower.contains(b));
+                if bluetooth && lower.contains(&want) && !filters.contains(&id) {
+                    filters.push(id);
+                }
+            }
+            let mut done = 0;
+            for id in filters {
+                let wide: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
+                let Ok(dev) = en.GetDevice(PCWSTR(wide.as_ptr())) else { continue };
+                let Ok(ks) = dev.Activate::<IKsControl>(CLSCTX_ALL, None) else { continue };
+                let mut prop = KSIDENTIFIER::default();
+                prop.Anonymous.Anonymous.Set = KSPROPSETID_BtAudio;
+                prop.Anonymous.Anonymous.Id =
+                    if connect { KSPROPERTY_ONESHOT_RECONNECT.0 as u32 } else { KSPROPERTY_ONESHOT_DISCONNECT.0 as u32 };
+                prop.Anonymous.Anonymous.Flags = KSPROPERTY_TYPE_GET;
+                let mut returned = 0u32;
+                if ks.KsProperty(&prop, std::mem::size_of::<KSIDENTIFIER>() as u32, std::ptr::null_mut(), 0, &mut returned).is_ok() {
+                    done += 1;
+                }
+            }
+            Ok(done)
+        }
+    };
+    run().unwrap_or(0)
+}
+
 #[allow(non_snake_case, dead_code)]
 mod policy {
     use std::ffi::c_void;

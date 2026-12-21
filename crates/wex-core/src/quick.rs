@@ -74,7 +74,7 @@ impl TileKind {
 
     /// Tiles with a page behind a chevron.
     pub fn has_page(self) -> bool {
-        matches!(self, TileKind::Wifi)
+        matches!(self, TileKind::Wifi | TileKind::Bluetooth)
     }
 
     /// Its Material symbol.
@@ -381,12 +381,12 @@ mod tests {
         assert!(l.tiles[0].button.y > l.date.bottom());
         // The header's buttons sit right of the title.
         assert!(l.title.right() < l.edit.x && l.edit.right() < l.settings.x && l.settings.right() <= m.width - m.pad + 0.01);
-        // Only Wi-Fi has a chevron, and its parts split the pill.
+        // Wi-Fi and Bluetooth have chevrons, and their parts split the pill.
         let w = l.tiles[0];
         let c = w.chevron.unwrap();
         assert!((w.main.w + c.w - w.button.w).abs() < 0.01);
         assert!(w.label.right() <= c.x && w.icon.right() < w.label.x);
-        assert!(l.tiles[1].chevron.is_none());
+        assert!(l.tiles[1].chevron.is_some() && l.tiles[2].chevron.is_none());
         let b = l.brightness.unwrap();
         let v = l.volume.unwrap();
         assert!(b.track.y > l.tiles[4].button.bottom() && v.track.y > b.track.bottom());
