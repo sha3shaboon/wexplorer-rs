@@ -1690,7 +1690,7 @@ impl Shell {
     // ------------------------------------------------------------ opening
 
     /// Open item `i` of the active tab: folders here (or in a new tab), files with their program.
-    fn fm_open_items(&mut self, hwnd: HWND, items: Vec<usize>, new_tab: bool) {
+    pub(super) fn fm_open_items(&mut self, hwnd: HWND, items: Vec<usize>, new_tab: bool) {
         let Some(fw) = self.fm(hwnd) else { return };
         let mut entries: Vec<Entry> = items.iter().filter_map(|&i| fw.tab().entry(i).cloned()).collect();
         // Files in an archive are taken out to a temporary folder, then opened.

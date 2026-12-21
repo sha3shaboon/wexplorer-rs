@@ -24,12 +24,15 @@ use super::shell::Shell;
 const TEXT: &str = "wexplorer clipboard test";
 const SNIP: u32 = 20;
 const REC: u32 = 40;
+const ARC: u32 = 60;
 const DONE: u32 = 90;
 
 #[derive(Default)]
 struct Ctx {
     folder: Option<String>,
     shot_rect: Option<PxRect>,
+    /// The folder window of the archive steps.
+    files: isize,
 }
 
 thread_local! {
@@ -118,6 +121,55 @@ fn duration_of(path: &std::path::Path) -> Option<f64> {
         .output()
         .ok()?;
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+/// Files on the clipboard (CF_HDROP), as a paste would get them.
+fn clipboard_files() -> Vec<PathBuf> {
+    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+    let mut out = Vec::new();
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return out;
+        }
+        if let Ok(h) = GetClipboardData(15) {
+            let drop = HDROP(h.0);
+            for i in 0..DragQueryFileW(drop, u32::MAX, None) {
+                let mut buf = vec![0u16; 1024];
+                let n = DragQueryFileW(drop, i, Some(&mut buf)) as usize;
+                out.push(PathBuf::from(String::from_utf16_lossy(&buf[..n])));
+            }
+        }
+        let _ = CloseClipboard();
+    }
+    out
+}
+
+fn files_hwnd() -> windows::Win32::Foundation::HWND {
+    windows::Win32::Foundation::HWND(ctx(|c| c.files) as *mut _)
+}
+
+/// The archive steps' window: its location, whether it is still
+/// listing or busy with an operation, and the names it shows.
+fn files_view(sh: &Shell) -> Option<(String, bool, Vec<String>)> {
+    let fw = sh.folders.iter().find(|f| f.hwnd == files_hwnd())?;
+    let t = fw.tab();
+    let names = (0..t.shown.len()).filter_map(|i| t.entry(i).map(|e| e.file_name.clone())).collect();
+    Some((t.loc.clone(), t.loading || fw.op.is_some() || fw.progress.is_some(), names))
+}
+
+/// Select `name` in the archive steps' window.
+fn select(sh: &mut Shell, name: &str) -> bool {
+    let h = files_hwnd();
+    let Some(fw) = sh.fm(h) else { return false };
+    let t = fw.tab_mut();
+    let Some(i) = (0..t.shown.len()).find(|&i| t.entry(i).is_some_and(|e| e.file_name.eq_ignore_ascii_case(name))) else { return false };
+    t.sel.only(i);
+    true
+}
+
+fn arch_dir(st: &SelfTest) -> PathBuf {
+    st.dir.join("archives")
 }
 
 /// A rectangle on the primary screen, `w` x `h`, a little in from its corner.
@@ -313,6 +365,132 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.check("screen_recording_saved", detail.0, detail.1);
                 if sh.recording.is_some() {
                     sh.stop_recording();
+                }
+                st.goto(M15 + ARC);
+            }
+        }
+        // Archives: compress a folder to ZIP and 7z from Files, browse into
+        // both, copy a file out of one, and extract all of the other.
+        ARC => {
+            sh.close_all_toasts();
+            let dir = arch_dir(st);
+            let _ = std::fs::remove_dir_all(&dir);
+            let made = (|| -> std::io::Result<()> {
+                std::fs::create_dir_all(dir.join("src").join("deep"))?;
+                std::fs::write(dir.join("src").join("a.txt"), "archive self-test a\r\n".repeat(200))?;
+                std::fs::write(dir.join("src").join("deep").join("b.txt"), "archive self-test b\r\n")?;
+                Ok(())
+            })();
+            let h = made.is_ok().then(|| sh.open_folder_window(&dir.to_string_lossy())).flatten();
+            st.check("archive_test_folder", h.is_some(), format!("{made:?}"));
+            match h {
+                Some(h) => {
+                    ctx(|c| c.files = h.0 as isize);
+                    st.next();
+                }
+                None => st.goto(M15 + DONE),
+            }
+        }
+        61 if st.waited(800) => {
+            if files_view(sh).is_some_and(|v| !v.1) || st.waited(10_000) {
+                if select(sh, "src") {
+                    sh.fm_command(files_hwnd(), super::fm::cmd::COMPRESS_ZIP);
+                }
+                st.next();
+            }
+        }
+        62 if st.waited(500) => {
+            let zip = arch_dir(st).join("src.zip");
+            if files_view(sh).is_some_and(|v| !v.1) || st.waited(20_000) {
+                let len = std::fs::metadata(&zip).map(|m| m.len()).unwrap_or(0);
+                st.check("compress_to_zip", len > 100, format!("{} is {len} bytes", zip.display()));
+                if select(sh, "src") {
+                    sh.fm_command(files_hwnd(), super::fm::cmd::COMPRESS_7Z);
+                }
+                st.next();
+            }
+        }
+        63 if st.waited(500) => {
+            let seven = arch_dir(st).join("src.7z");
+            if files_view(sh).is_some_and(|v| !v.1 && v.2.iter().any(|n| n == "src.7z")) || st.waited(20_000) {
+                let len = std::fs::metadata(&seven).map(|m| m.len()).unwrap_or(0);
+                st.check("compress_to_7z", len > 50, format!("{} is {len} bytes", seven.display()));
+                // Open the ZIP as a person would: it opens as a folder.
+                let h = files_hwnd();
+                let i = sh.fm(h).and_then(|fw| {
+                    let t = fw.tab();
+                    (0..t.shown.len()).find(|&i| t.entry(i).is_some_and(|e| e.file_name.eq_ignore_ascii_case("src.zip")))
+                });
+                if let Some(i) = i {
+                    sh.fm_open_items(h, vec![i], false);
+                }
+                st.next();
+            }
+        }
+        64 if st.waited(800) => {
+            if files_view(sh).is_some_and(|v| !v.1) || st.waited(10_000) {
+                let v = files_view(sh).unwrap_or_default();
+                let ok = v.0.to_lowercase().ends_with("src.zip") && v.2 == ["src"];
+                st.check("archive_opens_as_folder", ok, format!("{} lists {:?}", v.0, v.2));
+                let inner = format!("{}\\src", v.0);
+                sh.fm_go(files_hwnd(), &inner, None);
+                st.next();
+            }
+        }
+        65 if st.waited(800) => {
+            if files_view(sh).is_some_and(|v| !v.1) || st.waited(10_000) {
+                let mut v = files_view(sh).unwrap_or_default();
+                v.2.sort();
+                st.check("archive_folder_lists", v.2 == ["a.txt", "deep"], format!("{} lists {:?}", v.0, v.2));
+                st.shot(sh, "9d-archive");
+                // Copy a.txt out: it is taken out, then on the clipboard as a file.
+                if select(sh, "a.txt") {
+                    sh.fm_command(files_hwnd(), super::deskicons::cmd::COPY);
+                }
+                st.next();
+            }
+        }
+        66 if st.waited(800) => {
+            let files = clipboard_files();
+            let want = std::fs::read(arch_dir(st).join("src").join("a.txt")).unwrap_or_default();
+            let same = files.len() == 1 && std::fs::read(&files[0]).is_ok_and(|b| b == want);
+            if same || st.waited(10_000) {
+                st.check("archive_copy_to_clipboard", same, format!("the clipboard has {files:?}"));
+                // Into the 7z, to its inner folder, and Extract all from there.
+                let deep = format!("{}\\src\\deep", arch_dir(st).join("src.7z").display());
+                sh.fm_go(files_hwnd(), &deep, None);
+                st.next();
+            }
+        }
+        67 if st.waited(800) => {
+            if files_view(sh).is_some_and(|v| !v.1) || st.waited(10_000) {
+                let v = files_view(sh).unwrap_or_default();
+                st.check("archive_7z_browses", v.2 == ["b.txt"], format!("{} lists {:?}", v.0, v.2));
+                sh.fm_command(files_hwnd(), super::fm::cmd::EXTRACT_ALL);
+                st.next();
+            }
+        }
+        68 if st.waited(800) => {
+            // "src" is taken beside the archive, so Extract all makes "src (2)".
+            let out = arch_dir(st).join("src (2)");
+            let at_out = files_view(sh).is_some_and(|v| !v.1 && v.0.eq_ignore_ascii_case(&out.to_string_lossy()));
+            if at_out || st.waited(20_000) {
+                let a = std::fs::read(out.join("src").join("a.txt")).ok();
+                let b = std::fs::read(out.join("src").join("deep").join("b.txt")).ok();
+                let want = (
+                    std::fs::read(arch_dir(st).join("src").join("a.txt")).ok(),
+                    std::fs::read(arch_dir(st).join("src").join("deep").join("b.txt")).ok(),
+                );
+                let ok = at_out && a.is_some() && (a, b) == want;
+                let shown = files_view(sh).map(|v| v.0).unwrap_or_default();
+                st.check("archive_extract_all", ok, format!("into {} (the window shows {shown})", out.display()));
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        Some(files_hwnd()),
+                        windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+                        windows::Win32::Foundation::WPARAM(0),
+                        windows::Win32::Foundation::LPARAM(0),
+                    );
                 }
                 st.goto(M15 + DONE);
             }
