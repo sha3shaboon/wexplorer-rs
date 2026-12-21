@@ -20,7 +20,11 @@ serde_json = "1"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
-strip = "symbols"
+# Function names and lines in a separate .pdb (not shipped), so a crash
+# dump's stack can be read; the programs themselves carry no symbols.
+debug = "line-tables-only"
+split-debuginfo = "packed"
+strip = "none"
 opt-level = 3
 
 [profile.dev]

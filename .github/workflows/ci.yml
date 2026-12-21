@@ -191,7 +191,7 @@ jobs:
       - name: Soak test (shell, Task Manager and Media for 4 minutes, watching memory, handles and GDI/USER objects)
         timeout-minutes: 10
         shell: pwsh
-        run: ci\soak.ps1 -Minutes 4
+        run: ci\soak.ps1 -Minutes 4 -PageHeap
 
       # After the self-tests: Windows Error Reporting answers each crash with a
       # notification of its own, which would take the foreground from them.
