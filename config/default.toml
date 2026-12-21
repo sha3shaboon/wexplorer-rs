@@ -63,10 +63,17 @@ clock_on_all = true          # the clock on every taskbar, not only the main one
 # more than one keyboard layout, battery only on machines with a battery.
 indicators = ["language", "network", "volume", "battery"]
 
-# A monitor's taskbar on another edge than `position` (Settings > Taskbar >
-# Edges sets these), by display: DISPLAY2 = "left".
-# [taskbar.edges]
-# DISPLAY2 = "left"
+# Another monitor's taskbar with its own settings (Settings > Taskbar >
+# Monitors sets these), by display. Anything left out, or "same", follows
+# the settings above; `show = false` puts no taskbar on that monitor.
+# [taskbar.monitors.DISPLAY2]
+# position = "left"           # bottom, top, left or right
+# style = "dock"              # islands, bar or dock
+# alignment = "left"          # left or center
+# clock = false
+# search_button = false
+# show = true
+# (Older configs: [taskbar.edges] DISPLAY2 = "left" still works.)
 
 # Pinned apps, first on the taskbar. `command` can be a program, a file, a
 # URL or a shell: URI. `args`, `icon` and `app_id` are optional. Running

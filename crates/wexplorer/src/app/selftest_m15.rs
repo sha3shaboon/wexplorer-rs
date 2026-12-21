@@ -18,7 +18,7 @@ use wex_core::snip::Purpose;
 use wex_win::window;
 
 use super::log;
-use super::selftest::{key, key_event, send, type_text, SelfTest, AFTER, M15};
+use super::selftest::{key, key_event, send, type_text, SelfTest, M15, M16};
 use super::shell::Shell;
 
 const TEXT: &str = "wexplorer clipboard test";
@@ -681,7 +681,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.close_all_toasts();
             st.next();
         }
-        91 if st.waited(600) => st.goto(AFTER),
+        91 if st.waited(600) => st.goto(M16),
         _ => {}
     }
 }

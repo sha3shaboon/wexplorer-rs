@@ -258,8 +258,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let wrote = sh.set_monitor_edge("DISPLAY9", 4);
             st.check(
                 "settings_writes_monitor_edge",
-                wrote && sh.cfg.taskbar.edges.get("DISPLAY9").map(String::as_str) == Some("right"),
-                format!("{:?}", sh.cfg.taskbar.edges),
+                wrote && sh.cfg.taskbar.edge_for(Some("DISPLAY9")) == wex_core::config::Edge::Right,
+                format!("{:?}", sh.cfg.taskbar.monitors.get("DISPLAY9")),
             );
             st.next();
         }

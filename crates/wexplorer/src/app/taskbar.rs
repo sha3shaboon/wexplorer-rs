@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::a11y::{Action, Tree};
 use wex_core::clock::ms_until_next_minute;
-use wex_core::config::{Config, Edge, Indicator, IndicatorStyle, MiddleClick, TaskbarAlign, TaskbarStyle};
+use wex_core::config::{BarLook, Config, Edge, Indicator, IndicatorStyle, MiddleClick, TaskbarAlign, TaskbarStyle};
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
 use wex_core::motion::{Easing, Tweens};
@@ -46,6 +46,15 @@ pub struct BarMonitor {
     pub simulated: bool,
 }
 
+/// How the taskbar on `monitor` (None: the main one) looks.
+pub fn look_of(cfg: &Config, monitor: Option<BarMonitor>) -> BarLook {
+    match monitor {
+        None => cfg.taskbar.look_for(None),
+        Some(bm) if bm.simulated => cfg.taskbar.look_for(Some("SIMULATED")),
+        Some(bm) => cfg.taskbar.look_for(Some(window::device_at(bm.bounds).as_deref().unwrap_or("UNKNOWN"))),
+    }
+}
+
 pub struct Taskbar {
     pub hwnd: HWND,
     /// None for the main taskbar.
@@ -61,6 +70,9 @@ pub struct Taskbar {
     pub band: PxRect,
     /// The screen edge it is on (its monitor's own, or the main position).
     pub edge: Edge,
+    /// Its style, alignment, clock and search button, with its monitor's
+    /// own settings applied (`[taskbar.monitors.DISPLAYn]`).
+    pub look: BarLook,
     pub dpi: u32,
     hover: Hit,
     pressed: Option<(Hit, u32)>,
@@ -152,6 +164,7 @@ impl Taskbar {
             rect: window::window_rect(hwnd),
             band: window::window_rect(hwnd),
             edge: cfg.taskbar.position,
+            look: look_of(cfg, monitor),
             dpi,
             hover: Hit::Empty,
             pressed: None,
@@ -239,7 +252,7 @@ impl Taskbar {
 
     /// Refresh the clock text. Returns true when it changed.
     pub fn update_clock(&mut self, gfx: &Gfx, cfg: &Config) -> bool {
-        let hidden = self.monitor.is_some() && !cfg.taskbar.clock_on_all;
+        let hidden = !self.look.clock;
         let vertical = self.edge.vertical();
         let time = if hidden { String::new() } else { time_text(TIME_NOSECONDS) };
         let date = match (cfg.taskbar.show_date && !hidden, vertical) {
@@ -388,8 +401,9 @@ impl Shell {
 
     fn layout_input(&self, groups: &[Group], tray: usize, views: &[IndicatorView], w: f32, h: f32) -> LayoutInput {
         let tc = &self.cfg.taskbar;
-        let dock = tc.style == TaskbarStyle::Dock;
-        let islands = tc.style == TaskbarStyle::Islands;
+        let look = self.taskbar.look;
+        let dock = look.style == TaskbarStyle::Dock;
+        let islands = look.style == TaskbarStyle::Islands;
         let weather_width = match (islands, self.taskbar.monitor.is_none(), self.weather_lines()) {
             (true, true, Some((a, b, _))) => {
                 let f = &self.cfg.theme.font_family;
@@ -410,8 +424,8 @@ impl Shell {
             show_labels: tc.show_labels && !dock && !edge.vertical(),
             button_min_width: tc.button_min_width,
             button_max_width: tc.button_max_width,
-            center: tc.alignment == TaskbarAlign::Center && !dock,
-            search: tc.search_button,
+            center: look.alignment == TaskbarAlign::Center && !dock,
+            search: look.search_button,
             dock,
             islands,
             weather_width,
@@ -484,14 +498,15 @@ impl Shell {
                 m
             }
         };
-        let dock = self.cfg.taskbar.style == TaskbarStyle::Dock;
-        // The main taskbar takes the main position; another monitor's may
+        // The main taskbar takes the main settings; another monitor's may
         // have its own (a stand-in monitor is called "SIMULATED").
-        let edge = match self.taskbar.monitor {
-            None => self.cfg.taskbar.position,
-            Some(bm) if bm.simulated => self.cfg.taskbar.edge_for(Some("SIMULATED")),
-            Some(bm) => self.cfg.taskbar.edge_for(window::device_at(bm.bounds).as_deref()),
-        };
+        let look = look_of(&self.cfg, self.taskbar.monitor);
+        if look.clock != self.taskbar.look.clock {
+            self.taskbar.clock_w = 0.0;
+        }
+        self.taskbar.look = look;
+        let dock = look.style == TaskbarStyle::Dock;
+        let edge = look.edge;
         if edge.vertical() != self.taskbar.edge.vertical() {
             self.taskbar.clock_w = 0.0;
         }
@@ -499,7 +514,7 @@ impl Shell {
         self.taskbar.dpi = mon.dpi;
         let s = self.taskbar.scale();
         let thickness = (self.cfg.taskbar.height * s).round() as i32;
-        let islands = self.cfg.taskbar.style == TaskbarStyle::Islands;
+        let islands = look.style == TaskbarStyle::Islands;
         let margin = if dock || islands { (self.cfg.taskbar.dock_margin.max(0.0) * s).round() as i32 } else { 0 };
         let b = mon.bounds;
         // Surface mode: the main taskbar keeps only a thin strip of the
@@ -597,7 +612,7 @@ impl Shell {
             return self.paint_collapsed_taskbar();
         }
         // A dock grows and shrinks with what it shows.
-        if self.cfg.taskbar.style == TaskbarStyle::Dock {
+        if self.taskbar.look.style == TaskbarStyle::Dock {
             let margin = (self.cfg.taskbar.dock_margin.max(0.0) * self.taskbar.scale()).round() as i32;
             let (r, band) = (self.taskbar.rect, self.taskbar.band);
             let (thickness, len, along) =
@@ -636,7 +651,7 @@ impl Shell {
             })
             .collect();
         let glyph_font = self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into());
-        let islands = self.cfg.taskbar.style == TaskbarStyle::Islands;
+        let islands = self.taskbar.look.style == TaskbarStyle::Islands;
         let (marks, keys): (Vec<Mark>, Vec<String>) = if islands {
             let symbols_on = self.cfg.theme.app_icons == wex_core::config::AppIcons::Symbols;
             shown
@@ -687,7 +702,7 @@ impl Shell {
             }
         };
 
-        let dock = tc.style == TaskbarStyle::Dock;
+        let dock = tb.look.style == TaskbarStyle::Dock;
         let mut moving = false;
         let result = if islands {
             let now = mat::now();

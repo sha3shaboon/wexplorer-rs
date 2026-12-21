@@ -120,8 +120,8 @@ pub enum Hit {
     /// The crash card's buttons: 0 open the folder, 1 copy the last
     /// report's details, 2 clear them all.
     Crash(usize),
-    /// The Taskbar page's edges card: (monitor row, chip: 0 same as the
-    /// main position, then bottom, top, left, right).
+    /// The Taskbar page's monitors card: (monitor row, chip as in
+    /// [`MON_CHIPS`]: its edge, its style, then the show/clock/search toggles).
     EdgeChip(usize, usize),
     Content,
 }
@@ -267,7 +267,7 @@ impl SettingsWindow {
         if !self.searching() && self.page == PageId::Taskbar {
             self.monitors = monitor_rows();
             let y = height + model::CARD_GAP + 30.0;
-            self.edges_card = Rect::new(0.0, y, cw, edges_card_h(self.monitors.len()));
+            self.edges_card = Rect::new(0.0, y, cw, edges_card_h(&self.monitors));
             height = self.edges_card.bottom();
         } else {
             self.edges_card = Rect::default();
@@ -348,7 +348,7 @@ impl SettingsWindow {
             out.push((Hit::Crash(k), self.place(r)));
         }
         for (i, _) in self.monitors.iter().enumerate().filter(|(_, m)| !m.primary) {
-            for (k, r) in edge_chips(self.edges_card, i).into_iter().enumerate() {
+            for (k, r) in edge_chips(self.edges_card, &self.monitors, i).into_iter().enumerate() {
                 out.push((Hit::EdgeChip(i, k), self.place(r)));
             }
         }
@@ -419,7 +419,7 @@ pub fn hit_key(h: Hit) -> Option<u32> {
         Hit::Wifi => 6,
         Hit::EditConfig => 7,
         Hit::Crash(k) => 60 + k as u32,
-        Hit::EdgeChip(i, k) => 3_000 + (i * 8 + k) as u32,
+        Hit::EdgeChip(i, k) => 3_000 + (i * 16 + k) as u32,
         Hit::Caption(k) => 10 + k as u32,
         Hit::Mode(k) => 20 + k as u32,
         Hit::Device(k) => 30 + k as u32,
@@ -928,7 +928,7 @@ impl Shell {
             Hit::Crash(k) => self.settings_crash(hwnd, k),
             Hit::EdgeChip(i, k) => {
                 let Some(key) = self.sw(hwnd).and_then(|sw| sw.monitors.get(i).map(|m| m.key.clone())) else { return };
-                self.set_monitor_edge(&key, k);
+                self.set_monitor_chip(&key, k);
             }
             Hit::None | Hit::Content => {}
         }
@@ -1047,7 +1047,7 @@ impl Shell {
             if m.primary {
                 continue;
             }
-            for (k, r) in edge_chips(sw.edges_card, i).into_iter().enumerate() {
+            for (k, r) in edge_chips(sw.edges_card, &sw.monitors, i).into_iter().enumerate() {
                 if r.contains(q) {
                     return Hit::EdgeChip(i, k);
                 }
@@ -1669,10 +1669,9 @@ impl Shell {
             }
         }
         if sw.edges_card.h > 0.0 {
-            let card = tree.add(content, Node::new(id(sax::EDGES, 0), Role::Group, "Edges", px(sw.place(sw.edges_card))));
-            let edges = self.cfg.taskbar.edges.clone();
+            let card = tree.add(content, Node::new(id(sax::EDGES, 0), Role::Group, "Monitors", px(sw.place(sw.edges_card))));
             for (i, m) in sw.monitors.iter().enumerate() {
-                let row = edge_row(sw.edges_card, i);
+                let row = edge_row(sw.edges_card, &sw.monitors, i);
                 if m.primary {
                     tree.add(
                         card,
@@ -1681,12 +1680,11 @@ impl Shell {
                     continue;
                 }
                 let g = tree.add(card, Node::new(id(sax::EDGE_ROW, i), Role::Group, m.label.clone(), px(sw.place(row))));
-                let cur = chosen_edge(&edges, &m.key);
-                for (k, r) in edge_chips(sw.edges_card, i).into_iter().enumerate() {
+                let on = chip_states(&self.cfg.taskbar, &m.key);
+                for (k, r) in edge_chips(sw.edges_card, &sw.monitors, i).into_iter().enumerate() {
                     tree.add(
                         g,
-                        Node::item(id(sax::EDGE_CHIP, i * 8 + k), Role::ToggleButton, EDGE_CHOICES[k], px(sw.place(r)))
-                            .with_toggle(cur == k),
+                        Node::item(id(sax::EDGE_CHIP, i * 16 + k), Role::ToggleButton, chip_name(k), px(sw.place(r))).with_toggle(on[k]),
                     );
                 }
             }
@@ -1747,7 +1745,7 @@ impl Shell {
             sax::LINK => Hit::Link(i),
             sax::EDIT_CONFIG => Hit::EditConfig,
             sax::CRASH => Hit::Crash(i),
-            sax::EDGE_CHIP => Hit::EdgeChip(i / 8, i % 8),
+            sax::EDGE_CHIP => Hit::EdgeChip(i / 16, i % 16),
             _ => return,
         };
         if matches!(action, Action::Invoke | Action::Toggle | Action::Select) || hit == Hit::Search {
@@ -1813,46 +1811,128 @@ pub fn monitor_rows() -> Vec<MonitorRow> {
     rows
 }
 
-/// The chips of a monitor's row: same as the main position, then each edge.
-pub const EDGE_CHOICES: [&str; 5] = ["Same", "Bottom", "Top", "Left", "Right"];
+/// A monitor row's chips: its edge (same as the main position, then each
+/// edge), its style (same, then each style), then three toggles.
+pub const MON_CHIPS: [&str; 12] =
+    ["Same", "Bottom", "Top", "Left", "Right", "Same", "Islands", "Bar", "Dock", "Taskbar", "Clock", "Search"];
+/// Where the style chips start in [`MON_CHIPS`].
+pub const STYLE_CHIP: usize = 5;
+/// Where the toggles start in [`MON_CHIPS`]: show, clock, search button.
+pub const TOGGLE_CHIP: usize = 9;
 
-/// The edges card's height for `n` monitors.
-pub fn edges_card_h(n: usize) -> f32 {
-    64.0 + n.max(1) as f32 * 56.0 + 12.0
+/// A chip's spoken name ("Edge: Left", "Style: Dock", "Clock").
+pub fn chip_name(k: usize) -> String {
+    match k {
+        k if k < STYLE_CHIP => format!("Edge: {}", MON_CHIPS[k]),
+        k if k < TOGGLE_CHIP => format!("Style: {}", MON_CHIPS[k]),
+        k => MON_CHIPS.get(k).copied().unwrap_or("").to_owned(),
+    }
 }
 
-/// A monitor's row on the edges card (content coordinates).
-pub fn edge_row(card: Rect, i: usize) -> Rect {
-    Rect::new(card.x + 22.0, card.y + 64.0 + i as f32 * 56.0, card.w - 44.0, 56.0)
+/// The main monitor's row's height, and another monitor's (three lines).
+const MAIN_ROW_H: f32 = 56.0;
+const MON_ROW_H: f32 = 140.0;
+
+fn row_h(m: &MonitorRow) -> f32 {
+    if m.primary {
+        MAIN_ROW_H
+    } else {
+        MON_ROW_H
+    }
 }
 
-/// A row's chips, right-aligned (content coordinates).
-pub fn edge_chips(card: Rect, i: usize) -> Vec<Rect> {
-    let row = edge_row(card, i);
-    let (w, gap, h) = (72.0, 6.0, 34.0);
-    let total = EDGE_CHOICES.len() as f32 * (w + gap) - gap;
-    let x0 = (row.right() - total).max(row.x + row.w * 0.35);
-    (0..EDGE_CHOICES.len()).map(|k| Rect::new(x0 + k as f32 * (w + gap), row.y + (row.h - h) / 2.0, w, h)).collect()
+/// The monitors card's height.
+pub fn edges_card_h(rows: &[MonitorRow]) -> f32 {
+    64.0 + rows.iter().map(row_h).sum::<f32>().max(MAIN_ROW_H) + 12.0
 }
 
-/// Which chip a monitor's edge is (0: same as the main position).
-pub fn chosen_edge(edges: &std::collections::BTreeMap<String, String>, key: &str) -> usize {
-    edges
-        .get(key)
-        .and_then(|e| wex_core::config::Edge::parse(e))
-        .and_then(|e| wex_core::config::Edge::ALL.iter().position(|x| *x == e))
-        .map_or(0, |k| k + 1)
+/// A monitor's row on the card (content coordinates).
+pub fn edge_row(card: Rect, rows: &[MonitorRow], i: usize) -> Rect {
+    let y: f32 = rows.iter().take(i).map(row_h).sum();
+    let h = rows.get(i).map_or(MAIN_ROW_H, row_h);
+    Rect::new(card.x + 22.0, card.y + 64.0 + y, card.w - 44.0, h)
+}
+
+/// A row's chips in [`MON_CHIPS`] order (content coordinates): the toggles
+/// on the name's line, the edges and the styles on a line each, right-aligned.
+pub fn edge_chips(card: Rect, rows: &[MonitorRow], i: usize) -> Vec<Rect> {
+    let row = edge_row(card, rows, i);
+    let (gap, h, line) = (6.0, 34.0, 44.0);
+    let line_of = |n: usize, w: f32, y: f32| -> Vec<Rect> {
+        let total = n as f32 * (w + gap) - gap;
+        let x0 = (row.right() - total).max(row.x + 64.0);
+        (0..n).map(|k| Rect::new(x0 + k as f32 * (w + gap), y + (line - h) / 2.0, w, h)).collect()
+    };
+    let mut out = line_of(STYLE_CHIP, 72.0, row.y + line);
+    out.extend(line_of(TOGGLE_CHIP - STYLE_CHIP, 72.0, row.y + 2.0 * line));
+    out.extend(line_of(MON_CHIPS.len() - TOGGLE_CHIP, 80.0, row.y + 4.0));
+    out
+}
+
+/// Which of a monitor's chips are on: the chosen edge and style ("Same"
+/// when it has none of its own), and the toggles as its taskbar is.
+pub fn chip_states(tc: &wex_core::config::TaskbarConfig, key: &str) -> [bool; 12] {
+    use wex_core::config::{Edge, TaskbarStyle};
+    let own = tc.monitors.get(key).cloned().unwrap_or_default();
+    let edge = own
+        .position
+        .as_deref()
+        .and_then(Edge::parse)
+        .or_else(|| tc.edges.get(key).and_then(|e| Edge::parse(e)))
+        .and_then(|e| Edge::ALL.iter().position(|x| *x == e))
+        .map_or(0, |k| k + 1);
+    let style = own
+        .style
+        .as_deref()
+        .and_then(TaskbarStyle::parse)
+        .and_then(|e| TaskbarStyle::ALL.iter().position(|x| *x == e))
+        .map_or(0, |k| k + 1);
+    let look = tc.look_for(Some(key));
+    let mut on = [false; 12];
+    on[edge] = true;
+    on[STYLE_CHIP + style] = true;
+    on[TOGGLE_CHIP] = look.show;
+    on[TOGGLE_CHIP + 1] = look.clock;
+    on[TOGGLE_CHIP + 2] = look.search_button;
+    on
 }
 
 impl Shell {
     /// Put the taskbar of the monitor `key` on chip `k`'s edge (0: the main position).
     pub fn set_monitor_edge(&mut self, key: &str, k: usize) -> bool {
-        let value = match k.checked_sub(1).and_then(|i| wex_core::config::Edge::ALL.get(i)) {
-            Some(e) => format!("\"{}\"", e.slug()),
-            None => "\"same\"".to_owned(),
+        self.set_monitor_chip(key, k.min(STYLE_CHIP - 1))
+    }
+
+    /// Do what chip `k` of the monitor `key`'s row says: put its taskbar on
+    /// an edge, give it a style, or flip one of its toggles.
+    pub fn set_monitor_chip(&mut self, key: &str, k: usize) -> bool {
+        use wex_core::config::{Edge, TaskbarStyle};
+        let section = format!("taskbar.monitors.{key}");
+        let (field, value) = match k {
+            k if k < STYLE_CHIP => {
+                let v = k.checked_sub(1).and_then(|i| Edge::ALL.get(i)).map_or("same", |e| e.slug());
+                ("position", format!("\"{v}\""))
+            }
+            k if k < TOGGLE_CHIP => {
+                let v = (k - STYLE_CHIP).checked_sub(1).and_then(|i| TaskbarStyle::ALL.get(i)).map_or("same", |e| e.slug());
+                ("style", format!("\"{v}\""))
+            }
+            k if k < MON_CHIPS.len() => {
+                let on = chip_states(&self.cfg.taskbar, key)[k];
+                (["show", "clock", "search_button"][k - TOGGLE_CHIP], (!on).to_string())
+            }
+            _ => return false,
         };
-        let what = format!("taskbar.edges.{key} = {value}");
-        self.edit_config_text(|t| wex_core::config::set_value(t, "taskbar.edges", key, &value), &what)
+        let what = format!("[{section}] {field} = {value}");
+        let edges_too = k < STYLE_CHIP && self.cfg.taskbar.edges.contains_key(key);
+        self.edit_config_text(
+            |t| {
+                // An older [taskbar.edges] entry would hide "same": drop it.
+                let t = if edges_too { wex_core::config::unset_value(t, "taskbar.edges", key) } else { t.to_owned() };
+                wex_core::config::set_value(&t, &section, field, &value)
+            },
+            &what,
+        )
     }
 }
 

@@ -453,13 +453,111 @@ pub struct TaskbarConfig {
     /// Monitors whose taskbar sits on another edge than `position`, by
     /// [`display_key`]: `DISPLAY2 = "left"`.
     pub edges: std::collections::BTreeMap<String, String>,
+    /// Another monitor's taskbar's own settings, by [`display_key`]:
+    /// `[taskbar.monitors.DISPLAY2]` with `style = "dock"`, `clock = false`.
+    pub monitors: std::collections::BTreeMap<String, MonitorBar>,
+}
+
+/// What one monitor's taskbar does differently from the main one. Unset
+/// (or "same") follows the main taskbar's settings.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MonitorBar {
+    /// "bottom", "top", "left", "right" (wins over `[taskbar.edges]`).
+    pub position: Option<String>,
+    /// "islands", "bar" or "dock".
+    pub style: Option<String>,
+    /// "left" or "center".
+    pub alignment: Option<String>,
+    /// The clock and date (default: `clock_on_all`).
+    pub clock: Option<bool>,
+    pub search_button: Option<bool>,
+    /// False: no taskbar on this monitor at all.
+    pub show: Option<bool>,
+}
+
+/// How one taskbar looks, with its monitor's own settings applied.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BarLook {
+    pub edge: Edge,
+    pub style: TaskbarStyle,
+    pub alignment: TaskbarAlign,
+    pub clock: bool,
+    pub search_button: bool,
+    pub show: bool,
+}
+
+impl TaskbarStyle {
+    pub const ALL: [TaskbarStyle; 3] = [TaskbarStyle::Islands, TaskbarStyle::Bar, TaskbarStyle::Dock];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            TaskbarStyle::Islands => "islands",
+            TaskbarStyle::Bar => "bar",
+            TaskbarStyle::Dock => "dock",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<TaskbarStyle> {
+        Self::ALL.into_iter().find(|e| e.slug().eq_ignore_ascii_case(s.trim()))
+    }
+}
+
+impl TaskbarAlign {
+    pub const ALL: [TaskbarAlign; 2] = [TaskbarAlign::Left, TaskbarAlign::Center];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            TaskbarAlign::Left => "left",
+            TaskbarAlign::Center => "center",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<TaskbarAlign> {
+        Self::ALL.into_iter().find(|e| e.slug().eq_ignore_ascii_case(s.trim()))
+    }
 }
 
 impl TaskbarConfig {
     /// The edge of the taskbar on the monitor called `device` (the main
     /// position when it has none of its own, or for `None`).
     pub fn edge_for(&self, device: Option<&str>) -> Edge {
-        device.and_then(|d| self.edges.get(&display_key(d))).and_then(|e| Edge::parse(e)).unwrap_or(self.position)
+        self.look_for(device).edge
+    }
+
+    /// The settings of the monitor called `device` (none for unknown ones).
+    pub fn monitor(&self, device: &str) -> Option<&MonitorBar> {
+        self.monitors.get(&display_key(device))
+    }
+
+    /// How the taskbar on the monitor called `device` looks: the main
+    /// taskbar's settings for `None`, else with that monitor's own applied.
+    pub fn look_for(&self, device: Option<&str>) -> BarLook {
+        let main = BarLook {
+            edge: self.position,
+            style: self.style,
+            alignment: self.alignment,
+            clock: true,
+            search_button: self.search_button,
+            show: true,
+        };
+        let Some(d) = device else { return main };
+        let key = display_key(d);
+        let own = self.monitors.get(&key).cloned().unwrap_or_default();
+        let edge = own
+            .position
+            .as_deref()
+            .and_then(Edge::parse)
+            .or_else(|| self.edges.get(&key).and_then(|e| Edge::parse(e)))
+            .unwrap_or(self.position);
+        BarLook {
+            edge,
+            style: own.style.as_deref().and_then(TaskbarStyle::parse).unwrap_or(self.style),
+            alignment: own.alignment.as_deref().and_then(TaskbarAlign::parse).unwrap_or(self.alignment),
+            clock: own.clock.unwrap_or(self.clock_on_all),
+            search_button: own.search_button.unwrap_or(self.search_button),
+            show: own.show.unwrap_or(true),
+        }
     }
 }
 
@@ -496,6 +594,7 @@ impl Default for TaskbarConfig {
                 PinnedApp { name: "Notepad".into(), command: "notepad.exe".into(), args: String::new(), icon: None, app_id: None },
             ],
             edges: Default::default(),
+            monitors: Default::default(),
         }
     }
 }
@@ -1001,6 +1100,28 @@ mod tests {
         let edited = super::set_value(super::DEFAULT_CONFIG_TOML, "taskbar.edges", "DISPLAY2", "\"top\"");
         let c = Config::from_toml(&edited).unwrap();
         assert_eq!(c.taskbar.edge_for(Some("\\\\.\\DISPLAY2")), Edge::Top);
+    }
+
+    #[test]
+    fn taskbar_per_monitor_settings() {
+        let text = "[taskbar]\nstyle = \"bar\"\nclock_on_all = true\n\n[taskbar.edges]\nDISPLAY2 = \"left\"\n\n\
+                    [taskbar.monitors.DISPLAY2]\nposition = \"top\"\nstyle = \"dock\"\nclock = false\n\n\
+                    [taskbar.monitors.DISPLAY3]\nshow = false\nalignment = \"left\"\nstyle = \"same\"\n";
+        let c = Config::from_toml(text).unwrap();
+        let main = c.taskbar.look_for(None);
+        assert_eq!((main.edge, main.style, main.clock, main.show), (Edge::Bottom, TaskbarStyle::Bar, true, true));
+        let two = c.taskbar.look_for(Some("\\\\.\\DISPLAY2"));
+        assert_eq!(two.edge, Edge::Top, "the monitor's own position wins over [taskbar.edges]");
+        assert_eq!((two.style, two.clock, two.show), (TaskbarStyle::Dock, false, true));
+        let three = c.taskbar.look_for(Some("DISPLAY3"));
+        assert_eq!((three.style, three.alignment, three.show, three.clock), (TaskbarStyle::Bar, TaskbarAlign::Left, false, true));
+        assert_eq!(c.taskbar.look_for(Some("DISPLAY9")), BarLook { show: true, ..main });
+        // Edited the way Settings does it.
+        let edited = super::set_value(text, "taskbar.monitors.DISPLAY4", "style", "\"islands\"");
+        let c = Config::from_toml(&edited).unwrap();
+        assert_eq!(c.taskbar.look_for(Some("DISPLAY4")).style, TaskbarStyle::Islands);
+        assert_eq!(TaskbarStyle::parse(" Dock"), Some(TaskbarStyle::Dock));
+        assert_eq!(TaskbarAlign::parse("center"), Some(TaskbarAlign::Center));
     }
 
     #[test]

@@ -93,6 +93,8 @@ impl Shell {
                 .into_iter()
                 .filter(|m| !m.primary)
                 .map(|m| BarMonitor { bounds: m.bounds, work: m.work, simulated: false })
+                // A monitor can be set to have no taskbar at all.
+                .filter(|m| super::taskbar::look_of(&self.cfg, Some(*m)).show)
                 .collect()
         } else {
             Vec::new()
