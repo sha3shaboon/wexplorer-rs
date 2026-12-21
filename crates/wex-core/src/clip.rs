@@ -139,8 +139,7 @@ pub fn emoji() -> &'static [Emoji] {
 }
 
 /// Skin tones: none, then light to dark (Fitzpatrick 1-2 to 6).
-pub const TONES: [Option<char>; 6] =
-    [None, Some('\u{1F3FB}'), Some('\u{1F3FC}'), Some('\u{1F3FD}'), Some('\u{1F3FE}'), Some('\u{1F3FF}')];
+pub const TONES: [Option<char>; 6] = [None, Some('\u{1F3FB}'), Some('\u{1F3FC}'), Some('\u{1F3FD}'), Some('\u{1F3FE}'), Some('\u{1F3FF}')];
 
 /// The emoji in skin tone `tone` (an index into [`TONES`]): the tone goes
 /// after its first character, which then needs no presentation selector.
@@ -326,7 +325,10 @@ impl Recent {
 pub enum ClipKind {
     Text(String),
     /// A picture, with its size in pixels.
-    Image { w: u32, h: u32 },
+    Image {
+        w: u32,
+        h: u32,
+    },
     /// Copied files and folders (full paths).
     Files(Vec<String>),
     /// Something else (only its formats are known).
@@ -506,21 +508,29 @@ impl Pins {
 
 // ---------------------------------------------------------------- grid
 
-/// A grid of equal cells, for emoji and symbols: cell `i` at row `i / cols`.
+/// A grid of equal cells, for emoji, kaomoji and symbols: cell `i` at row
+/// `i / cols`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grid {
     pub area: Rect,
-    pub cell: f32,
+    pub cell_w: f32,
+    pub cell_h: f32,
     pub cols: usize,
     pub count: usize,
 }
 
 impl Grid {
+    /// Square cells of about `cell`.
     pub fn new(area: Rect, cell: f32, count: usize) -> Grid {
-        let cols = ((area.w / cell).floor() as usize).max(1);
-        // Spread the spare width over the cells.
-        let cell = area.w / cols as f32;
-        Grid { area, cell, cols, count }
+        let g = Grid::rows_of(area, cell, cell, count);
+        Grid { cell_h: g.cell_w, ..g }
+    }
+
+    /// Cells at least `min_w` wide (the spare width spread over them) and
+    /// `h` high.
+    pub fn rows_of(area: Rect, min_w: f32, h: f32, count: usize) -> Grid {
+        let cols = ((area.w / min_w).floor() as usize).max(1);
+        Grid { area, cell_w: area.w / cols as f32, cell_h: h, cols, count }
     }
 
     pub fn rows(&self) -> usize {
@@ -528,29 +538,33 @@ impl Grid {
     }
 
     pub fn content_height(&self) -> f32 {
-        self.rows() as f32 * self.cell
+        self.rows() as f32 * self.cell_h
+    }
+
+    pub fn max_scroll(&self) -> f32 {
+        (self.content_height() - self.area.h).max(0.0)
     }
 
     /// Cell `i`, scrolled up by `scroll`.
     pub fn rect(&self, i: usize, scroll: f32) -> Rect {
         let (r, c) = (i / self.cols, i % self.cols);
-        Rect::new(self.area.x + c as f32 * self.cell, self.area.y + r as f32 * self.cell - scroll, self.cell, self.cell)
+        Rect::new(self.area.x + c as f32 * self.cell_w, self.area.y + r as f32 * self.cell_h - scroll, self.cell_w, self.cell_h)
     }
 
     pub fn at(&self, x: f32, y: f32, scroll: f32) -> Option<usize> {
         if !self.area.contains(crate::Point::new(x, y)) {
             return None;
         }
-        let c = ((x - self.area.x) / self.cell) as usize;
-        let r = ((y - self.area.y + scroll) / self.cell) as usize;
+        let c = ((x - self.area.x) / self.cell_w) as usize;
+        let r = ((y - self.area.y + scroll) / self.cell_h) as usize;
         let i = r * self.cols + c.min(self.cols - 1);
         (i < self.count).then_some(i)
     }
 
     /// The cells at least partly in view.
     pub fn visible(&self, scroll: f32) -> std::ops::Range<usize> {
-        let first = (scroll / self.cell).floor().max(0.0) as usize * self.cols;
-        let last = (((scroll + self.area.h) / self.cell).ceil() as usize + 1) * self.cols;
+        let first = (scroll / self.cell_h).floor().max(0.0) as usize * self.cols;
+        let last = (((scroll + self.area.h) / self.cell_h).ceil() as usize + 1) * self.cols;
         first.min(self.count)..last.min(self.count)
     }
 
@@ -568,16 +582,39 @@ impl Grid {
 
     /// The scroll that keeps cell `i` in view.
     pub fn scroll_to(&self, i: usize, scroll: f32) -> f32 {
-        let top = (i / self.cols) as f32 * self.cell;
-        let max = (self.content_height() - self.area.h).max(0.0);
+        let top = (i / self.cols) as f32 * self.cell_h;
         let s = if top < scroll {
             top
-        } else if top + self.cell > scroll + self.area.h {
-            top + self.cell - self.area.h
+        } else if top + self.cell_h > scroll + self.area.h {
+            top + self.cell_h - self.area.h
         } else {
             scroll
         };
-        s.clamp(0.0, max)
+        s.clamp(0.0, self.max_scroll())
+    }
+}
+
+/// What the panel keeps between runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Saved {
+    pub pins: Pins,
+    pub recent: Recent,
+    /// The skin tone last chosen (an index into [`TONES`]).
+    pub tone: usize,
+}
+
+impl Saved {
+    pub fn from_json(s: &str) -> Saved {
+        let mut v: Saved = serde_json::from_str(s).unwrap_or_default();
+        v.tone = v.tone.min(TONES.len() - 1);
+        v.pins.pins.truncate(Pins::MAX);
+        v.recent.items.truncate(Recent::MAX);
+        v
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
     }
 }
 
@@ -689,7 +726,7 @@ mod tests {
     fn grid_layout_and_keys() {
         let g = Grid::new(Rect::new(10.0, 50.0, 330.0, 200.0), 40.0, 25);
         assert_eq!(g.cols, 8);
-        assert!((g.cell - 41.25).abs() < 1e-3);
+        assert!((g.cell_w - 41.25).abs() < 1e-3 && g.cell_w == g.cell_h);
         assert_eq!(g.rows(), 4);
         assert_eq!(g.at(10.0 + 41.25 * 2.5, 50.0 + 41.25 * 1.5, 0.0), Some(10));
         assert_eq!(g.at(10.0 + 41.25 * 2.5, 50.0 + 41.25 * 0.5, 41.25), Some(10));
@@ -703,5 +740,18 @@ mod tests {
         assert!(g.rect(24, s).bottom() <= g.area.bottom() + 1e-3);
         assert_eq!(g.scroll_to(0, s), 0.0);
         assert_eq!(g.visible(0.0), 0..25);
+        let rows = Grid::rows_of(Rect::new(0.0, 0.0, 360.0, 100.0), 110.0, 40.0, 10);
+        assert_eq!((rows.cols, rows.cell_w, rows.cell_h), (3, 120.0, 40.0));
+        assert_eq!(rows.max_scroll(), 60.0);
+    }
+
+    #[test]
+    fn saved_round_trips_and_tolerates_junk() {
+        let mut s = Saved { tone: 2, ..Default::default() };
+        s.recent.used("😀");
+        assert!(s.pins.toggle(&text("a", "alpha"), None));
+        assert_eq!(Saved::from_json(&s.to_json()), s);
+        assert_eq!(Saved::from_json("not json"), Saved::default());
+        assert_eq!(Saved::from_json(r#"{"tone": 99}"#).tone, TONES.len() - 1);
     }
 }

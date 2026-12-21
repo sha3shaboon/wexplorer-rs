@@ -96,6 +96,7 @@ pub enum Kind {
     Toast,
     Osd,
     Edge,
+    Clip,
 }
 
 #[derive(Debug, Default)]
@@ -188,6 +189,9 @@ pub struct Shell {
     /// A submenu to open (or, with no index, to close) once the mouse rests: (level, item).
     pub pending_submenu: Option<(usize, Option<usize>)>,
     pub run: Option<RunBox>,
+    /// The Win+V / Win+. panel, and what outlives it.
+    pub clip: Option<super::clippanel::ClipPanel>,
+    pub clip_store: super::clippanel::ClipStore,
     pub history: History,
     /// Installed apps (Start Menu shortcuts and packaged apps).
     pub catalog: Catalog,
@@ -276,7 +280,9 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
         // A decoded wallpaper and a glass picture: lost, they would never come again.
         Kind::Desktop => msg == super::desktop::WM_WEX_WALLPAPER,
         Kind::Start => msg == super::filesearch::WM_WEX_FILEHITS,
-        Kind::Controller => msg == super::glass::WM_WEX_GLASS || msg == super::weather::WM_WEX_WEATHER,
+        Kind::Controller => {
+            msg == super::glass::WM_WEX_GLASS || msg == super::weather::WM_WEX_WEATHER || msg == super::cliphistory::WM_WEX_CLIPS
+        }
         _ => false,
     };
     if owned {
@@ -327,6 +333,7 @@ wndproc!(center_proc, Kind::Center);
 wndproc!(toast_proc, Kind::Toast);
 wndproc!(osd_proc, Kind::Osd);
 wndproc!(edge_proc, Kind::Edge);
+wndproc!(clip_proc, Kind::Clip);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -365,9 +372,10 @@ pub const CLASS_CENTER: &str = "WexNotificationCenter";
 pub const CLASS_TOAST: &str = "WexToast";
 pub const CLASS_OSD: &str = "WexOsd";
 pub const CLASS_EDGE: &str = "WexEdgeSwipe";
+pub const CLASS_CLIP: &str = "WexClipPanel";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 21] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 22] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -389,6 +397,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_TOAST, Some(toast_proc), CS_DROPSHADOW),
         (CLASS_OSD, Some(osd_proc), WNDCLASS_STYLES(0)),
         (CLASS_EDGE, Some(edge_proc), WNDCLASS_STYLES(0)),
+        (CLASS_CLIP, Some(clip_proc), CS_DROPSHADOW),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -592,6 +601,8 @@ pub fn run(opts: Options) -> u32 {
         submenus: Vec::new(),
         pending_submenu: None,
         run: None,
+        clip: None,
+        clip_store: Default::default(),
         history,
         catalog: Catalog::default(),
         start: None,
@@ -792,6 +803,7 @@ impl Shell {
             Kind::Toast => self.toast_message(hwnd, msg, wp, lp),
             Kind::Osd => self.osd_message(hwnd, msg, wp, lp),
             Kind::Edge => self.edge_message(hwnd, msg, wp, lp),
+            Kind::Clip => self.clip_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -895,6 +907,11 @@ impl Shell {
             super::glass::WM_WEX_GLASS => {
                 let made = unsafe { Box::from_raw(lp.0 as *mut super::glass::Made) };
                 self.glass_made(*made);
+                Some(LRESULT(0))
+            }
+            super::cliphistory::WM_WEX_CLIPS => {
+                let reply = unsafe { Box::from_raw(lp.0 as *mut super::cliphistory::Reply) };
+                self.clips_reply(*reply);
                 Some(LRESULT(0))
             }
             super::weather::WM_WEX_WEATHER => {

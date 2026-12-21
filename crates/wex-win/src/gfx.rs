@@ -513,6 +513,25 @@ pub fn decode_image(path: &str, fit: DecodeFit) -> Result<DecodedImage> {
             windows::Win32::Foundation::GENERIC_READ,
             WICDecodeMetadataCacheOnDemand,
         )?;
+        decode_frame(&wic, &dec, fit)
+    }
+}
+
+/// [`decode_image`] for a picture held in memory (PNG, BMP, JPEG...).
+pub fn decode_image_bytes(bytes: &[u8], fit: DecodeFit) -> Result<DecodedImage> {
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let stream = wic.CreateStream()?;
+        stream.InitializeFromMemory(bytes)?;
+        let dec = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+        decode_frame(&wic, &dec, fit)
+    }
+}
+
+unsafe fn decode_frame(wic: &IWICImagingFactory, dec: &IWICBitmapDecoder, fit: DecodeFit) -> Result<DecodedImage> {
+    unsafe {
         let frame = dec.GetFrame(0)?;
         let (mut iw, mut ih) = (0u32, 0u32);
         frame.GetSize(&mut iw, &mut ih)?;

@@ -191,6 +191,10 @@ impl Shell {
             Command::WinAlone => {}
             Command::QuickSettings => self.toggle_quick_settings(),
             Command::Calendar => self.toggle_center(),
+            Command::Clipboard => self.toggle_clip(wex_core::clip::Tab::Clipboard),
+            Command::Emoji => self.toggle_clip(wex_core::clip::Tab::Emoji),
+            Command::Screenshot => self.start_screenshot(),
+            Command::Record => self.toggle_recording(),
         }
     }
 

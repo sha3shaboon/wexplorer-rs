@@ -23,10 +23,13 @@ use super::log;
 
 pub const WM_WEX_CLIPS: u32 = WM_APP + 0x61;
 
+/// Pictures' encoded bytes, by item id.
+pub type Pictures = Vec<(String, Vec<u8>)>;
+
 /// What the worker posts (boxed in `lParam`).
 pub enum Reply {
     /// The history, newest first, with each picture's encoded bytes.
-    History { clips: Vec<Clip>, pictures: Vec<(String, Vec<u8>)>, state: State },
+    History { clips: Vec<Clip>, pictures: Pictures, state: State },
     /// The item is on the clipboard now: paste it.
     Ready { ok: bool },
 }
@@ -154,7 +157,7 @@ fn find(id: &str) -> Option<ClipboardHistoryItem> {
     items.into_iter().find(|i| i.Id().map(|x| x.to_string_lossy() == id).unwrap_or(false))
 }
 
-fn load() -> (Vec<Clip>, Vec<(String, Vec<u8>)>, State) {
+fn load() -> (Vec<Clip>, Pictures, State) {
     let (status, items) = match items() {
         Ok(x) => x,
         Err(e) => {
