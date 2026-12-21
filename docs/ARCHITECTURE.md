@@ -157,10 +157,19 @@ window, installs the Win key hook and starts the startup apps.
   generation so answers for a place the tab has left are dropped. Plain
   folders use `FindFirstFileExW` with the large-fetch flag and file types
   looked up once per extension; shell locations (This PC, Recycle Bin,
-  libraries…) enumerate `IShellItem`s. The first 256 items are sent at
-  once, then batches of 8,192. A refresh collects into a side buffer and
-  swaps it in when complete, with the selection kept by key. A directory
-  watcher relists 250 ms after changes settle.
+  libraries…) enumerate `IShellItem`s. The first 256 items (or what was
+  read in 100 ms) are sent at once; after that a batch goes every 250 ms
+  or at 65,536 items. A huge folder is therefore sorted a few times while
+  it loads, and a slow drive still shows what it has read. Sorting makes
+  each name's natural sort key once (`natural_key`: digit runs by value,
+  case folded) and compares bytes. A refresh collects into a side buffer
+  and swaps it in when complete, with the selection kept by key. A
+  directory watcher relists 250 ms after changes settle.
+- **Slow drives never hold up the window.** The few things the UI thread
+  asks a drive itself (what a typed path is, a drive's label and free
+  space) go through `wex_win::util::within`, which gives up after 300 ms:
+  a place that does not answer in time opens anyway, and its listing
+  reports what Windows finally says.
 - **Icons and thumbnails** come from a small pool of worker threads that
   only ever work on what is visible: each frame replaces the queue with
   the items on screen. Plain folders and files of one type share one icon
@@ -644,6 +653,50 @@ serves the pipe first: the service's process (from the service manager)
 or a process of the same user. Start asks on a worker thread 120 ms after
 typing stops. Folder windows show results as a `search:<scope>|<query>`
 location, which `folder.rs` lists from the index.
+
+## Measuring speed
+
+Every surface is named (`Surface::set_label`), and `Surface::draw` times
+each frame in three parts: drawing, `EndDraw` (where Direct2D does the
+actual work, on the CPU under WARP) and `Present` (the wait for the
+screen, which only paces frames). The thread's `wex_core::perf::Recorder`
+keeps them per surface, with the first frame apart (fonts and resources
+are made then), and keeps latencies: how long Start, quick settings, the
+notification center, the switcher, Task View, a folder window and menus
+take to show, the first frame after start, and how long a key or click
+waits for the frame that answers it.
+
+The self-test writes them all to `report.json` (`perf.measured`) and
+checks them against `wex_core::perf::BUDGETS`, so CI fails when something
+gets slower. The worst surface counts for the frame budgets:
+
+| Budget | Limit |
+|---|---|
+| frame time, 95th percentile | 33 ms (two refreshes at 60 Hz) |
+| frame work (draw + EndDraw), 95th percentile | 16 ms |
+| frame work, median | 8 ms |
+| Start, quick settings, the switcher, menus open (median) | 50 ms |
+| notification center / Task View / folder window open (median) | 60 / 80 / 120 ms |
+| key or click to its frame, 95th percentile | 66 ms |
+| first frame after start | 400 ms |
+| the shell's private memory at the end of the run | 160 MB |
+
+What keeps frames cheap:
+
+- **Pictures are drawn at their own size.** Icons are asked for at the
+  pixel size they are drawn at (window icons fall back to the program's
+  larger icon when Windows only has 32 px), placed on whole pixels
+  (`snap_to_pixels`) and copied pixel for pixel (`Painter::icon`); only
+  sizes that do not match are resampled, with high-quality cubic
+  filtering. The self-test counts both and fails if fewer than three in
+  four icons are copied. The wallpaper, decoded at the screen's size, is
+  copied the same way (`Painter::picture`).
+- **Backdrops are drawn once.** The glass behind a panel is a rounded shape
+  filled from the blurred wallpaper; one asked for twice at the same place
+  and size is drawn into a picture of its own and copied after that.
+- **Nothing is made twice.** The wallpaper is decoded, and the glass
+  picture made, only when what they come from changed (file, its date and
+  size, mode, monitors, colours); Refresh forces both.
 
 ## Crash reports and the soak test
 
