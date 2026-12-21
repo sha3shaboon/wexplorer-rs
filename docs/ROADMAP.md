@@ -825,7 +825,7 @@ screenshots each page. Manual checklist:
 
 ![A YouTube video (a stand-in) playing natively in Media, with subtitles, from the CI self-test](img/media-youtube.png)
 
-## M13 — Hardening and deferred items ⏳
+## M13 — Hardening and deferred items ✅
 
 Four stages, each complete and tested on its own.
 
@@ -892,7 +892,36 @@ it cannot open. It also checks that setup installs, updates and removes
 the service. The shell self-test finds new files from Start and from a
 folder window.
 
-### M13d — Notifications and accessibility ⏳
+### M13d — Notifications and accessibility ✅
+
+- **Richer toasts:** pop-ups show the hero picture, the app's logo (round
+  for a person's picture), inline pictures, progress bars (with their
+  title, status and value, or a moving bar when the value is unknown),
+  reply boxes and choice lists. Enter or the send button next to a reply
+  box sends it; the text reaches desktop apps with a COM activator. A
+  toast that updates its progress, or replaces an earlier one with the
+  same tag, changes in place.
+- **Windows' leftover pop-ups:** in shell mode, the banners and flyouts
+  that `ShellExperienceHost` and `ShellHost` still show are hidden as they
+  appear, and the window that was in front gets the keyboard back.
+  *Settings → Quick settings → Hide Windows' pop-ups* turns it off.
+- **Screen readers read text boxes:** every text box (Start's search,
+  folder windows' address and search, the run box, Settings, Task Manager
+  and Media) has the UI Automation text pattern: text, words, lines,
+  selection, caret moves and text-changed events, so Narrator and NVDA
+  read and edit them.
+- **Right-to-left file manager:** in a right-to-left layout, folder
+  windows are drawn mirrored. The navigation pane, buttons, columns and
+  scroll bar are on the other side and arrows point the other way, while
+  text and pictures still read correctly. Clicks, touch, drops, menus and
+  the accessibility tree all follow the mirror.
+
+The self-test sends a toast with pictures, a progress bar and a reply
+box, types a reply and checks what the app would get. It shows a
+stand-in for Windows' pop-ups and checks that it is hidden, and reads and
+selects text in Start's search box from another process, as a screen
+reader does. It also opens a mirrored folder window and clicks into it.
+It now fails if any frame cannot be drawn.
 
 ## M14 — Speed and performance ⏳
 

@@ -46,3 +46,19 @@ and the nightly *Long soak* workflow's in `soak-results`.
 - [ ] After a restart the service loads its saved index and catches up on changes made while it was stopped, without listing the drive again.
 - [ ] A fixed NTFS drive added later (a new partition or VHD) is indexed within a minute; removable drives are left out.
 - [ ] Task Manager shows the service using little memory and no CPU while idle.
+
+## Notifications
+- [ ] ★ A toast with a hero picture, a round app logo and an inline picture shows all three (try a messaging app, or the PowerShell toast in `selftest_m13d.rs`).
+- [ ] ★ A toast with a progress bar shows its title, status and value; an app updating the progress changes the bar in place, without a new pop-up.
+- [ ] ★ A reply box takes typing after a click; Enter or the send button sends it, and the app receives the text (a desktop app with a COM activator, such as a chat app).
+- [ ] A choice list in a toast picks a value, and the chosen value is sent with the button.
+- [ ] Esc in a focused reply box closes the pop-up; clicking elsewhere gives the keyboard back to the app in front.
+- [ ] ★ In shell mode no Windows "New notification" banner or old flyout shows up; turning off *Hide Windows' pop-ups* lets them show again.
+
+## Screen readers and right to left
+- [ ] ★ With Narrator on, Start's search box, a folder window's address and search boxes, the run box and Settings' search read their text, and reading by character, word and line works as you move the caret.
+- [ ] ★ Narrator announces typed characters and selections in those boxes; NVDA does too.
+- [ ] ★ With `direction = "rtl"` (or a right-to-left display language) a folder window is mirrored: the navigation pane on the right, window buttons on the left, Back pointing right, columns from the right. Text and thumbnails are not mirrored.
+- [ ] ★ Clicking, right-clicking, dragging files and scrolling all act on what is under the pointer in the mirrored window, and menus open at the pointer.
+- [ ] Typing, selecting with the mouse and the caret in the address and search boxes behave as in a left-to-right window.
+- [ ] Switching the direction in Settings while a folder window is open mirrors it at once.

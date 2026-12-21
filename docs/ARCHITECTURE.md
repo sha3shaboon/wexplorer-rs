@@ -448,7 +448,10 @@ explorer.exe. wexplorer draws all of them itself.
   seconds. The signature is needed because NTFS reports a write to a file
   that stays open only when the directory entry is updated, which can be
   much later. Re-reads are debounced. `wex_core::toast` parses the toast XML: text, attribution,
-  buttons, scenario and duration.
+  buttons, scenario and duration, pictures (`resolve_image` turns
+  `file:///`, `ms-appx:///` and `ms-appdata:///local/` into paths through
+  the package's install and LocalState folders; web pictures are not
+  fetched), progress bars (a `{binding}` counts as missing) and inputs.
 - **Acting on a notification.** Protocol toasts open their URI. Packaged
   apps are activated by AUMID with the toast's arguments
   (`IApplicationActivationManager`). Desktop apps that registered a COM
@@ -460,7 +463,22 @@ explorer.exe. wexplorer draws all of them itself.
 - **Pop-ups** are `WS_EX_NOACTIVATE` windows stacked above the taskbar's
   end. The first store read only primes the "seen" set. After that, every
   unseen id counts as unread (shown on the clock) and pops up in shell
-  mode, unless focus is on. Next to explorer, Windows shows its own.
+  mode, unless focus is on. Next to explorer, Windows shows its own. A
+  pop-up's height comes from `toastpop::layout`: hero, header, logo and
+  text, inline picture, progress, reply boxes and buttons. Pictures are
+  decoded once when it opens. A click in a reply box makes the pop-up the
+  foreground window, so it gets the keys, with a `TextBox` per input;
+  sending passes the inputs as `NOTIFICATION_USER_INPUT_DATA` to the COM
+  activator. A new store entry with the same app, tag and group replaces
+  the pop-up in place.
+- **Windows' leftovers** (`leftover.rs`). With explorer gone, Windows still
+  shows some pop-ups from `ShellExperienceHost` and `ShellHost` (a "New
+  notification" banner, old flyouts). A WinEvent hook on `EVENT_OBJECT_SHOW`
+  hides those that `wex_core::leftovers::is_leftover` names, and a sweep
+  catches any already up. One can hold the foreground even when hidden,
+  which steals the keyboard, so when one comes to the front the window
+  that was there before gets it back. It is on in shell mode (unless
+  `hide_windows_popups` is off) and in the self-test.
 - **Volume and media keys.** Windows sends `WM_APPCOMMAND` to the window in
   front, and from there it reaches shell hook windows as
   `HSHELL_APPCOMMAND`. In shell mode wexplorer handles volume (with the
@@ -497,6 +515,14 @@ self-test adds a *simulated* bar over part of it.
   never inside a UIA call. Keyboard moves raise focus events. The
   self-test reads the trees from another process, as Narrator does, and
   compares them with the trees built in-process.
+- **Text boxes** have the text pattern. A node made `with_text` carries the
+  text and selection (in characters). The provider's `ITextRangeProvider`
+  keeps a character span and does its unit work (character, word, line,
+  paragraph, document: moving, expanding, comparing, finding) in
+  `wex_core::textunits`, which is tested on Linux. `Select` queues a
+  `SelectText` action like any other. A `TextBox` with an `a11y` binding
+  raises text-changed and selection-changed events as the user types or
+  moves the caret.
 - **High contrast.** It follows `SPI_GETHIGHCONTRAST`, or `high_contrast`
   in `[accessibility]`. The effective config (`wex_core::access::effective`)
   replaces the theme with the system colors (`GetSysColor`). It makes the
@@ -505,7 +531,15 @@ self-test adds a *simulated* bar over part of it.
 - **Right to left.** It follows the display language's reading layout, or
   `direction`. The taskbar layout is mirrored, menus open leftwards with
   mirrored items, Start aligned "left" opens at the right, and DirectWrite
-  lays text out right to left.
+  lays text out right to left. Folder windows are drawn mirrored as a
+  whole (`Surface::set_mirror`): the painter flips each frame, so the
+  layout code stays left-to-right. Text, pictures, glass and text boxes go
+  through `Painter::upright`, which draws them the right way round where
+  the mirror puts them, and a lone arrow or chevron symbol is swapped for
+  its opposite (`symbols::mirrored`). Points coming in (mouse, touch,
+  drops, `WM_NCHITTEST`) are flipped back with `FolderWindow::layout_point`,
+  points going out (menus, accessibility rectangles) with `screen_px` and
+  `mirror_rect`, and a text box flips points inside itself back.
 - **Motion.** Start, quick settings, the notification center, menus,
   toasts, the OSD and task view open with DirectComposition animations
   (offset and opacity with an ease-out cubic). They run in the compositor,

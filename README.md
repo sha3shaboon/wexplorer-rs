@@ -99,14 +99,16 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   network list and connect, Bluetooth, airplane mode, night light, dark
   mode, focus, project, brightness, volume and sound output, the playing
   media). Win+N notification center over a calendar, reading Windows' own
-  notification store, with toast pop-ups, volume/media keys and a volume
-  OSD, all without explorer.exe.
+  notification store, with toast pop-ups (pictures, progress bars and
+  reply boxes), volume/media keys and a volume OSD, all without
+  explorer.exe. Windows' own leftover pop-ups are hidden.
 - **Multiple monitors and accessibility.** A taskbar on every monitor,
   with window buttons on all bars or only on the window's own monitor.
   Every surface is visible to UI Automation, so Narrator, NVDA and voice
-  access can read and use it. High contrast themes, right-to-left layout
-  and open animations in DirectComposition follow Windows, and animations
-  turn off when animation effects are off.
+  access can read and use it, text boxes included (text, words, lines and
+  selection). High contrast themes, right-to-left layout (folder windows
+  fully mirrored) and open animations in DirectComposition follow
+  Windows, and animations turn off when animation effects are off.
 - **Context menus** with other apps' entries (Open with, Send to, 7-Zip…),
   built in a separate process so a bad shell extension can't hang or crash
   the shell.
