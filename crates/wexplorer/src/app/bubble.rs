@@ -146,7 +146,10 @@ impl Shell {
                 }
             };
         let surface = match Surface::new(&self.gfx, hwnd, w as u32, h as u32, mon.dpi) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("tooltip");
+                s
+            }
             Err(e) => {
                 log::warn(&format!("bubble surface: {e}"));
                 unsafe {

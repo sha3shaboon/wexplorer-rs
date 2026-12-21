@@ -134,7 +134,8 @@ impl Taskbar {
         };
         let dpi = window::dpi_of_window(hwnd);
         let (w, h) = window::client_size(hwnd);
-        let surface = Surface::new(gfx, hwnd, w, h, dpi)?;
+        let mut surface = Surface::new(gfx, hwnd, w, h, dpi)?;
+        surface.set_label("taskbar");
         backdrop::apply(hwnd, cfg.taskbar.backdrop, cfg.taskbar.background, cfg.theme.tokens.dark);
         backdrop::round_corners(hwnd, false);
         let mut t = Taskbar {

@@ -585,7 +585,10 @@ impl Shell {
         }
         let (cw, ch) = window::client_size(hwnd);
         let surface = match Surface::new(&self.gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("settings");
+                s
+            }
             Err(e) => {
                 log::error(&format!("settings surface: {e}"));
                 unsafe {

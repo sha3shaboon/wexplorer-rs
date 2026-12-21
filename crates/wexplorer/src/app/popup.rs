@@ -169,7 +169,10 @@ impl Shell {
             }
         };
         let surface = match Surface::new(&self.gfx, hwnd, rect.width() as u32, rect.height() as u32, mon.dpi) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("menu");
+                s
+            }
             Err(e) => {
                 log::error(&format!("menu surface: {e}"));
                 unsafe {
@@ -184,6 +187,7 @@ impl Shell {
     }
 
     pub fn show_menu(&mut self, purpose: Purpose, items: Vec<MenuItem>, anchor: (i32, i32), kind: AnchorKind) {
+        let t0 = std::time::Instant::now();
         self.close_menu();
         let view = MenuView::new(&self.gfx, items, &self.cfg.theme);
         let rtl = self.cfg.theme.rtl;
@@ -215,6 +219,7 @@ impl Shell {
             let _ = SetForegroundWindow(hwnd);
             let _ = SetFocus(Some(hwnd));
         }
+        wex_win::gfx::record_latency(wex_core::perf::lat::MENU_OPEN, t0.elapsed().as_secs_f64() * 1000.0);
     }
 
     /// The popup at `level` (0 is the menu itself, 1.. its open submenus).

@@ -388,7 +388,10 @@ impl Shell {
             }
         };
         let surface = match Surface::new(&self.gfx, hwnd, rect.width() as u32, rect.height() as u32, dpi) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("start");
+                s
+            }
             Err(e) => {
                 log::error(&format!("start surface: {e}"));
                 unsafe {
@@ -561,6 +564,7 @@ impl Shell {
             st.opens += 1;
             st.last_open_ms = t0.elapsed().as_secs_f64() * 1000.0;
             log::info(&format!("Start opened in {:.1} ms ({painted_ms:.1} ms to draw)", st.last_open_ms));
+            wex_win::gfx::record_latency(wex_core::perf::lat::START_OPEN, st.last_open_ms);
         }
         self.taskbar.invalidate();
         // Pick up apps installed since the last look (in the background).

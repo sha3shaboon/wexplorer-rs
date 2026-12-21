@@ -268,7 +268,10 @@ impl Shell {
             }
         };
         let surface = match Surface::new(&self.gfx, hwnd, wp as u32, hp as u32, mon.dpi) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("snap_layouts");
+                s
+            }
             Err(e) => {
                 log::error(&format!("snap layouts surface: {e}"));
                 unsafe {

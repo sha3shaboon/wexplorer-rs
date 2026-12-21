@@ -1175,6 +1175,7 @@ impl Shell {
 
     /// Open a folder window at `loc`, selecting `select` (a parsing name) once it is listed.
     pub fn open_folder_window_selecting(&mut self, loc: &str, select: Option<String>) -> Option<HWND> {
+        let t0 = std::time::Instant::now();
         let loc = resolve(loc).unwrap_or_else(|| loc.to_owned());
         let mon = window::monitor_of_window(unsafe { GetForegroundWindow() }).or_else(window::primary_monitor)?;
         let scale = wex_win::gfx::ui_scale(mon.dpi);
@@ -1209,6 +1210,7 @@ impl Shell {
             Ok(mut s) => {
                 // A right-to-left layout is the left-to-right one, mirrored.
                 s.set_mirror(self.cfg.theme.rtl);
+                s.set_label("folder");
                 s
             }
             Err(e) => {
@@ -1292,7 +1294,9 @@ impl Shell {
         }
         self.refresh_window(hwnd);
         self.fm_paint(hwnd);
-        log::info(&format!("folder window opened at {loc:?}"));
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        wex_win::gfx::record_latency(wex_core::perf::lat::FOLDER_OPEN, ms);
+        log::info(&format!("folder window opened at {loc:?} in {ms:.1} ms"));
         Some(hwnd)
     }
 

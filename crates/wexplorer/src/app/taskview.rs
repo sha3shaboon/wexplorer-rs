@@ -214,7 +214,10 @@ impl Shell {
             }
         };
         let surface = match Surface::with_layer(&self.gfx, hwnd, rect.width() as u32, rect.height() as u32, mon.dpi, false) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("task_view");
+                s
+            }
             Err(e) => {
                 log::error(&format!("task view surface: {e}"));
                 unsafe {
@@ -253,6 +256,7 @@ impl Shell {
         force_foreground(hwnd);
         let (n, d) = self.task_view.as_ref().map(|t| (t.cards.len(), t.desks.len())).unwrap_or((0, 0));
         log::info(&format!("task view shown with {n} windows and {d} desktops in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
+        wex_win::gfx::record_latency(wex_core::perf::lat::TASK_VIEW_OPEN, t0.elapsed().as_secs_f64() * 1000.0);
     }
 
     /// (Re)build the windows and desktops shown.

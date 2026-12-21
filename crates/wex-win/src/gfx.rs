@@ -542,6 +542,31 @@ pub struct Surface {
     /// Drawn mirrored left to right (a right-to-left layout): see
     /// [`Painter::upright`].
     mirror: bool,
+    /// The name its frames are recorded under ([`perf`]).
+    label: &'static str,
+}
+
+thread_local! {
+    static PERF: std::cell::RefCell<wex_core::perf::Recorder> = std::cell::RefCell::new(Default::default());
+}
+
+/// What this thread's surfaces measured so far (frames and latencies).
+pub fn perf() -> wex_core::perf::Recorder {
+    PERF.with(|p| p.borrow().clone())
+}
+
+thread_local! {
+    static INPUT_AT: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+}
+
+/// A key or click arrived: the next frame drawn answers it.
+pub fn note_input() {
+    INPUT_AT.with(|c| c.set(Some(std::time::Instant::now())));
+}
+
+/// Record how long a user waited for `what` (see [`wex_core::perf::lat`]).
+pub fn record_latency(what: &str, ms: f64) {
+    PERF.with(|p| p.borrow_mut().latency(what, ms as f32));
 }
 
 /// The UI zoom every surface made from now on draws at (surface mode
@@ -614,6 +639,7 @@ impl Surface {
                 dpi: dpi as f32,
                 zoom: ui_zoom(),
                 mirror: false,
+                label: "other",
             };
             s.bind_target()?;
             Ok(s)
@@ -761,6 +787,11 @@ impl Surface {
         self.mirror
     }
 
+    /// Name the surface for the frame measurements.
+    pub fn set_label(&mut self, label: &'static str) {
+        self.label = label;
+    }
+
     /// `x` (DIPs) where it is on screen, or back: the same either way.
     pub fn mirror_x(&self, x: f32) -> f32 {
         if self.mirror {
@@ -782,6 +813,8 @@ impl Surface {
     /// Draw a frame and present it.
     pub fn draw(&mut self, f: impl FnOnce(&mut Painter)) -> Result<()> {
         let mirror = self.mirror.then(|| self.size_dip().0);
+        let t0 = std::time::Instant::now();
+        let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f32() * 1000.0;
         unsafe {
             self.ctx.BeginDraw();
             // Where the surface is on screen, for the glass behind it.
@@ -796,8 +829,21 @@ impl Surface {
             if mirror.is_some() {
                 self.ctx.SetTransform(&windows_numerics::Matrix3x2::identity());
             }
+            let t1 = std::time::Instant::now();
             self.ctx.EndDraw(None, None)?;
+            let t2 = std::time::Instant::now();
             self.swapchain.Present(1, DXGI_PRESENT(0)).ok()?;
+            let t3 = std::time::Instant::now();
+            let f = wex_core::perf::Frame { draw: ms(t0, t1), end: ms(t1, t2), present: ms(t2, t3) };
+            PERF.with(|p| p.borrow_mut().frame(self.label, f));
+            // An input with no frame within half a second changed nothing
+            // on screen: it is not counted.
+            if let Some(at) = INPUT_AT.with(|c| c.take()) {
+                let waited = at.elapsed().as_secs_f32() * 1000.0;
+                if waited <= 500.0 {
+                    PERF.with(|p| p.borrow_mut().latency(wex_core::perf::lat::INPUT_TO_FRAME, waited));
+                }
+            }
         }
         Ok(())
     }

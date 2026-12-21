@@ -358,7 +358,10 @@ impl Shell {
             }
         };
         let surface = match Surface::with_layer(&gfx, hwnd, wp as u32, hp as u32, mon.dpi, false) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("switcher");
+                s
+            }
             Err(e) => {
                 log::error(&format!("switcher surface: {e}"));
                 unsafe {
@@ -389,6 +392,7 @@ impl Shell {
         }
         let n = self.switch.as_ref().map(|s| s.entries.len()).unwrap_or(0);
         log::info(&format!("switcher shown with {n} windows in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
+        wex_win::gfx::record_latency(wex_core::perf::lat::SWITCHER_OPEN, t0.elapsed().as_secs_f64() * 1000.0);
     }
 
     fn paint_switcher(&mut self) {

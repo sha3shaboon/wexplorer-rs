@@ -153,7 +153,10 @@ impl Shell {
         let dpi = window::primary_monitor().map(|m| m.dpi).unwrap_or(96);
         let s = wex_win::gfx::ui_scale(dpi);
         let surface = match Surface::new(&self.gfx, hwnd, (W * s).ceil() as u32, (H * s).ceil() as u32, dpi) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("osd");
+                s
+            }
             Err(e) => {
                 log::error(&format!("OSD surface: {e}"));
                 unsafe {

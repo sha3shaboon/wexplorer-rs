@@ -76,7 +76,8 @@ impl Desktop {
             rect: vs,
             owner: None,
         })?;
-        let surface = Surface::new(gfx, hwnd, vs.width() as u32, vs.height() as u32, window::dpi_of_window(hwnd))?;
+        let mut surface = Surface::new(gfx, hwnd, vs.width() as u32, vs.height() as u32, window::dpi_of_window(hwnd))?;
+        surface.set_label("desktop");
         let mut d = Desktop { hwnd, surface, origin: vs, wallpaper: None, wallpaper_path: String::new(), generation: 0 };
         d.reload_wallpaper(cfg);
         Ok(d)

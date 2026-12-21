@@ -311,7 +311,8 @@ impl App {
             let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         let (cw, ch) = window::client_size(hwnd);
-        let surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
+        let mut surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
+        surface.set_label("taskmgr");
         wex_win::backdrop::apply_window(hwnd, backdrop(&cfg), th.tokens.dark);
         let speed = Speed::parse(&raw.taskmgr.update_speed);
         let page = opts.page.unwrap_or_else(|| Page::parse(&raw.taskmgr.start_page));

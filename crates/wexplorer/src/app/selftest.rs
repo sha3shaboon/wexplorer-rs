@@ -95,6 +95,16 @@ fn working_set_mb() -> f64 {
     pmc.WorkingSetSize as f64 / (1024.0 * 1024.0)
 }
 
+/// Memory the process holds that no other can share (MB).
+fn private_mb() -> f64 {
+    use windows::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS_EX;
+    let mut pmc = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc as *mut _ as *mut PROCESS_MEMORY_COUNTERS, pmc.cb);
+    }
+    pmc.PrivateUsage as f64 / (1024.0 * 1024.0)
+}
+
 fn json_str(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -261,7 +271,7 @@ impl SelfTest {
             .collect();
         let shots: Vec<String> = self.screenshots.iter().map(|s| json_str(s)).collect();
         let report = format!(
-            "{{\n  \"passed\": {passed},\n  \"mode\": {},\n  \"shell_claimed\": {},\n  \"renderer\": {},\n  \"shell_ready_events\": [{}],\n  \"checks\": [\n{}\n  ],\n  \"perf\": {{\n    \"first_frame_ms\": {:.1},\n    \"paints\": {},\n    \"paint_avg_ms\": {:.2},\n    \"paint_max_ms\": {:.2},\n    \"idle_cpu_percent\": {:.3},\n    \"working_set_mb\": {:.1}\n  }},\n  \"launch_errors\": [{}],\n  \"screenshots\": [{}]\n}}\n",
+            "{{\n  \"passed\": {passed},\n  \"mode\": {},\n  \"shell_claimed\": {},\n  \"renderer\": {},\n  \"shell_ready_events\": [{}],\n  \"checks\": [\n{}\n  ],\n  \"perf\": {{\n    \"first_frame_ms\": {:.1},\n    \"paints\": {},\n    \"paint_avg_ms\": {:.2},\n    \"paint_max_ms\": {:.2},\n    \"idle_cpu_percent\": {:.3},\n    \"working_set_mb\": {:.1},\n    \"private_mb\": {:.1},\n    \"measured\": {}\n  }},\n  \"launch_errors\": [{}],\n  \"screenshots\": [{}]\n}}\n",
             json_str(if sh.mode == Mode::Shell { "shell" } else { "dev" }),
             sh.claimed,
             json_str(if sh.gfx.software { "warp" } else { "gpu" }),
@@ -273,6 +283,8 @@ impl SelfTest {
             sh.stats.paint_max_ms,
             idle_cpu_pct,
             working_set_mb(),
+            private_mb(),
+            wex_win::gfx::perf().to_json(),
             self.launch_errors.iter().map(|e| json_str(e)).collect::<Vec<_>>().join(", "),
             shots.join(", "),
         );
@@ -1110,6 +1122,13 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             let pct = (cpu_time_100ns() - c0) as f64 / wall_100ns.max(1.0) * 100.0;
             st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s"));
             st.check("launches_succeeded", st.launch_errors.is_empty(), st.launch_errors.join("; "));
+            // Speed and memory budgets (wex_core::perf::BUDGETS).
+            let measured = wex_win::gfx::perf();
+            for v in measured.against(wex_core::perf::BUDGETS, Some(private_mb() as f32)) {
+                let unit = if v.name == "private_memory" { "MB" } else { "ms" };
+                st.check(&format!("budget_{}", v.name), v.ok, format!("{:.1} {unit} (budget {:.0} {unit})", v.got, v.limit));
+            }
+            log::info(&format!("measured: {}", measured.to_json()));
             st.check(
                 "every_frame_drawn",
                 sh.stats.draw_failures == 0,

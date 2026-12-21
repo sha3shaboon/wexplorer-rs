@@ -467,7 +467,8 @@ impl App {
             round_corners(hwnd);
         }
         let (cw, ch) = window::client_size(hwnd);
-        let surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
+        let mut surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
+        surface.set_label("media");
         wex_win::backdrop::apply_window(hwnd, backdrop(&cfg), th.tokens.dark);
         let mut search = TextBox::new(text(&th, th.font_size + 0.5));
         let field_style = text(&th, th.font_size + 0.5);

@@ -384,7 +384,10 @@ impl Shell {
             }
         };
         let surface = match Surface::new(&self.gfx, hwnd, w as u32, h as u32, mon.dpi) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("toast");
+                s
+            }
             Err(e) => {
                 log::error(&format!("toast surface: {e}"));
                 unsafe {

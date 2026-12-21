@@ -618,6 +618,9 @@ fn message_loop() -> u32 {
             if r.0 == -1 {
                 return 1;
             }
+            if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP) {
+                wex_win::gfx::note_input();
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
             window::run_deferred();
@@ -784,6 +787,7 @@ impl Shell {
             let since_start = self.started.elapsed().as_secs_f64() * 1000.0;
             self.stats.first_paint_ms = Some(since_start);
             log::info(&format!("first frame on screen {since_start:.1} ms after start"));
+            wex_win::gfx::record_latency(wex_core::perf::lat::FIRST_FRAME, since_start);
             if self.mode == Mode::Shell {
                 self.stats.shell_ready = super::shellreg::signal_shell_ready();
             }

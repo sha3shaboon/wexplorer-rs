@@ -341,7 +341,10 @@ impl Shell {
             }
         };
         let surface = match Surface::new(&self.gfx, hwnd, w as u32, 10, mon.dpi) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("quick_settings");
+                s
+            }
             Err(e) => {
                 log::error(&format!("quick settings surface: {e}"));
                 unsafe {
@@ -402,6 +405,7 @@ impl Shell {
             let _ = SetFocus(Some(hwnd));
         }
         log::info(&format!("quick settings open in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
+        wex_win::gfx::record_latency(wex_core::perf::lat::QUICK_OPEN, t0.elapsed().as_secs_f64() * 1000.0);
     }
 
     fn refresh_sys_state(&mut self) {

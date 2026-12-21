@@ -1,0 +1,300 @@
+//! Speed and memory measurements, and the budgets they must stay within.
+//!
+//! Every frame a surface draws is recorded under the surface's name (how
+//! long building the frame took, how long the GPU flush and the present
+//! took), and the moments a user waits for (Start opening, a folder
+//! listing) are recorded as named latencies. The self-test checks them
+//! against [`BUDGETS`] and writes them to its report.
+
+use std::collections::BTreeMap;
+
+/// One frame: milliseconds spent drawing (our code), ending the draw (the
+/// device flush) and presenting it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Frame {
+    pub draw: f32,
+    pub end: f32,
+    pub present: f32,
+}
+
+impl Frame {
+    pub fn total(&self) -> f32 {
+        self.draw + self.end + self.present
+    }
+}
+
+/// A distribution of times, kept as all its samples (a run records a few
+/// thousand at most) with a cap: past it, every other sample is dropped,
+/// which keeps the shape of the distribution.
+#[derive(Debug, Clone, Default)]
+pub struct Series {
+    samples: Vec<f32>,
+    /// Every `stride`th sample is kept.
+    stride: u32,
+    seen: u64,
+    max: f32,
+}
+
+const CAP: usize = 4096;
+
+impl Series {
+    pub fn add(&mut self, v: f32) {
+        self.max = self.max.max(v);
+        self.seen += 1;
+        let stride = self.stride.max(1) as u64;
+        if self.seen % stride != 0 {
+            return;
+        }
+        self.samples.push(v);
+        if self.samples.len() >= CAP {
+            let kept: Vec<f32> = self.samples.iter().copied().step_by(2).collect();
+            self.samples = kept;
+            self.stride = self.stride.max(1) * 2;
+        }
+    }
+
+    pub fn count(&self) -> u64 {
+        self.seen
+    }
+
+    pub fn max(&self) -> f32 {
+        self.max
+    }
+
+    /// The `q` quantile (0..=1) of the kept samples, by nearest rank.
+    pub fn quantile(&self, q: f32) -> f32 {
+        if self.samples.is_empty() {
+            return 0.0;
+        }
+        let mut s = self.samples.clone();
+        s.sort_by(|a, b| a.total_cmp(b));
+        let rank = ((q.clamp(0.0, 1.0) * s.len() as f32).ceil() as usize).clamp(1, s.len());
+        s[rank - 1]
+    }
+
+    pub fn mean(&self) -> f32 {
+        if self.samples.is_empty() {
+            0.0
+        } else {
+            self.samples.iter().sum::<f32>() / self.samples.len() as f32
+        }
+    }
+}
+
+/// The frames of one surface.
+#[derive(Debug, Clone, Default)]
+pub struct FrameStats {
+    pub total: Series,
+    pub draw: Series,
+    pub end: Series,
+    pub present: Series,
+    /// The first frame (resources made, fonts loaded) is kept apart.
+    pub first: Option<Frame>,
+}
+
+/// Everything measured in a run.
+#[derive(Debug, Clone, Default)]
+pub struct Recorder {
+    pub frames: BTreeMap<String, FrameStats>,
+    pub latency: BTreeMap<String, Series>,
+}
+
+impl Recorder {
+    pub fn frame(&mut self, surface: &str, f: Frame) {
+        let s = self.frames.entry(surface.to_owned()).or_default();
+        if s.first.is_none() {
+            s.first = Some(f);
+            return;
+        }
+        s.total.add(f.total());
+        s.draw.add(f.draw);
+        s.end.add(f.end);
+        s.present.add(f.present);
+    }
+
+    pub fn latency(&mut self, what: &str, ms: f32) {
+        self.latency.entry(what.to_owned()).or_default().add(ms);
+    }
+
+    /// Every budget with what was measured; budgets with nothing measured
+    /// are left out.
+    pub fn against(&self, budgets: &[Budget], memory_mb: Option<f32>) -> Vec<Verdict> {
+        budgets
+            .iter()
+            .filter_map(|b| {
+                let got = match b.what {
+                    What::Frames { surface, quantile } => {
+                        let all: Vec<&FrameStats> =
+                            self.frames.iter().filter(|(k, _)| surface == "*" || k.as_str() == surface).map(|(_, v)| v).collect();
+                        let n: u64 = all.iter().map(|s| s.total.count()).sum();
+                        if n < 5 {
+                            return None;
+                        }
+                        all.iter().map(|s| if quantile >= 1.0 { s.total.max() } else { s.total.quantile(quantile) }).fold(0.0, f32::max)
+                    }
+                    What::Latency { name, quantile } => {
+                        let s = self.latency.get(name)?;
+                        if quantile >= 1.0 {
+                            s.max()
+                        } else {
+                            s.quantile(quantile)
+                        }
+                    }
+                    What::Memory => memory_mb?,
+                };
+                Some(Verdict { name: b.name, limit: b.limit, got, ok: got <= b.limit })
+            })
+            .collect()
+    }
+
+    /// The measurements as JSON (for the self-test's report).
+    pub fn to_json(&self) -> String {
+        let r = |v: f32| (v * 100.0).round() / 100.0;
+        let frames: Vec<String> = self
+            .frames
+            .iter()
+            .map(|(k, s)| {
+                format!(
+                    "{:?}: {{\"frames\": {}, \"first_ms\": {}, \"p50_ms\": {}, \"p95_ms\": {}, \"max_ms\": {}, \"draw_p95_ms\": {}, \"end_p95_ms\": {}, \"present_p95_ms\": {}}}",
+                    k,
+                    s.total.count() + u64::from(s.first.is_some()),
+                    r(s.first.map(|f| f.total()).unwrap_or(0.0)),
+                    r(s.total.quantile(0.5)),
+                    r(s.total.quantile(0.95)),
+                    r(s.total.max()),
+                    r(s.draw.quantile(0.95)),
+                    r(s.end.quantile(0.95)),
+                    r(s.present.quantile(0.95)),
+                )
+            })
+            .collect();
+        let lat: Vec<String> = self
+            .latency
+            .iter()
+            .map(|(k, s)| format!("{:?}: {{\"n\": {}, \"p50_ms\": {}, \"max_ms\": {}}}", k, s.count(), r(s.quantile(0.5)), r(s.max())))
+            .collect();
+        format!("{{\"frames\": {{{}}}, \"latency\": {{{}}}}}", frames.join(", "), lat.join(", "))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum What {
+    /// The frames of one surface ("*": the worst surface), at a quantile
+    /// (1.0: the slowest frame).
+    Frames {
+        surface: &'static str,
+        quantile: f32,
+    },
+    Latency {
+        name: &'static str,
+        quantile: f32,
+    },
+    /// The shell's private memory at the end of the run, in MB.
+    Memory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Budget {
+    pub name: &'static str,
+    pub what: What,
+    /// Milliseconds, or MB for memory.
+    pub limit: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verdict {
+    pub name: &'static str,
+    pub limit: f32,
+    pub got: f32,
+    pub ok: bool,
+}
+
+/// Latency names the shell records.
+pub mod lat {
+    pub const START_OPEN: &str = "start_open";
+    pub const QUICK_OPEN: &str = "quick_settings_open";
+    pub const CENTER_OPEN: &str = "notification_center_open";
+    pub const SWITCHER_OPEN: &str = "switcher_open";
+    pub const TASK_VIEW_OPEN: &str = "task_view_open";
+    pub const FOLDER_OPEN: &str = "folder_window_open";
+    pub const MENU_OPEN: &str = "menu_open";
+    pub const FIRST_FRAME: &str = "first_frame";
+    /// A key or click until the frame that answers it is on screen.
+    pub const INPUT_TO_FRAME: &str = "input_to_frame";
+}
+
+/// The budgets the self-test holds the shell to. The CI machine draws in
+/// software (no GPU) and is shared, so these are what a slow machine must
+/// still manage; a real one does much better.
+pub const BUDGETS: &[Budget] = &[
+    Budget { name: "frames_p95", what: What::Frames { surface: "*", quantile: 0.95 }, limit: 33.0 },
+    Budget { name: "frames_p50", what: What::Frames { surface: "*", quantile: 0.5 }, limit: 16.0 },
+    Budget { name: "start_opens", what: What::Latency { name: lat::START_OPEN, quantile: 0.5 }, limit: 50.0 },
+    Budget { name: "quick_settings_opens", what: What::Latency { name: lat::QUICK_OPEN, quantile: 0.5 }, limit: 50.0 },
+    Budget { name: "notification_center_opens", what: What::Latency { name: lat::CENTER_OPEN, quantile: 0.5 }, limit: 60.0 },
+    Budget { name: "switcher_opens", what: What::Latency { name: lat::SWITCHER_OPEN, quantile: 0.5 }, limit: 50.0 },
+    Budget { name: "task_view_opens", what: What::Latency { name: lat::TASK_VIEW_OPEN, quantile: 0.5 }, limit: 80.0 },
+    Budget { name: "folder_window_opens", what: What::Latency { name: lat::FOLDER_OPEN, quantile: 0.5 }, limit: 120.0 },
+    Budget { name: "menus_open", what: What::Latency { name: lat::MENU_OPEN, quantile: 0.5 }, limit: 50.0 },
+    Budget { name: "input_answered", what: What::Latency { name: lat::INPUT_TO_FRAME, quantile: 0.95 }, limit: 50.0 },
+    Budget { name: "first_frame", what: What::Latency { name: lat::FIRST_FRAME, quantile: 1.0 }, limit: 400.0 },
+    Budget { name: "private_memory", what: What::Memory, limit: 160.0 },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quantiles() {
+        let mut s = Series::default();
+        for v in 1..=100 {
+            s.add(v as f32);
+        }
+        assert_eq!(s.quantile(0.5), 50.0);
+        assert_eq!(s.quantile(0.95), 95.0);
+        assert_eq!(s.quantile(1.0), 100.0);
+        assert_eq!(s.max(), 100.0);
+        assert_eq!(s.count(), 100);
+        assert!((s.mean() - 50.5).abs() < 1e-3);
+        assert_eq!(Series::default().quantile(0.5), 0.0);
+    }
+
+    #[test]
+    fn series_stays_bounded() {
+        let mut s = Series::default();
+        for v in 0..100_000 {
+            s.add((v % 100) as f32);
+        }
+        assert!(s.samples.len() < CAP);
+        assert_eq!(s.count(), 100_000);
+        assert!((s.quantile(0.5) - 49.0).abs() <= 2.0);
+        assert_eq!(s.max(), 99.0);
+    }
+
+    #[test]
+    fn first_frame_kept_apart_and_budgets() {
+        let mut r = Recorder::default();
+        r.frame("start", Frame { draw: 200.0, end: 0.0, present: 0.0 });
+        for _ in 0..20 {
+            r.frame("start", Frame { draw: 4.0, end: 1.0, present: 1.0 });
+            r.frame("taskbar", Frame { draw: 2.0, end: 0.5, present: 0.5 });
+        }
+        r.frame("taskbar", Frame { draw: 60.0, end: 0.0, present: 0.0 });
+        assert_eq!(r.frames["start"].first.map(|f| f.total()), Some(200.0));
+        assert_eq!(r.frames["start"].total.max(), 6.0);
+        r.latency(lat::START_OPEN, 12.0);
+        r.latency(lat::START_OPEN, 70.0);
+        r.latency(lat::START_OPEN, 14.0);
+        let v = r.against(BUDGETS, Some(100.0));
+        let get = |n: &str| v.iter().find(|x| x.name == n).cloned();
+        assert!(get("frames_p95").unwrap().ok);
+        assert_eq!(get("start_opens").unwrap().got, 14.0);
+        assert!(get("private_memory").unwrap().ok);
+        // Nothing measured: no verdict.
+        assert!(get("switcher_opens").is_none());
+        let slow = r.against(&[Budget { name: "max", what: What::Frames { surface: "taskbar", quantile: 1.0 }, limit: 33.0 }], None);
+        assert!(!slow[0].ok && slow[0].got == 60.0);
+        assert!(r.to_json().contains("\"start\": {\"frames\": 21"));
+    }
+}

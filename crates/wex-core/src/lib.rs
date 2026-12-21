@@ -31,6 +31,7 @@ pub mod media;
 pub mod menu;
 pub mod motion;
 pub mod nightlight;
+pub mod perf;
 pub mod quick;
 pub mod search;
 pub mod settings;

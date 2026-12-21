@@ -287,7 +287,10 @@ impl Shell {
             }
         };
         let surface = match Surface::new(&self.gfx, hwnd, w as u32, h as u32, mon.dpi) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.set_label("notification_center");
+                s
+            }
             Err(e) => {
                 log::error(&format!("notification center surface: {e}"));
                 unsafe {
@@ -339,6 +342,7 @@ impl Shell {
             let _ = SetFocus(Some(hwnd));
         }
         log::info(&format!("notification center open in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));
+        wex_win::gfx::record_latency(wex_core::perf::lat::CENTER_OPEN, t0.elapsed().as_secs_f64() * 1000.0);
     }
 
     /// What stands for each notification's app: its symbol, else its icon.
