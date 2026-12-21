@@ -10,7 +10,7 @@ tool as the test left it.
 ## Clipboard history and emoji (Win+V, Win+.)
 - [ ] ★ Win+. (or Win+;) opens the emoji panel at the caret; typing searches, Enter types the emoji into the window that had focus, and the panel closes.
 - [ ] ★ Win+V opens clipboard history (Windows' own history; turn it on in the panel when it is off). The item just copied is first; Enter pastes it.
-- [ ] Pin an item, remove one and clear all from the panel; the change shows in Windows' own Win+V too.
+- [ ] Pin an item: it stays at the top, also after a restart (the panel keeps its own pins). Removing an item and *Clear all* act on Windows' own history too.
 - [ ] The Symbols and Kaomoji tabs type what is chosen; skin tones apply to emoji that have them.
 
 ## Screenshots (Win+Shift+S, Print Screen)

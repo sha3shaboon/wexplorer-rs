@@ -968,8 +968,8 @@ PC with a graphics card does better.
 ## M15 — Everyday tools ✅
 
 - **Clipboard history and emoji (Win+V, Win+.):** one Material panel
-  with Windows' own clipboard history (pin, remove, clear; the same
-  history as Windows keeps), emoji with search and skin tones, symbols
+  with Windows' own clipboard history (removing and clearing act on it;
+  pins are kept by the panel), emoji with search and skin tones, symbols
   and kaomoji. A choice is typed or pasted into the window that had
   focus.
 - **Screenshots (Win+Shift+S, Print Screen):** the screen freezes under
