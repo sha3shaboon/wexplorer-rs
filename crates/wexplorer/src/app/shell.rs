@@ -487,6 +487,13 @@ pub fn run(opts: Options) -> u32 {
 
     // Instant file search: the service, or else this account's own indexer.
     super::filesearch::ensure_indexer(cfg.files.search_index || cfg.start.search_files);
+    // How long each step of starting takes, logged with "ready".
+    let mut phase_at = Instant::now();
+    let mut phases: Vec<(&'static str, f64)> = Vec::new();
+    let mut phase = |name: &'static str| {
+        phases.push((name, phase_at.elapsed().as_secs_f64() * 1000.0));
+        phase_at = Instant::now();
+    };
 
     let controller = match window::create_window(&CreateSpec {
         class: CLASS_CONTROLLER,
@@ -503,6 +510,7 @@ pub fn run(opts: Options) -> u32 {
         }
     };
 
+    phase("controller");
     let desktop = if mode == Mode::Shell {
         match Desktop::create(&gfx, &cfg) {
             Ok(d) => Some(d),
@@ -514,6 +522,7 @@ pub fn run(opts: Options) -> u32 {
     } else {
         None
     };
+    phase("desktop");
     let taskbar = match Taskbar::create(&gfx, &cfg, mode, None) {
         Ok(t) => t,
         Err(e) => {
@@ -522,9 +531,12 @@ pub fn run(opts: Options) -> u32 {
         }
     };
 
+    phase("taskbar");
     let watcher = watch::start(&cfg_path, controller);
     let hooks = tracker::install_hooks(controller);
+    phase("hooks");
     let history = History::from_lines(&std::fs::read_to_string(paths::history_file()).unwrap_or_default(), 50);
+    let phases = phases.iter().map(|(n, ms)| format!("{n} {ms:.0}")).collect::<Vec<_>>().join(", ");
     let selftest = opts.selftest.clone().map(SelfTest::new);
     let pinned_keys = cfg.taskbar.pinned.iter().map(apps::pinned_key).collect();
 
@@ -602,6 +614,7 @@ pub fn run(opts: Options) -> u32 {
         _hooks: hooks,
         _watcher: watcher,
     };
+    log::info(&format!("startup steps (ms): {phases}"));
     SHELL.with(|s| *s.borrow_mut() = Some(shell));
     wex_win::uia::set_source(super::a11y::source);
     with_shell(|sh| sh.start());
@@ -696,21 +709,34 @@ impl Shell {
             self.apphost.attach(self.controller);
             shellreg::hide_minimized_windows();
         }
+        let mut at = Instant::now();
+        let mut steps = Vec::new();
+        let mut step = |name: &str| {
+            steps.push(format!("{name} {:.0}", at.elapsed().as_secs_f64() * 1000.0));
+            at = Instant::now();
+        };
+        step("claim");
         if self.cfg.shell.hotkeys {
             shellreg::register_hotkeys(self.controller);
         }
         self.shellhook_msg = shellreg::register_shell_hook(self.controller);
+        step("hotkeys");
         if self.mode == Mode::Dev {
             self.taskbar.register_appbar(WM_WEX_APPBAR);
         }
+        step("appbar");
         if let Some(d) = &mut self.desktop {
             d.show(&self.cfg);
         }
         self.reload_glass();
         self.weather_config_changed();
+        step("desktop");
         self.position_taskbar();
         self.sync_bars();
+        step("taskbars");
         self.resync_windows();
+        step("windows");
+        log::info(&format!("start steps (ms): {}", steps.join(", ")));
         let fg = unsafe { GetForegroundWindow() };
         self.on_foreground(fg);
         self.schedule_clock();

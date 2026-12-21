@@ -888,8 +888,11 @@ impl Surface {
         let mirror = self.mirror.then(|| self.size_dip().0);
         let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f32() * 1000.0;
         let tw = std::time::Instant::now();
-        if let Some(w) = &self.waitable {
-            // Bounded: a hidden window's frames may never be taken.
+        // Not for a window still hidden: nothing takes its frames yet. And
+        // bounded, should the screen not take them.
+        if let Some(w) =
+            self.waitable.as_ref().filter(|_| unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(self.hwnd) }.as_bool())
+        {
             unsafe {
                 windows::Win32::System::Threading::WaitForSingleObjectEx(w.0, 40, false);
             }

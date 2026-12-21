@@ -133,10 +133,12 @@ impl Recorder {
                 let got = match b.what {
                     What::Frames { surface, quantile } | What::Work { surface, quantile } => {
                         let work = matches!(b.what, What::Work { .. });
+                        // For the worst surface, only surfaces with enough
+                        // frames for a percentile to mean something.
                         let all: Vec<&Series> = self
                             .frames
                             .iter()
-                            .filter(|(k, _)| surface == "*" || k.as_str() == surface)
+                            .filter(|(k, v)| k.as_str() == surface || (surface == "*" && v.total.count() >= MIN_FRAMES))
                             .map(|(_, v)| if work { &v.work } else { &v.total })
                             .collect();
                         let n: u64 = all.iter().map(|s| s.count()).sum();
@@ -192,6 +194,9 @@ impl Recorder {
         format!("{{\"frames\": {{{}}}, \"latency\": {{{}}}}}", frames.join(", "), lat.join(", "))
     }
 }
+
+/// Frames a surface needs to count towards the worst surface's budgets.
+pub const MIN_FRAMES: u64 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum What {
