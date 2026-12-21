@@ -50,6 +50,31 @@ pub enum FileOp {
         dest: String,
         name: String,
     },
+    /// Items of an archive (by their paths in it; none: all of it) into
+    /// the folder `dest`.
+    Extract {
+        archive: String,
+        items: Vec<String>,
+        dest: String,
+        then: Then,
+    },
+    /// Files and folders into a new archive `out`.
+    Compress {
+        keys: Vec<String>,
+        out: String,
+        format: wex_archive::NewFormat,
+    },
+}
+
+/// What Files does with what an extract made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Then {
+    /// Select it in the folder it went to (Extract all opens that folder).
+    Show,
+    /// Open it (a file opened from inside an archive).
+    Open,
+    /// Put it on the clipboard (copied from inside an archive).
+    Clipboard,
 }
 
 impl FileOp {
@@ -60,6 +85,8 @@ impl FileOp {
             FileOp::Paste { .. } => "paste",
             FileOp::NewFolder { .. } => "new folder",
             FileOp::NewFile { .. } => "new file",
+            FileOp::Extract { .. } => "extract",
+            FileOp::Compress { .. } => "compress",
         }
     }
 
@@ -72,6 +99,8 @@ impl FileOp {
             FileOp::Paste { .. } => "Pasting…",
             FileOp::NewFolder { .. } => "Creating a folder…",
             FileOp::NewFile { .. } => "Creating a file…",
+            FileOp::Extract { .. } => "Extracting…",
+            FileOp::Compress { .. } => "Compressing…",
         }
     }
 }
@@ -114,7 +143,11 @@ pub fn spawn(op: FileOp, notify: HWND, owner: HWND, ui: Ui) -> Arc<AtomicBool> {
             let _ = OleInitialize(None);
         }
         let created = RefCell::new(Vec::new());
-        let result = unsafe { perform(&op, HWND(owner as *mut _), ui, notify, &created, flag) };
+        let result = if matches!(op, FileOp::Extract { .. } | FileOp::Compress { .. }) {
+            archive_op(&op, if ui == Ui::OwnProgress { notify } else { 0 }, &created, &flag)
+        } else {
+            unsafe { perform(&op, HWND(owner as *mut _), ui, notify, &created, flag) }
+        };
         unsafe { OleUninitialize() };
         let done = FileOpDone {
             op,
@@ -265,6 +298,46 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     }
 }
 
+/// Extract and Compress, by wex-archive (the shell's engine knows zip
+/// only, and not well); progress and cancel work as for the others.
+fn archive_op(op: &FileOp, notify: isize, created: &RefCell<Vec<String>>, cancel: &AtomicBool) -> Result<()> {
+    let mut last: Option<Instant> = None;
+    let mut progress = |done: u64, total: u64| -> bool {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        if notify != 0 && total != 0 && last.is_none_or(|t| t.elapsed().as_millis() >= 100) {
+            last = Some(Instant::now());
+            let permille = (done.saturating_mul(1000) / total).min(1000) as usize;
+            unsafe {
+                let _ = PostMessageW(Some(HWND(notify as *mut _)), WM_WEX_FILEOP_PROGRESS, WPARAM(permille), LPARAM(0));
+            }
+        }
+        true
+    };
+    let offset = super::archives::utc_offset_min();
+    let result = match op {
+        FileOp::Extract { archive, items, dest, .. } => {
+            wex_archive::extract(std::path::Path::new(archive), items, std::path::Path::new(dest), offset, &mut progress).map(|tops| {
+                created.borrow_mut().extend(tops.iter().map(|p| p.to_string_lossy().into_owned()));
+            })
+        }
+        FileOp::Compress { keys, out, format } => {
+            let sources: Vec<std::path::PathBuf> = keys.iter().map(std::path::PathBuf::from).collect();
+            wex_archive::create(std::path::Path::new(out), *format, &sources, offset, &mut progress)
+                .map(|()| created.borrow_mut().push(out.clone()))
+        }
+        _ => Ok(()),
+    };
+    result.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::Interrupted {
+            windows::core::Error::new(windows::Win32::Foundation::E_ABORT, "cancelled")
+        } else {
+            windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string())
+        }
+    })
+}
+
 unsafe fn perform(op: &FileOp, owner: HWND, ui: Ui, notify: isize, created: &RefCell<Vec<String>>, cancel: Arc<AtomicBool>) -> Result<()> {
     unsafe {
         let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -314,6 +387,7 @@ unsafe fn perform(op: &FileOp, owner: HWND, ui: Ui, notify: isize, created: &Ref
                 let w = wide(name);
                 fo.NewItem(&dest, FILE_ATTRIBUTE_NORMAL.0, PCWSTR(w.as_ptr()), PCWSTR::null(), None)?;
             }
+            FileOp::Extract { .. } | FileOp::Compress { .. } => return Ok(()),
         }
         fo.SetOperationFlags(FILEOPERATION_FLAGS(flags))?;
         let list = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));

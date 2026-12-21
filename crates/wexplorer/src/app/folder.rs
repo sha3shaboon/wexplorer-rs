@@ -106,6 +106,24 @@ pub fn spawn_list(target: HWND, generation: u64, loc: String, hide_ext: bool) {
             CoUninitialize();
             return;
         }
+        if let Some((archive, inner)) = super::archives::split(&loc) {
+            let (entries, error) = match super::archives::entries(&loc, &archive, &inner, hide_ext) {
+                Ok(mut entries) => {
+                    let mut types = TypeNames::default();
+                    for e in &mut entries {
+                        e.kind = if e.folder { "File folder".into() } else { types.get(&e.ext()) };
+                    }
+                    (entries, None)
+                }
+                Err(e) => {
+                    log::warn(&format!("cannot list {loc}: {e}"));
+                    (Vec::new(), Some(e))
+                }
+            };
+            post(target, FolderMsg::Entries { generation, entries, done: true, ms: ms(t0), error });
+            CoUninitialize();
+            return;
+        }
         let shell = loc.starts_with("::") || loc.to_ascii_lowercase().starts_with("shell:");
         let result = if shell { list_shell(target, generation, &loc, t0) } else { list_path(target, generation, &loc, hide_ext, t0) };
         if let Err(e) = result {
@@ -424,13 +442,14 @@ pub struct IconJob {
     pub item: String,
     pub px: u32,
     pub thumbnail: bool,
+    pub folder: bool,
 }
 
 impl IconJob {
     pub fn for_entry(e: &Entry, px: u32, thumbnails: bool) -> IconJob {
         let key = icon_key(e, px, thumbnails);
         let thumbnail = key.contains("|t|");
-        IconJob { key, item: e.key.clone(), px, thumbnail }
+        IconJob { key, item: e.key.clone(), px, thumbnail, folder: e.folder }
     }
 }
 
@@ -477,6 +496,14 @@ impl Drop for IconWorker {
     }
 }
 
+/// A stand-in on disk with the type of `job`'s item.
+fn type_probe(job: &IconJob) -> Option<String> {
+    if job.item.starts_with("::") || job.item.starts_with(r"\\?") || job.item.to_ascii_lowercase().starts_with("shell:") {
+        return None;
+    }
+    Some(if job.folder { super::archives::type_folder() } else { super::archives::type_probe(extension(&job.item)) })
+}
+
 fn icon_thread(target: isize, shared: Arc<(Mutex<Queue>, Condvar)>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -502,7 +529,13 @@ fn icon_thread(target: isize, shared: Arc<(Mutex<Queue>, Condvar)>) {
                 post(target, FolderMsg::Icons { px: done_px, icons: std::mem::take(&mut done) });
             }
             let mut icon_only = false;
-            let pixels = item_from_parsing_name(&job.item).ok().and_then(|item| unsafe {
+            // An item in an archive (or one gone since) has no shell item
+            // of its own: it gets its type's icon.
+            let item = item_from_parsing_name(&job.item).or_else(|e| match type_probe(&job) {
+                Some(p) => item_from_parsing_name(&p),
+                None => Err(e),
+            });
+            let pixels = item.ok().and_then(|item| unsafe {
                 if job.thumbnail {
                     icon_pixels(&item, job.px, true, &wic).or_else(|| {
                         icon_only = true;

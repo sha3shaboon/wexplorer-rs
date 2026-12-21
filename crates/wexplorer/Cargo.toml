@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 wex-core.workspace = true
+wex-archive.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.101"

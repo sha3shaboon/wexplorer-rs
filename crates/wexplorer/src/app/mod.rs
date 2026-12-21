@@ -6,6 +6,7 @@ mod activesetup;
 mod appbarhost;
 mod apphost;
 mod apps;
+mod archives;
 mod args;
 mod bars;
 mod brightness;

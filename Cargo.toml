@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/wex-core", "crates/wex-win", "crates/wexplorer", "crates/wex-taskmgr", "crates/wex-media", "crates/wexplorer-setup", "crates/wex-search"]
+members = ["crates/wex-core", "crates/wex-archive", "crates/wex-win", "crates/wexplorer", "crates/wex-taskmgr", "crates/wex-media", "crates/wexplorer-setup", "crates/wex-search"]
 
 [workspace.package]
 version = "0.19.0"
@@ -12,6 +12,7 @@ repository = "https://github.com/sha3shaboon/wexplorer-rs"
 [workspace.dependencies]
 wex-core = { path = "crates/wex-core" }
 wex-win = { path = "crates/wex-win" }
+wex-archive = { path = "crates/wex-archive" }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 serde_json = "1"

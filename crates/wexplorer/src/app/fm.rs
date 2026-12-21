@@ -8,7 +8,7 @@
 //! 100,000 items scroll as smoothly as small ones.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use wex_win::util::PathKind;
@@ -35,9 +35,10 @@ use wex_win::textbox::{TextBox, TextInput};
 use wex_win::util::{loword, wide, x_of, y_of, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
 
+use super::archives;
 use super::deskicons::cmd as dcmd;
 use super::dragdrop::{self, Spot};
-use super::fileops::{self, FileOp, FileOpDone, Ui, WM_WEX_FILEOP, WM_WEX_FILEOP_PROGRESS};
+use super::fileops::{self, FileOp, FileOpDone, Then, Ui, WM_WEX_FILEOP, WM_WEX_FILEOP_PROGRESS};
 use super::folder::{self, FolderMsg, IconJob, IconWorker, Prefs, WM_WEX_FOLDER};
 use super::launch::{self, Origin};
 use super::log;
@@ -78,6 +79,10 @@ pub mod cmd {
     pub const REFRESH: u32 = 129;
     pub const CLOSE_TAB: u32 = 130;
     pub const NEW_TEXT: u32 = 131;
+    pub const EXTRACT: u32 = 132;
+    pub const EXTRACT_ALL: u32 = 133;
+    pub const COMPRESS_ZIP: u32 = 134;
+    pub const COMPRESS_7Z: u32 = 135;
     pub const COLUMN_BASE: u32 = 140; // + index in Column::ALL: show/hide
 }
 
@@ -425,6 +430,8 @@ pub struct Tab {
     pub list_ms: Option<f64>,
     /// The listing is out of date (changed on disk while another tab was active).
     pub stale: bool,
+    /// In an archive: the archive file and the folder inside it (read-only).
+    pub archive: Option<(String, String)>,
 }
 
 impl Tab {
@@ -449,6 +456,7 @@ impl Tab {
             first_batch_ms: None,
             list_ms: None,
             stale: false,
+            archive: None,
         }
     }
 
@@ -475,6 +483,11 @@ impl Tab {
     /// A shell location rather than a file system folder.
     pub fn is_shell(&self) -> bool {
         nav::is_shell(&self.loc)
+    }
+
+    /// Inside an archive: read-only, and nothing in it is on disk.
+    pub fn in_archive(&self) -> bool {
+        self.archive.is_some()
     }
 }
 
@@ -782,6 +795,13 @@ impl FolderWindow {
         let n = t.sel.count();
         let shell_loc = t.is_shell();
         let virt = n > 0 && t.selected_entries().iter().any(|e| e.key.starts_with("::"));
+        if t.in_archive() {
+            return match c {
+                CmdButton::New | CmdButton::Cut | CmdButton::Paste | CmdButton::Rename | CmdButton::Delete => false,
+                CmdButton::Copy => n > 0,
+                _ => true,
+            };
+        }
         match c {
             CmdButton::New => !shell_loc,
             CmdButton::Cut | CmdButton::Copy | CmdButton::Delete => n > 0 && !virt,
@@ -904,7 +924,7 @@ impl FolderWindow {
 }
 
 /// Minutes local time is ahead of UTC (now).
-fn utc_offset_min() -> i64 {
+pub fn utc_offset_min() -> i64 {
     use windows::Win32::Foundation::FILETIME;
     use windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -1216,6 +1236,11 @@ impl Shell {
     pub fn open_folder_window_selecting(&mut self, loc: &str, select: Option<String>) -> Option<HWND> {
         let t0 = std::time::Instant::now();
         let loc = resolve(loc).unwrap_or_else(|| loc.to_owned());
+        // Files opened from archives in earlier runs: once, with the first window.
+        static CLEANED: std::sync::Once = std::sync::Once::new();
+        CLEANED.call_once(|| {
+            std::thread::spawn(archives::clean_old_temp);
+        });
         let mon = window::monitor_of_window(unsafe { GetForegroundWindow() }).or_else(window::primary_monitor)?;
         let scale = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = (((1100.0 * scale) as i32).min(mon.work.width() - 40), ((720.0 * scale) as i32).min(mon.work.height() - 40));
@@ -1362,6 +1387,7 @@ impl Shell {
             t.history.visit(v);
         }
         t.loc = loc.clone();
+        t.archive = if nav::parse_search(&loc).is_some() { None } else { archives::split(&loc) };
         t.title = title;
         t.generation = gen;
         t.all.clear();
@@ -1469,7 +1495,12 @@ impl Shell {
         let Some(fw) = self.fm(hwnd) else { return };
         fw.watcher = None;
         let loc = fw.tab().loc.clone();
-        if !nav::is_shell(&loc) && !loc.starts_with(r"\\") {
+        // In an archive: its folder, which tells when the archive changes.
+        let loc = match &fw.tab().archive {
+            Some((a, _)) => Path::new(a).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+            None => loc,
+        };
+        if !loc.is_empty() && !nav::is_shell(&loc) && !loc.starts_with(r"\\") {
             fw.watcher = watch::start_dirs(vec![PathBuf::from(&loc)], hwnd, WM_WEX_FMCHANGED, false);
         }
     }
@@ -1661,7 +1692,22 @@ impl Shell {
     /// Open item `i` of the active tab: folders here (or in a new tab), files with their program.
     fn fm_open_items(&mut self, hwnd: HWND, items: Vec<usize>, new_tab: bool) {
         let Some(fw) = self.fm(hwnd) else { return };
-        let entries: Vec<Entry> = items.iter().filter_map(|&i| fw.tab().entry(i).cloned()).collect();
+        let mut entries: Vec<Entry> = items.iter().filter_map(|&i| fw.tab().entry(i).cloned()).collect();
+        // Files in an archive are taken out to a temporary folder, then opened.
+        if let Some((archive, _)) = fw.tab().archive.clone() {
+            let inner: Vec<String> = entries.iter().filter(|e| !e.folder).filter_map(|e| archives::split(&e.key).map(|(_, i)| i)).collect();
+            entries.retain(|e| e.folder);
+            if !inner.is_empty() {
+                let dest = archives::fresh_temp().to_string_lossy().into_owned();
+                self.fm_fileop(hwnd, FileOp::Extract { archive, items: inner, dest, then: Then::Open });
+            }
+        }
+        // An archive opens as a folder.
+        for e in &mut entries {
+            if !e.folder && !e.key.starts_with("::") && archives::is_archive_name(&e.file_name) {
+                e.folder = true;
+            }
+        }
         let folders: Vec<&Entry> = entries.iter().filter(|e| e.folder).collect();
         let media: Vec<String> = entries
             .iter()
@@ -1774,6 +1820,7 @@ impl Shell {
         match parse_address(text, &cur) {
             Address::Empty => {}
             Address::Url(u) => self.launch_simple(&u, "", Origin::Menu),
+            Address::Path(p) if archives::split(&p).is_some() => self.fm_go(hwnd, &p, None),
             Address::Path(p) => match wex_win::util::path_kind(&p, PATH_LOOK) {
                 PathKind::Folder | PathKind::NoAnswer => self.fm_go(hwnd, &p, None),
                 PathKind::File => self.launch_simple(&p, "", Origin::Menu),
@@ -1813,6 +1860,41 @@ impl Shell {
                 let folders: Vec<String> = fw.tab().selected_entries().iter().filter(|e| e.folder).map(|e| e.key.clone()).collect();
                 for k in folders {
                     self.open_folder_window(&k);
+                }
+            }
+            dcmd::COPY if fw.tab().in_archive() => {
+                if let Some((archive, items)) = archives::inner_paths(&keys) {
+                    let dest = archives::fresh_temp().to_string_lossy().into_owned();
+                    self.fm_fileop(hwnd, FileOp::Extract { archive, items, dest, then: Then::Clipboard });
+                }
+            }
+            dcmd::CUT | dcmd::PASTE | dcmd::DELETE | dcmd::RENAME | dcmd::NEW_FOLDER | NEW_TEXT | TERMINAL_HERE
+                if fw.tab().in_archive() => {}
+            EXTRACT => {
+                // Selected items go beside the archive.
+                if let Some((archive, items)) = archives::inner_paths(&keys) {
+                    let dest = Path::new(&archive).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.fm_fileop(hwnd, FileOp::Extract { archive, items, dest, then: Then::Show });
+                }
+            }
+            EXTRACT_ALL => {
+                // From inside an archive, or on one selected archive file.
+                let archive = fw.tab().archive.as_ref().map(|(a, _)| a.clone()).or_else(|| match keys.as_slice() {
+                    [k] if archives::is_archive_name(k) => Some(k.clone()),
+                    _ => None,
+                });
+                if let Some(archive) = archive {
+                    let dest = archives::extract_all_dest(&archive).to_string_lossy().into_owned();
+                    self.fm_fileop(hwnd, FileOp::Extract { archive, items: Vec::new(), dest, then: Then::Show });
+                }
+            }
+            COMPRESS_ZIP | COMPRESS_7Z => {
+                let format = if id == COMPRESS_ZIP { wex_archive::NewFormat::Zip } else { wex_archive::NewFormat::SevenZ };
+                if !fw.tab().in_archive() && !nav::is_shell(&loc) && keys.iter().all(|k| !k.starts_with("::")) {
+                    if let Some(out) = archives::compress_dest(&keys, format) {
+                        let out = out.to_string_lossy().into_owned();
+                        self.fm_fileop(hwnd, FileOp::Compress { keys, out, format });
+                    }
                 }
             }
             dcmd::CUT | dcmd::COPY => {
@@ -1998,6 +2080,12 @@ impl Shell {
                 let what = if n == 1 { "1 item".to_owned() } else { format!("{n} items") };
                 Some(if *permanent { format!("Deleting {what}") } else { format!("Moving {what} to the Recycle Bin") })
             }
+            FileOp::Extract { archive, then: Then::Show, .. } => {
+                Some(format!("Extracting {}", Path::new(archive).file_name().map(|n| n.to_string_lossy()).unwrap_or_default()))
+            }
+            FileOp::Compress { out, .. } => {
+                Some(format!("Compressing to {}", Path::new(out).file_name().map(|n| n.to_string_lossy()).unwrap_or_default()))
+            }
             _ => None,
         };
         let label = op.progress_label().to_owned();
@@ -2031,6 +2119,41 @@ impl Shell {
         }
         if matches!(done.op, FileOp::Paste { .. }) {
             fw.cut.clear();
+        }
+        if let (true, FileOp::Extract { dest, then, .. }) = (done.ok, &done.op) {
+            match then {
+                Then::Open => {
+                    fw.tab_mut().restore = None;
+                    for k in &done.created {
+                        self.launch_simple(k, "", Origin::Menu);
+                    }
+                    return;
+                }
+                Then::Clipboard => {
+                    fw.tab_mut().restore = None;
+                    match fileops::set_clipboard(&done.created, false) {
+                        Ok(()) => {
+                            let n = done.created.len();
+                            fw.set_status(format!("Copied {n} item{} to the clipboard", if n == 1 { "" } else { "s" }));
+                        }
+                        Err(e) => fw.set_status(format!("Clipboard: {}", e.message())),
+                    }
+                    shell::invalidate(hwnd);
+                    return;
+                }
+                Then::Show => {
+                    // Show what came out where it went (Extract all: in its new folder).
+                    let dest = dest.clone();
+                    if !fw.tab().loc.eq_ignore_ascii_case(&dest) {
+                        fw.tab_mut().restore = None;
+                        self.fm_go(hwnd, &dest, None);
+                        if let Some(fw) = self.fm(hwnd) {
+                            fw.tab_mut().restore = Some(Remembered::keys(&done.created));
+                        }
+                        return;
+                    }
+                }
+            }
         }
         self.fm_refresh(hwnd);
         shell::invalidate(hwnd);
@@ -2093,6 +2216,17 @@ impl Shell {
             let one = sel.len() == 1;
             let virt = keys.iter().any(|k| k.starts_with("::"));
             let mut items = vec![MenuItem::action(dcmd::OPEN, "&Open").hint("Enter")];
+            if fw.tab().in_archive() {
+                // Nothing here is on disk: no shell menu, nothing that changes the archive.
+                items.push(MenuItem::Separator);
+                items.push(MenuItem::action(dcmd::COPY, "&Copy").hint("Ctrl+C"));
+                items.push(MenuItem::action(EXTRACT, "E&xtract here").hint("beside the archive"));
+                items.push(MenuItem::action(EXTRACT_ALL, "Extract &all"));
+                let builtin = wex_core::menu::tidy(items);
+                let raw = hwnd.0 as isize;
+                self.open_context_menu(Purpose::FolderItems(raw, keys), builtin, None, at);
+                return;
+            }
             if any_folder {
                 items.push(MenuItem::action(OPEN_NEW_TAB, "Open in new &tab"));
                 items.push(MenuItem::action(OPEN_NEW_WINDOW, "Open in new &window"));
@@ -2105,6 +2239,16 @@ impl Shell {
                 items.push(MenuItem::action(dcmd::DELETE, "&Delete").hint("Delete"));
                 if one {
                     items.push(MenuItem::action(dcmd::RENAME, "Rena&me").hint("F2"));
+                }
+                items.push(MenuItem::Separator);
+                if one && archives::is_archive_name(&keys[0]) && !any_folder {
+                    items.push(MenuItem::action(EXTRACT_ALL, "Extract &all"));
+                }
+                if !shell_loc {
+                    items.push(MenuItem::submenu(
+                        "Compress t&o",
+                        vec![MenuItem::action(COMPRESS_ZIP, "&ZIP file"), MenuItem::action(COMPRESS_7Z, "&7z file")],
+                    ));
                 }
             }
             items.push(MenuItem::Separator);
@@ -2132,7 +2276,11 @@ impl Shell {
                 MenuItem::action(REFRESH, "R&efresh").hint("F5"),
                 MenuItem::Separator,
             ];
-            if !shell_loc {
+            let in_archive = fw.tab().in_archive();
+            if in_archive {
+                builtin.push(MenuItem::action(EXTRACT_ALL, "Extract &all"));
+                builtin.push(MenuItem::Separator);
+            } else if !shell_loc {
                 builtin.push(MenuItem::action(dcmd::PASTE, "&Paste").hint("Ctrl+V").enabled(can_paste));
                 builtin.push(MenuItem::Separator);
                 builtin.push(MenuItem::action(TERMINAL_HERE, "Open in &Terminal"));
@@ -2140,7 +2288,7 @@ impl Shell {
             builtin.push(MenuItem::action(SELECT_ALL, "Select &all").hint("Ctrl+A"));
             builtin.push(MenuItem::Separator);
             builtin.push(MenuItem::action(dcmd::PROPERTIES, "P&roperties"));
-            let target = (!shell_loc).then(|| Target::Background(loc.clone()));
+            let target = (!shell_loc && !in_archive).then(|| Target::Background(loc.clone()));
             let raw = hwnd.0 as isize;
             self.open_context_menu(Purpose::FolderBackground(raw, loc), builtin, target, at);
         }
@@ -2329,7 +2477,11 @@ impl Shell {
         }
         let p = fw.layout_point(pt.x, pt.y);
         let t = fw.tab();
-        match self.fm_hit(fw, p) {
+        let hit = self.fm_hit(fw, p);
+        if t.in_archive() && matches!(hit, Hit::Item(_) | Hit::Items | Hit::Scrollbar | Hit::Header(_)) {
+            return Some(Spot::Nothing);
+        }
+        match hit {
             Hit::Item(i) => {
                 let e = t.entry(i)?;
                 if own && t.sel.contains(i) {
@@ -2342,7 +2494,10 @@ impl Shell {
             }
             Hit::Items | Hit::Scrollbar | Hit::Header(_) => folder_spot(&t.loc, own),
             Hit::Nav(i) => Some(Spot::Item(fw.nav.get(i)?.loc.clone())),
-            Hit::Tab(i) => Some(Spot::Folder(fw.tabs.list.get(i)?.loc.clone())),
+            Hit::Tab(i) => match fw.tabs.list.get(i)? {
+                t if t.in_archive() => Some(Spot::Nothing),
+                t => Some(Spot::Folder(t.loc.clone())),
+            },
             _ => Some(Spot::Nothing),
         }
     }
@@ -2667,6 +2822,10 @@ impl Shell {
                     let keys = fw.tab().selected_keys();
                     unsafe {
                         let _ = ReleaseCapture();
+                    }
+                    // Items in an archive are not files to drag (Copy takes them out).
+                    if fw.tab().in_archive() {
+                        return;
                     }
                     dragdrop::begin_drag(hwnd, keys, start, move |sh| {
                         if let Some(fw) = sh.fm(hwnd) {

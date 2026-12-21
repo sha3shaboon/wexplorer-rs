@@ -1,0 +1,15 @@
+[package]
+name = "wex-archive"
+description = "Archives as folders for wexplorer: list, extract and create zip, 7z, tar, gz, xz and bz2, in pure Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+zip = { version = "9", default-features = false, features = ["deflate", "deflate64", "bzip2", "lzma"] }
+sevenz-rust2 = { version = "0.29", default-features = false, features = ["aes256", "bzip2", "compress", "ppmd", "deflate"] }
+lzma-rust2 = "0.27"
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+bzip2 = "0.6"
