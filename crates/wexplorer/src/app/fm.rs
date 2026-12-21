@@ -739,6 +739,28 @@ impl FolderWindow {
         self.surface.scale()
     }
 
+    /// A point in client pixels as the layout sees it (mirrored back in a
+    /// right-to-left window).
+    pub fn layout_point(&self, x: i32, y: i32) -> Point {
+        let s = self.scale();
+        Point::new(self.surface.mirror_x(x as f32 / s), y as f32 / s)
+    }
+
+    /// A layout point in client pixels.
+    pub fn client_px(&self, p: Point) -> POINT {
+        let s = self.scale();
+        POINT { x: (self.surface.mirror_x(p.x) * s) as i32, y: (p.y * s) as i32 }
+    }
+
+    /// A layout point on screen.
+    pub fn screen_px(&self, p: Point) -> (i32, i32) {
+        let mut pt = self.client_px(p);
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &mut pt);
+        }
+        (pt.x, pt.y)
+    }
+
     /// Whether a command can be used now (the painter hides those that cannot).
     pub fn cmd_enabled(&self, c: CmdButton, can_paste: bool) -> bool {
         let t = self.tab();
@@ -1184,7 +1206,11 @@ impl Shell {
         }
         let (cw, ch) = window::client_size(hwnd);
         let surface = match Surface::new(&self.gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                // A right-to-left layout is the left-to-right one, mirrored.
+                s.set_mirror(self.cfg.theme.rtl);
+                s
+            }
             Err(e) => {
                 log::error(&format!("folder surface: {e}"));
                 unsafe {
@@ -2059,11 +2085,9 @@ impl Shell {
         use cmd::*;
         let Some(fw) = self.fm(hwnd) else { return };
         let r = fw.frame.cmds.iter().find(|(c, _)| *c == b).map(|(_, r)| *r).unwrap_or_default();
-        let s = fw.scale();
-        let mut pt = POINT { x: (r.x * s) as i32, y: (r.bottom() * s) as i32 };
-        unsafe {
-            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt);
-        }
+        // In a mirrored window the menu hangs from the button's right edge.
+        let (x, y) = fw.screen_px(Point::new(r.x, r.bottom()));
+        let pt = POINT { x, y };
         let shell_loc = fw.tab().is_shell();
         let n_sel = fw.tab().sel.count();
         let items = match b {
@@ -2238,8 +2262,7 @@ impl Shell {
         unsafe {
             let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
         }
-        let s = fw.scale();
-        let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
+        let p = fw.layout_point(pt.x, pt.y);
         let t = fw.tab();
         match self.fm_hit(fw, p) {
             Hit::Item(i) => {
@@ -2277,7 +2300,10 @@ impl Shell {
             return Some(LRESULT(0));
         }
         let scale = self.fm(hwnd).map(|f| f.scale()).unwrap_or(1.0);
-        let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
+        let pt = match self.folders.iter().find(|f| f.hwnd == hwnd) {
+            Some(fw) => fw.layout_point(x_of(lp), y_of(lp)),
+            None => Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale),
+        };
         match msg {
             WM_PAINT => self.fm_paint(hwnd),
             WM_SIZE => {
@@ -2453,13 +2479,8 @@ impl Shell {
                     Some(i) => t.layout.rect(i),
                     None => Rect::new(20.0, 20.0, 0.0, 0.0),
                 };
-                let s = fw.scale();
-                let mut sp =
-                    POINT { x: ((fw.frame.items.x + r.x + 24.0) * s) as i32, y: ((fw.frame.items.y + r.y + r.h / 2.0) * s) as i32 };
-                unsafe {
-                    let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut sp);
-                }
-                self.fm_context_menu(hwnd, (sp.x, sp.y), on.is_some());
+                let sp = fw.screen_px(Point::new(fw.frame.items.x + r.x + 24.0, fw.frame.items.y + r.y + r.h / 2.0));
+                self.fm_context_menu(hwnd, sp, on.is_some());
             }
             WM_MOUSEWHEEL => {
                 let delta = (wp.0 >> 16) as u16 as i16 as f32 / 120.0;
@@ -2472,7 +2493,7 @@ impl Shell {
                     unsafe {
                         let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut screen);
                     }
-                    let p = Point::new(screen.x as f32 / scale, screen.y as f32 / scale);
+                    let p = fw.layout_point(screen.x, screen.y);
                     if fw.frame.nav.contains(p) {
                         let rows = nav_rows(fw);
                         let content = rows.last().map(|(_, r)| r.bottom() + fw.nav_scroll - fw.frame.nav.y).unwrap_or(0.0);
@@ -2884,8 +2905,7 @@ impl Shell {
             return LRESULT(ht as isize);
         }
         let Some(fw) = self.folders.iter().find(|f| f.hwnd == hwnd) else { return def };
-        let s = fw.scale();
-        let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
+        let p = fw.layout_point(pt.x, pt.y);
         let f = &fw.frame;
         let title_row = p.y < TOP_H || f.tabs.contains(p);
         if title_row && self.fm_hit(fw, p) == Hit::None {
@@ -2922,11 +2942,9 @@ impl Shell {
         use cmd::*;
         let Some(fw) = self.fm(hwnd) else { return };
         let r = fw.frame.nav_more;
-        let s = fw.scale();
-        let mut pt = POINT { x: (r.x * s) as i32, y: (r.bottom() * s) as i32 };
-        unsafe {
-            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt);
-        }
+        // In a mirrored window the menu hangs from the button's right edge.
+        let (x, y) = fw.screen_px(Point::new(r.x, r.bottom()));
+        let pt = POINT { x, y };
         let items = vec![
             MenuItem::action(NEW_TAB, "New &tab").hint("Ctrl+T"),
             MenuItem::action(OPEN_NEW_WINDOW, "New &window").hint("Ctrl+N"),
@@ -3244,7 +3262,7 @@ impl Shell {
         let r = fw.tab().layout.rect(i);
         let x = if fw.mode == ViewMode::Details { fw.frame.items.x + r.x + 40.0 } else { fw.frame.items.x + r.x + r.w / 2.0 };
         let y = fw.frame.items.y + r.y + if fw.mode == ViewMode::Details { r.h / 2.0 } else { r.h * 0.35 };
-        Some(client_to_screen(hwnd, fw.scale(), Point::new(x, y)))
+        Some(fw.screen_px(Point::new(x, y)))
     }
 }
 
@@ -3281,7 +3299,7 @@ impl Shell {
         let s = fw.scale();
         let (ox, oy) = client_to_screen(hwnd, s, Point::new(0.0, 0.0));
         let origin = PxRect::new(ox, oy, ox, oy);
-        let px = |r: Rect| super::a11y::to_px(origin, s, r);
+        let px = |r: Rect| super::a11y::to_px(origin, s, fw.surface.mirror_rect(r));
         let f = &fw.frame;
         let t = fw.tab();
         let mut tree = Tree::new(Role::Window, format!("{} - File Explorer", t.title), wex_win::window::window_rect(hwnd));
@@ -3552,18 +3570,21 @@ impl Shell {
     /// edge or header): leave it to the mouse a touch becomes.
     pub(super) fn fm_touch_drags(&self, hwnd: HWND, at: Point) -> bool {
         let Some(fw) = self.folders.iter().find(|f| f.hwnd == hwnd) else { return false };
+        let at = Point::new(fw.surface.mirror_x(at.x), at.y);
         matches!(self.fm_hit(fw, at), Hit::Scrollbar | Hit::Header(_))
     }
 
     /// A finger at `at` is on a text box (the address or the search box).
     pub(super) fn fm_touch_text(&self, hwnd: HWND, at: Point) -> bool {
         let Some(fw) = self.folders.iter().find(|f| f.hwnd == hwnd) else { return false };
+        let at = Point::new(fw.surface.mirror_x(at.x), at.y);
         matches!(self.fm_hit(fw, at), Hit::Address | Hit::Search)
     }
 
     /// Scroll what is under `at` by a finger's `dy` (DIPs). False if nothing moved.
     pub(super) fn fm_touch_scroll(&mut self, hwnd: HWND, at: Point, dy: f32) -> bool {
         let Some(fw) = self.fm(hwnd) else { return false };
+        let at = Point::new(fw.surface.mirror_x(at.x), at.y);
         let moved = if fw.frame.nav.contains(at) {
             let rows = nav_rows(fw);
             let content = rows.last().map(|(_, r)| r.bottom() + fw.nav_scroll - fw.frame.nav.y).unwrap_or(0.0);

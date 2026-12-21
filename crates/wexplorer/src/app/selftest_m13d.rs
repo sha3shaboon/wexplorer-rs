@@ -3,7 +3,9 @@
 //! them; a click in the reply box, typing and Enter send the reply with the
 //! text. A stand-in for one of Windows' own pop-ups is hidden as soon as it
 //! shows. A screen reader reads Start's search box through the text
-//! pattern, finds a word in it and selects it.
+//! pattern, finds a word in it and selects it. A folder window in a
+//! right-to-left layout is drawn mirrored, and clicks land on what is
+//! drawn under them.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -21,6 +23,7 @@ const TITLE: &str = "wexplorer reply test";
 const REPLY: &str = "hello wex";
 const POPUP: u32 = 20;
 const TEXT: u32 = 30;
+const RTL: u32 = 40;
 const DONE: u32 = 90;
 const SEARCH_BOX: &str = "Search apps, settings and documents";
 
@@ -30,6 +33,8 @@ struct Ctx {
     id: Option<i64>,
     nudged: bool,
     hidden: u32,
+    raw: Option<wex_core::config::Config>,
+    folder: Option<windows::Win32::Foundation::HWND>,
 }
 
 thread_local! {
@@ -227,13 +232,78 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     line.ends_with(r#": "hello world" word "world" selected "world""#) && sel == Some((6, 11)),
                     format!("{line}; the box's selection {sel:?}"),
                 );
-                st.goto(M13D + DONE);
+                st.goto(M13D + RTL);
             } else if st.waited(15_000) {
                 st.check("uia_text_pattern", false, format!("no answer from the UIA client: {:?}", st.client_log("uia")));
-                st.goto(M13D + DONE);
+                st.goto(M13D + RTL);
             }
         }
-        DONE => {
+        RTL => {
+            sh.hide_start();
+            let raw = sh.cfg_raw.clone();
+            let mut rtl = raw.clone();
+            rtl.accessibility.direction = wex_core::config::Direction::Rtl;
+            ctx(|c| c.raw = Some(raw));
+            sh.set_config(rtl);
+            let profile = super::paths::user_profile().display().to_string();
+            let h = sh.open_folder_window(&profile);
+            ctx(|c| c.folder = h);
+            if h.is_none() {
+                st.check("files_rtl_mirrored", false, "no folder window");
+                return st.goto(M13D + 45);
+            }
+            st.next();
+        }
+        41 if st.waited(1500) => {
+            let Some(h) = ctx(|c| c.folder) else { return st.goto(M13D + 45) };
+            let wr = wex_win::window::window_rect(h);
+            let mid = (wr.left + wr.right) / 2;
+            let tree = sh.folder_a11y(h);
+            let at = |name: &str| tree.as_ref().and_then(|t| t.find_by_name(name)).map(|n| super::a11y::center_of(n.rect));
+            let (back, close) = (at("Back"), at("Close"));
+            let search =
+                tree.as_ref().and_then(|t| t.nodes.iter().find(|n| n.name.starts_with("Search ")).map(|n| super::a11y::center_of(n.rect)));
+            let mirrored = sh.fm(h).is_some_and(|fw| fw.surface.mirrored());
+            st.check(
+                "files_rtl_mirrored",
+                mirrored && sh.cfg.theme.rtl && back.is_some_and(|(x, _)| x > mid) && close.is_some_and(|(x, _)| x < mid),
+                format!("mirrored {mirrored}, window {}..{}, Back at {back:?}, Close at {close:?}", wr.left, wr.right),
+            );
+            st.shot(sh, "97-files-rtl");
+            match search {
+                Some((x, y)) => {
+                    click_at(x, y);
+                    st.next();
+                }
+                None => {
+                    st.check("files_rtl_click_lands", false, "no search box in the tree");
+                    st.goto(M13D + 45);
+                }
+            }
+        }
+        42 if st.waited(700) => {
+            let Some(h) = ctx(|c| c.folder) else { return st.goto(M13D + 45) };
+            let focus = sh.fm(h).map(|fw| fw.focus);
+            st.check("files_rtl_click_lands", focus == Some(super::fm::Focus::Search), format!("focus {focus:?}"));
+            st.goto(M13D + 45);
+        }
+        45 => {
+            if let Some(h) = ctx(|c| c.folder.take()) {
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        Some(h),
+                        windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+                        windows::Win32::Foundation::WPARAM(0),
+                        windows::Win32::Foundation::LPARAM(0),
+                    );
+                }
+            }
+            if let Some(raw) = ctx(|c| c.raw.take()) {
+                sh.set_config(raw);
+            }
+            st.goto(M13D + DONE);
+        }
+        DONE if st.waited(600) => {
             sh.hide_start();
             sh.close_all_toasts();
             st.next();

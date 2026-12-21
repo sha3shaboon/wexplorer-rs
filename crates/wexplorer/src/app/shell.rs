@@ -1345,8 +1345,11 @@ impl Shell {
         self.reload_glass();
         self.weather_config_changed();
         let (kind, dark) = (super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
-        for f in &self.folders {
-            // The material and its light/dark variant can change.
+        let rtl = self.cfg.theme.rtl;
+        for f in &mut self.folders {
+            // The material and its light/dark variant can change, and the
+            // window is drawn mirrored for a right-to-left layout.
+            f.surface.set_mirror(rtl);
             wex_win::backdrop::apply_window(f.hwnd, kind, dark);
             invalidate(f.hwnd);
         }

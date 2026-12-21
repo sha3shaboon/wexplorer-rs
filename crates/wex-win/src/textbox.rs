@@ -47,6 +47,9 @@ pub struct TextBox {
     /// Where the text was last drawn (window DIPs).
     text_rect: Rect,
     caret_x: f32,
+    /// The box's rect when it was last drawn in a mirrored window: drawn
+    /// the right way round, so points in it are flipped back.
+    flipped: Option<Rect>,
 }
 
 const PAD_X: f32 = 10.0;
@@ -65,6 +68,7 @@ impl TextBox {
             dragging: false,
             text_rect: Rect::default(),
             caret_x: 0.0,
+            flipped: None,
         }
     }
 
@@ -81,7 +85,16 @@ impl TextBox {
     }
 
     /// Byte offset of the character boundary closest to window point `pt`.
+    /// A point from a mirrored window, as the box (drawn upright) sees it.
+    fn unflip(&self, x: f32) -> f32 {
+        match self.flipped {
+            Some(r) => r.x + r.right() - x,
+            None => x,
+        }
+    }
+
     fn hit(&self, gfx: &Gfx, pt: Point) -> usize {
+        let pt = Point::new(self.unflip(pt.x), pt.y);
         let Some(l) = self.layout(gfx) else { return 0 };
         let x = pt.x - self.text_rect.x + self.scroll;
         let y = self.text_rect.h / 2.0;
@@ -98,7 +111,7 @@ impl TextBox {
 
     /// Caret position in window DIPs (for IME composition windows).
     pub fn caret_point(&self) -> Point {
-        Point::new(self.text_rect.x + self.caret_x - self.scroll, self.text_rect.y)
+        Point::new(self.unflip(self.text_rect.x + self.caret_x - self.scroll), self.text_rect.y)
     }
 
     pub fn caret_height(&self) -> f32 {
@@ -119,6 +132,11 @@ impl TextBox {
     /// The text, selection, caret and placeholder only (the caller draws
     /// the field itself).
     pub fn paint_text(&mut self, p: &mut Painter, rect: Rect, theme: &Theme, focused: bool, caret_on: bool) {
+        self.flipped = p.mirrored().then_some(rect);
+        p.upright(rect, |p| self.paint_text_upright(p, rect, theme, focused, caret_on));
+    }
+
+    fn paint_text_upright(&mut self, p: &mut Painter, rect: Rect, theme: &Theme, focused: bool, caret_on: bool) {
         let inner = Rect::new(rect.x + PAD_X, rect.y, rect.w - 2.0 * PAD_X, rect.h);
         self.text_rect = inner;
         let gfx = p.gfx;

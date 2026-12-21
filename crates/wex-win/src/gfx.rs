@@ -539,6 +539,9 @@ pub struct Surface {
     dpi: f32,
     /// The UI zoom it draws at (see [`set_ui_zoom`]).
     zoom: f32,
+    /// Drawn mirrored left to right (a right-to-left layout): see
+    /// [`Painter::upright`].
+    mirror: bool,
 }
 
 /// The UI zoom every surface made from now on draws at (surface mode
@@ -610,6 +613,7 @@ impl Surface {
                 height,
                 dpi: dpi as f32,
                 zoom: ui_zoom(),
+                mirror: false,
             };
             s.bind_target()?;
             Ok(s)
@@ -747,16 +751,51 @@ impl Surface {
         self.bind_target()
     }
 
+    /// Draw every frame from now on mirrored left to right: the painter's
+    /// coordinates stay left-to-right, and x = 0 is the right edge.
+    pub fn set_mirror(&mut self, on: bool) {
+        self.mirror = on;
+    }
+
+    pub fn mirrored(&self) -> bool {
+        self.mirror
+    }
+
+    /// `x` (DIPs) where it is on screen, or back: the same either way.
+    pub fn mirror_x(&self, x: f32) -> f32 {
+        if self.mirror {
+            self.size_dip().0 - x
+        } else {
+            x
+        }
+    }
+
+    /// `r` where it is on screen (mirrored if the surface is).
+    pub fn mirror_rect(&self, r: Rect) -> Rect {
+        if self.mirror {
+            Rect::new(self.size_dip().0 - r.x - r.w, r.y, r.w, r.h)
+        } else {
+            r
+        }
+    }
+
     /// Draw a frame and present it.
     pub fn draw(&mut self, f: impl FnOnce(&mut Painter)) -> Result<()> {
+        let mirror = self.mirror.then(|| self.size_dip().0);
         unsafe {
             self.ctx.BeginDraw();
             // Where the surface is on screen, for the glass behind it.
             let mut at = windows::Win32::Foundation::POINT::default();
             let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &mut at);
-            let mut p = Painter { ctx: &self.ctx, brush: &self.brush, gfx: &self.gfx, origin: (at.x, at.y), scale: self.scale() };
+            let mut p = Painter { ctx: &self.ctx, brush: &self.brush, gfx: &self.gfx, origin: (at.x, at.y), scale: self.scale(), mirror };
             p.clear(Color::TRANSPARENT);
+            if let Some(w) = mirror {
+                self.ctx.SetTransform(&flip_about(w));
+            }
             f(&mut p);
+            if mirror.is_some() {
+                self.ctx.SetTransform(&windows_numerics::Matrix3x2::identity());
+            }
             self.ctx.EndDraw(None, None)?;
             self.swapchain.Present(1, DXGI_PRESENT(0)).ok()?;
         }
@@ -772,9 +811,58 @@ pub struct Painter<'a> {
     /// The surface's top-left corner on screen (pixels) and its DPI scale.
     origin: (i32, i32),
     scale: f32,
+    /// The surface's width when it is drawn mirrored (and not inside
+    /// [`Painter::upright`]).
+    mirror: Option<f32>,
+}
+
+/// x -> `w` - x.
+fn flip_about(w: f32) -> windows_numerics::Matrix3x2 {
+    windows_numerics::Matrix3x2 { m11: -1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: w, m32: 0.0 }
 }
 
 impl Painter<'_> {
+    /// Whether this frame is drawn mirrored.
+    pub fn mirrored(&self) -> bool {
+        self.mirror.is_some()
+    }
+
+    /// Run `draw` so that what it draws in `r` lands where the mirror puts
+    /// `r`, but reads the right way round: text, pictures and text boxes.
+    /// Inside, the painter is not mirrored. Without a mirror, just `draw`.
+    pub fn upright<R>(&mut self, r: Rect, draw: impl FnOnce(&mut Self) -> R) -> R {
+        if self.mirror.is_none() {
+            return draw(self);
+        }
+        let mut before = windows_numerics::Matrix3x2::default();
+        unsafe {
+            self.ctx.GetTransform(&mut before);
+            // Flip about `r`'s middle first: the two flips leave a move.
+            self.ctx.SetTransform(&(flip_about(2.0 * r.x + r.w) * before));
+        }
+        let mirror = self.mirror.take();
+        let out = draw(self);
+        self.mirror = mirror;
+        unsafe { self.ctx.SetTransform(&before) };
+        out
+    }
+
+    /// Run `draw` in screen-true coordinates (x = 0 at the left edge),
+    /// with no mirror.
+    fn unmirrored<R>(&mut self, draw: impl FnOnce(&mut Self, f32) -> R) -> Option<R> {
+        let w = self.mirror?;
+        let mut before = windows_numerics::Matrix3x2::default();
+        unsafe {
+            self.ctx.GetTransform(&mut before);
+            self.ctx.SetTransform(&(flip_about(w) * before));
+        }
+        self.mirror = None;
+        let out = draw(self, w);
+        self.mirror = Some(w);
+        unsafe { self.ctx.SetTransform(&before) };
+        Some(out)
+    }
+
     fn brush(&self, c: Color) -> &ID2D1SolidColorBrush {
         unsafe { self.brush.SetColor(&color_f(c)) };
         self.brush
@@ -857,6 +945,10 @@ impl Painter<'_> {
     /// it on screen ([`Gfx::glass`]). Returns false (drawing nothing) when
     /// there is none, and glass is left to Windows' blur.
     pub fn backdrop(&mut self, r: Rect, radius: f32) -> bool {
+        // The wallpaper is sampled where `r` really is on screen.
+        if let Some(drawn) = self.unmirrored(|p, w| p.backdrop(Rect::new(w - r.x - r.w, r.y, r.w, r.h), radius)) {
+            return drawn;
+        }
         let glass = self.gfx.glass.borrow();
         let Some(g) = glass.as_ref() else { return false };
         if r.is_empty() {
@@ -1022,6 +1114,14 @@ impl Painter<'_> {
         if let Some((style, s)) = fluent_as_material(style, s) {
             return self.text(&s, r, &style, c);
         }
+        if self.mirror.is_some() {
+            let mut chars = s.chars();
+            let turned = match (chars.next().and_then(wex_core::symbols::mirrored), chars.next()) {
+                (Some(m), None) => m.to_string(),
+                _ => s.to_owned(),
+            };
+            return self.upright(r, |p| p.text(&turned, r, style, c));
+        }
         let Ok(fmt) = self.gfx.format(style) else { return };
         let utf16: Vec<u16> = s.encode_utf16().collect();
         unsafe {
@@ -1037,15 +1137,26 @@ impl Painter<'_> {
     }
 
     pub fn text_layout(&mut self, layout: &IDWriteTextLayout, x: f32, y: f32, c: Color) {
+        if self.mirror.is_some() {
+            let (w, h) = unsafe { (layout.GetMaxWidth(), layout.GetMaxHeight()) };
+            let r = Rect::new(x, y, w.min(1.0e6), h.min(1.0e6));
+            return self.upright(r, |p| p.text_layout(layout, x, y, c));
+        }
         unsafe { self.ctx.DrawTextLayout(Vector2 { x, y }, layout, self.brush(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
     }
 
     pub fn bitmap(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32) {
+        if self.mirror.is_some() {
+            return self.upright(dst, |p| p.bitmap(bmp, dst, opacity));
+        }
         unsafe { self.ctx.DrawBitmap(bmp, Some(&rect_f(dst)), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) }
     }
 
     /// Fill `r` with `bmp` repeated, starting at `r`'s top-left corner.
     pub fn tile(&mut self, bmp: &ID2D1Bitmap1, r: Rect) {
+        if self.mirror.is_some() {
+            return self.upright(r, |p| p.tile(bmp, r));
+        }
         unsafe {
             let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
                 extendModeX: D2D1_EXTEND_MODE_WRAP,
@@ -1089,6 +1200,9 @@ impl Painter<'_> {
 
     /// Fill `dst` with `bmp`, cropped to keep its shape (like CSS `cover`).
     pub fn bitmap_cover(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32) {
+        if self.mirror.is_some() {
+            return self.upright(dst, |p| p.bitmap_cover(bmp, dst, opacity));
+        }
         let size = unsafe { bmp.GetSize() };
         let (bw, bh) = (size.width.max(1.0), size.height.max(1.0));
         let k = (dst.w / bw).max(dst.h / bh);

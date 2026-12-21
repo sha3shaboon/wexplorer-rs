@@ -216,6 +216,7 @@ pub const LINK_OFF: char = '\u{E16F}';
 pub const DEPLOYED_CODE: char = '\u{F720}';
 pub const WINDOW: char = '\u{F088}';
 pub const KEYBOARD_ARROW_RIGHT: char = '\u{E315}';
+pub const KEYBOARD_ARROW_LEFT: char = '\u{E314}';
 pub const CHAT: char = '\u{E0C9}';
 pub const SPORTS_ESPORTS: char = '\u{EA28}';
 pub const PHOTO: char = '\u{E693}';
@@ -479,6 +480,28 @@ pub fn translate_fluent(s: &str) -> String {
     s.chars().map(|c| from_fluent(c).unwrap_or(c)).collect()
 }
 
+/// The symbol that points the other way, for a right-to-left layout drawn
+/// mirrored: Back points right there, and a chevron into a folder left.
+pub fn mirrored(c: char) -> Option<char> {
+    let pairs = [
+        (ARROW_BACK, ARROW_FORWARD),
+        (CHEVRON_LEFT, CHEVRON_RIGHT),
+        (KEYBOARD_ARROW_LEFT, KEYBOARD_ARROW_RIGHT),
+        // Segoe Fluent Icons' Back/Forward and chevrons.
+        ('\u{E72B}', '\u{E72A}'),
+        ('\u{E76B}', '\u{E76C}'),
+    ];
+    pairs.iter().find_map(|&(a, b)| {
+        if c == a {
+            Some(b)
+        } else if c == b {
+            Some(a)
+        } else {
+            None
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -494,6 +517,15 @@ mod tests {
         );
         assert_eq!(for_app("Command Prompt", "C:\\Windows\\System32\\cmd.exe"), Some(TERMINAL));
         assert_eq!(for_app("Some Tool", "C:\\tools\\tool.exe"), None);
+    }
+
+    #[test]
+    fn directional_symbols_swap() {
+        assert_eq!(mirrored(ARROW_BACK), Some(ARROW_FORWARD));
+        assert_eq!(mirrored(CHEVRON_RIGHT), Some(CHEVRON_LEFT));
+        assert_eq!(mirrored('\u{E72A}'), Some('\u{E72B}'));
+        assert_eq!(mirrored(ARROW_UPWARD), None);
+        assert_eq!(mirrored(FOLDER), None);
     }
 
     #[test]
