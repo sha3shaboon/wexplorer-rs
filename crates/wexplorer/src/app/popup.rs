@@ -590,8 +590,9 @@ impl Shell {
             WEATHER_REFRESH => self.refresh_weather(),
             REFRESH => {
                 if let Some(d) = &mut self.desktop {
-                    d.reload_wallpaper(&self.cfg);
+                    d.reload_wallpaper_forced(&self.cfg);
                 }
+                self.glass_key.clear();
                 self.reload_glass();
                 self.resync_windows();
                 self.desk_rescan();

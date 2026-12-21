@@ -82,8 +82,22 @@ impl Shell {
     /// Make the glass picture again (wallpaper, monitors or look changed),
     /// or drop it when glass is left to Windows or surfaces are solid.
     pub fn reload_glass(&mut self) {
-        self.glass_generation += 1;
         let glass = self.cfg.theme.wallpaper_glass;
+        let path = super::desktop::wallpaper_file(&self.cfg);
+        let monitors: Vec<PxRect> = window::all_monitors().iter().map(|m| m.bounds).collect();
+        let key = format!(
+            "{glass}|{:?}|{path}|{}|{:?}|{monitors:?}|{:?}|{:?}",
+            self.cfg_raw.theme.color_source,
+            super::desktop::file_stamp(&path),
+            self.cfg.desktop.background,
+            window::virtual_screen(),
+            self.cfg.desktop.mode
+        );
+        if key == self.glass_key {
+            return;
+        }
+        self.glass_key = key;
+        self.glass_generation += 1;
         if !glass && self.gfx.glass.borrow_mut().take().is_some() {
             repaint_all();
         }
@@ -92,10 +106,8 @@ impl Shell {
         if !glass && self.cfg_raw.theme.color_source != wex_core::config::ColorSource::Wallpaper {
             return;
         }
-        let path = super::desktop::wallpaper_file(&self.cfg);
         let cfg: &Config = &self.cfg;
         let background = cfg.desktop.background;
-        let monitors: Vec<PxRect> = window::all_monitors().iter().map(|m| m.bounds).collect();
         let screen = window::virtual_screen();
         let mode = cfg.desktop.mode;
         // Until the wallpaper is ready, glass shows the desktop colour.

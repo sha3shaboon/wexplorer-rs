@@ -30,6 +30,9 @@ pub struct Desktop {
     origin: PxRect,
     wallpaper: Option<ID2D1Bitmap1>,
     wallpaper_path: String,
+    /// What the wallpaper shown (or being decoded) was made from: the same
+    /// again is not decoded again.
+    wallpaper_key: String,
     /// Bumped on every reload so a slow, outdated decode is ignored.
     generation: u64,
 }
@@ -78,7 +81,15 @@ impl Desktop {
         })?;
         let mut surface = Surface::new(gfx, hwnd, vs.width() as u32, vs.height() as u32, window::dpi_of_window(hwnd))?;
         surface.set_label("desktop");
-        let mut d = Desktop { hwnd, surface, origin: vs, wallpaper: None, wallpaper_path: String::new(), generation: 0 };
+        let mut d = Desktop {
+            hwnd,
+            surface,
+            origin: vs,
+            wallpaper: None,
+            wallpaper_path: String::new(),
+            wallpaper_key: String::new(),
+            generation: 0,
+        };
         d.reload_wallpaper(cfg);
         Ok(d)
     }
@@ -109,8 +120,23 @@ impl Desktop {
     /// shell is on screen immediately (with the background color) and the
     /// picture appears when ready. The image is decoded at screen size, not
     /// at its full resolution.
+    /// Decode the wallpaper again even if nothing seems to have changed.
+    pub fn reload_wallpaper_forced(&mut self, cfg: &Config) {
+        self.wallpaper_key.clear();
+        self.reload_wallpaper(cfg);
+    }
+
     pub fn reload_wallpaper(&mut self, cfg: &Config) {
         let path = wallpaper_file(cfg);
+        let target = match cfg.desktop.mode {
+            WallpaperMode::Span => (self.origin.width() as u32, self.origin.height() as u32),
+            _ => window::all_monitors().iter().fold((1, 1), |(w, h), m| (w.max(m.bounds.width() as u32), h.max(m.bounds.height() as u32))),
+        };
+        let key = format!("{path}|{}|{:?}|{target:?}", file_stamp(&path), cfg.desktop.mode);
+        if key == self.wallpaper_key {
+            return;
+        }
+        self.wallpaper_key = key;
         self.generation += 1;
         self.wallpaper_path = path.clone();
         if path.is_empty() {
@@ -118,10 +144,6 @@ impl Desktop {
             shell::invalidate(self.hwnd);
             return;
         }
-        let target = match cfg.desktop.mode {
-            WallpaperMode::Span => (self.origin.width() as u32, self.origin.height() as u32),
-            _ => window::all_monitors().iter().fold((1, 1), |(w, h), m| (w.max(m.bounds.width() as u32), h.max(m.bounds.height() as u32))),
-        };
         let fit = match cfg.desktop.mode {
             WallpaperMode::Fill | WallpaperMode::Span | WallpaperMode::Stretch => DecodeFit::Cover(target.0, target.1),
             WallpaperMode::Fit => DecodeFit::Contain(target.0, target.1),
@@ -297,5 +319,14 @@ impl Shell {
             WM_CLOSE => Some(LRESULT(0)),
             _ => None,
         }
+    }
+}
+
+/// A file's size and last write time, to tell when it changed under the
+/// same name (Windows keeps the current wallpaper at one path).
+pub fn file_stamp(path: &str) -> String {
+    match std::fs::metadata(path) {
+        Ok(m) => format!("{}@{:?}", m.len(), m.modified().ok()),
+        Err(_) => "missing".into(),
     }
 }

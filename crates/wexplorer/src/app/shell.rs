@@ -204,6 +204,8 @@ pub struct Shell {
     pub started: Instant,
     /// Bumped whenever the glass picture is remade (see `glass.rs`).
     pub glass_generation: u64,
+    /// What the glass picture was made from (see `reload_glass`).
+    pub glass_key: String,
     /// The wallpaper's glass picture has been made at least once.
     pub glass_ready: bool,
     /// Windows kept on screen while their exit animation plays.
@@ -588,6 +590,7 @@ pub fn run(opts: Options) -> u32 {
         selftest,
         started,
         glass_generation: 0,
+        glass_key: String::new(),
         glass_ready: false,
         retired: Vec::new(),
         weather: Default::default(),
