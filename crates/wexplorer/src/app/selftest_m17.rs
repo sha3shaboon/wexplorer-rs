@@ -151,13 +151,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         23 if st.waited(600) => {
             let h = ctx(|c| c.win).unwrap_or_default();
-            let on = is_topmost(h) && sh.on_top.contains(&(h.0 as isize));
+            let (top, tracked) = (is_topmost(h), sh.on_top.contains(&(h.0 as isize)));
+            st.check("window_kept_on_top", top && tracked, format!("topmost {top}, tracked {tracked}"));
             st.shot(sh, "m17-04-on-top");
-            if on {
+            if top && tracked {
                 bring_to_front(h);
                 press(sh, &[VK_LWIN, VK_LCONTROL, VK_T], Command::OnTop);
             }
-            st.check("window_kept_on_top", on, format!("topmost {}, tracked {}", is_topmost(h), sh.on_top.contains(&(h.0 as isize))));
             st.next();
         }
         24 if st.waited(600) => {

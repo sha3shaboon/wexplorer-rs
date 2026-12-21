@@ -236,11 +236,15 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             type_text("file-0001");
             st.next();
         }
+        // The filter can take a moment on a busy machine: wait for it.
         7 if st.waited(700) => {
             let n = win(sh).map(|f| f.tab().shown.len()).unwrap_or(0);
-            st.check("folder_search_filters", n == 10, format!("{n} shown"));
-            key(VK_ESCAPE);
-            st.next();
+            if n == 10 || st.waited(4000) {
+                let typed = win(sh).map(|f| f.tab().filter.clone()).unwrap_or_default();
+                st.check("folder_search_filters", n == 10, format!("{n} shown for {typed:?}"));
+                key(VK_ESCAPE);
+                st.next();
+            }
         }
         8 if st.waited(500) => {
             let n = win(sh).map(|f| f.tab().shown.len()).unwrap_or(0);
