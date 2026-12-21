@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/wex-core", "crates/wex-archive", "crates/wex-win", "crates/wexplorer", "crates/wex-taskmgr", "crates/wex-media", "crates/wexplorer-setup", "crates/wex-search"]
 
 [workspace.package]
-version = "0.20.0"
+version = "0.21.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.85"

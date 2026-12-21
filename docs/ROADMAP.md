@@ -992,6 +992,25 @@ PC with a graphics card does better.
 - **Paste conflicts:** names that are taken are asked about once, with
   each pair shown side by side: Replace, Keep both or Skip.
 
+## M16 — Shell gaps ✅
+
+- **Per-monitor taskbars:** each monitor has its own edge, style
+  (islands, bar, dock), clock and search button, or no taskbar at all,
+  set in Settings' Monitors card and kept in
+  `[taskbar.monitors.<display>]`.
+- **Richer notifications:** toast headers group notifications in the
+  center. Buttons can be green (success) or red (critical). Data-bound
+  progress bars follow the app's updates, read from Windows' toast
+  history.
+- **Snap assist and snap groups:** snapping a window offers the others
+  for the empty part of the screen. Windows snapped together form a
+  group: Alt+Tab shows it as one entry, and the taskbar can bring it back.
+- **Bluetooth and Cast:** a Bluetooth page in quick settings that lists
+  paired and nearby devices. It can pair them (showing any PIN), remove
+  them, and connect or disconnect audio devices through Windows' own
+  one-shot reconnect request. The Project page lists wireless displays
+  and connects by pairing.
+
 ## Beyond Explorer: other replaceable UI
 
 | Surface | Owner today | Feasibility |
