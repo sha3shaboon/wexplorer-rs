@@ -134,8 +134,11 @@ Check 'answers_in_milliseconds' ($median -lt 150) ("rare word: median {0:N1} ms;
 $name = 'wexsearchtest'
 $bytes = New-Object byte[] 18
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-$pw = [Convert]::ToBase64String($bytes) + 'aA1!'
-net user $name $pw /add /y | Out-Null
+# Letters and digits first: a password starting with '/' reads as an option to net user.
+$pw = 'Wx' + ([Convert]::ToBase64String($bytes) -replace '[/+=]', 'q') + 'aA1!'
+# Its output stays out of the log (an error would echo the password).
+net user $name $pw /add /y 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "net user /add failed: exit $LASTEXITCODE" }
 try {
   $cred = New-Object Management.Automation.PSCredential(".\$name", (ConvertTo-SecureString $pw -AsPlainText -Force))
   foreach ($q in @($tag, "$tag-secret")) {
