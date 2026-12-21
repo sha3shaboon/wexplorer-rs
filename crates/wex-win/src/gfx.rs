@@ -555,6 +555,23 @@ pub fn perf() -> wex_core::perf::Recorder {
     PERF.with(|p| p.borrow().clone())
 }
 
+/// How icons were drawn on this thread: copied pixel for pixel, or
+/// resampled (with a few of the resampled cases, "surface 32px->30.0px").
+#[derive(Debug, Clone, Default)]
+pub struct IconDraws {
+    pub exact: u64,
+    pub resampled: u64,
+    pub examples: Vec<String>,
+}
+
+thread_local! {
+    static ICON_DRAWS: std::cell::RefCell<IconDraws> = std::cell::RefCell::new(Default::default());
+}
+
+pub fn icon_draws() -> IconDraws {
+    ICON_DRAWS.with(|d| d.borrow().clone())
+}
+
 thread_local! {
     static INPUT_AT: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
 }
@@ -1211,13 +1228,34 @@ impl Painter<'_> {
     /// pixels land on the screen's instead of being smeared between two,
     /// and an icon made at exactly the drawn size is copied pixel for pixel.
     pub fn icon(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32) {
+        self.crisp(bmp, dst, opacity, true)
+    }
+
+    /// Snap `dst` to pixels and copy `bmp` pixel for pixel if it fits;
+    /// `count` adds it to [`icon_draws`].
+    fn crisp(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32, count: bool) {
         let dst = snap_to_pixels(dst, self.scale);
         if self.mirror.is_some() {
-            return self.upright(dst, |p| p.icon(bmp, dst, opacity));
+            return self.upright(dst, |p| p.crisp(bmp, dst, opacity, count));
         }
         let size = unsafe { bmp.GetPixelSize() };
         let exact = (size.width as f32 - dst.w * self.scale).abs() < 0.5 && (size.height as f32 - dst.h * self.scale).abs() < 0.5;
         let mode = if exact { D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC };
+        ICON_DRAWS.with(|d| {
+            if !count {
+                return;
+            }
+            let mut d = d.borrow_mut();
+            if exact {
+                d.exact += 1;
+            } else {
+                d.resampled += 1;
+                let e = format!("{}x{}px->{:.1}x{:.1}px", size.width, size.height, dst.w * self.scale, dst.h * self.scale);
+                if d.examples.len() < 8 && !d.examples.contains(&e) {
+                    d.examples.push(e);
+                }
+            }
+        });
         unsafe { self.ctx.DrawBitmap(bmp, Some(&rect_f(dst)), opacity, mode, None, None) }
     }
 
@@ -1225,7 +1263,7 @@ impl Painter<'_> {
     /// copied pixel for pixel, which costs next to nothing, instead of being
     /// resampled every frame. Pictures of another size are resampled.
     pub fn picture(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32) {
-        self.icon(bmp, dst, opacity)
+        self.crisp(bmp, dst, opacity, false)
     }
 
     /// Fill `r` with `bmp` repeated, starting at `r`'s top-left corner.

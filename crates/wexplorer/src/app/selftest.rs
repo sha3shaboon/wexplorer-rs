@@ -1135,6 +1135,16 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 .collect();
             let drew = if drew.is_empty() { "no frames".to_owned() } else { format!("frames: {}", drew.join(", ")) };
             st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s; {drew}"));
+            // Icons made for the size they are drawn at (animations scale
+            // some for a moment): most are copied pixel for pixel.
+            let icons = wex_win::gfx::icon_draws();
+            let all = (icons.exact + icons.resampled).max(1);
+            let share = icons.exact as f64 / all as f64 * 100.0;
+            st.check(
+                "icons_drawn_pixel_for_pixel",
+                share >= 75.0,
+                format!("{share:.0}% of {all} ({} resampled, e.g. {})", icons.resampled, icons.examples.join(", ")),
+            );
             st.check("launches_succeeded", st.launch_errors.is_empty(), st.launch_errors.join("; "));
             // Speed and memory budgets (wex_core::perf::BUDGETS).
             let measured = wex_win::gfx::perf();
