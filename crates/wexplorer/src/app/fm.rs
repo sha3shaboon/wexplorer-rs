@@ -261,6 +261,9 @@ pub struct Frame {
     pub status: Rect,
 }
 
+/// The size of the preview pane's icon for a file it cannot show.
+pub const PREVIEW_ICON: f32 = 96.0;
+
 /// The top bar's height (and the rail's header).
 pub const TOP_H: f32 = 60.0;
 /// The folder's name and subtitle at the top of the panel.
@@ -809,6 +812,11 @@ impl FolderWindow {
     /// The panel's buttons and the item actions, in reading order.
     pub fn toolbar(&self, can_paste: bool) -> Vec<(CmdButton, Rect)> {
         self.frame.cmds.iter().copied().chain(self.actions(can_paste)).collect()
+    }
+
+    /// The preview pane's icon (96 DIPs), in pixels.
+    pub fn preview_icon_px(&self) -> u32 {
+        (PREVIEW_ICON * self.scale()).round() as u32
     }
 
     pub fn icon_px(&self) -> u32 {
@@ -1569,6 +1577,16 @@ impl Shell {
         for i in t.layout.visible() {
             if let Some(e) = t.entry(i) {
                 let job = IconJob::for_entry(e, px, thumbs);
+                if !fw.icons.contains_key(&job.key) && !keys.contains(&job.key) {
+                    keys.push(job.key.clone());
+                    jobs.push(job);
+                }
+            }
+        }
+        // The preview pane's big icon, for a file with nothing to preview.
+        if let Some(ps) = fw.preview.as_ref().filter(|ps| matches!(ps.content, PreviewContent::Nothing)) {
+            if let Some(e) = t.sel.first().and_then(|i| t.entry(i)).filter(|e| e.key == ps.key) {
+                let job = IconJob::for_entry(e, fw.preview_icon_px(), false);
                 if !fw.icons.contains_key(&job.key) && !keys.contains(&job.key) {
                     keys.push(job.key.clone());
                     jobs.push(job);

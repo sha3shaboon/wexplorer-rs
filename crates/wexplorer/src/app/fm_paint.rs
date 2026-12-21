@@ -1171,11 +1171,12 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
             y += r.h + 20.0;
         }
         PreviewContent::Nothing => {
-            let px = fw.icon_px();
-            let thumbs = fw.mode.thumbnails();
-            let s = 96.0;
+            let s = super::fm::PREVIEW_ICON;
             let icon = Rect::new(inner.x + (inner.w - s) / 2.0, y + 24.0, s, s);
-            if let Some(Some(b)) = entry.and_then(|e| fw.icons.get(&icon_key(e, px, thumbs))) {
+            // Its own big icon (asked for by `fm_want_icons`), else the list's.
+            let big = entry.and_then(|e| fw.icons.get(&icon_key(e, fw.preview_icon_px(), false)));
+            let small = entry.and_then(|e| fw.icons.get(&icon_key(e, fw.icon_px(), fw.mode.thumbnails())));
+            if let Some(Some(b)) = big.or(small) {
                 p.icon(b, icon, 1.0);
             } else {
                 let tint = l.tint(&entry.map(|e| e.name.to_lowercase()).unwrap_or_default());
