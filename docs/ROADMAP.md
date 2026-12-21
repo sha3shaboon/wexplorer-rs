@@ -923,7 +923,47 @@ selects text in Start's search box from another process, as a screen
 reader does. It also opens a mirrored folder window and clicks into it.
 It now fails if any frame cannot be drawn.
 
-## M14 — Speed and performance ⏳
+## M14 — Speed and performance ✅
+
+Measured on the CI VM, which has no GPU (Windows draws in software); a
+PC with a graphics card does better.
+
+- **Measured, with budgets CI enforces:** every surface's frames are timed
+  (the wait for a free buffer, drawing, EndDraw, Present), along with how
+  long Start, quick settings, the notification center, the switcher, Task
+  View, folder windows and menus take to open, how long a key or click
+  waits for its frame, the first frame after start and the shell's
+  memory. `report.json` lists them all, and the self-test fails when one
+  is over its budget (see ARCHITECTURE, *Measuring speed*).
+- **Smooth frames:** the busiest frame on any surface now costs at most
+  6–7 ms of work (95th percentile), down from 47 ms on the desktop and
+  31 ms in quick settings. The wallpaper is copied pixel for pixel
+  instead of being resampled every frame, glass backdrops are drawn once
+  and copied, and each frame waits for a free buffer *before* drawing
+  (one frame queued at most), so drawing never stalls on a buffer the
+  screen still holds and input shows a frame sooner.
+- **Crisp icons:** icons are asked for at the pixel size they are drawn
+  at, kept per size, placed on whole pixels and copied pixel for pixel.
+  Window icons fall back to the program's own larger icon when Windows
+  only has 32 px. 96% of the icons drawn in a run are now exact copies;
+  CI fails below 75%.
+- **Less wasted work:** the wallpaper is decoded, and the glass picture
+  made, only when what they come from changes (they were redone about 30
+  times in a run). Startup logs how long each step takes.
+- **Huge folders and slow drives:** a folder of 100,000 files lists in
+  about 0.4 s and never holds the window up for more than 50 ms: batches
+  go by time, and sorting compares precomputed keys (three times faster).
+  Paths the window checks itself give up after 300 ms, so a network place
+  that is gone or a sleeping disk never freezes the shell.
+
+| | Before | After |
+|---|---|---|
+| Worst frame work, 95th percentile | 47 ms (desktop) | ~7 ms |
+| Quick settings frame work, 95th percentile | 31 ms | 4 ms |
+| Icons copied pixel for pixel | — | 96% |
+| Wallpaper decodes in a self-test run | 32 | 1–2 |
+| Folder test | 20,000 files | 100,000 files in 0.4 s |
+| Start / quick settings open (median) | 6–12 ms | 4–5 ms |
 
 ## Beyond Explorer: other replaceable UI
 
