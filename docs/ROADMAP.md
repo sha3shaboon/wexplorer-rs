@@ -1011,6 +1011,24 @@ PC with a graphics card does better.
   one-shot reconnect request. The Project page lists wireless displays
   and connects by pairing.
 
+## M17 — Power tools ✅
+
+- **Command palette (Alt+Space):** apps, open windows, files, settings
+  pages and shell commands in one box, with sums answered as you type,
+  addresses opened and Google search. Prefixes narrow it: `>` run, `=`
+  sum, `?` web, `@` windows, `/` files.
+- **Text from the screen (Win+Shift+T):** drag around text on the
+  frozen screen; Windows' own OCR reads it onto the clipboard.
+- **Colour picker (Win+Shift+C):** a loupe over the frozen screen; a
+  click copies the colour as hex, rgb or hsl.
+- **Keep on top (Win+Ctrl+T):** the front window stays above the others,
+  marked by an accent border.
+- **Self-update:** CI publishes every green build as a GitHub release
+  with a SHA-256; the shell checks once a day (or when asked), and
+  installs a checked download with its own setup.
+- **Smoother desktop:** surfaces can redraw only the parts that change;
+  the desktop's widget animations no longer redraw the whole screen.
+
 ## Beyond Explorer: other replaceable UI
 
 | Surface | Owner today | Feasibility |

@@ -35,11 +35,21 @@ impl Mode {
     }
 }
 
-/// A picture or a video.
+/// A picture or a video; or, with no toolbar, the text in an area
+/// (Win+Shift+T) or a colour under the pointer (Win+Shift+C).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
     Screenshot,
     Record,
+    Text,
+    Color,
+}
+
+impl Purpose {
+    /// The overlay shows the screenshot toolbar.
+    pub fn toolbar(self) -> bool {
+        matches!(self, Purpose::Screenshot | Purpose::Record)
+    }
 }
 
 /// The rectangle between where a drag started and where it is now, with

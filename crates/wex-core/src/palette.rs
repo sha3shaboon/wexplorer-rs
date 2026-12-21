@@ -1,0 +1,551 @@
+//! The command palette (Alt+Space): one box that finds apps, open windows,
+//! shell commands, settings and files, works out sums, opens addresses and
+//! searches the web.
+//!
+//! A first character picks one kind: `>` runs a command line, `=` is the
+//! calculator, `?` searches the web, `@` lists open windows and `/` files.
+//! Without one everything is mixed, best match first, a few of each kind.
+
+use crate::calc;
+use crate::search::{self, Candidate};
+use crate::settings::{self, Found, PageId};
+use crate::symbols as s;
+
+/// What the box is narrowed to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    All,
+    Run,
+    Calc,
+    Web,
+    Windows,
+    Files,
+}
+
+impl Mode {
+    /// The mode a query's first character picks, and the rest of it.
+    pub fn parse(q: &str) -> (Mode, &str) {
+        let t = q.trim_start();
+        let mut cs = t.chars();
+        let mode = match cs.next() {
+            Some('>') => Mode::Run,
+            Some('=') => Mode::Calc,
+            Some('?') => Mode::Web,
+            Some('@') => Mode::Windows,
+            Some('/') => Mode::Files,
+            _ => return (Mode::All, t.trim()),
+        };
+        (mode, cs.as_str().trim())
+    }
+
+    /// The hint under the box.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Mode::All => "Apps, windows, commands, settings and files  ·  > run  = calculate  ? web  @ windows  / files",
+            Mode::Run => "Run a command, as Win+R does",
+            Mode::Calc => "Calculate: + - * / ^ %, sqrt, sin, log, pi…",
+            Mode::Web => "Search Google",
+            Mode::Windows => "Open windows",
+            Mode::Files => "Files and folders",
+        }
+    }
+}
+
+/// The shell's own commands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cmd {
+    Lock,
+    SignOut,
+    Restart,
+    ShutDown,
+    Sleep,
+    TaskManager,
+    Files,
+    Settings,
+    QuickSettings,
+    Notifications,
+    Screenshot,
+    Record,
+    TextFromScreen,
+    Clipboard,
+    Emoji,
+    DarkMode,
+    NightLight,
+    Wifi,
+    Bluetooth,
+    DoNotDisturb,
+    ShowDesktop,
+    TaskView,
+    SnapLayouts,
+    WindowMenu,
+    AlwaysOnTop,
+    ColorPicker,
+    EmptyRecycleBin,
+    CheckForUpdates,
+    Run,
+}
+
+impl Cmd {
+    pub const ALL: [Cmd; 29] = [
+        Cmd::Lock,
+        Cmd::SignOut,
+        Cmd::Restart,
+        Cmd::ShutDown,
+        Cmd::Sleep,
+        Cmd::TaskManager,
+        Cmd::Files,
+        Cmd::Settings,
+        Cmd::QuickSettings,
+        Cmd::Notifications,
+        Cmd::Screenshot,
+        Cmd::Record,
+        Cmd::TextFromScreen,
+        Cmd::Clipboard,
+        Cmd::Emoji,
+        Cmd::DarkMode,
+        Cmd::NightLight,
+        Cmd::Wifi,
+        Cmd::Bluetooth,
+        Cmd::DoNotDisturb,
+        Cmd::ShowDesktop,
+        Cmd::TaskView,
+        Cmd::SnapLayouts,
+        Cmd::WindowMenu,
+        Cmd::AlwaysOnTop,
+        Cmd::ColorPicker,
+        Cmd::EmptyRecycleBin,
+        Cmd::CheckForUpdates,
+        Cmd::Run,
+    ];
+
+    /// Title, words that also find it, its shortcut, its symbol.
+    pub fn info(self) -> (&'static str, &'static str, &'static str, char) {
+        match self {
+            Cmd::Lock => ("Lock", "lock screen, away", "Win+L", s::LOCK),
+            Cmd::SignOut => ("Sign out", "log off, logout", "", s::LOGOUT),
+            Cmd::Restart => ("Restart", "reboot", "", s::RESTART_ALT),
+            Cmd::ShutDown => ("Shut down", "power off, turn off, shutdown", "", s::POWER_SETTINGS_NEW),
+            Cmd::Sleep => ("Sleep", "suspend, standby", "", s::BEDTIME),
+            Cmd::TaskManager => ("Task Manager", "processes, kill, taskmgr", "Ctrl+Shift+Esc", s::MONITORING),
+            Cmd::Files => ("Files", "explorer, file manager, folders", "Win+E", s::FOLDER),
+            Cmd::Settings => ("Settings", "preferences, options, config", "Win+I", s::SETTINGS),
+            Cmd::QuickSettings => ("Quick settings", "wifi, volume, brightness", "Win+A", s::TUNE),
+            Cmd::Notifications => ("Notifications and calendar", "calendar, notification center", "Win+N", s::NOTIFICATIONS),
+            Cmd::Screenshot => ("Take a screenshot", "snip, capture, print screen", "Win+Shift+S", s::SCREENSHOT_REGION),
+            Cmd::Record => ("Record the screen", "video, capture, recording", "Win+Shift+R", s::VIDEOCAM),
+            Cmd::TextFromScreen => ("Copy text from the screen", "ocr, text extractor, read text", "Win+Shift+T", s::DOCUMENT_SCANNER),
+            Cmd::Clipboard => ("Clipboard history", "paste, copy, history", "Win+V", s::CONTENT_PASTE),
+            Cmd::Emoji => ("Emoji and symbols", "smiley, kaomoji, symbols", "Win+.", s::MOOD),
+            Cmd::DarkMode => ("Dark mode", "theme, light mode, night", "", s::DARK_MODE),
+            Cmd::NightLight => ("Night light", "blue light, warm", "", s::MODE_NIGHT),
+            Cmd::Wifi => ("Wi-Fi on or off", "wireless, network, wlan", "", s::WIFI),
+            Cmd::Bluetooth => ("Bluetooth on or off", "devices, headphones", "", s::BLUETOOTH),
+            Cmd::DoNotDisturb => ("Do not disturb", "focus, quiet, notifications off", "", s::DO_NOT_DISTURB_ON),
+            Cmd::ShowDesktop => ("Show the desktop", "minimize all, desktop", "Win+D", s::DESKTOP_WINDOWS),
+            Cmd::TaskView => ("Task View", "desktops, overview, all windows", "Win+Tab", s::VIEW_CAROUSEL),
+            Cmd::SnapLayouts => ("Snap layouts", "tile, arrange, split", "Win+Z", s::DASHBOARD),
+            Cmd::WindowMenu => ("Window menu", "move, size, minimize, maximize, system menu", "", s::MENU),
+            Cmd::AlwaysOnTop => ("Keep this window on top", "pin, always on top, float", "Win+Ctrl+T", s::PUSH_PIN),
+            Cmd::ColorPicker => ("Pick a colour", "color picker, eyedropper, hex", "Win+Shift+C", s::COLORIZE),
+            Cmd::EmptyRecycleBin => ("Empty the Recycle Bin", "trash, delete, bin", "", s::DELETE),
+            Cmd::CheckForUpdates => ("Check for wexplorer updates", "update, upgrade, new version", "", s::SYSTEM_UPDATE),
+            Cmd::Run => ("Run", "command, cmd, win+r", "Win+R", s::TERMINAL),
+        }
+    }
+}
+
+/// What choosing a result does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// An app, by its index in the caller's list.
+    App(usize),
+    /// An open window, by its handle.
+    Window(isize),
+    Cmd(Cmd),
+    SettingsPage(PageId),
+    /// A Windows settings page or other URI.
+    Uri(String),
+    /// A file or folder, by its path.
+    File(String),
+    Run(String),
+    Web(String),
+    /// Put the text on the clipboard (a sum's result).
+    Copy(String),
+}
+
+/// What kind of result a row is (shown on its right).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Answer,
+    App,
+    Window,
+    Command,
+    Setting,
+    File,
+    Web,
+    Run,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Answer => "Copy",
+            Kind::App => "App",
+            Kind::Window => "Window",
+            Kind::Command => "Command",
+            Kind::Setting => "Setting",
+            Kind::File => "File",
+            Kind::Web => "Web",
+            Kind::Run => "Run",
+        }
+    }
+
+    /// The most of this kind shown when kinds are mixed.
+    fn cap(self) -> usize {
+        match self {
+            Kind::App | Kind::File => 6,
+            Kind::Window | Kind::Command | Kind::Setting => 4,
+            Kind::Answer | Kind::Web | Kind::Run => 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub title: String,
+    pub subtitle: String,
+    pub symbol: char,
+    pub kind: Kind,
+    pub action: Action,
+    pub score: i32,
+}
+
+/// An app the palette can find.
+#[derive(Debug, Clone)]
+pub struct AppRef {
+    pub name: String,
+    pub keywords: String,
+    /// How often it is launched (frequent apps rank higher).
+    pub boost: i32,
+}
+
+/// An open window.
+#[derive(Debug, Clone)]
+pub struct WindowRef {
+    pub title: String,
+    pub app: String,
+    pub hwnd: isize,
+}
+
+/// A file the index found.
+#[derive(Debug, Clone)]
+pub struct FileRef {
+    pub name: String,
+    pub path: String,
+    pub folder: bool,
+}
+
+pub struct Sources<'a> {
+    pub apps: &'a [AppRef],
+    /// Most recently used first.
+    pub windows: &'a [WindowRef],
+    pub files: &'a [FileRef],
+}
+
+/// The address `q` names, if it looks like one (`example.com`,
+/// `https://…`, `localhost:8080`).
+pub fn as_url(q: &str) -> Option<String> {
+    let q = q.trim();
+    if q.contains(char::is_whitespace) || q.is_empty() {
+        return None;
+    }
+    let lower = q.to_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Some(q.to_owned());
+    }
+    if lower.starts_with("localhost") {
+        return Some(format!("http://{q}"));
+    }
+    let host = lower.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or("");
+    let labels: Vec<&str> = host.split('.').collect();
+    let tld = labels.last().copied().unwrap_or("");
+    let ok = labels.len() >= 2
+        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        && tld.len() >= 2
+        && tld.chars().all(|c| c.is_ascii_alphabetic())
+        // "notes.txt" is a file name, not an address.
+        && !matches!(tld, "txt" | "exe" | "doc" | "docx" | "pdf" | "png" | "jpg" | "zip" | "md" | "rs" | "json" | "ini" | "log" | "bat" | "ps1");
+    ok.then(|| format!("https://{q}"))
+}
+
+/// A Google search address for `q`.
+pub fn web_url(q: &str) -> String {
+    let mut out = String::from("https://www.google.com/search?q=");
+    for b in q.trim().bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn window_items(q: &str, windows: &[WindowRef]) -> Vec<Item> {
+    windows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, w)| {
+            let sc = if q.is_empty() {
+                // Most recent first.
+                500 - i as i32
+            } else {
+                search::score(q, &w.title).max(search::score(q, &w.app).map(|s| s - 100))?
+            };
+            Some(Item {
+                title: w.title.clone(),
+                subtitle: if w.app.is_empty() { "Open window".into() } else { format!("{} · open window", w.app) },
+                symbol: s::SELECT_WINDOW,
+                kind: Kind::Window,
+                action: Action::Window(w.hwnd),
+                // A window of the app beats starting it again.
+                score: sc + 20,
+            })
+        })
+        .collect()
+}
+
+fn file_items(files: &[FileRef]) -> Vec<Item> {
+    files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let folder = std::path::Path::new(&f.path).parent().map(|p| p.display().to_string()).unwrap_or_default();
+            Item {
+                title: f.name.clone(),
+                subtitle: folder,
+                symbol: if f.folder { s::FOLDER } else { s::DESCRIPTION },
+                kind: Kind::File,
+                action: Action::File(f.path.clone()),
+                // The index ranks them; below apps and commands of the same name.
+                score: 550 - i as i32,
+            }
+        })
+        .collect()
+}
+
+fn command_items(q: &str) -> Vec<Item> {
+    let infos: Vec<_> = Cmd::ALL.iter().map(|c| c.info()).collect();
+    let cands: Vec<Candidate> = infos.iter().map(|i| Candidate { name: i.0, keywords: i.1, boost: 0 }).collect();
+    search::rank(q, &cands, 8)
+        .into_iter()
+        .map(|(i, sc)| {
+            let c = Cmd::ALL[i];
+            let (title, _, keys, symbol) = c.info();
+            Item {
+                title: title.into(),
+                subtitle: if keys.is_empty() { "Command".into() } else { format!("Command · {keys}") },
+                symbol,
+                kind: Kind::Command,
+                action: Action::Cmd(c),
+                score: sc,
+            }
+        })
+        .collect()
+}
+
+fn setting_items(q: &str) -> Vec<Item> {
+    let mut out: Vec<Item> = settings::search(q)
+        .into_iter()
+        .map(|f| match f {
+            Found::Setting(page, set) => {
+                let sc = search::score(q, set.title).unwrap_or(500).min(880);
+                Item {
+                    title: set.title.into(),
+                    subtitle: format!("Settings · {}", page.title),
+                    symbol: page.icon,
+                    kind: Kind::Setting,
+                    action: Action::SettingsPage(page.id),
+                    score: sc - 30,
+                }
+            }
+            Found::Link(l) => Item {
+                title: l.title.into(),
+                subtitle: "Windows settings".into(),
+                symbol: l.icon,
+                kind: Kind::Setting,
+                action: Action::Uri(l.uri.into()),
+                score: search::score(q, l.title).unwrap_or(480).min(880) - 40,
+            },
+        })
+        .collect();
+    out.sort_by_key(|i| std::cmp::Reverse(i.score));
+    out.dedup_by(|a, b| a.title == b.title && a.subtitle == b.subtitle);
+    out
+}
+
+/// What the palette lists for `query`, in order.
+pub fn results(query: &str, src: &Sources) -> Vec<Item> {
+    let (mode, q) = Mode::parse(query);
+    let answer = |q: &str| {
+        calc::eval(q).map(|v| {
+            let text = calc::format(v);
+            Item {
+                title: format!("= {text}"),
+                subtitle: format!("{q}  ·  Enter copies the result"),
+                symbol: s::CALCULATE,
+                kind: Kind::Answer,
+                action: Action::Copy(text),
+                score: 2000,
+            }
+        })
+    };
+    let web = |q: &str| Item {
+        title: format!("Search Google for \u{201C}{q}\u{201D}"),
+        subtitle: "Opens in your browser".into(),
+        symbol: s::TRAVEL_EXPLORE,
+        kind: Kind::Web,
+        action: Action::Web(web_url(q)),
+        score: 0,
+    };
+    let run = |q: &str| Item {
+        title: format!("Run \u{201C}{q}\u{201D}"),
+        subtitle: "Shift+Enter runs it as administrator".into(),
+        symbol: s::TERMINAL,
+        kind: Kind::Run,
+        action: Action::Run(q.to_owned()),
+        score: 0,
+    };
+    match mode {
+        Mode::Run => return if q.is_empty() { Vec::new() } else { vec![run(q)] },
+        Mode::Calc => return answer(q).into_iter().collect(),
+        Mode::Web => return if q.is_empty() { Vec::new() } else { vec![web(q)] },
+        Mode::Windows => return window_items(q, src.windows),
+        Mode::Files => return file_items(src.files),
+        Mode::All => {}
+    }
+    if q.is_empty() {
+        // Open windows, then the commands people use most.
+        let mut out = window_items("", src.windows);
+        out.truncate(6);
+        for c in [Cmd::Files, Cmd::Settings, Cmd::TaskManager, Cmd::Screenshot, Cmd::Lock] {
+            let (title, _, keys, symbol) = c.info();
+            out.push(Item {
+                title: title.into(),
+                subtitle: if keys.is_empty() { "Command".into() } else { format!("Command · {keys}") },
+                symbol,
+                kind: Kind::Command,
+                action: Action::Cmd(c),
+                score: 0,
+            });
+        }
+        return out;
+    }
+    let mut all: Vec<Item> = Vec::new();
+    if calc::looks_like_math(q) {
+        all.extend(answer(q));
+    }
+    if let Some(url) = as_url(q) {
+        all.push(Item {
+            title: format!("Open {q}"),
+            subtitle: url.clone(),
+            symbol: s::OPEN_IN_NEW,
+            kind: Kind::Web,
+            action: Action::Uri(url),
+            score: 1900,
+        });
+    }
+    let cands: Vec<Candidate> = src.apps.iter().map(|a| Candidate { name: &a.name, keywords: &a.keywords, boost: a.boost }).collect();
+    all.extend(search::rank(q, &cands, 12).into_iter().map(|(i, sc)| Item {
+        title: src.apps[i].name.clone(),
+        subtitle: "App".into(),
+        symbol: s::APPS,
+        kind: Kind::App,
+        action: Action::App(i),
+        score: sc,
+    }));
+    all.extend(window_items(q, src.windows));
+    all.extend(command_items(q));
+    all.extend(setting_items(q));
+    all.extend(file_items(src.files));
+    all.sort_by_key(|i| std::cmp::Reverse(i.score));
+    // A few of each kind, so one kind can't push the others out.
+    let mut counts: std::collections::HashMap<u8, usize> = std::collections::HashMap::new();
+    all.retain(|it| {
+        let n = counts.entry(it.kind as u8).or_default();
+        *n += 1;
+        *n <= it.kind.cap()
+    });
+    all.push(web(q));
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn apps() -> Vec<AppRef> {
+        ["Notepad", "Paint", "Visual Studio Code", "Calculator"]
+            .iter()
+            .map(|n| AppRef { name: n.to_string(), keywords: String::new(), boost: 0 })
+            .collect()
+    }
+
+    #[test]
+    fn modes_from_prefixes() {
+        assert_eq!(Mode::parse("> ping 1.1.1.1"), (Mode::Run, "ping 1.1.1.1"));
+        assert_eq!(Mode::parse("=2+2"), (Mode::Calc, "2+2"));
+        assert_eq!(Mode::parse("? rust"), (Mode::Web, "rust"));
+        assert_eq!(Mode::parse("@note"), (Mode::Windows, "note"));
+        assert_eq!(Mode::parse("/report"), (Mode::Files, "report"));
+        assert_eq!(Mode::parse("  paint "), (Mode::All, "paint"));
+    }
+
+    #[test]
+    fn mixed_results_rank_and_end_with_the_web() {
+        let apps = apps();
+        let wins = [WindowRef { title: "notes.txt - Notepad".into(), app: "Notepad".into(), hwnd: 42 }];
+        let src = Sources { apps: &apps, windows: &wins, files: &[] };
+        let r = results("notepad", &src);
+        assert_eq!(r[0].action, Action::App(0), "{r:#?}");
+        assert!(r.iter().any(|i| i.action == Action::Window(42)));
+        assert_eq!(r.last().map(|i| i.kind), Some(Kind::Web));
+        let r = results("lock", &src);
+        assert_eq!(r[0].action, Action::Cmd(Cmd::Lock));
+        let r = results("dark", &src);
+        assert!(r.iter().any(|i| i.action == Action::Cmd(Cmd::DarkMode)));
+        assert!(r.iter().any(|i| i.kind == Kind::Setting), "{r:#?}");
+    }
+
+    #[test]
+    fn sums_addresses_and_prefixes() {
+        let src = Sources { apps: &[], windows: &[], files: &[] };
+        let r = results("2*21", &src);
+        assert_eq!(r[0].action, Action::Copy("42".into()));
+        let r = results("example.com/a", &src);
+        assert_eq!(r[0].action, Action::Uri("https://example.com/a".into()));
+        assert!(as_url("notes.txt").is_none() && as_url("two words.com").is_none());
+        assert_eq!(results("> ipconfig /all", &src)[0].action, Action::Run("ipconfig /all".into()));
+        assert_eq!(results("?a b&c", &src)[0].action, Action::Web("https://www.google.com/search?q=a+b%26c".into()));
+        assert!(results("=2+", &src).is_empty());
+    }
+
+    #[test]
+    fn empty_query_shows_windows_then_commands() {
+        let wins: Vec<WindowRef> = (0..8).map(|i| WindowRef { title: format!("w{i}"), app: String::new(), hwnd: i as isize }).collect();
+        let src = Sources { apps: &[], windows: &wins, files: &[] };
+        let r = results("", &src);
+        assert_eq!(r.iter().filter(|i| i.kind == Kind::Window).count(), 6);
+        assert_eq!(r[0].action, Action::Window(0));
+        assert_eq!(r.last().map(|i| i.kind), Some(Kind::Command));
+    }
+
+    #[test]
+    fn caps_keep_kinds_mixed() {
+        let many: Vec<AppRef> = (0..20).map(|i| AppRef { name: format!("Tool {i}"), keywords: String::new(), boost: 0 }).collect();
+        let src = Sources { apps: &many, windows: &[], files: &[] };
+        let r = results("tool", &src);
+        assert_eq!(r.iter().filter(|i| i.kind == Kind::App).count(), 6);
+    }
+}

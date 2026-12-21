@@ -24,7 +24,7 @@ use wex_win::{backdrop, window};
 use super::flyout::Page;
 use super::launch::{self, Origin};
 use super::log;
-use super::selftest::{SelfTest, AFTER, M16};
+use super::selftest::{SelfTest, M16, M17};
 use super::settings::{STYLE_CHIP, TOGGLE_CHIP};
 use super::shell::Shell;
 use super::sysactions::bring_to_front;
@@ -474,7 +474,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        91 if st.waited(600) => st.goto(AFTER),
+        91 if st.waited(600) => st.goto(M17),
         _ => {}
     }
 }

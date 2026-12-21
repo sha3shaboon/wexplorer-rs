@@ -10,6 +10,9 @@
 //! (and opens the app's menu bar).
 
 pub const VK_TAB: u32 = 0x09;
+pub const VK_SPACE: u32 = 0x20;
+pub const VK_C: u32 = 0x43;
+pub const VK_T: u32 = 0x54;
 pub const VK_RETURN: u32 = 0x0D;
 pub const VK_SHIFT: u32 = 0x10;
 pub const VK_CONTROL: u32 = 0x11;
@@ -115,6 +118,14 @@ pub enum Command {
     Screenshot,
     /// Win+Shift+R: record the screen (again to stop).
     Record,
+    /// Alt+Space: the command palette.
+    Palette,
+    /// Win+Ctrl+T: keep the foreground window on top (again to stop).
+    OnTop,
+    /// Win+Shift+C: pick a colour from the screen.
+    ColorPicker,
+    /// Win+Shift+T: copy the text in a part of the screen.
+    TextFromScreen,
 }
 
 impl Command {
@@ -141,6 +152,10 @@ impl Command {
             Command::Emoji => 101,
             Command::Screenshot => 102,
             Command::Record => 103,
+            Command::Palette => 110,
+            Command::OnTop => 111,
+            Command::ColorPicker => 112,
+            Command::TextFromScreen => 113,
         }
     }
 
@@ -167,6 +182,10 @@ impl Command {
             101 => Command::Emoji,
             102 => Command::Screenshot,
             103 => Command::Record,
+            110 => Command::Palette,
+            111 => Command::OnTop,
+            112 => Command::ColorPicker,
+            113 => Command::TextFromScreen,
             _ => return None,
         })
     }
@@ -197,6 +216,10 @@ pub struct KeyFlags {
     pub screenshot: bool,
     /// Print Screen alone takes a screenshot too.
     pub print_screen: bool,
+    /// Alt+Space opens the command palette.
+    pub palette: bool,
+    /// Win+Ctrl+T, Win+Shift+C and Win+Shift+T.
+    pub tools: bool,
 }
 
 impl KeyFlags {
@@ -210,6 +233,8 @@ impl KeyFlags {
         clipboard: true,
         screenshot: true,
         print_screen: true,
+        palette: true,
+        tools: true,
     };
 }
 
@@ -300,6 +325,10 @@ impl Router {
         if vk == VK_SNAPSHOT && !self.win && !self.alt && !self.ctrl && !self.shift && self.flags.print_screen {
             return self.swallow(vk, Some(Command::Screenshot));
         }
+        if vk == VK_SPACE && self.alt && !self.win && !self.ctrl && !self.shift && self.flags.palette {
+            self.mask_alt = true;
+            return self.swallow(vk, Some(Command::Palette));
+        }
         if vk == VK_TAB && self.alt && !self.win && self.flags.alt_tab {
             self.switching = true;
             return self.swallow(vk, Some(Command::SwitcherOpen { back: self.shift }));
@@ -322,6 +351,9 @@ impl Router {
                 (VK_OEM_PERIOD | VK_OEM_1, false, false) if f.clipboard => Some(Command::Emoji),
                 (VK_S, false, true) if f.screenshot => Some(Command::Screenshot),
                 (VK_R, false, true) if f.screenshot => Some(Command::Record),
+                (VK_T, true, false) if f.tools => Some(Command::OnTop),
+                (VK_C, false, true) if f.tools => Some(Command::ColorPicker),
+                (VK_T, false, true) if f.tools => Some(Command::TextFromScreen),
                 (_, false, false) if f.snap && arrow.is_some() => arrow.map(Command::Snap),
                 (VK_LEFT | VK_RIGHT, false, true) if f.snap => arrow.map(Command::MoveMonitor),
                 _ => None,
@@ -539,6 +571,10 @@ mod tests {
             Command::Snap(Arrow::Up),
             Command::MoveMonitor(Arrow::Left),
             Command::SnapLayouts,
+            Command::Palette,
+            Command::OnTop,
+            Command::ColorPicker,
+            Command::TextFromScreen,
         ];
         for c in all {
             assert_eq!(Command::from_code(c.code()), Some(c));
@@ -598,5 +634,22 @@ mod tests {
         for c in [Command::Clipboard, Command::Emoji, Command::Screenshot, Command::Record] {
             assert_eq!(Command::from_code(c.code()), Some(c));
         }
+    }
+
+    #[test]
+    fn palette_and_tools() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LMENU, D), (VK_SPACE, D), (VK_SPACE, U), (VK_LMENU, U)]);
+        assert_eq!(out[1], (Verdict::Swallow, Some(Command::Palette)));
+        assert_eq!(out[2].0, Verdict::Swallow);
+        assert_eq!(out[3].0, Verdict::ReplayMasked, "Alt's release must not open the menu bar");
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LCONTROL, D), (VK_T, D), (VK_T, U), (VK_LCONTROL, U), (VK_LWIN, U)]);
+        assert_eq!(out[2], (Verdict::Swallow, Some(Command::OnTop)));
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LSHIFT, D), (VK_C, D), (VK_C, U), (VK_T, D), (VK_LSHIFT, U), (VK_LWIN, U)]);
+        assert_eq!(out[2], (Verdict::Swallow, Some(Command::ColorPicker)));
+        assert_eq!(out[4], (Verdict::Swallow, Some(Command::TextFromScreen)));
+        let mut off = Router::new(KeyFlags { palette: false, tools: false, ..KeyFlags::ALL });
+        let out = run(&mut off, &[(VK_LMENU, D), (VK_SPACE, D), (VK_SPACE, U), (VK_LMENU, U)]);
+        assert!(out.iter().all(|o| o.0 == Verdict::Pass), "{out:?}");
     }
 }

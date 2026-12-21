@@ -26,6 +26,8 @@ pub struct Config {
     pub taskmgr: TaskmgrConfig,
     pub media: MediaConfig,
     pub capture: CaptureConfig,
+    pub tools: ToolsConfig,
+    pub update: UpdateConfig,
     pub weather: crate::weather::WeatherConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
@@ -817,6 +819,46 @@ pub struct CaptureConfig {
 impl Default for CaptureConfig {
     fn default() -> Self {
         Self { clipboard: true, screenshot: true, print_screen: true, folder: String::new(), record_fps: 30 }
+    }
+}
+
+/// The command palette and the window tools.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolsConfig {
+    /// Shell mode: Alt+Space opens the command palette.
+    pub palette: bool,
+    /// The palette offers a Google search for what is typed.
+    pub web_search: bool,
+    /// Shell mode: Win+Ctrl+T keeps a window on top, Win+Shift+C picks a
+    /// colour, Win+Shift+T copies text from the screen.
+    pub hotkeys: bool,
+    /// The OCR language (a BCP-47 tag such as "en-US"); empty: the
+    /// first of the user's languages Windows can read.
+    pub ocr_language: String,
+    /// How a picked colour is copied: hex, rgb or hsl.
+    pub color_format: String,
+}
+
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        Self { palette: true, web_search: true, hotkeys: true, ocr_language: String::new(), color_format: "hex".into() }
+    }
+}
+
+/// Updates from the project's GitHub releases.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateConfig {
+    /// Look for a new release once a day (and when asked).
+    pub check: bool,
+    /// Where releases come from: "owner/repo" on GitHub.
+    pub repo: String,
+}
+
+impl Default for UpdateConfig {
+    fn default() -> Self {
+        Self { check: true, repo: "sha3shaboon/wexplorer-rs".into() }
     }
 }
 

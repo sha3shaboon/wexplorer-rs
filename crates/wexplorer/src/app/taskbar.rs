@@ -1117,6 +1117,8 @@ impl Shell {
                 if self.widget_layout().is_some() {
                     self.desk_invalidate_all();
                 }
+                // A newer wexplorer, once a day.
+                self.check_for_updates(false);
                 self.schedule_clock();
                 Some(LRESULT(0))
             }

@@ -526,6 +526,8 @@ pub(super) const M13D: u32 = 1300;
 pub(super) const M15: u32 = 1400;
 /// Per-monitor taskbars, notifications, snap groups, Bluetooth and Cast (M16).
 pub(super) const M16: u32 = 1500;
+/// The command palette, window tools and self-update (M17).
+pub(super) const M17: u32 = 1600;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1178,6 +1180,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= M17 => super::selftest_m17::step(sh, st),
         n if n >= M16 => super::selftest_m16::step(sh, st),
         n if n >= M15 => super::selftest_m15::step(sh, st),
         n if n >= M13D => super::selftest_m13d::step(sh, st),

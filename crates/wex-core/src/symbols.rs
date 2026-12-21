@@ -517,6 +517,12 @@ pub const WATCH: char = '\u{E334}';
 pub const BLUETOOTH_CONNECTED: char = '\u{E1A8}';
 pub const BLUETOOTH_SEARCHING: char = '\u{E60F}';
 
+// Command palette and window tools (M17).
+pub const DOCUMENT_SCANNER: char = '\u{E5FA}';
+pub const COLORIZE: char = '\u{E3B8}';
+pub const SELECT_WINDOW: char = '\u{E6FA}';
+pub const TRAVEL_EXPLORE: char = '\u{E2DB}';
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -225,6 +225,13 @@ impl Shell {
             Command::Emoji => self.toggle_clip(wex_core::clip::Tab::Emoji),
             Command::Screenshot => self.start_screenshot(),
             Command::Record => self.toggle_recording(),
+            Command::Palette => self.toggle_palette(),
+            Command::OnTop => {
+                let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+                self.toggle_on_top(fg);
+            }
+            Command::ColorPicker => self.start_color_picker(),
+            Command::TextFromScreen => self.start_text_capture(),
         }
     }
 

@@ -40,10 +40,15 @@ const APPCOMMAND_MEDIA_PLAY_PAUSE: u32 = 14;
 const APPCOMMAND_MEDIA_PLAY: u32 = 46;
 const APPCOMMAND_MEDIA_PAUSE: u32 = 47;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum OsdKind {
-    Volume { level: f32, muted: bool },
+    Volume {
+        level: f32,
+        muted: bool,
+    },
     Brightness(f32),
+    /// A short note with a Material symbol ("Kept on top", "Copied #1A73E8").
+    Note(char, String),
 }
 
 pub struct Osd {
@@ -200,12 +205,20 @@ impl Shell {
         let glyph_font = self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into());
         let Some(o) = &mut self.quick.osd else { return };
         shell::validate_paint(o.hwnd);
-        let kind = o.kind;
+        let kind = o.kind.clone();
         let r = o.surface.draw(|p| {
             p.glass_surface(Rect::new(0.0, 0.0, W, H), &theme);
+            if let OsdKind::Note(symbol, text) = &kind {
+                p.text(&symbol.to_string(), Rect::new(10.0, 0.0, 36.0, H), &super::mat::sym(20.0), theme.accent);
+                let st = TextStyle::new(&theme.font_family, theme.font_size + 1.0);
+                p.text(text, Rect::new(52.0, 0.0, W - 60.0, H), &st, theme.foreground);
+                p.stroke_round(Rect::new(0.0, 0.0, W, H), 8.0, theme.menu_border, 1.0);
+                return;
+            }
             let (code, level, active) = match kind {
                 OsdKind::Volume { level, muted } => (if muted { 0xE74F } else { volume_glyph(level) }, level, !muted),
                 OsdKind::Brightness(l) => (0xE706, l, true),
+                OsdKind::Note(..) => return,
             };
             let g = TextStyle::new(&glyph_font, 16.0).align(Align::Center);
             p.text(&char::from_u32(code).unwrap_or('?').to_string(), Rect::new(8.0, 0.0, 36.0, H), &g, theme.foreground);
@@ -249,9 +262,10 @@ impl Shell {
         use wex_core::a11y::{id, Node, Role, Tree};
         let o = self.quick.osd.as_ref()?;
         let origin = wex_win::window::window_rect(o.hwnd);
-        let (name, level) = match o.kind {
-            OsdKind::Volume { level, muted } => (if muted { "Volume, muted" } else { "Volume" }, level),
-            OsdKind::Brightness(l) => ("Brightness", l),
+        let (name, level) = match &o.kind {
+            OsdKind::Volume { level, muted } => (if *muted { "Volume, muted" } else { "Volume" }, *level),
+            OsdKind::Brightness(l) => ("Brightness", *l),
+            OsdKind::Note(_, text) => return Some(Tree::new(Role::Pane, text.as_str(), origin)),
         };
         let mut t = Tree::new(Role::Pane, name, origin);
         let pct = (level * 100.0).round() as f64;

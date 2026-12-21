@@ -101,6 +101,7 @@ pub enum Kind {
     Props,
     Conflict,
     Assist,
+    Palette,
 }
 
 #[derive(Debug, Default)]
@@ -183,6 +184,15 @@ pub struct Shell {
     pub snap_flyout: Option<super::snapping::SnapFlyout>,
     /// Snap assist's panel over an empty zone.
     pub assist: Option<super::snapassist::Assist>,
+    pub palette: Option<super::palette::Palette>,
+    /// Windows kept on top with Win+Ctrl+T.
+    pub on_top: std::collections::HashSet<isize>,
+    /// Self-update: the offer, the last check, a download under way.
+    pub update: super::update::UpdateState,
+    /// The last text read from the screen (Win+Shift+T), and the last
+    /// colour picked (Win+Shift+C).
+    pub last_ocr: Option<Result<String, String>>,
+    pub last_color: Option<String>,
     /// The context-menu extension host process.
     pub ext: ExtHost,
     /// A context menu waiting for the host's entries.
@@ -305,6 +315,8 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
                 || msg == super::weather::WM_WEX_WEATHER
                 || msg == super::cliphistory::WM_WEX_CLIPS
                 || msg == super::snip::WM_WEX_RECORDED
+                || msg == super::ocr::WM_WEX_OCR
+                || msg == super::update::WM_WEX_UPDATE
                 || msg == super::props::WM_WEX_PROPS
                 || msg == super::conflict::WM_WEX_CONFLICT
         }
@@ -363,6 +375,7 @@ wndproc!(snip_proc, Kind::Snip);
 wndproc!(props_proc, Kind::Props);
 wndproc!(conflict_proc, Kind::Conflict);
 wndproc!(assist_proc, Kind::Assist);
+wndproc!(palette_proc, Kind::Palette);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -406,9 +419,10 @@ pub const CLASS_SNIP: &str = "WexSnip";
 pub const CLASS_PROPS: &str = "WexProperties";
 pub const CLASS_CONFLICT: &str = "WexConflict";
 pub const CLASS_ASSIST: &str = "WexSnapAssist";
+pub const CLASS_PALETTE: &str = "WexPalette";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 26] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 27] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -435,6 +449,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_PROPS, Some(props_proc), CS_DROPSHADOW),
         (CLASS_CONFLICT, Some(conflict_proc), CS_DROPSHADOW),
         (CLASS_ASSIST, Some(assist_proc), WNDCLASS_STYLES(0)),
+        (CLASS_PALETTE, Some(palette_proc), CS_DROPSHADOW),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -632,6 +647,11 @@ pub fn run(opts: Options) -> u32 {
         snap: Default::default(),
         snap_flyout: None,
         assist: None,
+        palette: None,
+        on_top: Default::default(),
+        update: Default::default(),
+        last_ocr: None,
+        last_color: None,
         ext: ExtHost::default(),
         ext_pending: None,
         ext_menu: None,
@@ -855,6 +875,7 @@ impl Shell {
             Kind::Props => self.props_message(hwnd, msg, wp, lp),
             Kind::Conflict => self.conflict_message(hwnd, msg, wp, lp),
             Kind::Assist => self.assist_message(hwnd, msg, wp, lp),
+            Kind::Palette => self.palette_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -932,6 +953,8 @@ impl Shell {
                 clipboard: self.cfg.capture.clipboard,
                 screenshot: self.cfg.capture.screenshot,
                 print_screen: self.cfg.capture.screenshot && self.cfg.capture.print_screen,
+                palette: self.cfg.tools.palette,
+                tools: self.cfg.tools.hotkeys,
             };
             self.winkey = winkey::install(self.controller, flags);
         }
@@ -973,6 +996,16 @@ impl Shell {
             super::snip::WM_WEX_RECORDED => {
                 let done = unsafe { Box::from_raw(lp.0 as *mut super::snip::Recorded) };
                 self.recorded(*done);
+                Some(LRESULT(0))
+            }
+            super::ocr::WM_WEX_OCR => {
+                let read = unsafe { Box::from_raw(lp.0 as *mut super::ocr::Read) };
+                self.text_read(*read);
+                Some(LRESULT(0))
+            }
+            super::update::WM_WEX_UPDATE => {
+                let news = unsafe { Box::from_raw(lp.0 as *mut super::update::News) };
+                self.update_news(*news);
                 Some(LRESULT(0))
             }
             super::cliphistory::WM_WEX_CLIPS => {

@@ -152,6 +152,17 @@ print_screen = true          # shell mode: Print Screen takes a screenshot
 folder = ""                  # where Save puts them; empty: Pictures\Screenshots and Videos\Captures
 record_fps = 30
 
+[tools]                      # the command palette and window tools
+palette = true               # shell mode: Alt+Space opens the command palette (> run, = calculate, ? web, @ windows, / files)
+web_search = true            # the palette offers a Google search for what is typed
+hotkeys = true               # shell mode: Win+Ctrl+T keeps a window on top, Win+Shift+C picks a colour, Win+Shift+T copies text from the screen
+ocr_language = ""            # e.g. "en-US"; empty: the first of your languages Windows can read
+color_format = "hex"         # how a picked colour is copied: hex, rgb or hsl
+
+[update]                     # new versions from the project's GitHub releases
+check = true                 # look once a day, and when asked in Settings or the palette
+repo = "sha3shaboon/wexplorer-rs"
+
 [weather]                    # on the taskbar and the desktop, from api.open-meteo.com (free, no account)
 enabled = true
 city = ""                    # e.g. "Lisbon" or "Paris, France"; empty: Windows' location (if location services allow)

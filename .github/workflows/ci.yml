@@ -245,3 +245,38 @@ jobs:
         with:
           name: wexplorer-windows-x64
           path: dist/
+
+  # Every green build of the development branch (or main) becomes the
+  # GitHub release of its version: wexplorer's update check reads
+  # releases/latest, downloads the zip and checks it against the .sha256.
+  release:
+    name: Publish the release
+    needs: [core, windows]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/pensive-dirac-s9iej6')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wexplorer-windows-x64
+          path: dl
+      - name: Zip, hash and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          tag="v$version"
+          name="wexplorer-$version-windows-x64.zip"
+          test -d "dl/wexplorer-$version"
+          (cd dl && zip -qr -X "../$name" "wexplorer-$version")
+          sha256sum "$name" > "$name.sha256"
+          cat "$name.sha256"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "$name" "$name.sha256" --clobber
+          else
+            gh release create "$tag" "$name" "$name.sha256" --target "$GITHUB_SHA" --title "wexplorer $version" \
+              --notes "Built and self-tested by CI from $GITHUB_SHA. Install with wexplorer-setup.exe, or let wexplorer update itself."
+          fi

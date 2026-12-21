@@ -127,3 +127,18 @@ pub fn power(action: Power) {
         log::error(&format!("ExitWindowsEx failed: {e}"));
     }
 }
+
+/// Sleep (suspend to RAM; hibernation if Windows is set to).
+pub fn sleep() {
+    log::info("power action sleep");
+    let ok = unsafe { windows::Win32::System::Power::SetSuspendState(0, 0, 0) };
+    if ok == 0 {
+        log::error("SetSuspendState failed");
+    }
+}
+
+/// Empty the Recycle Bin on every drive; Windows asks first.
+pub fn empty_recycle_bin() {
+    let r = unsafe { windows::Win32::UI::Shell::SHEmptyRecycleBinW(None, windows::core::PCWSTR::null(), 0) };
+    log::info(&format!("empty recycle bin: {r:?}"));
+}

@@ -34,8 +34,10 @@ hardening, file search and accessibility (M13), speed (M14): every
 surface is timed against a budget in CI, and icons are drawn pixel for
 pixel; everyday tools (M15): clipboard history and emoji, screenshots
 and screen recording, archives as folders, Properties and paste conflicts;
-and the last shell gaps (M16): per-monitor taskbars, grouped and live
-notifications, snap assist and snap groups, Bluetooth and Cast.
+the last shell gaps (M16): per-monitor taskbars, grouped and live
+notifications, snap assist and snap groups, Bluetooth and Cast; and
+power tools (M17): an Alt+Space command palette, text from the screen,
+a colour picker, keep on top, and updates from GitHub Releases.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -252,7 +254,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
 [docs/M13-TEST-PLAN.md](docs/M13-TEST-PLAN.md),
 [docs/M14-TEST-PLAN.md](docs/M14-TEST-PLAN.md),
 [docs/M15-TEST-PLAN.md](docs/M15-TEST-PLAN.md),
-[docs/M16-TEST-PLAN.md](docs/M16-TEST-PLAN.md) for the manual test checklists,
+[docs/M16-TEST-PLAN.md](docs/M16-TEST-PLAN.md),
+[docs/M17-TEST-PLAN.md](docs/M17-TEST-PLAN.md) for the manual test checklists,
 and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for installing it for good.
 
 ## License
