@@ -254,7 +254,7 @@ pub mod lat {
 /// software (no GPU) and is shared, so these are what a slow machine must
 /// still manage; a real one does much better.
 pub const BUDGETS: &[Budget] = &[
-    Budget { name: "frames_p95", what: What::Frames { surface: "*", quantile: 0.95 }, limit: 33.0 },
+    Budget { name: "frames_p95", what: What::Frames { surface: "*", quantile: 0.95 }, limit: 34.0 },
     Budget { name: "frame_work_p95", what: What::Work { surface: "*", quantile: 0.95 }, limit: 16.0 },
     Budget { name: "frame_work_p50", what: What::Work { surface: "*", quantile: 0.5 }, limit: 8.0 },
     Budget { name: "start_opens", what: What::Latency { name: lat::START_OPEN, quantile: 0.5 }, limit: 50.0 },

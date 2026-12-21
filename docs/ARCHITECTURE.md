@@ -672,7 +672,7 @@ gets slower. The worst surface counts for the frame budgets:
 
 | Budget | Limit |
 |---|---|
-| frame time, 95th percentile | 33 ms (two refreshes at 60 Hz) |
+| frame time, 95th percentile | 34 ms (two refreshes at 60 Hz, 33.3 ms, rounded up) |
 | frame work (draw + EndDraw), 95th percentile | 16 ms |
 | frame work, median | 8 ms |
 | Start, quick settings, the switcher, menus open (median) | 50 ms |

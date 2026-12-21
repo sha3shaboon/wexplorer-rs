@@ -8,7 +8,7 @@ so a real PC should do better than every number below.
 
 ## Budgets in CI
 - [ ] ★ Every surface's frames are timed (drawing, EndDraw, Present) and listed in `perf.measured.frames`, with the first frame apart.
-- [ ] ★ The worst surface's 95th-percentile frame stays under 33 ms, and its work (drawing and EndDraw) under 16 ms (median under 8 ms).
+- [ ] ★ The worst surface's 95th-percentile frame stays under 34 ms (two refreshes at 60 Hz), and its work (drawing and EndDraw) under 16 ms (median under 8 ms).
 - [ ] ★ Start, quick settings, the switcher and menus open in under 50 ms; the notification center in under 60 ms; Task View in under 80 ms; a folder window in under 120 ms.
 - [ ] ★ A key or click is answered on screen within 66 ms (95th percentile).
 - [ ] ★ The first frame is on screen within 400 ms of start, and the shell's private memory is under 160 MB at the end of the run.
