@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
 use wex_core::keys::Arrow;
-use wex_core::snap::{all_zones, detect, frac_rect, next, zone_frac, Frac, Zone, LAYOUTS};
+use wex_core::snap::{all_zones, detect, frac_rect, next, zone_frac, Frac, Snapped, Zone, LAYOUTS};
 use wex_core::{Color, Point, Rect};
 use wex_win::backdrop;
 use wex_win::gfx::{Align, Surface, TextStyle};
@@ -40,6 +40,8 @@ pub struct SnapState {
     restore: HashMap<isize, PxRect>,
     /// The window Win+Down minimized last, for Win+Up.
     minimized: Option<isize>,
+    /// Snapped windows and the snap groups they form.
+    pub snapped: Snapped,
 }
 
 pub struct SnapFlyout {
@@ -96,7 +98,7 @@ fn window_rect(hwnd: HWND) -> Option<PxRect> {
 }
 
 /// Move `hwnd` so that its visible frame is `visible`.
-fn place_visible(hwnd: HWND, visible: PxRect) {
+pub(super) fn place_visible(hwnd: HWND, visible: PxRect) {
     unsafe {
         if IsZoomed(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -141,7 +143,11 @@ impl Shell {
                 }
             }
         }
-        let Some(hwnd) = target_window(self.own_pid) else { return };
+        // Snap assist open: the keys go on with the window just snapped.
+        let Some(hwnd) = self.close_assist().filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }).or_else(|| target_window(self.own_pid))
+        else {
+            return;
+        };
         let Some(mon) = monitor_of(hwnd) else { return };
         let (zoomed, iconic) = unsafe { (IsZoomed(hwnd).as_bool(), IsIconic(hwnd).as_bool()) };
         let seen = backdrop::visible_bounds(hwnd).unwrap_or_default();
@@ -163,6 +169,9 @@ impl Shell {
             step.zone,
             if step.monitor != 0 { " (next monitor)" } else { "" }
         ));
+        if !matches!(step.zone, Zone::Minimized) {
+            self.snap.snapped.forget(key);
+        }
         match step.zone {
             Zone::Restored => {
                 unsafe {
@@ -187,6 +196,7 @@ impl Shell {
                 if let Some(f) = zone_frac(z) {
                     self.remember_restore(hwnd, cur);
                     place_visible(hwnd, frac_rect(work, f));
+                    self.after_snap(hwnd, work, f, true);
                 }
             }
         }
@@ -213,7 +223,11 @@ impl Shell {
 
     /// Win+Shift+Left/Right: the same place on the next monitor.
     pub fn move_foreground_to_monitor(&mut self, a: Arrow) {
-        let Some(hwnd) = target_window(self.own_pid) else { return };
+        let Some(hwnd) = self.close_assist().filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }).or_else(|| target_window(self.own_pid))
+        else {
+            return;
+        };
+        self.snap.snapped.forget(hwnd.0 as isize);
         let Some(mon) = monitor_of(hwnd) else { return };
         let Some(to) = neighbor_monitor(&mon, if a == Arrow::Left { -1 } else { 1 }) else { return };
         let zoomed = unsafe { IsZoomed(hwnd).as_bool() };
@@ -243,7 +257,10 @@ impl Shell {
         if self.snap_flyout.is_some() {
             return self.close_snap_flyout();
         }
-        let Some(target) = target_window(self.own_pid) else { return };
+        let Some(target) = self.close_assist().filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }).or_else(|| target_window(self.own_pid))
+        else {
+            return;
+        };
         let Some(mon) = monitor_of(target) else { return };
         let scale = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = flyout_size();
@@ -315,6 +332,7 @@ impl Shell {
         self.remember_restore(target, cur);
         place_visible(target, frac_rect(mon.work, frac));
         sysactions::bring_to_front(target);
+        self.after_snap(target, mon.work, frac, true);
         log::info(&format!("snapped {:?} to layout {} zone {}", tracker::title(target), l + 1, z + 1));
     }
 

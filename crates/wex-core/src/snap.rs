@@ -126,6 +126,121 @@ pub fn all_zones() -> Vec<(usize, usize)> {
     LAYOUTS.iter().enumerate().flat_map(|(l, zs)| (0..zs.len()).map(move |z| (l, z))).collect()
 }
 
+/// Whether two zones cover any of the same area.
+pub fn overlaps(a: Frac, b: Frac) -> bool {
+    const E: f32 = 0.001;
+    a.0 < b.2 - E && b.0 < a.2 - E && a.1 < b.3 - E && b.1 < a.3 - E
+}
+
+/// The snap layout a zone belongs to, for snap assist: the one of
+/// [`LAYOUTS`] that has it (the first; halves before thirds), else None.
+pub fn layout_of(f: Frac) -> Option<usize> {
+    LAYOUTS.iter().position(|zs| zs.iter().any(|&z| same(z, f)))
+}
+
+fn same(a: Frac, b: Frac) -> bool {
+    const E: f32 = 0.001;
+    (a.0 - b.0).abs() < E && (a.1 - b.1).abs() < E && (a.2 - b.2).abs() < E && (a.3 - b.3).abs() < E
+}
+
+/// A window in a zone, by an id the caller chooses (a window handle).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    pub id: isize,
+    /// The work area it is on.
+    pub work: PxRect,
+    pub frac: Frac,
+}
+
+/// Windows snapped together: they fill zones of one layout on one monitor
+/// without overlapping, and come back together (Alt-Tab, the taskbar).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    /// The members in the order they were snapped.
+    pub members: Vec<Placed>,
+}
+
+impl Group {
+    pub fn has(&self, id: isize) -> bool {
+        self.members.iter().any(|m| m.id == id)
+    }
+}
+
+/// Every snapped window and the groups they form.
+#[derive(Debug, Clone, Default)]
+pub struct Snapped {
+    /// Snapped windows, the latest last.
+    pub placed: Vec<Placed>,
+    pub groups: Vec<Group>,
+}
+
+impl Snapped {
+    /// Window `id` went into zone `frac` of `work`. Windows it covers there
+    /// are no longer snapped; it joins the windows snapped beside it (zones
+    /// not overlapping its own, latest first) as a group, when there are any.
+    pub fn snapped(&mut self, id: isize, work: PxRect, frac: Frac) {
+        self.forget(id);
+        // Windows it now covers are no longer beside anything.
+        let covered: Vec<isize> = self.placed.iter().filter(|p| p.work == work && overlaps(p.frac, frac)).map(|p| p.id).collect();
+        for c in covered {
+            self.forget(c);
+        }
+        let mut members = vec![Placed { id, work, frac }];
+        for p in self.placed.iter().rev() {
+            if p.work == work && members.iter().all(|m| !overlaps(m.frac, p.frac)) {
+                members.push(*p);
+            }
+        }
+        self.placed.push(Placed { id, work, frac });
+        if members.len() < 2 {
+            return;
+        }
+        // Members leave the groups they were in.
+        for m in &members {
+            for g in &mut self.groups {
+                g.members.retain(|x| x.id != m.id);
+            }
+        }
+        self.groups.retain(|g| g.members.len() >= 2);
+        // Snapping order: the earlier windows first.
+        members.reverse();
+        self.groups.push(Group { members });
+    }
+
+    /// Window `id` left its zone (moved, restored, closed).
+    pub fn forget(&mut self, id: isize) {
+        self.placed.retain(|p| p.id != id);
+        for g in &mut self.groups {
+            g.members.retain(|m| m.id != id);
+        }
+        self.groups.retain(|g| g.members.len() >= 2);
+    }
+
+    /// Keep only the windows `still` says are where they were snapped.
+    pub fn validate(&mut self, still: impl Fn(&Placed) -> bool) {
+        let gone: Vec<isize> = self.placed.iter().filter(|p| !still(p)).map(|p| p.id).collect();
+        for id in gone {
+            self.forget(id);
+        }
+    }
+
+    pub fn group_of(&self, id: isize) -> Option<&Group> {
+        self.groups.iter().find(|g| g.has(id))
+    }
+
+    /// The zones snap assist offers after `frac` was filled on `work`: the
+    /// other zones of its layout that no snapped window covers yet.
+    pub fn assist_zones(&self, work: PxRect, frac: Frac) -> Vec<Frac> {
+        let Some(l) = layout_of(frac) else { return Vec::new() };
+        LAYOUTS[l]
+            .iter()
+            .copied()
+            .filter(|&z| !overlaps(z, frac))
+            .filter(|&z| !self.placed.iter().any(|p| p.work == work && overlaps(p.frac, z)))
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +304,40 @@ mod tests {
         let all = all_zones();
         assert_eq!(all.len(), LAYOUTS.iter().map(|l| l.len()).sum::<usize>());
         assert_eq!(all[0], (0, 0));
+    }
+
+    #[test]
+    fn snap_groups_form_and_break() {
+        let work = PxRect::new(0, 0, 1000, 800);
+        let other = PxRect::new(1000, 0, 2000, 800);
+        let left = zone_frac(Zone::Left).unwrap();
+        let right = zone_frac(Zone::Right).unwrap();
+        let tr = zone_frac(Zone::TopRight).unwrap();
+        let br = zone_frac(Zone::BottomRight).unwrap();
+        let mut s = Snapped::default();
+        s.snapped(1, work, left);
+        assert!(s.groups.is_empty());
+        assert_eq!(s.assist_zones(work, left), vec![right], "the right half is offered");
+        s.snapped(9, other, right);
+        assert!(s.groups.is_empty(), "another monitor is not beside it");
+        s.snapped(2, work, tr);
+        assert_eq!(s.groups.len(), 1);
+        assert_eq!(s.groups[0].members.iter().map(|m| m.id).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(s.assist_zones(work, tr), vec![br], "quarters: only the empty bottom right");
+        s.snapped(3, work, br);
+        assert_eq!(s.groups.len(), 1);
+        assert_eq!(s.group_of(3).unwrap().members.iter().map(|m| m.id).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert!(s.assist_zones(work, br).is_empty());
+        // A window snapped over another's zone takes it out of the group.
+        s.snapped(4, work, right);
+        let g = s.group_of(4).unwrap();
+        assert_eq!(g.members.iter().map(|m| m.id).collect::<Vec<_>>(), vec![1, 4]);
+        assert!(s.group_of(2).is_none() && s.group_of(3).is_none());
+        // Moved away: the pair is no group any more.
+        s.validate(|p| p.id != 1);
+        assert!(s.groups.is_empty());
+        assert!(overlaps(left, (0.25, 0.0, 0.75, 1.0)) && !overlaps(left, right));
+        assert_eq!(layout_of((0.0, 0.0, 1.0 / 3.0, 1.0)), Some(2));
+        assert_eq!(layout_of((0.1, 0.0, 0.2, 1.0)), None);
     }
 }

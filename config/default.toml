@@ -133,6 +133,7 @@ show_delay_ms = 120          # a quicker Alt+Tab just switches back without draw
 task_view = true             # Win+Tab: every window, and your virtual desktops
 virtual_desktops = true      # Win+Ctrl+Left/Right/D/F4
 snap = true                  # Win+arrows and Win+Z (snap layouts)
+snap_assist = true           # after a snap, pick a window for the rest; side by side they become a snap group
 
 [quick]                      # quick settings (Win+A, the network/volume/battery icons) and the calendar (the clock)
 tiles = ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility", "surface"]

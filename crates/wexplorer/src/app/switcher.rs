@@ -39,13 +39,16 @@ pub struct Entry {
     pub icon: Option<ID2D1Bitmap1>,
     /// A large icon, for windows without a preview (minimized).
     pub big_icon: Option<ID2D1Bitmap1>,
+    /// A snap group shown as one entry (`hwnd` is its latest member).
+    pub group: Option<wex_core::snap::Group>,
 }
 
 struct Ui {
     hwnd: HWND,
     surface: Surface,
     cards: Vec<Card>,
-    thumbs: Vec<Option<Thumb>>,
+    /// Each card's previews: one, several for a snap group, none when minimized.
+    thumbs: Vec<Vec<Thumb>>,
     size: (f32, f32),
     hover: Option<usize>,
     hover_close: bool,
@@ -69,7 +72,7 @@ impl SwitchState {
     }
 
     pub fn thumb_count(&self) -> usize {
-        self.ui.as_ref().map(|u| u.thumbs.iter().filter(|t| t.is_some()).count()).unwrap_or(0)
+        self.ui.as_ref().map(|u| u.thumbs.iter().filter(|t| !t.is_empty()).count()).unwrap_or(0)
     }
 
     pub fn card_count(&self) -> usize {
@@ -171,9 +174,36 @@ impl Shell {
                     minimized: tracker::is_minimized(hwnd),
                     icon: self.window_icon(id, icon_px.max(16)),
                     big_icon: None,
+                    group: None,
                 }
             })
             .collect()
+    }
+
+    /// The switcher's entries with each snap group as one entry, where its
+    /// most recently used member was; the other members are not repeated.
+    fn with_snap_groups(&mut self, entries: Vec<Entry>) -> Vec<Entry> {
+        let groups = self.snap_groups();
+        if groups.is_empty() {
+            return entries;
+        }
+        let mut out: Vec<Entry> = Vec::with_capacity(entries.len());
+        for mut e in entries {
+            let id = e.hwnd.0 as isize;
+            match groups.iter().find(|g| g.has(id)) {
+                // A member of a group already listed.
+                Some(_) if out.iter().any(|o| o.group.as_ref().is_some_and(|og| og.has(id))) => {}
+                Some(g) => {
+                    let names: Vec<String> = g.members.iter().map(|m| tracker::title(HWND(m.id as *mut _))).collect();
+                    e.title = names.join(" + ");
+                    e.minimized = false;
+                    e.group = Some(g.clone());
+                    out.push(e);
+                }
+                None => out.push(e),
+            }
+        }
+        out
     }
 
     /// A key command from the hook.
@@ -211,6 +241,7 @@ impl Shell {
         if entries.is_empty() {
             return;
         }
+        let entries = self.with_snap_groups(entries);
         let sel = initial_selection(entries.len(), back);
         self.switch = Some(SwitchState { entries, sel, ui: None, opened: Instant::now() });
         let delay = self.cfg.switcher.show_delay_ms;
@@ -271,8 +302,14 @@ impl Shell {
             return;
         }
         let e = st.entries.remove(i);
-        unsafe {
-            let _ = PostMessageW(Some(e.hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+        let all: Vec<HWND> = match &e.group {
+            Some(g) => g.members.iter().map(|m| HWND(m.id as *mut _)).collect(),
+            None => vec![e.hwnd],
+        };
+        for h in all {
+            unsafe {
+                let _ = PostMessageW(Some(h), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+            }
         }
         if st.entries.is_empty() {
             return self.cancel_switcher();
@@ -289,6 +326,7 @@ impl Shell {
     fn commit_switcher(&mut self) {
         let Some(mut st) = self.switch.take() else { return };
         let target = st.entries.get(st.sel).map(|e| e.hwnd);
+        let group = st.entries.get(st.sel).and_then(|e| e.group.clone());
         let shown = st.ui.is_some();
         if let Some(ui) = st.ui.take() {
             destroy_ui(ui);
@@ -296,7 +334,9 @@ impl Shell {
         unsafe {
             let _ = KillTimer(Some(self.controller), TIMER_SWITCHER);
         }
-        if let Some(h) = target.filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }) {
+        if let Some(g) = &group {
+            self.restore_snap_group(g, target);
+        } else if let Some(h) = target.filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }) {
             sysactions::bring_to_front(h);
             log::info(&format!(
                 "switched to {:?} after {:.0} ms{}",
@@ -338,7 +378,10 @@ impl Shell {
                 if e.minimized && e.big_icon.is_none() {
                     e.big_icon = icons::window_icon(&gfx, e.hwnd, big_px);
                 }
-                window_aspect(e.hwnd, e.minimized)
+                match e.group.as_ref().and_then(|g| g.members.first()) {
+                    Some(m) if m.work.height() > 0 => m.work.width() as f32 / m.work.height() as f32,
+                    _ => window_aspect(e.hwnd, e.minimized),
+                }
             })
             .collect();
         let m = SwitcherMetrics::default();
@@ -377,17 +420,31 @@ impl Shell {
         };
         backdrop::round_corners(hwnd, false);
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-        let thumbs: Vec<Option<Thumb>> = st
+        let thumbs: Vec<Vec<Thumb>> = st
             .entries
             .iter()
             .zip(&cards)
-            .map(|(e, c)| {
-                if e.minimized {
-                    return None;
-                }
-                let t = Thumb::register(hwnd, e.hwnd)?;
-                t.place(thumb_rect(&t, c.thumb, scale), 255);
-                Some(t)
+            .map(|(e, c)| match &e.group {
+                // A snap group: each member's preview in its zone.
+                Some(g) => g
+                    .members
+                    .iter()
+                    .filter_map(|m| {
+                        let t = Thumb::register(hwnd, HWND(m.id as *mut _))?;
+                        let a = c.thumb;
+                        let r =
+                            Rect::new(a.x + m.frac.0 * a.w, a.y + m.frac.1 * a.h, (m.frac.2 - m.frac.0) * a.w, (m.frac.3 - m.frac.1) * a.h);
+                        t.place(thumb_rect(&t, r.inset(2.0, 2.0), scale), 255);
+                        Some(t)
+                    })
+                    .collect(),
+                None if e.minimized => Vec::new(),
+                None => Thumb::register(hwnd, e.hwnd)
+                    .map(|t| {
+                        t.place(thumb_rect(&t, c.thumb, scale), 255);
+                        vec![t]
+                    })
+                    .unwrap_or_default(),
             })
             .collect();
         st.ui = Some(Ui { hwnd, surface, cards, thumbs, size: (w, h), hover: None, hover_close: false, tracking: false });
@@ -410,7 +467,7 @@ impl Shell {
         let (entries, sel) = (&st.entries, st.sel);
         let (hover, hover_close, size) = (ui.hover, ui.hover_close, ui.size);
         let cards = ui.cards.clone();
-        let has_thumb: Vec<bool> = ui.thumbs.iter().map(|t| t.is_some()).collect();
+        let has_thumb: Vec<bool> = ui.thumbs.iter().map(|t| !t.is_empty()).collect();
         let r = ui.surface.draw(|p| {
             p.clear(Color::TRANSPARENT);
             p.glass_surface(Rect::new(0.0, 0.0, size.0, size.1), &theme);

@@ -426,6 +426,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         CLEANUP => {
             sh.close_snap_flyout();
+            sh.close_assist();
             sh.close_task_view();
             sh.cancel_switcher();
             for h in ctx(|c| c.wins.clone()) {

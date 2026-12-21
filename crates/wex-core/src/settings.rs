@@ -405,6 +405,7 @@ const MULTITASKING: &[Group] = &[Group {
         toggle("switcher", "task_view", "Task View", "Win+Tab: every window and your desktops", "win tab overview"),
         toggle("switcher", "virtual_desktops", "Virtual desktops", "Win+Ctrl+Left, Right, D and F4", "desktops workspaces"),
         toggle("switcher", "snap", "Snap", "Win+arrows and Win+Z snap layouts", "snap layouts tile windows"),
+        toggle("switcher", "snap_assist", "Snap assist", "After a snap, pick what fills the rest of the screen", "snap assist groups"),
     ],
 }];
 

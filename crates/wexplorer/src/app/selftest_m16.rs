@@ -10,20 +10,29 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::UI::WindowsAndMessaging::{IsIconic, PostMessageW, ShowWindow, SW_MINIMIZE, WM_CLOSE};
+
 use wex_core::config::{Config, Edge, TaskbarStyle};
 use wex_core::geom::PxRect;
+use wex_core::keys::{Arrow, Command};
 use wex_core::settings::PageId;
-use wex_win::window;
+use wex_core::snap::{frac_rect, zone_frac, Frac, Zone};
+use wex_win::{backdrop, window};
 
 use super::launch::{self, Origin};
 use super::log;
 use super::selftest::{SelfTest, AFTER, M16};
 use super::settings::{STYLE_CHIP, TOGGLE_CHIP};
 use super::shell::Shell;
+use super::sysactions::bring_to_front;
 use super::taskbar::look_of;
+use super::tracker;
 
 const BARS: u32 = 0;
 const NOTE: u32 = 20;
+const SNAP: u32 = 40;
 const AUMID: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
 const HEADER: &str = "wexplorer header test";
 const DONE: u32 = 90;
@@ -37,6 +46,25 @@ struct Ctx {
     note: Option<i64>,
     /// Whether Windows' toast history gave the bound values.
     history: Option<bool>,
+    /// The Notepad windows of the snap steps, and those open before.
+    wins: Vec<HWND>,
+    notepads_before: Vec<HWND>,
+}
+
+fn notepads(sh: &Shell) -> Vec<HWND> {
+    SelfTest::find_notepads(sh).into_iter().map(tracker::hwnd_of).collect()
+}
+
+/// Whether `h` fills `frac` of its monitor's work area.
+fn in_zone(h: HWND, frac: Frac) -> bool {
+    let Some(m) = window::monitor_info(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }) else { return false };
+    let want = frac_rect(m.work, frac);
+    backdrop::visible_bounds(h).is_some_and(|r| {
+        (r.left - want.left).abs() <= 12
+            && (r.top - want.top).abs() <= 12
+            && (r.right - want.right).abs() <= 12
+            && (r.bottom - want.bottom).abs() <= 12
+    })
 }
 
 /// A toast with a header, styled buttons and a progress bar bound to
@@ -296,6 +324,106 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("center_groups_by_header", groups.iter().any(|g| g.starts_with(HEADER)), format!("{groups:?}"));
             st.shot(sh, "m16-04-center-header");
             sh.close_center();
+            st.goto(M16 + SNAP);
+        }
+        // Snap assist and snap groups, with two Notepad windows.
+        SNAP => {
+            sh.close_all_toasts();
+            ctx(|c| c.notepads_before = notepads(sh));
+            for _ in 0..2 {
+                launch::spawn(launch::request("notepad.exe", "", Origin::SelfTest), sh.controller);
+            }
+            st.next();
+        }
+        41 => {
+            let before = ctx(|c| c.notepads_before.clone());
+            let new: Vec<HWND> = notepads(sh).into_iter().filter(|h| !before.contains(h)).collect();
+            if new.len() >= 2 && st.waited(1500) {
+                ctx(|c| c.wins = new[..2].to_vec());
+                bring_to_front(new[0]);
+                st.next();
+            } else if st.waited(20_000) {
+                st.check("snap_assist_offers", false, format!("{} new Notepad windows after 20 s", new.len()));
+                st.goto(M16 + DONE);
+            }
+        }
+        42 if st.waited(600) => {
+            sh.key_command(Command::Snap(Arrow::Left));
+            st.next();
+        }
+        43 if st.waited(900) => {
+            let (a, b) = ctx(|c| (c.wins[0], c.wins[1]));
+            let offered: Vec<HWND> = sh.assist.as_ref().map(|x| x.entries.iter().map(|e| e.hwnd).collect()).unwrap_or_default();
+            st.check(
+                "snap_assist_offers",
+                sh.assist_open() && in_zone(a, zone_frac(Zone::Left).unwrap_or_default()) && offered.contains(&b) && !offered.contains(&a),
+                format!(
+                    "assist open {}, {} offered, first in left half {}",
+                    sh.assist_open(),
+                    offered.len(),
+                    in_zone(a, zone_frac(Zone::Left).unwrap_or_default())
+                ),
+            );
+            st.shot(sh, "m16-05-snap-assist");
+            match offered.iter().position(|h| *h == b) {
+                Some(i) => sh.assist_pick(i),
+                None => {
+                    sh.close_assist();
+                }
+            }
+            st.next();
+        }
+        44 if st.waited(900) => {
+            let (a, b) = ctx(|c| (c.wins[0], c.wins[1]));
+            let right = in_zone(b, zone_frac(Zone::Right).unwrap_or_default());
+            let group = sh.snap_group_of(a).map(|g| g.members.iter().map(|m| HWND(m.id as *mut _)).collect::<Vec<_>>());
+            st.check(
+                "snap_assist_fills_and_groups",
+                right && !sh.assist_open() && group.as_ref().is_some_and(|g| g.len() == 2 && g.contains(&a) && g.contains(&b)),
+                format!("second in right half {right}, assist open {}, group {:?}", sh.assist_open(), group.map(|g| g.len())),
+            );
+            // Both minimized: Alt-Tab shows the group as one entry.
+            for h in [a, b] {
+                unsafe {
+                    let _ = ShowWindow(h, SW_MINIMIZE);
+                }
+            }
+            st.next();
+        }
+        45 if st.waited(800) => {
+            sh.key_command(Command::SwitcherOpen { back: false });
+            st.next();
+        }
+        46 if st.waited(900) => {
+            let a = ctx(|c| c.wins[0]);
+            let entries =
+                sh.switch.as_ref().map(|s| s.entries.iter().map(|e| (e.group.is_some(), e.hwnd)).collect::<Vec<_>>()).unwrap_or_default();
+            let at = entries.iter().position(|(g, _)| *g);
+            let group_entry = at.and_then(|i| sh.switch.as_ref().and_then(|s| s.entries.get(i)).and_then(|e| e.group.clone()));
+            st.check(
+                "alt_tab_shows_snap_group",
+                group_entry.as_ref().is_some_and(|g| g.has(a.0 as isize) && g.members.len() == 2)
+                    && entries.iter().filter(|(_, h)| ctx(|c| c.wins.contains(h))).count() == 1,
+                format!("{} entries, group at {at:?}", entries.len()),
+            );
+            st.shot(sh, "m16-06-alt-tab-group");
+            if let (Some(i), Some(s)) = (at, sh.switch.as_mut()) {
+                s.sel = i;
+            }
+            sh.key_command(Command::SwitcherCommit);
+            st.next();
+        }
+        47 if st.waited(1200) => {
+            let (a, b) = ctx(|c| (c.wins[0], c.wins[1]));
+            let back = in_zone(a, zone_frac(Zone::Left).unwrap_or_default()) && in_zone(b, zone_frac(Zone::Right).unwrap_or_default());
+            let shown = unsafe { !IsIconic(a).as_bool() && !IsIconic(b).as_bool() };
+            st.check("snap_group_restored", back && shown, format!("in their halves {back}, both shown {shown}"));
+            st.shot(sh, "m16-07-snap-group-back");
+            for h in [a, b] {
+                unsafe {
+                    let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
             st.goto(M16 + DONE);
         }
         DONE if st.waited(600) => {

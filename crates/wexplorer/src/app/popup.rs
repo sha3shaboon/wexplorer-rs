@@ -46,6 +46,8 @@ pub mod ids {
     pub const WIN_CLOSE: u32 = 23;
     pub const GROUP_NEW: u32 = 30;
     pub const GROUP_CLOSE_ALL: u32 = 31;
+    /// Bring back the snap group a button's window is in.
+    pub const GROUP_SNAP: u32 = 32;
     pub const VOL_MUTE: u32 = 40;
     pub const VOL_MIXER: u32 = 41;
     pub const SOUND_SETTINGS: u32 = 42;
@@ -493,6 +495,12 @@ impl Shell {
                 match (id, g.windows.as_slice()) {
                     (GROUP_NEW, _) => self.launch_new_instance(g),
                     (GROUP_CLOSE_ALL, wins) => wins.iter().for_each(|w| sysactions::close(tracker::hwnd_of(*w))),
+                    (GROUP_SNAP, wins) => {
+                        let found = wins.iter().map(|w| tracker::hwnd_of(*w)).find_map(|h| self.snap_group_of(h).map(|g| (g, h)));
+                        if let Some((sg, h)) = found {
+                            self.restore_snap_group(&sg, Some(h));
+                        }
+                    }
                     (_, [one]) => window_command(id, tracker::hwnd_of(*one)),
                     _ => {}
                 }

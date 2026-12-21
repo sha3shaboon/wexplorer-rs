@@ -100,6 +100,7 @@ pub enum Kind {
     Snip,
     Props,
     Conflict,
+    Assist,
 }
 
 #[derive(Debug, Default)]
@@ -180,6 +181,8 @@ pub struct Shell {
     pub vdesk_error: Option<String>,
     pub snap: super::snapping::SnapState,
     pub snap_flyout: Option<super::snapping::SnapFlyout>,
+    /// Snap assist's panel over an empty zone.
+    pub assist: Option<super::snapassist::Assist>,
     /// The context-menu extension host process.
     pub ext: ExtHost,
     /// A context menu waiting for the host's entries.
@@ -359,6 +362,7 @@ wndproc!(clip_proc, Kind::Clip);
 wndproc!(snip_proc, Kind::Snip);
 wndproc!(props_proc, Kind::Props);
 wndproc!(conflict_proc, Kind::Conflict);
+wndproc!(assist_proc, Kind::Assist);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -401,9 +405,10 @@ pub const CLASS_CLIP: &str = "WexClipPanel";
 pub const CLASS_SNIP: &str = "WexSnip";
 pub const CLASS_PROPS: &str = "WexProperties";
 pub const CLASS_CONFLICT: &str = "WexConflict";
+pub const CLASS_ASSIST: &str = "WexSnapAssist";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 25] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 26] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -429,6 +434,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_SNIP, Some(snip_proc), WNDCLASS_STYLES(0)),
         (CLASS_PROPS, Some(props_proc), CS_DROPSHADOW),
         (CLASS_CONFLICT, Some(conflict_proc), CS_DROPSHADOW),
+        (CLASS_ASSIST, Some(assist_proc), WNDCLASS_STYLES(0)),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -625,6 +631,7 @@ pub fn run(opts: Options) -> u32 {
         vdesk_error: None,
         snap: Default::default(),
         snap_flyout: None,
+        assist: None,
         ext: ExtHost::default(),
         ext_pending: None,
         ext_menu: None,
@@ -847,6 +854,7 @@ impl Shell {
             Kind::Snip => self.snip_message(hwnd, msg, wp, lp),
             Kind::Props => self.props_message(hwnd, msg, wp, lp),
             Kind::Conflict => self.conflict_message(hwnd, msg, wp, lp),
+            Kind::Assist => self.assist_message(hwnd, msg, wp, lp),
         }
     }
 

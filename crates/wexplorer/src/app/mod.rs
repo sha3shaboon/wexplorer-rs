@@ -70,6 +70,7 @@ mod settings_paint;
 mod shell;
 mod shellitem;
 mod shellreg;
+mod snapassist;
 mod snapping;
 mod snip;
 mod startmenu;

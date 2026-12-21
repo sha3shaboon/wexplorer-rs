@@ -1165,13 +1165,16 @@ impl Shell {
         let (text, anchor) = match hit {
             Hit::Button(i) => {
                 let Some(g) = self.taskbar.last_groups.get(i).cloned() else { return };
-                let text = match g.windows.as_slice() {
+                let mut text = match g.windows.as_slice() {
                     [] | [_] => self.group_label(&g),
                     many => {
                         let titles: Vec<String> = many.iter().filter_map(|w| self.model.get(*w)).map(|i| i.title.clone()).collect();
                         format!("{}\n{}", self.group_name(&g), titles.join("\n"))
                     }
                 };
+                if let Some(sg) = g.windows.iter().find_map(|w| self.snap_group_of(tracker::hwnd_of(*w))) {
+                    text.push_str(&format!("\nIn a snap group of {} (right-click to bring it back)", sg.members.len()));
+                }
                 (text, layout.buttons.get(i).map(|r| rect_of(*r)))
             }
             Hit::Tray(s) => {
@@ -1402,6 +1405,16 @@ impl Shell {
                 items.push(MenuItem::Separator);
                 items.push(MenuItem::action(GROUP_CLOSE_ALL, format!("&Close all {} windows", many.len())));
             }
+        }
+        // A window in a snap group: bring the whole group back.
+        if let Some(sg) = g.windows.iter().find_map(|w| self.snap_group_of(tracker::hwnd_of(*w))) {
+            let names: Vec<String> = sg
+                .members
+                .iter()
+                .map(|m| tracker::title(HWND(m.id as *mut _)).chars().take(24).collect::<String>().replace('&', "&&"))
+                .collect();
+            items.insert(1, MenuItem::action(GROUP_SNAP, format!("Snap &group: {}", names.join(" + "))));
+            items.insert(2, MenuItem::Separator);
         }
         let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
         self.show_menu(Purpose::Group(g), items, (ax, ay), kind);

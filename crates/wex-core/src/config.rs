@@ -684,11 +684,14 @@ pub struct SwitcherConfig {
     pub virtual_desktops: bool,
     /// Win+arrows and Win+Z snap the active window.
     pub snap: bool,
+    /// After a snap, offer the other windows for the rest of the layout;
+    /// windows snapped side by side become a group (Alt-Tab, the taskbar).
+    pub snap_assist: bool,
 }
 
 impl Default for SwitcherConfig {
     fn default() -> Self {
-        Self { alt_tab: true, show_delay_ms: 120, task_view: true, virtual_desktops: true, snap: true }
+        Self { alt_tab: true, show_delay_ms: 120, task_view: true, virtual_desktops: true, snap: true, snap_assist: true }
     }
 }
 
