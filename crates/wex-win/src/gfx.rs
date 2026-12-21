@@ -664,7 +664,13 @@ pub struct SlowFrames {
 /// Work (ms) over which a frame counts as slow.
 const SLOW_FRAME_MS: f32 = 12.0;
 
+/// Say what is going on (the self-test's step), for the slow frames list.
+pub fn set_frame_note(note: &str) {
+    FRAME_NOTE.with(|n| *n.borrow_mut() = note.to_owned());
+}
+
 thread_local! {
+    static FRAME_NOTE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static SLOW_FRAMES: std::cell::RefCell<SlowFrames> = std::cell::RefCell::new(Default::default());
 }
 
@@ -1037,6 +1043,13 @@ impl Surface {
             let t1 = std::time::Instant::now();
             self.ctx.EndDraw(None, None)?;
             let t2 = std::time::Instant::now();
+            let part = match &now {
+                Some(r) => {
+                    let area: i64 = r.iter().map(|r| (r.right - r.left) as i64 * (r.bottom - r.top) as i64).sum();
+                    format!("{} rects, {}%", r.len(), area * 100 / (w as i64 * h as i64).max(1))
+                }
+                None => "whole".to_owned(),
+            };
             match now {
                 Some(mut r) => {
                     let params = DXGI_PRESENT_PARAMETERS {
@@ -1063,14 +1076,22 @@ impl Surface {
             self.shown_frames.set(n.saturating_add(1));
             if f.draw + f.end > SLOW_FRAME_MS {
                 let shown = if visible { format!("#{} after show", n + 1) } else { "hidden".to_owned() };
+                let note = FRAME_NOTE.with(|n| n.borrow().clone());
                 let line = format!(
-                    "{} {shown}, {}x{}, waited {:.1} ({waited}): draw {:.1}, end {:.1}, present {:.1}",
-                    self.label, self.width, self.height, f.wait, f.draw, f.end, f.present
+                    "{} {shown}, {}x{} ({part}){}{note}, waited {:.1} ({waited}): draw {:.1}, end {:.1}, present {:.1}",
+                    self.label,
+                    self.width,
+                    self.height,
+                    if note.is_empty() { "" } else { " at " },
+                    f.wait,
+                    f.draw,
+                    f.end,
+                    f.present
                 );
                 SLOW_FRAMES.with(|d| {
                     let mut d = d.borrow_mut();
                     d.count += 1;
-                    if d.examples.len() < 24 {
+                    if d.examples.len() < 64 {
                         d.examples.push(line);
                     }
                 });

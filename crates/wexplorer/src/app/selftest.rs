@@ -172,12 +172,14 @@ impl SelfTest {
         log::info(&format!("selftest step {} -> {}", self.step, self.step + 1));
         self.step += 1;
         self.step_started = Instant::now();
+        wex_win::gfx::set_frame_note(&format!("step {}", self.step));
     }
 
     pub(super) fn goto(&mut self, step: u32) {
         log::info(&format!("selftest step {} -> {step}", self.step));
         self.step = step;
         self.step_started = Instant::now();
+        wex_win::gfx::set_frame_note(&format!("step {step}"));
     }
 
     /// Start the current step's clock again (a step that repeats itself).
