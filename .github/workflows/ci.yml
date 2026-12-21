@@ -87,10 +87,18 @@ jobs:
         run: |
           $out = Join-Path $PWD 'selftest-dev'
           New-Item -ItemType Directory -Force $out | Out-Null
+          # What else used the processor while the shell was measured.
+          $cpu0 = @{}; Get-Process | ForEach-Object { $cpu0["$($_.Name):$($_.Id)"] = $_.TotalProcessorTime.TotalSeconds }
           # Wait for wexplorer itself (-Wait would also wait for what it started).
           $p = Start-Process target\release\wexplorer.exe -ArgumentList '--dev','--selftest',"`"$out`"" -PassThru `
             -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
-          if (-not $p.WaitForExit(720000)) {
+          $done = $p.WaitForExit(720000)
+          "processor time used during the self-test (s), busiest first:"
+          Get-Process | ForEach-Object {
+            $k = "$($_.Name):$($_.Id)"; $b = if ($cpu0.ContainsKey($k)) { $cpu0[$k] } else { 0 }
+            [pscustomobject]@{ Process = $k; Seconds = [math]::Round($_.TotalProcessorTime.TotalSeconds - $b, 1) }
+          } | Sort-Object Seconds -Descending | Select-Object -First 12 | Format-Table -AutoSize | Out-String | Write-Output
+          if (-not $done) {
             "self-test still running after 12 minutes; stopping it"
             Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
             Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force

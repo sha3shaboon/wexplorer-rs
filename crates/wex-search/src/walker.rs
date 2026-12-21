@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::*;
-use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects, INFINITE};
+use windows::Win32::System::Threading::{
+    CreateEventW, GetCurrentThread, SetThreadPriority, WaitForMultipleObjects, INFINITE, THREAD_MODE_BACKGROUND_BEGIN,
+};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 use wex_core::findex::proto;
@@ -157,6 +159,11 @@ fn rewalk(shared: &Shared, root: &Root, stop: &Stop) {
 
 /// Follow changes under `root` until `stop`.
 fn watch(shared: &Shared, root: &Root, stop: &Stop, ready: &std::sync::Barrier) {
+    // Background priority for processor and disk: walking and catching up
+    // never take time from what is on screen.
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
     let p = wide(&root.path);
     let h = unsafe {
         CreateFileW(

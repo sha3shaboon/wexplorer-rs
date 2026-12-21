@@ -15,7 +15,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Ioctl::*;
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END};
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
 use windows::Win32::System::IO::DeviceIoControl;
 
 use wex_core::findex::index::VolMeta;
@@ -177,10 +177,6 @@ fn list(v: &mut Volume, shared: &Shared, stop: &Stop) -> windows::core::Result<(
     let mut med = MFT_ENUM_DATA_V0 { StartFileReferenceNumber: 0, LowUsn: 0, HighUsn: jd.NextUsn };
     let mut buf = buffer();
     let mut count = 0usize;
-    // Gently: background priority for this thread's CPU and disk.
-    unsafe {
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-    }
     let result = loop {
         if stop.is_set() {
             break Ok(());
@@ -218,9 +214,6 @@ fn list(v: &mut Volume, shared: &Shared, stop: &Stop) -> windows::core::Result<(
         }
         med.StartFileReferenceNumber = next;
     };
-    unsafe {
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
-    }
     result?;
     if stop.is_set() {
         return Ok(());
@@ -301,6 +294,13 @@ fn save(shared: &Shared) {
 
 /// Index until `stop`.
 pub fn run(shared: Arc<Shared>, stop: Arc<Stop>) {
+    // Gently, all the time: background priority for this thread's processor
+    // and disk use, so catching up on a burst of changes (a big extraction)
+    // never takes time from what is on screen. Searches are answered on
+    // other threads, at normal priority.
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
     let path = data_dir().join("index.bin");
     if let Ok(b) = std::fs::read(&path) {
         match store::load(&b) {

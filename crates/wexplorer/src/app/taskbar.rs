@@ -96,6 +96,8 @@ impl Taskbar {
             Some(m) => m.bounds,
             None => window::primary_monitor().map(|m| m.bounds).unwrap_or(PxRect::new(0, 0, 1024, 768)),
         };
+        // Starting is timed step by step (logged for the main bar).
+        let t0 = std::time::Instant::now();
         let class = match (mode, monitor.is_some()) {
             (Mode::Shell, false) => CLASS_TASKBAR_SHELL,
             (Mode::Shell, true) => super::shell::CLASS_TASKBAR_SECONDARY,
@@ -132,12 +134,15 @@ impl Taskbar {
         } else {
             None
         };
+        let t_window = t0.elapsed();
         let dpi = window::dpi_of_window(hwnd);
         let (w, h) = window::client_size(hwnd);
         let mut surface = Surface::new(gfx, hwnd, w, h, dpi)?;
         surface.set_label("taskbar");
+        let t_surface = t0.elapsed();
         backdrop::apply(hwnd, cfg.taskbar.backdrop, cfg.taskbar.background, cfg.theme.tokens.dark);
         backdrop::round_corners(hwnd, false);
+        let t_backdrop = t0.elapsed();
         let mut t = Taskbar {
             hwnd,
             monitor,
@@ -167,6 +172,16 @@ impl Taskbar {
             collapsed: false,
         };
         t.update_clock(gfx, cfg);
+        if monitor.is_none() {
+            let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+            super::log::info(&format!(
+                "taskbar steps (ms): window {:.0}, surface {:.0}, backdrop {:.0}, clock {:.0}",
+                ms(t_window),
+                ms(t_surface - t_window),
+                ms(t_backdrop - t_surface),
+                ms(t0.elapsed() - t_backdrop)
+            ));
+        }
         Ok(t)
     }
 
