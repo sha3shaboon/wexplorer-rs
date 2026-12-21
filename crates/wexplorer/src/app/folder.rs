@@ -124,13 +124,16 @@ fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
-/// How many entries go in a batch: the first ones arrive at once.
-fn batch_limit(sent: usize) -> usize {
-    if sent == 0 {
-        256
-    } else {
-        8192
+/// Whether a listing should send what it has so far. The first few
+/// entries go at once; after that a batch goes when it is big or has waited
+/// a while, so a huge folder is sorted a few times rather than once per
+/// few thousand entries, and a slow drive still shows what it has read.
+fn batch_due(sent: usize, len: usize, since_post: std::time::Duration) -> bool {
+    if len == 0 {
+        return false;
     }
+    let wait = std::time::Duration::from_millis(if sent == 0 { 100 } else { 250 });
+    len >= if sent == 0 { 256 } else { 65_536 } || since_post >= wait
 }
 
 /// Type names by extension ("Text Document"), asked once each.
@@ -188,6 +191,7 @@ fn list_path(target: isize, generation: u64, dir: &str, hide_ext: bool, t0: Inst
     let mut types = TypeNames::default();
     let mut batch = Vec::with_capacity(256);
     let mut sent = 0;
+    let mut posted = t0;
     loop {
         let file_name = from_wide(&data.cFileName);
         if file_name != "." && file_name != ".." {
@@ -204,8 +208,9 @@ fn list_path(target: isize, generation: u64, dir: &str, hide_ext: bool, t0: Inst
                 kind: if folder { "File folder".into() } else { types.get(&ext) },
                 file_name,
             });
-            if batch.len() >= batch_limit(sent) {
+            if batch_due(sent, batch.len(), posted.elapsed()) {
                 sent += batch.len();
+                posted = Instant::now();
                 post(target, FolderMsg::Entries { generation, entries: std::mem::take(&mut batch), done: false, ms: ms(t0), error: None });
             }
         }
@@ -320,6 +325,7 @@ fn list_shell(target: isize, generation: u64, loc: &str, t0: Instant) -> windows
     let items: IEnumShellItems = unsafe { folder.BindToHandler(None, &BHID_EnumItems) }?;
     let mut batch = Vec::new();
     let mut sent = 0;
+    let mut posted = t0;
     loop {
         let mut one = [None];
         let mut fetched = 0u32;
@@ -329,8 +335,9 @@ fn list_shell(target: isize, generation: u64, loc: &str, t0: Instant) -> windows
         if let Some(e) = one[0].as_ref().and_then(shell_entry) {
             batch.push(e);
         }
-        if batch.len() >= batch_limit(sent).min(512) {
+        if batch_due(sent, batch.len(), posted.elapsed()) {
             sent += batch.len();
+            posted = Instant::now();
             post(target, FolderMsg::Entries { generation, entries: std::mem::take(&mut batch), done: false, ms: ms(t0), error: None });
         }
     }

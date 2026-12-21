@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Instant;
 
+use wex_win::util::PathKind;
+
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
@@ -173,6 +175,12 @@ pub(super) fn resize_border(hwnd: HWND) -> i32 {
 /// Free and total bytes of the local drive `root` ("C:\\"). Network and
 /// optical drives are not asked (they can take long to answer).
 pub fn drive_space(root: &str) -> Option<(u64, u64)> {
+    let root = root.to_owned();
+    // A removable drive can take a while to spin up: no bar rather than a stall.
+    wex_win::util::within(PATH_LOOK, move || drive_space_now(&root)).flatten()
+}
+
+fn drive_space_now(root: &str) -> Option<(u64, u64)> {
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     use windows::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS, THREAD_ERROR_MODE};
     let w = wide(root);
@@ -617,6 +625,10 @@ pub struct FmStats {
     pub lists: u32,
     pub last_first_batch_ms: f64,
     pub last_list_ms: f64,
+    /// The longest time one batch of a listing took (sorting
+    /// included): how long a big folder held up the window.
+    pub max_batch_ms: f64,
+    pub batches: u32,
     pub last_count: usize,
     pub paints: u32,
     pub last_paint_ms: f64,
@@ -841,7 +853,7 @@ impl FolderWindow {
         let kind = t.kind;
         let mut shown: Vec<usize> =
             (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && kind.shows(&t.all[i]) && filter.matches(&t.all[i].name)).collect();
-        shown.sort_unstable_by(|&a, &b| wex_core::files::entry::compare(&t.all[a], &t.all[b], sort));
+        wex_core::files::entry::sort_indices(&t.all, &mut shown, sort);
         // This PC groups its items: folders, then drives, then network places.
         // Cards put folders above files, each under a heading.
         let groups = if t.loc == THIS_PC {
@@ -956,7 +968,16 @@ fn drive_label(cache: &mut HashMap<String, String>, root: &str) -> String {
     if let Some(l) = cache.get(root) {
         return l.clone();
     }
-    let label = item_from_parsing_name(root).ok().map(|i| display_name(&i, SIGDN_NORMALDISPLAY)).filter(|s| !s.is_empty());
+    // A mapped network drive that has gone can take long to answer.
+    let r = root.to_owned();
+    let label = wex_win::util::within(PATH_LOOK, move || unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        let l = item_from_parsing_name(&r).ok().map(|i| display_name(&i, SIGDN_NORMALDISPLAY));
+        windows::Win32::System::Com::CoUninitialize();
+        l
+    })
+    .flatten()
+    .filter(|s| !s.is_empty());
     let label = label.unwrap_or_else(|| root.trim_end_matches('\\').to_owned());
     cache.insert(root.to_owned(), label.clone());
     label
@@ -1093,12 +1114,22 @@ pub(super) fn folder_for(req: &launch::Request) -> Option<(String, Option<String
         return resolve(file).filter(|l| is_folder_loc(l)).map(|l| (l, None));
     }
     let p = std::path::Path::new(file);
-    (p.is_absolute() && p.is_dir()).then(|| (nav::tidy(file), None))
+    (p.is_absolute() && looks_like_folder(file)).then(|| (nav::tidy(file), None))
+}
+
+/// How long the window waits for a drive to say what a path is. A drive
+/// that takes longer (asleep, or a network that has gone) gets a window
+/// anyway, and the listing says what happened.
+pub const PATH_LOOK: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// A folder, or a place that did not answer in time (which may be one).
+fn looks_like_folder(path: &str) -> bool {
+    matches!(wex_win::util::path_kind(path, PATH_LOOK), PathKind::Folder | PathKind::NoAnswer)
 }
 
 /// Places a folder window can show: folders, This PC and the Recycle Bin.
 fn is_folder_loc(loc: &str) -> bool {
-    loc == THIS_PC || loc == nav::RECYCLE_BIN || (!loc.starts_with("::") && std::path::Path::new(loc).is_dir())
+    loc == THIS_PC || loc == nav::RECYCLE_BIN || (!loc.starts_with("::") && looks_like_folder(loc))
 }
 
 /// Read a preview of `key` on a worker thread.
@@ -1446,6 +1477,19 @@ impl Shell {
     }
 
     fn fm_listed(&mut self, hwnd: HWND, msg: FolderMsg) {
+        let started = Instant::now();
+        let entries_msg = matches!(msg, FolderMsg::Entries { .. });
+        self.fm_listed_inner(hwnd, msg);
+        if entries_msg {
+            if let Some(fw) = self.fm(hwnd) {
+                let took = started.elapsed().as_secs_f64() * 1000.0;
+                fw.stats.batches += 1;
+                fw.stats.max_batch_ms = fw.stats.max_batch_ms.max(took);
+            }
+        }
+    }
+
+    fn fm_listed_inner(&mut self, hwnd: HWND, msg: FolderMsg) {
         let gfx = self.gfx.clone();
         let Some(fw) = self.fm(hwnd) else { return };
         match msg {
@@ -1704,7 +1748,7 @@ impl Shell {
     }
 
     /// The address bar was submitted.
-    fn fm_address_submit(&mut self, hwnd: HWND, text: &str) {
+    pub(super) fn fm_address_submit(&mut self, hwnd: HWND, text: &str) {
         let Some(fw) = self.fm(hwnd) else { return };
         let cur = fw.tab().loc.clone();
         fw.address = None;
@@ -1712,18 +1756,17 @@ impl Shell {
         match parse_address(text, &cur) {
             Address::Empty => {}
             Address::Url(u) => self.launch_simple(&u, "", Origin::Menu),
-            Address::Path(p) => {
-                let path = std::path::Path::new(&p);
-                if path.is_dir() {
-                    self.fm_go(hwnd, &p, None);
-                } else if path.exists() {
-                    self.launch_simple(&p, "", Origin::Menu);
-                } else if let Some(fw) = self.fm(hwnd) {
-                    fw.set_status(format!("Can't find '{p}'."));
+            Address::Path(p) => match wex_win::util::path_kind(&p, PATH_LOOK) {
+                PathKind::Folder | PathKind::NoAnswer => self.fm_go(hwnd, &p, None),
+                PathKind::File => self.launch_simple(&p, "", Origin::Menu),
+                PathKind::Missing => {
+                    if let Some(fw) = self.fm(hwnd) {
+                        fw.set_status(format!("Can't find '{p}'."));
+                    }
                 }
-            }
+            },
             Address::Shell(s) => match resolve(&s) {
-                Some(loc) if std::path::Path::new(&loc).is_file() => self.launch_simple(&loc, "", Origin::Menu),
+                Some(loc) if wex_win::util::path_kind(&loc, PATH_LOOK) == PathKind::File => self.launch_simple(&loc, "", Origin::Menu),
                 Some(loc) => self.fm_go(hwnd, &loc, None),
                 // Not a place: run it, like the Run box (e.g. "cmd", "notepad").
                 None => self.launch_simple(&s, "", Origin::Menu),

@@ -891,7 +891,7 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
                             let text = match other {
                                 Column::Modified => date(e.modified, offset),
                                 Column::Created => date(e.created, offset),
-                                Column::Kind => e.kind_or_ext(),
+                                Column::Kind => e.kind_or_ext().into_owned(),
                                 Column::Size if !e.folder && !e.key.starts_with("::") => size_kb(e.size),
                                 _ => String::new(),
                             };
@@ -1058,7 +1058,7 @@ fn paint_card(p: &mut Painter, fw: &FolderWindow, l: &Look, c: CardItem) {
                 );
             }
             None => {
-                let meta = if when.is_empty() { e.kind_or_ext() } else { when };
+                let meta = if when.is_empty() { e.kind_or_ext().into_owned() } else { when };
                 p.text(&meta, Rect::new(r.x + 16.0, r.bottom() - 30.0, r.w - 32.0, 18.0), &meta_style, fg.with_alpha(0.8 * a));
             }
         }
@@ -1195,7 +1195,7 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
             let line = p.gfx.measure("Ag", &st.text).1 + 6.0;
             p.text(&e.name, Rect::new(inner.x, y, inner.w, line + 6.0), &st.t(17.0, Weight::Medium), m.on_surface);
             y += line + 12.0;
-            let mut facts = vec![("Type", e.kind_or_ext())];
+            let mut facts = vec![("Type", e.kind_or_ext().into_owned())];
             if !e.folder {
                 facts.push(("Size", size_kb(e.size)));
             }

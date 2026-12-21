@@ -1,5 +1,5 @@
 //! Self-test steps for the file manager (both modes): a generated folder of
-//! 20,000 files opened through `explorer.exe PATH` (which the shell keeps),
+//! 100,000 files opened through `explorer.exe PATH` (which the shell keeps),
 //! then listing and paint timings, keyboard and mouse, search, preview,
 //! rename, new folder, delete, navigation, tabs, views, the context menu and
 //! `--open` forwarding from a second process.
@@ -22,8 +22,10 @@ use super::selftest_desk::{restore_windows, uncover_desktop};
 use super::shell::Shell;
 
 /// Files generated in the test folder (plus readme.txt, sub and sub2).
-const N: usize = 20_000;
+const N: usize = 100_000;
 const EXTRA: usize = 3;
+/// A network place that does not exist.
+const UNREACHABLE: &str = r"\\wex-no-such-host-7f3a\share";
 /// Where the test goes when done.
 const AFTER: u32 = super::selftest::APPS;
 
@@ -95,10 +97,23 @@ fn make_test_folder() -> std::io::Result<()> {
     std::fs::create_dir_all(dir.join("sub2"))?;
     std::fs::write(dir.join("sub").join("inner.txt"), "inside\r\n")?;
     std::fs::write(dir.join("readme.txt"), "wexplorer self-test\r\nsecond line\r\n")?;
-    for i in 1..=N {
-        std::fs::File::create(dir.join(format!("file-{i:05}.txt")))?;
-    }
-    Ok(())
+    // On several threads: one at a time, 100,000 files take half a minute.
+    let threads = 8;
+    let results: Vec<std::io::Result<()>> = std::thread::scope(|s| {
+        let dir = &dir;
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                s.spawn(move || {
+                    for i in (1..=N).filter(|i| i % threads == t) {
+                        std::fs::File::create(dir.join(format!("file-{i:05}.txt")))?;
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(std::io::Error::other("thread panicked")))).collect()
+    });
+    results.into_iter().collect()
 }
 
 fn close_test_windows(sh: &Shell) {
@@ -150,9 +165,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let t = fw.tab();
             if (!t.loading && t.all.len() >= N + EXTRA) || st.waited(30_000) {
                 let (count, list, first) = (t.all.len(), t.list_ms.unwrap_or(-1.0), t.first_batch_ms.unwrap_or(-1.0));
-                st.check("folder_lists_20000_items", count == N + EXTRA, format!("{count} items in {list:.0} ms"));
+                st.check("folder_lists_100000_items", count == N + EXTRA, format!("{count} items in {list:.0} ms"));
                 st.check("folder_first_items_fast", (0.0..1000.0).contains(&first), format!("first batch after {first:.0} ms"));
                 st.check("folder_listing_under_5s", (0.0..5000.0).contains(&list), format!("{list:.0} ms"));
+                // Taking in a batch (sorting 100,000 names included) must not hold the window up.
+                let (most, batches) = (fw.stats.max_batch_ms, fw.stats.batches);
+                st.check("folder_batches_never_block", most < 100.0, format!("{batches} batches, longest {most:.1} ms"));
                 st.mark = Instant::now();
                 st.next();
             }
@@ -404,6 +422,38 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 sh.folders.len() as u32 > st.counter && sh.folders.last().is_some_and(|f| f.tab().loc.to_lowercase().ends_with("\\sub2"));
             if opened || st.waited(10_000) {
                 st.check("open_forwarded_to_shell", opened, format!("{} folder windows", sh.folders.len()));
+                st.next();
+            }
+        }
+        27 => {
+            // A network place that is not there must not freeze the window
+            // (Windows can take many seconds to give up on it).
+            let t0 = Instant::now();
+            sh.fm_address_submit(hwnd(), UNREACHABLE);
+            let took = ms(t0);
+            let at = loc(sh);
+            let went = at.eq_ignore_ascii_case(UNREACHABLE);
+            // Either Windows gave up at once ("Can't find"), or the window
+            // went there without waiting and the listing will say.
+            let status = win(sh).and_then(|f| f.status.as_ref().map(|s| s.0.clone())).unwrap_or_default();
+            st.check(
+                "unreachable_path_never_freezes",
+                took < 1000.0 && (went || status.starts_with("Can't find")),
+                format!("answered in {took:.0} ms, at {at:?}, status {status:?}"),
+            );
+            st.mark = Instant::now();
+            if went {
+                st.next();
+            } else {
+                st.goto(FILES + 30);
+            }
+        }
+        28 => {
+            let Some(fw) = win(sh) else { return st.goto(FILES + 30) };
+            let t = fw.tab();
+            if !t.loading || st.waited(60_000) {
+                let detail = format!("after {:.0} ms: {}", ms(st.mark), t.error.clone().unwrap_or_else(|| "still loading".into()));
+                st.check("unreachable_path_says_so", !t.loading && t.error.is_some(), detail);
                 st.goto(FILES + 30);
             }
         }

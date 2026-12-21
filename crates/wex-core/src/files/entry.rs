@@ -58,16 +58,16 @@ impl Entry {
     }
 
     /// A type name for sorting and showing when the system has not given one.
-    pub fn kind_or_ext(&self) -> String {
+    pub fn kind_or_ext(&self) -> std::borrow::Cow<'_, str> {
         if !self.kind.is_empty() {
-            return self.kind.clone();
+            return self.kind.as_str().into();
         }
         if self.folder {
             return "File folder".into();
         }
         match self.ext() {
             e if e.is_empty() => "File".into(),
-            e => format!("{} File", e.to_uppercase()),
+            e => format!("{} File", e.to_uppercase()).into(),
         }
     }
 }
@@ -248,10 +248,44 @@ pub fn compare(a: &Entry, b: &Entry, sort: Sort) -> Ordering {
         Column::Modified => a.modified.cmp(&b.modified),
         Column::Created => a.created.cmp(&b.created),
         Column::Size => a.size.cmp(&b.size),
-        Column::Kind => a.kind_or_ext().to_lowercase().cmp(&b.kind_or_ext().to_lowercase()),
+        Column::Kind => a.kind_or_ext().chars().flat_map(char::to_lowercase).cmp(b.kind_or_ext().chars().flat_map(char::to_lowercase)),
     };
     let by = if sort.descending { by.reverse() } else { by };
     b.folder.cmp(&a.folder).then(by).then_with(|| natural_cmp(&a.name, &b.name)).then_with(|| a.key.cmp(&b.key))
+}
+
+/// Put `idx` (indices into `entries`) in display order, like sorting with
+/// `compare`, but with each name's `natural_key` made once: a big folder
+/// sorts several times faster this way.
+pub fn sort_indices(entries: &[Entry], idx: &mut [usize], sort: Sort) {
+    if idx.len() < 64 {
+        idx.sort_unstable_by(|&a, &b| compare(&entries[a], &entries[b], sort));
+        return;
+    }
+    let mut keys: Vec<Vec<u8>> = vec![Vec::new(); entries.len()];
+    let mut kinds: Vec<String> = Vec::new();
+    if sort.column == Column::Kind {
+        kinds = vec![String::new(); entries.len()];
+    }
+    for &i in idx.iter() {
+        keys[i] = crate::desktop::natural_key(&entries[i].name);
+        if let Some(k) = kinds.get_mut(i) {
+            *k = entries[i].kind_or_ext().chars().flat_map(char::to_lowercase).collect();
+        }
+    }
+    let by_name = |a: usize, b: usize| keys[a].cmp(&keys[b]).then_with(|| entries[a].name.cmp(&entries[b].name));
+    idx.sort_unstable_by(|&a, &b| {
+        let (x, y) = (&entries[a], &entries[b]);
+        let by = match sort.column {
+            Column::Name => by_name(a, b),
+            Column::Modified => x.modified.cmp(&y.modified),
+            Column::Created => x.created.cmp(&y.created),
+            Column::Size => x.size.cmp(&y.size),
+            Column::Kind => kinds[a].cmp(&kinds[b]),
+        };
+        let by = if sort.descending { by.reverse() } else { by };
+        y.folder.cmp(&x.folder).then(by).then_with(|| by_name(a, b)).then_with(|| x.key.cmp(&y.key))
+    });
 }
 
 /// The display order of `entries` (indices into it).
@@ -506,6 +540,33 @@ mod tests {
 
     fn e(name: &str, folder: bool, size: u64, modified: u64) -> Entry {
         Entry { name: name.into(), file_name: name.into(), key: format!(r"C:\t\{name}"), folder, size, modified, ..Default::default() }
+    }
+
+    #[test]
+    fn sort_indices_matches_compare() {
+        let mut v = Vec::new();
+        for i in 0..300u64 {
+            let name = match i % 5 {
+                0 => format!("file-{:05}.txt", 300 - i),
+                1 => format!("File {}", i * 7 % 13),
+                2 => format!("Ä{}", i % 4),
+                3 => format!("a{:03}b", i % 9),
+                _ => format!("x{}", i % 2),
+            };
+            let mut x = e(&name, i % 7 == 0, i * 31 % 17, i * 13 % 11);
+            x.key = format!(r"C:\t\{i}");
+            v.push(x);
+        }
+        for column in [Column::Name, Column::Modified, Column::Kind, Column::Size, Column::Created] {
+            for descending in [false, true] {
+                let sort = Sort { column, descending };
+                let mut idx: Vec<usize> = (0..v.len()).filter(|i| i % 3 != 1).collect();
+                sort_indices(&v, &mut idx, sort);
+                let mut want: Vec<usize> = (0..v.len()).filter(|i| i % 3 != 1).collect();
+                want.sort_by(|&a, &b| compare(&v[a], &v[b], sort));
+                assert_eq!(idx, want, "{sort:?}");
+            }
+        }
     }
 
     #[test]

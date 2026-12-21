@@ -100,41 +100,72 @@ pub struct SortInfo {
 
 /// Compare names like Explorer: case-insensitive, numbers by value ("file 2" < "file 10").
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    // No allocation: this runs a million times when a big folder is sorted.
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0usize, 0usize);
     loop {
-        match (x.peek().copied(), y.peek().copied()) {
+        match (a[i..].chars().next(), b[j..].chars().next()) {
             (None, None) => return a.cmp(b),
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
             (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let take = |it: &mut std::iter::Peekable<std::str::Chars>| {
-                    let mut s = String::new();
-                    while let Some(&c) = it.peek() {
-                        if !c.is_ascii_digit() {
-                            break;
-                        }
-                        s.push(c);
-                        it.next();
-                    }
-                    s
-                };
-                let (n, m) = (take(&mut x), take(&mut y));
+                let ei = i + ab[i..].iter().take_while(|x| x.is_ascii_digit()).count();
+                let ej = j + bb[j..].iter().take_while(|x| x.is_ascii_digit()).count();
+                let (n, m) = (&a[i..ei], &b[j..ej]);
                 let (nt, mt) = (n.trim_start_matches('0'), m.trim_start_matches('0'));
                 let ord = nt.len().cmp(&mt.len()).then_with(|| nt.cmp(mt)).then_with(|| n.len().cmp(&m.len()));
                 if ord != Ordering::Equal {
                     return ord;
                 }
+                (i, j) = (ei, ej);
             }
             (Some(c), Some(d)) => {
-                let (cl, dl) = (c.to_lowercase().next().unwrap_or(c), d.to_lowercase().next().unwrap_or(d));
+                let (cl, dl) = if c.is_ascii() && d.is_ascii() {
+                    (c.to_ascii_lowercase(), d.to_ascii_lowercase())
+                } else {
+                    (c.to_lowercase().next().unwrap_or(c), d.to_lowercase().next().unwrap_or(d))
+                };
                 if cl != dl {
                     return cl.cmp(&dl);
                 }
-                x.next();
-                y.next();
+                i += c.len_utf8();
+                j += d.len_utf8();
             }
         }
     }
+}
+
+/// A byte string that sorts like `natural_cmp` (up to its last tie, which
+/// falls back to comparing the names themselves). Made once per name, so
+/// sorting a big folder compares bytes instead of walking characters.
+///
+/// Characters are lowercased and written as UTF-8 (which keeps code point
+/// order). A run of digits becomes `'0'`, its length without leading zeros,
+/// those digits, then its whole length: `'0'` sorts against other
+/// characters as any digit would, and the rest orders runs by value, then
+/// by leading zeros.
+pub fn natural_key(name: &str) -> Vec<u8> {
+    let b = name.as_bytes();
+    let mut out = Vec::with_capacity(b.len() + 8);
+    let mut i = 0;
+    while let Some(c) = name[i..].chars().next() {
+        if c.is_ascii_digit() {
+            let end = i + b[i..].iter().take_while(|x| x.is_ascii_digit()).count();
+            let run = &name[i..end];
+            let trimmed = run.trim_start_matches('0');
+            out.push(b'0');
+            out.extend_from_slice(&(trimmed.len() as u32).to_be_bytes());
+            out.extend_from_slice(trimmed.as_bytes());
+            out.extend_from_slice(&(run.len() as u32).to_be_bytes());
+            i = end;
+        } else {
+            let l = if c.is_ascii() { c.to_ascii_lowercase() } else { c.to_lowercase().next().unwrap_or(c) };
+            let mut buf = [0u8; 4];
+            out.extend_from_slice(l.encode_utf8(&mut buf).as_bytes());
+            i += c.len_utf8();
+        }
+    }
+    out
 }
 
 /// Order for `key`: system items first, then folders, then files; ties by name.
@@ -461,6 +492,46 @@ mod tests {
         assert_eq!(natural_cmp("a", "B"), Ordering::Less);
         assert_eq!(natural_cmp("x01", "x1"), Ordering::Greater);
         assert_eq!(natural_cmp("abc", "abcd"), Ordering::Less);
+        let names = [
+            "file 2",
+            "file 10",
+            "File",
+            "file",
+            "a",
+            "B",
+            "x01",
+            "x1",
+            "abc",
+            "abcd",
+            "a-1",
+            "a1",
+            "a 1",
+            "ä",
+            "Ä",
+            "z",
+            "10",
+            "9",
+            "007",
+            "7",
+            "a0b",
+            "a00b",
+            "",
+            "-",
+            "a.txt",
+            "a~",
+            "Ωmega",
+            "ωmega",
+            "file-00001.txt",
+            "file-00010.txt",
+            "file-0001.txt",
+        ];
+        for a in names {
+            for b in names {
+                let want = natural_cmp(a, b);
+                let got = natural_key(a).cmp(&natural_key(b)).then_with(|| a.cmp(b));
+                assert_eq!(got, want, "{a:?} vs {b:?}");
+            }
+        }
     }
 
     #[test]
