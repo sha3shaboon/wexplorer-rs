@@ -577,6 +577,9 @@ pub struct Surface {
     label: &'static str,
     /// Signalled when the swapchain can take a new frame.
     waitable: Option<Rc<Waitable>>,
+    /// Frames drawn since the window was last seen hidden (for
+    /// [`slow_frames`]).
+    shown_frames: Cell<u32>,
 }
 
 /// Swapchains are made with a frame latency handle (see `Surface::draw`).
@@ -617,6 +620,27 @@ thread_local! {
 
 pub fn icon_draws() -> IconDraws {
     ICON_DRAWS.with(|d| d.borrow().clone())
+}
+
+/// Frames whose work (drawing and EndDraw) took long, on this thread: how
+/// many, and the first few, "surface #3 after show, waited 2.1 (free):
+/// draw 1.2, end 30.4", to tell drawing that is slow from a buffer that
+/// was not free yet.
+#[derive(Clone, Debug, Default)]
+pub struct SlowFrames {
+    pub count: u64,
+    pub examples: Vec<String>,
+}
+
+/// Work (ms) over which a frame counts as slow.
+const SLOW_FRAME_MS: f32 = 12.0;
+
+thread_local! {
+    static SLOW_FRAMES: std::cell::RefCell<SlowFrames> = std::cell::RefCell::new(Default::default());
+}
+
+pub fn slow_frames() -> SlowFrames {
+    SLOW_FRAMES.with(|d| d.borrow().clone())
 }
 
 thread_local! {
@@ -713,6 +737,7 @@ impl Surface {
                 mirror: false,
                 label: "other",
                 waitable,
+                shown_frames: Cell::new(0),
             };
             s.bind_target()?;
             Ok(s)
@@ -890,12 +915,14 @@ impl Surface {
         let tw = std::time::Instant::now();
         // Not for a window still hidden: nothing takes its frames yet. And
         // bounded, should the screen not take them.
-        if let Some(w) =
-            self.waitable.as_ref().filter(|_| unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(self.hwnd) }.as_bool())
-        {
-            unsafe {
-                windows::Win32::System::Threading::WaitForSingleObjectEx(w.0, 40, false);
-            }
+        let visible = unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(self.hwnd) }.as_bool();
+        if !visible {
+            self.shown_frames.set(0);
+        }
+        let mut waited = "no wait";
+        if let Some(w) = self.waitable.as_ref().filter(|_| visible) {
+            let r = unsafe { windows::Win32::System::Threading::WaitForSingleObjectEx(w.0, 40, false) };
+            waited = if r == windows::Win32::Foundation::WAIT_OBJECT_0 { "free" } else { "timed out" };
         }
         let t0 = std::time::Instant::now();
         unsafe {
@@ -927,6 +954,22 @@ impl Surface {
             let t3 = std::time::Instant::now();
             let f = wex_core::perf::Frame { wait: ms(tw, t0), draw: ms(t0, t1), end: ms(t1, t2), present: ms(t2, t3) };
             PERF.with(|p| p.borrow_mut().frame(self.label, f));
+            let n = self.shown_frames.get();
+            self.shown_frames.set(n.saturating_add(1));
+            if f.draw + f.end > SLOW_FRAME_MS {
+                let shown = if visible { format!("#{} after show", n + 1) } else { "hidden".to_owned() };
+                let line = format!(
+                    "{} {shown}, {}x{}, waited {:.1} ({waited}): draw {:.1}, end {:.1}, present {:.1}",
+                    self.label, self.width, self.height, f.wait, f.draw, f.end, f.present
+                );
+                SLOW_FRAMES.with(|d| {
+                    let mut d = d.borrow_mut();
+                    d.count += 1;
+                    if d.examples.len() < 24 {
+                        d.examples.push(line);
+                    }
+                });
+            }
             // An input with no frame within half a second changed nothing
             // on screen: it is not counted.
             if let Some(at) = INPUT_AT.with(|c| c.take()) {

@@ -1145,6 +1145,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 share >= 75.0,
                 format!("{share:.0}% of {all} ({} resampled, e.g. {})", icons.resampled, icons.examples.join(", ")),
             );
+            // Slow frames, and whether the buffer was free: reported, not judged
+            // (the budgets below judge).
+            let slow = wex_win::gfx::slow_frames();
+            st.check("slow_frames_listed", true, format!("{} slow: {}", slow.count, slow.examples.join("; ")));
             st.check("launches_succeeded", st.launch_errors.is_empty(), st.launch_errors.join("; "));
             // Speed and memory budgets (wex_core::perf::BUDGETS).
             let measured = wex_win::gfx::perf();
