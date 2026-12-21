@@ -88,6 +88,22 @@ pub fn tint_of(t: &Tokens, key: &str) -> Tint {
     t.tints[shape::tint_for_key(key)]
 }
 
+/// A notification button's fill and text: the first is filled with the
+/// accent, the others tonal; `hint-buttonStyle` makes one green or red.
+pub fn button_colors(t: &Tokens, style: wex_core::toast::ButtonStyle, first: bool) -> (Color, Color) {
+    use wex_core::toast::ButtonStyle;
+    let m = &t.m;
+    match style {
+        ButtonStyle::Success => {
+            let g = t.tints[3];
+            (g.fill, g.on_fill)
+        }
+        ButtonStyle::Critical => (m.error, m.on_error),
+        ButtonStyle::Default if first => (m.primary, m.on_primary),
+        ButtonStyle::Default => (m.secondary_container, m.on_secondary_container),
+    }
+}
+
 /// How big an app's own picture is drawn inside a 48-DIP shape.
 pub const PICTURE_IN_48: f32 = 30.0;
 

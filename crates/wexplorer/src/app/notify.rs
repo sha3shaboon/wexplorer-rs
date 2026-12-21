@@ -149,7 +149,63 @@ pub fn now_filetime() -> i64 {
     ((ft.dwHighDateTime as i64) << 32) | ft.dwLowDateTime as i64
 }
 
-fn read_store(sql: &Sqlite, dir: &Path, tmp: &Path) -> Result<Vec<Notification>, String> {
+/// The values an app gave a toast's bindings (`{progressValue}`) when it
+/// showed or last updated it. The store keeps the payload with its
+/// bindings, not the values, so they are asked of Windows' toast history,
+/// by the sender's id, tag and group. None when Windows does not answer
+/// (the history can be closed to other apps) or the toast is not there.
+pub fn bound_data(app: &str, tag: &str, group: &str) -> Option<wex_core::toast::Data> {
+    use windows::UI::Notifications::ToastNotificationManager;
+    if tag.is_empty() {
+        return None;
+    }
+    let history = ToastNotificationManager::History().ok()?;
+    let list = history.GetHistoryWithId(&HSTRING::from(app)).ok()?;
+    for i in 0..list.Size().ok()? {
+        let Ok(t) = list.GetAt(i) else { continue };
+        let same = t.Tag().is_ok_and(|v| v.to_string_lossy() == tag) && t.Group().is_ok_and(|v| v.to_string_lossy() == group);
+        if !same {
+            continue;
+        }
+        let values = t.Data().ok()?.Values().ok()?;
+        let mut out = wex_core::toast::Data::new();
+        let it = values.First().ok()?;
+        while it.HasCurrent().unwrap_or(false) {
+            if let Ok(kv) = it.Current() {
+                if let (Ok(k), Ok(v)) = (kv.Key(), kv.Value()) {
+                    out.insert(k.to_string_lossy(), v.to_string_lossy());
+                }
+            }
+            if !it.MoveNext().unwrap_or(false) {
+                break;
+            }
+        }
+        return Some(out);
+    }
+    None
+}
+
+/// The toasts with bindings re-read with their current values. Returns
+/// whether any changed.
+fn fill_bound(list: &mut [Notification], raw: &BoundXml) -> bool {
+    let mut changed = false;
+    for (id, xml) in raw {
+        let Some(n) = list.iter_mut().find(|n| n.id == *id) else { continue };
+        let Some(data) = bound_data(&n.app, &n.tag, &n.group) else { continue };
+        if let Some(t) = wex_core::toast::parse_toast_with(xml, &data) {
+            if t != n.toast {
+                n.toast = t;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+/// Toast payloads with bindings, by notification id.
+type BoundXml = Vec<(i64, String)>;
+
+fn read_store(sql: &Sqlite, dir: &Path, tmp: &Path) -> Result<(Vec<Notification>, BoundXml), String> {
     let _ = std::fs::create_dir_all(tmp);
     let db = tmp.join("wpn.db");
     for (from, to) in [("wpndatabase.db", "wpn.db"), ("wpndatabase.db-wal", "wpn.db-wal")] {
@@ -162,22 +218,26 @@ fn read_store(sql: &Sqlite, dir: &Path, tmp: &Path) -> Result<Vec<Notification>,
     }
     let _ = std::fs::remove_file(tmp.join("wpn.db-shm"));
     let now = now_filetime();
-    sql.query(&db, QUERY, |s, st| unsafe {
+    let rows = sql.query(&db, QUERY, |s, st| unsafe {
         let expiry = (s.int64)(st, 6);
         if expiry > 0 && expiry < now {
             return None;
         }
         let xml = text(&s.column_bytes(st, 2));
         let toast = parse_toast(&xml)?;
-        Some(Notification {
+        let n = Notification {
             id: (s.int64)(st, 0),
             app: text(&s.column_bytes(st, 1)),
-            toast,
             tag: text(&s.column_bytes(st, 3)),
             group: text(&s.column_bytes(st, 4)),
             arrival: (s.int64)(st, 5),
-        })
-    })
+            toast,
+        };
+        let raw = n.toast.bound.then_some(xml);
+        Some((n, raw))
+    })?;
+    let raw = rows.iter().filter_map(|(n, x)| x.clone().map(|x| (n.id, x))).collect();
+    Ok((rows.into_iter().map(|(n, _)| n).collect(), raw))
 }
 
 /// What changes when the store is written: the WAL index header (the
@@ -239,13 +299,22 @@ impl Notifications {
                 let _ = PostMessageW(Some(HWND(target as *mut _)), WM_WEX_QUICK, WPARAM(CHANGED_NOTIFY), LPARAM(0));
             };
             let sql = Sqlite::load();
+            // The history (bound values) is WinRT: this thread joins the MTA.
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            }
             loop {
                 let t0 = std::time::Instant::now();
+                let mut raw = Vec::new();
                 let snap = match (&sql, &dir) {
                     (None, _) => NotifySnapshot { error: Some("winsqlite3.dll is missing".into()), ready: true, ..Default::default() },
                     (_, None) => NotifySnapshot { error: Some("no LOCALAPPDATA".into()), ready: true, ..Default::default() },
                     (Some(s), Some(d)) => match read_store(s, d, &tmp) {
-                        Ok(list) => NotifySnapshot { list, error: None, ready: true, read_ms: t0.elapsed().as_secs_f64() * 1000.0 },
+                        Ok((mut list, bound)) => {
+                            fill_bound(&mut list, &bound);
+                            raw = bound;
+                            NotifySnapshot { list, error: None, ready: true, read_ms: t0.elapsed().as_secs_f64() * 1000.0 }
+                        }
                         Err(e) => NotifySnapshot { error: Some(e), ready: true, ..Default::default() },
                     },
                 };
@@ -260,10 +329,26 @@ impl Notifications {
                 // (whose change counter moves on every commit) and the WAL's
                 // size are also checked every two seconds: one small read.
                 let mut sig = dir.as_deref().and_then(store_signature);
+                // Toasts with bindings (a progress bar an app keeps
+                // updating) are re-read twice a second from the history,
+                // which does not touch the store.
+                let tick = if raw.is_empty() { Duration::from_secs(2) } else { Duration::from_millis(500) };
+                let mut since_sig = std::time::Instant::now();
                 loop {
-                    match rx.recv_timeout(Duration::from_secs(2)) {
+                    match rx.recv_timeout(tick) {
                         Ok(_) => break,
                         Err(RecvTimeoutError::Timeout) => {
+                            if !raw.is_empty() {
+                                let mut snap = shared.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                                if fill_bound(&mut snap.list, &raw) {
+                                    *shared.lock().unwrap_or_else(|e| e.into_inner()) = snap;
+                                    post();
+                                }
+                                if since_sig.elapsed() < Duration::from_secs(2) {
+                                    continue;
+                                }
+                                since_sig = std::time::Instant::now();
+                            }
                             let now = dir.as_deref().and_then(store_signature);
                             if now != sig {
                                 break;

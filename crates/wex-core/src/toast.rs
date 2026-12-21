@@ -229,6 +229,37 @@ pub struct Action {
     pub activation: Activation,
     /// `hint-inputId`: the button sits beside this text box and sends it.
     pub input: Option<String>,
+    /// `hint-buttonStyle`: a green (success) or red (critical) button.
+    pub style: ButtonStyle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ButtonStyle {
+    #[default]
+    Default,
+    Success,
+    Critical,
+}
+
+impl ButtonStyle {
+    fn parse(s: Option<&str>) -> ButtonStyle {
+        match s.map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("success") => ButtonStyle::Success,
+            Some("critical") => ButtonStyle::Critical,
+            _ => ButtonStyle::Default,
+        }
+    }
+}
+
+/// A toast's `<header>`: toasts with the same one are shown together under
+/// its title in the notification center (a conversation, a download batch).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Header {
+    pub id: String,
+    pub title: String,
+    /// Given to the app when the header is clicked.
+    pub arguments: String,
+    pub activation: Activation,
 }
 
 /// A text box or a list of choices on a toast (`<input>`).
@@ -260,11 +291,18 @@ pub struct Progress {
     pub value_text: String,
 }
 
-/// A toast attribute's value. Apps can bind values (`{progressValue}`) and
-/// update them later through `NotificationData`, which the store does not
-/// keep with the toast: an unresolved binding reads as nothing.
-fn bound(v: Option<&str>) -> Option<&str> {
-    v.filter(|v| !(v.starts_with('{') && v.ends_with('}')))
+/// Values an app gave a toast's bindings (`{progressValue}`) when it showed
+/// or updated it (`NotificationData`).
+pub type Data = std::collections::BTreeMap<String, String>;
+
+/// A toast value with its binding filled in from `data`: `{key}` reads as
+/// the app's value, or as nothing when it gave none.
+fn bound(v: Option<&str>, data: &Data) -> Option<String> {
+    let v = v?;
+    match v.trim().strip_prefix('{').and_then(|r| r.strip_suffix('}')) {
+        Some(key) => data.get(key.trim()).cloned(),
+        None => Some(v.to_owned()),
+    }
 }
 
 /// Where a toast image comes from, as the shell can read it.
@@ -354,6 +392,10 @@ pub struct Toast {
     pub inputs: Vec<Input>,
     pub progress: Option<Progress>,
     pub silent: bool,
+    pub header: Option<Header>,
+    /// Bindings the toast uses (`{progressValue}`): it changes when the app
+    /// updates its data.
+    pub bound: bool,
 }
 
 impl Toast {
@@ -377,6 +419,11 @@ fn binding(visual: &Element) -> Option<&Element> {
 
 /// Reads a toast payload.
 pub fn parse_toast(xml: &str) -> Option<Toast> {
+    parse_toast_with(xml, &Data::new())
+}
+
+/// Reads a toast payload, its bindings filled in from `data`.
+pub fn parse_toast_with(xml: &str, data: &Data) -> Option<Toast> {
     let root = parse_xml(xml)?;
     if !root.name.eq_ignore_ascii_case("toast") {
         return None;
@@ -386,14 +433,25 @@ pub fn parse_toast(xml: &str) -> Option<Toast> {
         activation: Activation::parse(root.attr("activationType")),
         scenario: root.attr("scenario").map(str::to_owned),
         long: root.attr("duration").is_some_and(|d| d.eq_ignore_ascii_case("long")),
+        bound: xml.contains('{') && xml.contains('}'),
         ..Default::default()
     };
+    let bound = |v: Option<&str>| bound(v, data);
+    if let Some(h) = root.child("header") {
+        t.header = Some(Header {
+            id: h.attr("id").unwrap_or("").to_owned(),
+            title: h.attr("title").unwrap_or("").to_owned(),
+            arguments: h.attr("arguments").unwrap_or("").to_owned(),
+            activation: Activation::parse(h.attr("activationType")),
+        })
+        .filter(|h| !h.id.is_empty());
+    }
     if let Some(b) = root.child("visual").and_then(binding) {
         let mut texts = Vec::new();
         for e in b.elements() {
             match e.name.to_ascii_lowercase().as_str() {
                 "text" => {
-                    let s = e.text().trim().to_owned();
+                    let s = bound(Some(e.text().trim())).unwrap_or_default();
                     if e.attr("placement").is_some_and(|p| p.eq_ignore_ascii_case("attribution")) {
                         t.attribution = Some(s);
                     } else if !s.is_empty() {
@@ -413,15 +471,16 @@ pub fn parse_toast(xml: &str) -> Option<Toast> {
                     }
                 }
                 "progress" => {
+                    // "indeterminate" (or nothing) is a moving bar.
                     let value = bound(e.attr("value")).and_then(|v| v.trim().parse::<f32>().ok()).map(|f| f.clamp(0.0, 1.0));
-                    let value_text = match bound(e.attr("valueStringOverride")) {
-                        Some(s) => s.to_owned(),
+                    let value_text = match bound(e.attr("valueStringOverride")).filter(|s| !s.is_empty()) {
+                        Some(s) => s,
                         None => value.map(|v| format!("{}%", (v * 100.0).round() as u32)).unwrap_or_default(),
                     };
                     t.progress = Some(Progress {
-                        title: bound(e.attr("title")).map(str::to_owned),
+                        title: bound(e.attr("title")).filter(|s| !s.is_empty()),
                         value,
-                        status: bound(e.attr("status")).unwrap_or("").to_owned(),
+                        status: bound(e.attr("status")).unwrap_or_default(),
                         value_text,
                     });
                 }
@@ -473,6 +532,7 @@ pub fn parse_toast(xml: &str) -> Option<Toast> {
                 arguments: a.attr("arguments").unwrap_or("").to_owned(),
                 activation: Activation::parse(a.attr("activationType")),
                 input,
+                style: ButtonStyle::parse(a.attr("hint-buttonStyle")),
             });
         }
     }
@@ -693,5 +753,38 @@ mod tests {
         assert_eq!(fallback_app_name("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), "WindowsCalculator");
         assert_eq!(fallback_app_name("MicrosoftWindows.Client.CBS_cw5n1h2txyewy!Global.SnapLayout"), "SnapLayout");
         assert_eq!(fallback_app_name("Windows.SystemToast.LowDisk"), "LowDisk");
+    }
+
+    #[test]
+    fn bindings_headers_and_button_styles() {
+        let xml = r#"<toast><header id="chat-7" title="Team chat" arguments="open=7"/>
+          <visual><binding template="ToastGeneric"><text>{who}</text><text>Uploading</text>
+            <progress title="{file}" value="{progressValue}" valueStringOverride="{count}" status="Uploading..."/>
+          </binding></visual>
+          <actions><action content="Accept" arguments="a" hint-buttonStyle="Success"/>
+            <action content="Decline" arguments="d" hint-buttonStyle="critical"/><action content="Later" arguments="l"/></actions></toast>"#;
+        let t = super::parse_toast(xml).unwrap();
+        assert!(t.bound);
+        let pr = t.progress.as_ref().unwrap();
+        assert_eq!((pr.value, pr.title.clone(), pr.value_text.as_str()), (None, None, ""), "no values yet: a moving bar");
+        assert_eq!(t.title, "Uploading", "an empty bound text is skipped");
+        let h = t.header.clone().unwrap();
+        assert_eq!((h.id.as_str(), h.title.as_str(), h.arguments.as_str()), ("chat-7", "Team chat", "open=7"));
+        let styles: Vec<_> = t.actions.iter().map(|a| a.style).collect();
+        assert_eq!(styles, vec![super::ButtonStyle::Success, super::ButtonStyle::Critical, super::ButtonStyle::Default]);
+        let mut data = super::Data::new();
+        data.insert("progressValue".into(), "0.75".into());
+        data.insert("file".into(), "report.pdf".into());
+        data.insert("count".into(), "3 of 4".into());
+        data.insert("who".into(), "Sam".into());
+        let t = super::parse_toast_with(xml, &data).unwrap();
+        let pr = t.progress.as_ref().unwrap();
+        assert_eq!((pr.value, pr.title.as_deref(), pr.value_text.as_str()), (Some(0.75), Some("report.pdf"), "3 of 4"));
+        assert_eq!((t.title.as_str(), t.body.clone()), ("Sam", vec!["Uploading".to_owned()]));
+        assert!(
+            !super::parse_toast("<toast><visual><binding template=\"ToastGeneric\"><text>Hi</text></binding></visual></toast>")
+                .unwrap()
+                .bound
+        );
     }
 }

@@ -2,21 +2,30 @@
 //! groups and assist, and the Bluetooth and Cast pages (M16). A stand-in
 //! second monitor (a region of the real one) gets its own edge, style,
 //! clock and search button from `[taskbar.monitors.SIMULATED]`; Settings'
-//! monitors card writes those settings.
+//! monitors card writes those settings. A PowerShell toast with a header,
+//! green and red buttons and a bound progress bar is grouped under its
+//! header in the notification center, and follows the app's updates.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use wex_core::config::{Config, Edge, TaskbarStyle};
 use wex_core::geom::PxRect;
 use wex_core::settings::PageId;
 use wex_win::window;
 
+use super::launch::{self, Origin};
+use super::log;
 use super::selftest::{SelfTest, AFTER, M16};
 use super::settings::{STYLE_CHIP, TOGGLE_CHIP};
 use super::shell::Shell;
 use super::taskbar::look_of;
 
 const BARS: u32 = 0;
+const NOTE: u32 = 20;
+const AUMID: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
+const HEADER: &str = "wexplorer header test";
 const DONE: u32 = 90;
 
 #[derive(Default)]
@@ -24,6 +33,52 @@ struct Ctx {
     /// The config before the steps changed it.
     raw: Option<Config>,
     settings: Option<windows::Win32::Foundation::HWND>,
+    before: HashSet<i64>,
+    note: Option<i64>,
+    /// Whether Windows' toast history gave the bound values.
+    history: Option<bool>,
+}
+
+/// A toast with a header, styled buttons and a progress bar bound to
+/// values, shown at 20 % and updated to 80 % a few seconds later.
+fn bound_script(dir: &Path) -> PathBuf {
+    let path = dir.join("toast-bound.ps1");
+    let xml = format!(
+        r#"<toast launch="wex-m16" duration="long"><header id="wex-m16" title="{HEADER}" arguments="header"/><visual><binding template="ToastGeneric"><text>Uploading report.pdf</text><text>A bound progress bar.</text><progress title="{{file}}" status="Uploading" value="{{progressValue}}" valueStringOverride="{{count}}"/></binding></visual><actions><action content="Keep" arguments="keep" activationType="background" hint-buttonStyle="Success"/><action content="Stop" arguments="stop" activationType="background" hint-buttonStyle="Critical"/></actions></toast>"#
+    );
+    let script = format!(
+        r#"[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml('{xml}')
+$t = [Windows.UI.Notifications.ToastNotification]::new($xml)
+$t.Tag = 'bound'
+$t.Group = 'selftest'
+$d = [Windows.UI.Notifications.NotificationData]::new()
+$d.Values['progressValue'] = '0.2'
+$d.Values['count'] = '1 of 5'
+$d.Values['file'] = 'report.pdf'
+$d.SequenceNumber = 1
+$t.Data = $d
+$n = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{AUMID}')
+$n.Show($t)
+Start-Sleep -Seconds 8
+$u = [Windows.UI.Notifications.NotificationData]::new()
+$u.Values['progressValue'] = '0.8'
+$u.Values['count'] = '4 of 5'
+$u.Values['file'] = 'report.pdf'
+$u.SequenceNumber = 2
+$r = $n.Update($u, 'bound', 'selftest')
+"update: $r" | Out-File -FilePath '{out}' -Encoding utf8
+"#,
+        out = dir.join("toast-bound.txt").display()
+    );
+    let _ = std::fs::write(&path, script);
+    path
+}
+
+fn visible(sh: &Shell) -> Vec<wex_core::toast::Notification> {
+    sh.quick.notifications.as_ref().map(|n| n.visible()).unwrap_or_default()
 }
 
 thread_local! {
@@ -35,7 +90,7 @@ fn ctx<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
 }
 
 pub fn step(sh: &mut Shell, st: &mut SelfTest) {
-    let n = st.counter - M16;
+    let n = st.step - M16;
     match n {
         // Per-monitor taskbars: a stand-in monitor with its own settings.
         BARS => {
@@ -157,6 +212,90 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
             }
+            st.goto(M16 + NOTE);
+        }
+        // Richer notifications: a header, styled buttons, bound progress.
+        NOTE if st.waited(800) => {
+            sh.close_flyout();
+            sh.close_center();
+            sh.close_all_toasts();
+            if !sh.quick.notifications.as_ref().is_some_and(|n| n.snapshot().ready) {
+                if st.waited(15_000) {
+                    st.check("toast_header_and_styles", false, "the notification store was not read");
+                    st.goto(M16 + DONE);
+                }
+                return;
+            }
+            let before = visible(sh).iter().map(|n| n.id).collect();
+            ctx(|c| c.before = before);
+            let script = bound_script(&st.dir);
+            let args = format!("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{}\"", script.display());
+            launch::spawn(launch::request("powershell.exe", &args, Origin::SelfTest), sh.controller);
+            st.next();
+        }
+        21 => {
+            let before = ctx(|c| c.before.clone());
+            let fresh = visible(sh).into_iter().find(|n| !before.contains(&n.id) && n.app == AUMID && n.tag == "bound");
+            if let Some(n) = fresh {
+                use wex_core::toast::ButtonStyle;
+                let t = &n.toast;
+                let styles: Vec<ButtonStyle> = t.actions.iter().map(|a| a.style).collect();
+                st.check(
+                    "toast_header_and_styles",
+                    t.header.as_ref().is_some_and(|h| h.id == "wex-m16" && h.title == HEADER)
+                        && styles == [ButtonStyle::Success, ButtonStyle::Critical]
+                        && t.bound
+                        && t.progress.is_some(),
+                    format!("header {:?}, styles {styles:?}, bound {}, progress {:?}", t.header, t.bound, t.progress),
+                );
+                let history = super::notify::bound_data(&n.app, &n.tag, &n.group);
+                log::info(&format!("toast history for bound values: {history:?}"));
+                ctx(|c| {
+                    c.note = Some(n.id);
+                    c.history = Some(history.is_some());
+                });
+                st.next();
+            } else if st.waited(40_000) {
+                st.check("toast_header_and_styles", false, "the toast was not in the store after 40 s");
+                st.goto(M16 + DONE);
+            }
+        }
+        22 if st.waited(1500) => {
+            st.shot(sh, "m16-03-toast-bound");
+            st.next();
+        }
+        // The app updates the values after 8 s: the pop-up and the list follow.
+        23 => {
+            let id = ctx(|c| c.note).unwrap_or(-1);
+            let n = visible(sh).into_iter().find(|n| n.id == id);
+            let value = n.as_ref().and_then(|n| n.toast.progress.as_ref()).and_then(|p| p.value);
+            let history = ctx(|c| c.history).unwrap_or(false);
+            if value.is_some_and(|v| (v - 0.8).abs() < 0.01) {
+                let text = n.as_ref().and_then(|n| n.toast.progress.as_ref()).map(|p| p.value_text.clone()).unwrap_or_default();
+                st.check("toast_bound_progress_updates", text == "4 of 5", format!("value {value:?}, text {text:?}"));
+                st.next();
+            } else if st.waited(30_000) {
+                // Windows can keep its toast history from other apps: then a
+                // bound bar is drawn as still running, never as empty.
+                let done = std::fs::read_to_string(st.dir.join("toast-bound.txt")).unwrap_or_default();
+                st.check(
+                    "toast_bound_progress_updates",
+                    !history && value.is_none(),
+                    format!("value {value:?}, history answered {history}, script: {}", done.trim()),
+                );
+                st.next();
+            }
+        }
+        24 if st.waited(800) => {
+            sh.close_all_toasts();
+            sh.open_center();
+            st.next();
+        }
+        25 if st.waited(1200) => {
+            let groups = sh.center_groups();
+            st.check("center_groups_by_header", groups.iter().any(|g| g.starts_with(HEADER)), format!("{groups:?}"));
+            st.shot(sh, "m16-04-center-header");
+            sh.close_center();
             st.goto(M16 + DONE);
         }
         DONE if st.waited(600) => {

@@ -464,6 +464,7 @@ impl Shell {
                     arguments: args.clone(),
                     activation: Default::default(),
                     input: None,
+                    style: Default::default(),
                 })
                 .collect(),
             ..Default::default()
@@ -720,7 +721,8 @@ impl Shell {
             }
             for (k, r) in &parts.actions {
                 let first = parts.actions.first().map(|a| a.0) == Some(*k);
-                let (bg, fg) = if first { (m.primary, m.on_primary) } else { (m.secondary_container, m.on_secondary_container) };
+                let style = toast.actions.get(*k).map(|a| a.style).unwrap_or_default();
+                let (bg, fg) = mat::button_colors(tk, style, first);
                 p.fill_round(*r, r.h / 2.0, bg);
                 if hover == Some(TPart::Action(*k)) {
                     p.fill_round(*r, r.h / 2.0, fg.with_alpha(0.08));

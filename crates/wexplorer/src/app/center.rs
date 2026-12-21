@@ -63,7 +63,10 @@ struct CardGeom {
     body: String,
     body_h: f32,
     age: String,
-    actions: Vec<(Rect, String)>,
+    actions: Vec<(Rect, String, wex_core::toast::ButtonStyle)>,
+    /// A progress bar under the text (content coordinates): the bar, its
+    /// value (None: still unknown), and status and value text.
+    progress: Option<(Rect, Option<f32>, String)>,
 }
 
 struct GroupGeom {
@@ -147,12 +150,14 @@ fn list_layout(gfx: &Gfx, list: &[Notification], names: &[String], font: &str, s
     let inner = W - 2.0 * PAD - 72.0;
     let mut y = NOTIF_HEADER_H;
     let mut groups = Vec::new();
-    // Group by app, keeping the order of each app's newest notification.
-    let mut order: Vec<(String, Vec<usize>)> = Vec::new();
+    // Group by app, and within an app by the toast's <header> (a
+    // conversation, a batch), keeping the order of each one's newest.
+    let mut order: Vec<((String, String), Vec<usize>)> = Vec::new();
     for (i, n) in list.iter().enumerate() {
-        match order.iter_mut().find(|(a, _)| *a == n.app) {
+        let key = (n.app.clone(), n.toast.header.as_ref().map(|h| h.id.clone()).unwrap_or_default());
+        match order.iter_mut().find(|(k, _)| *k == key) {
             Some((_, v)) => v.push(i),
-            None => order.push((n.app.clone(), vec![i])),
+            None => order.push((key, vec![i])),
         }
     }
     let now = notify::now_filetime();
@@ -170,13 +175,23 @@ fn list_layout(gfx: &Gfx, list: &[Notification], names: &[String], font: &str, s
             }
             let body_h = if body.is_empty() { 0.0 } else { gfx.measure_wrapped(&body, &body_st, inner).1.min(size * 1.35 * 4.0) };
             let mut h = 12.0 + 18.0 + 22.0 + if body_h > 0.0 { body_h + 4.0 } else { 0.0 } + 14.0;
+            let progress = t.progress.as_ref().map(|pr| {
+                let bar = Rect::new(PAD + 60.0, y + h - 6.0, inner, 6.0);
+                h += 30.0;
+                let line = match (pr.status.is_empty(), pr.value_text.is_empty()) {
+                    (false, false) => format!("{} \u{00B7} {}", pr.status, pr.value_text),
+                    (true, _) => pr.value_text.clone(),
+                    (_, true) => pr.status.clone(),
+                };
+                (bar, pr.value, line)
+            });
             let h0 = h;
             let mut actions = Vec::new();
             let acts: Vec<_> = t.actions.iter().take(3).collect();
             if !acts.is_empty() {
                 let bw = (inner - 8.0 * (acts.len() - 1) as f32) / acts.len() as f32;
                 for (k, a) in acts.iter().enumerate() {
-                    actions.push((Rect::new(PAD + 60.0 + k as f32 * (bw + 8.0), y + h0 - 4.0, bw, 32.0), a.content.clone()));
+                    actions.push((Rect::new(PAD + 60.0 + k as f32 * (bw + 8.0), y + h0 - 4.0, bw, 32.0), a.content.clone(), a.style));
                 }
                 h += 40.0;
             }
@@ -188,14 +203,17 @@ fn list_layout(gfx: &Gfx, list: &[Notification], names: &[String], font: &str, s
                 body_h,
                 age: toast::age_text(now, n.arrival),
                 actions,
+                progress,
             });
             y += h + 8.0;
         }
-        groups.push(GroupGeom {
-            name: names.get(list.iter().position(|n| n.id == cards[0].id).unwrap_or(0)).cloned().unwrap_or_default(),
-            header,
-            cards,
-        });
+        let first = list.iter().position(|n| n.id == cards[0].id).unwrap_or(0);
+        let app_name = names.get(first).cloned().unwrap_or_default();
+        let name = match list.get(first).and_then(|n| n.toast.header.as_ref()).filter(|h| !h.title.is_empty()) {
+            Some(h) => format!("{} \u{00B7} {app_name}", h.title),
+            None => app_name,
+        };
+        groups.push(GroupGeom { name, header, cards });
         y += 6.0;
     }
     let height = if groups.is_empty() { NOTIF_HEADER_H + EMPTY_H } else { y + 4.0 };
@@ -232,6 +250,11 @@ impl Center {
 }
 
 impl Shell {
+    /// The notification center's group headings, top first (self-test).
+    pub fn center_groups(&self) -> Vec<String> {
+        self.quick.center.as_ref().map(|c| c.lay.groups.iter().map(|g| g.name.clone()).collect()).unwrap_or_default()
+    }
+
     pub fn center_is_open(&self) -> bool {
         self.quick.center.is_some()
     }
@@ -537,9 +560,25 @@ impl Shell {
                         let br = Rect::new(tx, r.y + 54.0, tw, card.body_h + 2.0);
                         p.text(&card.body, br, &small.clone().wrapped(), m.on_surface_variant.with_alpha(a));
                     }
-                    for (k, (ar, label)) in card.actions.iter().enumerate() {
+                    if let Some((bar, value, line)) = &card.progress {
+                        let bar = Rect::new(bar.x + dx, bar.y - scroll, bar.w, bar.h);
+                        p.fill_round(bar, bar.h / 2.0, m.secondary_container.with_alpha(a));
+                        let done = match value {
+                            Some(v) => Rect::new(bar.x, bar.y, (bar.w * v).max(bar.h), bar.h),
+                            None => {
+                                let phase = (mat::now() % 1.6) as f32 / 1.6;
+                                let x = (bar.x + bar.w * 1.33 * phase - bar.w * 0.33).max(bar.x);
+                                Rect::new(x, bar.y, (x + bar.w / 3.0).min(bar.right()) - x, bar.h)
+                            }
+                        };
+                        if done.w > 0.0 {
+                            p.fill_round(done, bar.h / 2.0, m.primary.with_alpha(a));
+                        }
+                        p.text(line, Rect::new(bar.x, bar.bottom() + 4.0, bar.w, 18.0), &small, m.on_surface_variant.with_alpha(a));
+                    }
+                    for (k, (ar, label, style)) in card.actions.iter().enumerate() {
                         let ar = Rect::new(ar.x + dx, ar.y - scroll, ar.w, ar.h);
-                        let (bg, fg) = if k == 0 { (m.primary, m.on_primary) } else { (m.secondary_container, m.on_secondary_container) };
+                        let (bg, fg) = mat::button_colors(t, *style, k == 0);
                         p.fill_round(ar, ar.h / 2.0, bg.with_alpha(a));
                         p.fill_round(ar, ar.h / 2.0, layer(fg, CPart::Action(card.id, k)));
                         p.text(label, ar, &mat::text(family, fs - 1.5, Weight::Medium).align(Align::Center), fg.with_alpha(a));
@@ -646,7 +685,7 @@ impl Shell {
                 if close_rect(card.rect).contains(p) {
                     return Some(CPart::CardClose(card.id));
                 }
-                for (k, (ar, _)) in card.actions.iter().enumerate() {
+                for (k, (ar, ..)) in card.actions.iter().enumerate() {
                     if ar.contains(p) {
                         return Some(CPart::Action(card.id, k));
                     }
@@ -905,7 +944,7 @@ impl Shell {
                     .join(". ");
                 let cn = t.add(g, Node::item(id(ax::CARD, k), Role::ListItem, name, shown(card.rect)));
                 t.add(cn, Node::button(id(ax::CARD_CLOSE, k), "Dismiss", shown(close_rect(card.rect))));
-                for (a, (ar, label)) in card.actions.iter().enumerate().take(8) {
+                for (a, (ar, label, _)) in card.actions.iter().enumerate().take(8) {
                     t.add(cn, Node::button(id(ax::ACTION, k * 8 + a), label.clone(), shown(*ar)));
                 }
                 k += 1;
