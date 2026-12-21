@@ -522,6 +522,8 @@ pub(super) const EDGES: u32 = 1100;
 pub(super) const SEARCH: u32 = 1200;
 /// Notifications and accessibility (M13d).
 pub(super) const M13D: u32 = 1300;
+/// The clipboard and emoji panel, screenshots and recording (M15).
+pub(super) const M15: u32 = 1400;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1169,6 +1171,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= M15 => super::selftest_m15::step(sh, st),
         n if n >= M13D => super::selftest_m13d::step(sh, st),
         n if n >= SEARCH => super::selftest_search::step(sh, st),
         n if n >= EDGES => super::selftest_edges::step(sh, st),

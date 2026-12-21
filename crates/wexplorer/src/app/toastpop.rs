@@ -399,7 +399,11 @@ impl Shell {
         backdrop::round_corners(hwnd, false);
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let ms = n.toast.popup_ms();
-        let app = notify::app_display_name(&n.app, &self.catalog.apps);
+        let app = if n.app == super::snip::LOCAL_APP {
+            "Screen capture".to_owned()
+        } else {
+            notify::app_display_name(&n.app, &self.catalog.apps)
+        };
         let (boxes, choice) = self.toast_boxes(hwnd, &n.toast);
         let pictures = [pics.hero.is_some(), pics.logo.is_some(), pics.image.is_some()].iter().filter(|b| **b).count();
         self.quick.toasts.push(ToastPopup {
@@ -437,6 +441,42 @@ impl Shell {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
         log::info(&format!("toast shown in {:.1} ms ({pictures} pictures)", t0.elapsed().as_secs_f64() * 1000.0));
+    }
+
+    /// A toast of our own (screenshots, recordings): `launch` is what the
+    /// body does, each action a (label, arguments) pair, both handled by
+    /// [`Shell::local_toast_action`].
+    pub fn show_local_toast(&mut self, title: &str, body: &str, image: Option<String>, launch: &str, actions: &[(&str, String)]) {
+        if !self.toasts_enabled() {
+            log::info(&format!("capture toast not shown (toasts are off): {title}"));
+            return;
+        }
+        self.quick.local_toast_id -= 1;
+        let toast = Toast {
+            launch: launch.to_owned(),
+            title: title.to_owned(),
+            body: if body.is_empty() { Vec::new() } else { vec![body.to_owned()] },
+            image,
+            actions: actions
+                .iter()
+                .map(|(label, args)| wex_core::toast::Action {
+                    content: (*label).to_owned(),
+                    arguments: args.clone(),
+                    activation: Default::default(),
+                    input: None,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let n = Notification {
+            id: self.quick.local_toast_id,
+            app: super::snip::LOCAL_APP.to_owned(),
+            arrival: 0,
+            tag: String::new(),
+            group: String::new(),
+            toast,
+        };
+        self.show_toast(n);
     }
 
     /// The app changed the toast a pop-up shows: show the new one in its
@@ -916,6 +956,19 @@ impl Shell {
             return;
         };
         self.close_toast(hwnd);
+        if n.app == super::snip::LOCAL_APP {
+            // Ours: nothing to tell an app, nothing in the store.
+            let args = match part {
+                Some(TPart::Body) => Some(n.toast.launch.clone()),
+                Some(TPart::Action(k)) => n.toast.actions.get(k).map(|a| a.arguments.clone()),
+                _ => None,
+            };
+            if let Some(args) = args.filter(|a| !a.is_empty()) {
+                log::info(&format!("capture toast: {args}"));
+                self.local_toast_action(&args);
+            }
+            return;
+        }
         match part {
             Some(TPart::Close) | None => {}
             Some(TPart::Body) => {

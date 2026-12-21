@@ -82,6 +82,7 @@ impl Shell {
             Kind::Settings => self.settings_a11y(hwnd),
             Kind::Desktop => self.desktop_a11y(),
             Kind::Clip => self.clip_a11y(),
+            Kind::Snip => self.snip_a11y(hwnd),
             Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => None,
         }
     }
@@ -114,6 +115,7 @@ impl Shell {
             Kind::Settings => self.settings_a11y_act(hwnd, id, action),
             Kind::Desktop => self.desktop_a11y_act(id, action),
             Kind::Clip => self.clip_a11y_act(id, action),
+            Kind::Snip => self.snip_a11y_act(hwnd, id, action),
             Kind::Osd | Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => {}
         }
     }

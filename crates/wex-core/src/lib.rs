@@ -38,6 +38,7 @@ pub mod search;
 pub mod settings;
 pub mod shape;
 pub mod snap;
+pub mod snip;
 pub mod soak;
 pub mod start;
 pub mod startup;

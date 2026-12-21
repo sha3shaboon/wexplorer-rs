@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 use super::launch::{self, Origin};
-use super::selftest::{click_at, key, type_text, SelfTest, AFTER, M13D};
+use super::selftest::{click_at, key, type_text, SelfTest, M13D, M15};
 use super::selftest_m8::{ask_uia, hex, uia_answer};
 use super::shell::Shell;
 
@@ -308,7 +308,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.close_all_toasts();
             st.next();
         }
-        91 if st.waited(600) => st.goto(AFTER),
+        91 if st.waited(600) => st.goto(M15),
         _ => {}
     }
 }

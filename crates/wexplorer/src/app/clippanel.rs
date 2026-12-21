@@ -1038,6 +1038,13 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 impl Shell {
+    /// What the self-test looks at: the tab, Windows' answer and the
+    /// clipboard items' text.
+    pub fn clip_test_view(&self) -> Option<(Tab, Option<State>, Vec<String>)> {
+        let c = self.clip.as_ref()?;
+        Some((c.tab, c.state, c.clips.iter().map(|x| x.preview()).collect()))
+    }
+
     pub fn clip_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
         use wex_core::a11y::{id, Node, Role, Tree};
         let c = self.clip.as_ref()?;

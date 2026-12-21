@@ -71,6 +71,8 @@ pub struct QuickHost {
     /// The last toast button pressed: notification, its arguments, and what
     /// the reply boxes and choice lists held (for the self-test).
     pub last_reply: Option<Reply>,
+    /// Our own toasts' ids count down from -1 (the store's are positive).
+    pub local_toast_id: i64,
 }
 
 impl QuickHost {

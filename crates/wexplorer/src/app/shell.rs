@@ -97,6 +97,7 @@ pub enum Kind {
     Osd,
     Edge,
     Clip,
+    Snip,
 }
 
 #[derive(Debug, Default)]
@@ -192,6 +193,15 @@ pub struct Shell {
     /// The Win+V / Win+. panel, and what outlives it.
     pub clip: Option<super::clippanel::ClipPanel>,
     pub clip_store: super::clippanel::ClipStore,
+    /// The screenshot overlay, a recording under way, and what they made
+    /// last (for the self-test).
+    pub snip: Option<super::snip::Snip>,
+    pub recording: Option<super::snip::Recording>,
+    pub last_capture: Option<PathBuf>,
+    pub last_saved: Option<PathBuf>,
+    pub last_recording: Option<(PathBuf, String, u64)>,
+    /// The self-test drives the overlay while another window is in front.
+    pub selftest_holds_snip: bool,
     pub history: History,
     /// Installed apps (Start Menu shortcuts and packaged apps).
     pub catalog: Catalog,
@@ -281,7 +291,10 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
         Kind::Desktop => msg == super::desktop::WM_WEX_WALLPAPER,
         Kind::Start => msg == super::filesearch::WM_WEX_FILEHITS,
         Kind::Controller => {
-            msg == super::glass::WM_WEX_GLASS || msg == super::weather::WM_WEX_WEATHER || msg == super::cliphistory::WM_WEX_CLIPS
+            msg == super::glass::WM_WEX_GLASS
+                || msg == super::weather::WM_WEX_WEATHER
+                || msg == super::cliphistory::WM_WEX_CLIPS
+                || msg == super::snip::WM_WEX_RECORDED
         }
         _ => false,
     };
@@ -334,6 +347,7 @@ wndproc!(toast_proc, Kind::Toast);
 wndproc!(osd_proc, Kind::Osd);
 wndproc!(edge_proc, Kind::Edge);
 wndproc!(clip_proc, Kind::Clip);
+wndproc!(snip_proc, Kind::Snip);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -373,9 +387,10 @@ pub const CLASS_TOAST: &str = "WexToast";
 pub const CLASS_OSD: &str = "WexOsd";
 pub const CLASS_EDGE: &str = "WexEdgeSwipe";
 pub const CLASS_CLIP: &str = "WexClipPanel";
+pub const CLASS_SNIP: &str = "WexSnip";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 22] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 23] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -398,6 +413,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_OSD, Some(osd_proc), WNDCLASS_STYLES(0)),
         (CLASS_EDGE, Some(edge_proc), WNDCLASS_STYLES(0)),
         (CLASS_CLIP, Some(clip_proc), CS_DROPSHADOW),
+        (CLASS_SNIP, Some(snip_proc), WNDCLASS_STYLES(0)),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -603,6 +619,12 @@ pub fn run(opts: Options) -> u32 {
         run: None,
         clip: None,
         clip_store: Default::default(),
+        snip: None,
+        recording: None,
+        last_capture: None,
+        last_saved: None,
+        last_recording: None,
+        selftest_holds_snip: false,
         history,
         catalog: Catalog::default(),
         start: None,
@@ -804,6 +826,7 @@ impl Shell {
             Kind::Osd => self.osd_message(hwnd, msg, wp, lp),
             Kind::Edge => self.edge_message(hwnd, msg, wp, lp),
             Kind::Clip => self.clip_message(hwnd, msg, wp, lp),
+            Kind::Snip => self.snip_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -907,6 +930,11 @@ impl Shell {
             super::glass::WM_WEX_GLASS => {
                 let made = unsafe { Box::from_raw(lp.0 as *mut super::glass::Made) };
                 self.glass_made(*made);
+                Some(LRESULT(0))
+            }
+            super::snip::WM_WEX_RECORDED => {
+                let done = unsafe { Box::from_raw(lp.0 as *mut super::snip::Recorded) };
+                self.recorded(*done);
                 Some(LRESULT(0))
             }
             super::cliphistory::WM_WEX_CLIPS => {

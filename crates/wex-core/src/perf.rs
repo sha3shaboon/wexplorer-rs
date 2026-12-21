@@ -247,6 +247,8 @@ pub mod lat {
     pub const MENU_OPEN: &str = "menu_open";
     /// The Win+V / Win+. panel: created, drawn and shown.
     pub const CLIP_OPEN: &str = "clip_panel_open";
+    /// Win+Shift+S: the screen copied and shown frozen under the toolbar.
+    pub const SNIP_OPEN: &str = "screenshot_overlay_open";
     pub const FIRST_FRAME: &str = "first_frame";
     /// A key or click until the frame that answers it is on screen.
     pub const INPUT_TO_FRAME: &str = "input_to_frame";
@@ -260,6 +262,8 @@ pub const BUDGETS: &[Budget] = &[
     Budget { name: "frame_work_p95", what: What::Work { surface: "*", quantile: 0.95 }, limit: 16.0 },
     Budget { name: "frame_work_p50", what: What::Work { surface: "*", quantile: 0.5 }, limit: 8.0 },
     Budget { name: "clip_panel_opens", what: What::Latency { name: lat::CLIP_OPEN, quantile: 0.5 }, limit: 80.0 },
+    // Copies every screen, then draws that copy full screen.
+    Budget { name: "screenshot_overlay_opens", what: What::Latency { name: lat::SNIP_OPEN, quantile: 0.5 }, limit: 150.0 },
     Budget { name: "start_opens", what: What::Latency { name: lat::START_OPEN, quantile: 0.5 }, limit: 50.0 },
     Budget { name: "quick_settings_opens", what: What::Latency { name: lat::QUICK_OPEN, quantile: 0.5 }, limit: 50.0 },
     Budget { name: "notification_center_opens", what: What::Latency { name: lat::CENTER_OPEN, quantile: 0.5 }, limit: 60.0 },
