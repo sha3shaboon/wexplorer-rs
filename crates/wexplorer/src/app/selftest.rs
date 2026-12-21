@@ -1095,10 +1095,16 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 let _ = c.kill();
             }
             sh.ext.stop();
-            st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
+            st.cpu_mark = None;
             st.next();
         }
-        36 if st.waited(3000) => {
+        // The test clients and the menu host are gone; let what their
+        // going set off (and the last stage's config changes) settle first.
+        36 if st.cpu_mark.is_none() && st.waited(2000) => {
+            st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
+            st.restart();
+        }
+        36 if st.cpu_mark.is_some() && st.waited(3000) => {
             let (t0, c0) = st.cpu_mark.unwrap_or((Instant::now(), cpu_time_100ns()));
             let wall_100ns = t0.elapsed().as_nanos() as f64 / 100.0;
             let pct = (cpu_time_100ns() - c0) as f64 / wall_100ns.max(1.0) * 100.0;
