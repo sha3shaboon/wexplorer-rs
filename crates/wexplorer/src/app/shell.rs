@@ -135,7 +135,8 @@ pub struct Shell {
     /// Hosts Store apps in shell mode (`ShellAppRuntime.exe`).
     pub apphost: super::apphost::AppHost,
     pub model: TaskbarModel,
-    pub icons: HashMap<WindowId, Option<ID2D1Bitmap1>>,
+    /// Window icons by window and pixel size.
+    pub icons: HashMap<(WindowId, u32), Option<ID2D1Bitmap1>>,
     /// Grouping keys of the pinned apps, in pinned order.
     pub pinned_keys: Vec<String>,
     /// Which app each tracked window belongs to (looked up once per window).
@@ -1068,7 +1069,7 @@ impl Shell {
                 self.window_apps.remove(&id);
                 self.mru.remove(id);
                 if self.model.remove(id) {
-                    self.icons.remove(&id);
+                    self.icons.retain(|k, _| k.0 != id);
                     self.taskbar.invalidate();
                 }
                 // Tray icons and appbars of a window that is gone.
@@ -1122,7 +1123,7 @@ impl Shell {
             }
             self.model.upsert(&info)
         } else {
-            self.icons.remove(&id);
+            self.icons.retain(|k, _| k.0 != id);
             self.window_apps.remove(&id);
             self.model.remove(id)
         };
@@ -1137,7 +1138,7 @@ impl Shell {
         hwnds.reverse();
         let current: Vec<WindowInfo> = hwnds.into_iter().map(|h| self.window_info(h)).collect();
         if self.model.sync(&current) {
-            self.icons.retain(|id, _| current.iter().any(|c| c.id == *id));
+            self.icons.retain(|k, _| current.iter().any(|c| c.id == k.0));
             self.taskbar.invalidate();
         }
         self.window_apps.retain(|id, _| current.iter().any(|c| c.id == *id));
@@ -1234,7 +1235,10 @@ impl Shell {
             }
             HSHELL_REDRAW => {
                 let hwnd = HWND(lp.0 as *mut _);
-                self.icons.remove(&tracker::id_of(hwnd));
+                {
+                    let id = tracker::id_of(hwnd);
+                    self.icons.retain(|k, _| k.0 != id);
+                }
                 self.window_apps.remove(&tracker::id_of(hwnd));
                 self.refresh_window(hwnd);
                 self.taskbar.invalidate();

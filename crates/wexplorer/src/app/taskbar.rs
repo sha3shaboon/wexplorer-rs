@@ -546,11 +546,11 @@ impl Shell {
     }
 
     pub(super) fn window_icon(&mut self, id: WindowId, px: u32) -> Option<ID2D1Bitmap1> {
-        if let Some(cached) = self.icons.get(&id) {
+        if let Some(cached) = self.icons.get(&(id, px)) {
             return cached.clone();
         }
         let icon = icons::window_icon(&self.gfx, tracker::hwnd_of(id), px);
-        self.icons.insert(id, icon.clone());
+        self.icons.insert((id, px), icon.clone());
         icon
     }
 

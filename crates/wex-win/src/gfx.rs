@@ -575,6 +575,22 @@ pub struct Surface {
     mirror: bool,
     /// The name its frames are recorded under ([`perf`]).
     label: &'static str,
+    /// Signalled when the swapchain can take a new frame.
+    waitable: Option<Rc<Waitable>>,
+}
+
+/// Swapchains are made with a frame latency handle (see `Surface::draw`).
+const SWAP_FLAGS: DXGI_SWAP_CHAIN_FLAG = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+
+/// A swapchain's frame latency handle, closed with it.
+struct Waitable(windows::Win32::Foundation::HANDLE);
+
+impl Drop for Waitable {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
 }
 
 thread_local! {
@@ -659,9 +675,17 @@ impl Surface {
                 Scaling: DXGI_SCALING_STRETCH,
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-                Flags: 0,
+                Flags: SWAP_FLAGS.0 as u32,
             };
             let swapchain = gfx.dxgi_factory.CreateSwapChainForComposition(&gfx.d3d, &desc, None)?;
+            // Wait for a free buffer before drawing (see `draw`), one frame
+            // queued at most: input shows up a frame sooner, and drawing
+            // never stalls on a buffer the screen still holds.
+            let waitable = swapchain.cast::<IDXGISwapChain2>().ok().and_then(|sc| {
+                sc.SetMaximumFrameLatency(1).ok()?;
+                let h = sc.GetFrameLatencyWaitableObject();
+                (!h.is_invalid()).then(|| Rc::new(Waitable(h)))
+            });
             let ctx = gfx.d2d_device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             // ClearType needs an opaque background; ours is often translucent.
             ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
@@ -688,6 +712,7 @@ impl Surface {
                 zoom: ui_zoom(),
                 mirror: false,
                 label: "other",
+                waitable,
             };
             s.bind_target()?;
             Ok(s)
@@ -816,7 +841,7 @@ impl Surface {
         }
         unsafe {
             self.ctx.SetTarget(None);
-            self.swapchain.ResizeBuffers(2, width, height, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SWAP_CHAIN_FLAG(0))?;
+            self.swapchain.ResizeBuffers(2, width, height, DXGI_FORMAT_B8G8R8A8_UNORM, SWAP_FLAGS)?;
         }
         self.width = width;
         self.height = height;
@@ -861,8 +886,15 @@ impl Surface {
     /// Draw a frame and present it.
     pub fn draw(&mut self, f: impl FnOnce(&mut Painter)) -> Result<()> {
         let mirror = self.mirror.then(|| self.size_dip().0);
-        let t0 = std::time::Instant::now();
         let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f32() * 1000.0;
+        let tw = std::time::Instant::now();
+        if let Some(w) = &self.waitable {
+            // Bounded: a hidden window's frames may never be taken.
+            unsafe {
+                windows::Win32::System::Threading::WaitForSingleObjectEx(w.0, 40, false);
+            }
+        }
+        let t0 = std::time::Instant::now();
         unsafe {
             self.ctx.BeginDraw();
             // Where the surface is on screen, for the glass behind it.
@@ -890,7 +922,7 @@ impl Surface {
             let t2 = std::time::Instant::now();
             self.swapchain.Present(1, DXGI_PRESENT(0)).ok()?;
             let t3 = std::time::Instant::now();
-            let f = wex_core::perf::Frame { draw: ms(t0, t1), end: ms(t1, t2), present: ms(t2, t3) };
+            let f = wex_core::perf::Frame { wait: ms(tw, t0), draw: ms(t0, t1), end: ms(t1, t2), present: ms(t2, t3) };
             PERF.with(|p| p.borrow_mut().frame(self.label, f));
             // An input with no frame within half a second changed nothing
             // on screen: it is not counted.
@@ -1371,7 +1403,19 @@ impl Painter<'_> {
             return self.upright(dst, |p| p.crisp(bmp, dst, opacity, count));
         }
         let size = unsafe { bmp.GetPixelSize() };
-        let exact = (size.width as f32 - dst.w * self.scale).abs() < 0.5 && (size.height as f32 - dst.h * self.scale).abs() < 0.5;
+        let s = self.scale.max(0.01);
+        let (bw, bh) = (size.width as f32, size.height as f32);
+        let (dw, dh) = (dst.w * s, dst.h * s);
+        // An icon a little smaller than its place (a 16 px tray icon in a
+        // 20 px slot) is sharper at its own size, centred, than blown up.
+        let dst = if count && bw < dw - 0.5 && bh < dh - 0.5 && bw >= dw * 0.7 && bh >= dh * 0.7 {
+            let x = (dst.x * s + (dw - bw) / 2.0).round();
+            let y = (dst.y * s + (dh - bh) / 2.0).round();
+            Rect::new(x / s, y / s, bw / s, bh / s)
+        } else {
+            dst
+        };
+        let exact = (bw - dst.w * s).abs() < 0.5 && (bh - dst.h * s).abs() < 0.5;
         let mode = if exact { D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC };
         ICON_DRAWS.with(|d| {
             if !count {

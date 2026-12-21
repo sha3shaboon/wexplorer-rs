@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 /// device flush) and presenting it.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Frame {
+    /// Waiting for a buffer to draw into (the screen paces frames here).
+    pub wait: f32,
     pub draw: f32,
     pub end: f32,
     pub present: f32,
@@ -19,7 +21,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn total(&self) -> f32 {
-        self.draw + self.end + self.present
+        self.wait + self.draw + self.end + self.present
     }
 }
 
@@ -88,8 +90,9 @@ pub struct FrameStats {
     pub draw: Series,
     pub end: Series,
     pub present: Series,
+    pub wait: Series,
     /// Drawing plus EndDraw: the work a frame costs. The rest of a frame's
-    /// time is Present waiting for the screen, which only paces it.
+    /// time is waiting for the screen, which only paces it.
     pub work: Series,
     /// The first frame (resources made, fonts loaded) is kept apart.
     pub first: Option<Frame>,
@@ -113,6 +116,7 @@ impl Recorder {
         s.draw.add(f.draw);
         s.end.add(f.end);
         s.present.add(f.present);
+        s.wait.add(f.wait);
         s.work.add(f.draw + f.end);
     }
 
@@ -164,7 +168,7 @@ impl Recorder {
             .iter()
             .map(|(k, s)| {
                 format!(
-                    "{:?}: {{\"frames\": {}, \"first_ms\": {}, \"p50_ms\": {}, \"p95_ms\": {}, \"max_ms\": {}, \"draw_p95_ms\": {}, \"end_p95_ms\": {}, \"present_p95_ms\": {}, \"work_p50_ms\": {}, \"work_p95_ms\": {}}}",
+                    "{:?}: {{\"frames\": {}, \"first_ms\": {}, \"p50_ms\": {}, \"p95_ms\": {}, \"max_ms\": {}, \"draw_p95_ms\": {}, \"end_p95_ms\": {}, \"present_p95_ms\": {}, \"wait_p95_ms\": {}, \"work_p50_ms\": {}, \"work_p95_ms\": {}}}",
                     k,
                     s.total.count() + u64::from(s.first.is_some()),
                     r(s.first.map(|f| f.total()).unwrap_or(0.0)),
@@ -174,6 +178,7 @@ impl Recorder {
                     r(s.draw.quantile(0.95)),
                     r(s.end.quantile(0.95)),
                     r(s.present.quantile(0.95)),
+                    r(s.wait.quantile(0.95)),
                     r(s.work.quantile(0.5)),
                     r(s.work.quantile(0.95)),
                 )
@@ -295,12 +300,12 @@ mod tests {
     #[test]
     fn first_frame_kept_apart_and_budgets() {
         let mut r = Recorder::default();
-        r.frame("start", Frame { draw: 200.0, end: 0.0, present: 0.0 });
+        r.frame("start", Frame { wait: 0.0, draw: 200.0, end: 0.0, present: 0.0 });
         for _ in 0..20 {
-            r.frame("start", Frame { draw: 4.0, end: 1.0, present: 1.0 });
-            r.frame("taskbar", Frame { draw: 2.0, end: 0.5, present: 0.5 });
+            r.frame("start", Frame { wait: 0.0, draw: 4.0, end: 1.0, present: 1.0 });
+            r.frame("taskbar", Frame { wait: 0.0, draw: 2.0, end: 0.5, present: 0.5 });
         }
-        r.frame("taskbar", Frame { draw: 60.0, end: 0.0, present: 0.0 });
+        r.frame("taskbar", Frame { wait: 0.0, draw: 60.0, end: 0.0, present: 0.0 });
         assert_eq!(r.frames["start"].first.map(|f| f.total()), Some(200.0));
         assert_eq!(r.frames["start"].total.max(), 6.0);
         r.latency(lat::START_OPEN, 12.0);

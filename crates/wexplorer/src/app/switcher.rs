@@ -149,7 +149,8 @@ pub fn paint_card(p: &mut Painter, card: &Card, look: &CardLook, title_h: f32, t
         let t = Rect::new(card.thumb.x, card.thumb.y, card.thumb.w, card.thumb.h);
         p.fill_round(t, 4.0, theme.input_background);
         if let Some(big) = look.big_icon.or(look.icon) {
-            let s = (t.h * 0.4).clamp(16.0, 64.0);
+            // At the size it was made (64) when there is room, so it is not resampled.
+            let s = if t.h * 0.6 >= 64.0 { 64.0 } else { (t.h * 0.4).clamp(16.0, 64.0) };
             p.icon(big, Rect::new(t.x + (t.w - s) / 2.0, t.y + (t.h - s) / 2.0, s, s), 1.0);
         }
     }
