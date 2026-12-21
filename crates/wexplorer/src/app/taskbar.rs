@@ -1114,8 +1114,8 @@ impl Shell {
                     self.taskbar.invalidate();
                 }
                 // The desktop's big clock moves on the same minute.
-                if self.widget_layout().is_some() {
-                    self.desk_invalidate_all();
+                if let Some(h) = self.desktop.as_ref().map(|d| d.hwnd).filter(|_| self.widget_layout().is_some()) {
+                    self.widgets_invalidate(h);
                 }
                 // A newer wexplorer, once a day.
                 self.check_for_updates(false);

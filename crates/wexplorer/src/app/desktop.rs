@@ -35,9 +35,6 @@ pub struct Desktop {
     wallpaper_key: String,
     /// Bumped on every reload so a slow, outdated decode is ignored.
     generation: u64,
-    /// The parts (DIPs) the widgets' animation asked to redraw: when
-    /// nothing else changed, the next frame draws only those.
-    anim_dirty: Option<Vec<Rect>>,
 }
 
 /// A wallpaper decoded on a worker thread.
@@ -92,7 +89,6 @@ impl Desktop {
             wallpaper_path: String::new(),
             wallpaper_key: String::new(),
             generation: 0,
-            anim_dirty: None,
         };
         d.reload_wallpaper(cfg);
         Ok(d)
@@ -218,7 +214,9 @@ fn widget_parts(l: &wex_core::widgets::WidgetLayout) -> Vec<Rect> {
         }))
     };
     let pad = |r: Rect| Rect::new(r.x - 24.0, r.y - 24.0, r.w + 48.0, r.h + 48.0);
-    let mut out: Vec<Rect> = union(&[l.clock, l.date, l.chips]).into_iter().map(pad).collect();
+    // Room to the right for a long date, or chips wider than their row.
+    let wide = |r: Rect| Rect::new(r.x, r.y, r.w.max(720.0), r.h);
+    let mut out: Vec<Rect> = union(&[l.clock, l.date, l.chips]).into_iter().map(wide).map(pad).collect();
     if l.column {
         let mut right = vec![l.today, l.focus];
         right.extend(l.battery);
@@ -227,41 +225,97 @@ fn widget_parts(l: &wex_core::widgets::WidgetLayout) -> Vec<Rect> {
     out
 }
 
-/// True if the window's update region is inside `parts` (DIPs): nothing
-/// but the widgets' own animation asked for a frame.
-fn only_these_changed(hwnd: HWND, parts: &[Rect], scale: f32) -> bool {
+/// The parts of the window waiting to be drawn (DIPs), when they are a
+/// small part of it: at most four rectangles, or the box around them. None
+/// when most of the window is to be drawn anyway.
+fn update_rects(hwnd: HWND, scale: f32) -> Option<Vec<Rect>> {
     use windows::Win32::Graphics::Gdi::*;
-    unsafe {
-        let update = CreateRectRgn(0, 0, 0, 0);
-        let ours = CreateRectRgn(0, 0, 0, 0);
-        let mut ok = false;
-        if GetUpdateRgn(hwnd, update, false) != RGN_ERROR {
-            for r in parts {
-                let one = CreateRectRgn(
-                    (r.x * scale).floor() as i32,
-                    (r.y * scale).floor() as i32,
-                    ((r.x + r.w) * scale).ceil() as i32,
-                    ((r.y + r.h) * scale).ceil() as i32,
-                );
-                CombineRgn(Some(ours), Some(ours), Some(one), RGN_OR);
-                let _ = DeleteObject(one.into());
-            }
-            ok = CombineRgn(Some(update), Some(update), Some(ours), RGN_DIFF) == NULLREGION;
+    let mut client = windows::Win32::Foundation::RECT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut client).ok()? };
+    let whole = ((client.right - client.left) as f64 * (client.bottom - client.top) as f64).max(1.0);
+    let rgn = unsafe { CreateRectRgn(0, 0, 0, 0) };
+    let rects = (|| {
+        let kind = unsafe { GetUpdateRgn(hwnd, rgn, false) };
+        if kind != SIMPLEREGION && kind != COMPLEXREGION {
+            return None;
         }
-        let _ = DeleteObject(update.into());
-        let _ = DeleteObject(ours.into());
-        ok
+        let size = unsafe { GetRegionData(rgn, 0, None) } as usize;
+        let header = std::mem::size_of::<RGNDATAHEADER>();
+        if size < header {
+            return None;
+        }
+        // RGNDATA is a header and then its rectangles, 4-byte aligned.
+        let mut buf = vec![0u32; size.div_ceil(4)];
+        if unsafe { GetRegionData(rgn, size as u32, Some(buf.as_mut_ptr() as *mut RGNDATA)) } == 0 {
+            return None;
+        }
+        let head = unsafe { &*(buf.as_ptr() as *const RGNDATAHEADER) };
+        let count = head.nCount as usize;
+        if header + count * std::mem::size_of::<windows::Win32::Foundation::RECT>() > buf.len() * 4 {
+            return None;
+        }
+        let list = unsafe {
+            std::slice::from_raw_parts((buf.as_ptr() as *const u8).add(header) as *const windows::Win32::Foundation::RECT, count)
+        };
+        let mut out: Vec<windows::Win32::Foundation::RECT> = list.to_vec();
+        if out.len() > 4 {
+            out = vec![head.rcBound];
+        }
+        Some(out)
+    })();
+    unsafe {
+        let _ = DeleteObject(rgn.into());
     }
+    let rects = rects?;
+    let area: f64 = rects.iter().map(|r| (r.right - r.left) as f64 * (r.bottom - r.top) as f64).sum();
+    if rects.is_empty() || area > whole * 0.6 {
+        return None;
+    }
+    Some(
+        rects
+            .iter()
+            .map(|r| {
+                Rect::new(r.left as f32 / scale, r.top as f32 / scale, (r.right - r.left) as f32 / scale, (r.bottom - r.top) as f32 / scale)
+            })
+            .collect(),
+    )
 }
 
 impl Shell {
+    /// Redraw the widgets alone on the desktop window `hwnd` (any other
+    /// window is redrawn whole).
+    pub fn widgets_invalidate(&self, hwnd: HWND) {
+        let ours = self.desktop.as_ref().filter(|d| d.hwnd == hwnd);
+        let (Some(d), Some(l)) = (ours, self.widget_layout()) else {
+            shell::invalidate(hwnd);
+            return;
+        };
+        let scale = d.surface.scale();
+        let parts = widget_parts(&l);
+        if parts.is_empty() {
+            shell::invalidate(hwnd);
+        }
+        for r in &parts {
+            let px = windows::Win32::Foundation::RECT {
+                left: (r.x * scale).floor() as i32,
+                top: (r.y * scale).floor() as i32,
+                right: ((r.x + r.w) * scale).ceil() as i32,
+                bottom: ((r.y + r.h) * scale).ceil() as i32,
+            };
+            unsafe {
+                let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(hwnd), Some(&px), false);
+            }
+        }
+    }
+
     fn paint_desktop(&mut self) {
         let t0 = Instant::now();
         let widget_view = self.widget_view();
         let Some(d) = &mut self.desktop else { return };
         let scale = d.surface.scale();
-        // Only the widgets' animation asked for this frame: draw just them.
-        let partial = d.anim_dirty.take().filter(|rs| only_these_changed(d.hwnd, rs, scale));
+        // Only part of the screen changed (the widgets' springs, an icon's
+        // hover): draw just that.
+        let partial = update_rects(d.hwnd, scale);
         shell::validate_paint(d.hwnd);
         let origin = d.origin;
         let to_dip = |r: PxRect| {
@@ -326,8 +380,6 @@ impl Shell {
                 }
                 if parts.is_empty() {
                     shell::invalidate(hwnd);
-                } else if let Some(d) = &mut self.desktop {
-                    d.anim_dirty = Some(parts);
                 }
             }
             Ok(()) => self.record_paint(t0),

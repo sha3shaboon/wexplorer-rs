@@ -474,7 +474,7 @@ impl Shell {
                 }
             }
         }
-        shell::invalidate(hwnd);
+        self.widgets_invalidate(hwnd);
     }
 
     fn desk_hwnd_any(&self) -> Option<HWND> {
@@ -507,7 +507,7 @@ impl Shell {
         if msg == WM_MOUSEMOVE {
             if part != self.widgets.hover {
                 self.widgets.hover = part;
-                shell::invalidate(hwnd);
+                self.widgets_invalidate(hwnd);
             }
             // The icons still see the move (their hover ends).
             return None;

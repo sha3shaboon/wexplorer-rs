@@ -109,6 +109,31 @@ pub struct DeskIcons {
     tracking_mouse: bool,
     pub stats: DeskStats,
     _watcher: Option<Watcher>,
+    /// How the icons looked when last asked to redraw: what changed since
+    /// is all that is drawn again.
+    look: std::cell::RefCell<Option<Look>>,
+}
+
+/// What one icon looks like on screen, to tell which ones changed.
+#[derive(Debug, Clone, PartialEq)]
+struct ItemLook {
+    area: Rect,
+    name: String,
+    stamp: String,
+    drawn: bool,
+    selected: bool,
+    hover: bool,
+    focus: bool,
+    cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Look {
+    shown: bool,
+    focused: bool,
+    items: Vec<ItemLook>,
+    band: Option<Rect>,
+    rename: Option<Rect>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -199,6 +224,7 @@ impl DeskIcons {
             tracking_mouse: false,
             stats: DeskStats::default(),
             _watcher: None,
+            look: std::cell::RefCell::new(None),
         }
     }
 
@@ -234,6 +260,38 @@ impl DeskIcons {
     }
 
     /// The area an item takes: its icon and its label.
+    /// The icons as they would be drawn now ([`Shell::desk_paint`]).
+    fn look(&self, focused: bool) -> Look {
+        let items = (0..self.items.len().min(self.cells.len()))
+            .map(|i| {
+                let it = &self.items[i];
+                let selected = self.selected.contains(&i);
+                let focus = self.focus == Some(i);
+                let cell = self.grid.rect(self.cells[i]);
+                // A selected, focused name is drawn whole, down below its cell.
+                let full = selected && focus;
+                let area = Rect::new(cell.x - 6.0, cell.y - 6.0, cell.w + 12.0, if full { 100_000.0 } else { cell.h + 12.0 });
+                ItemLook {
+                    area,
+                    name: it.name.clone(),
+                    stamp: it.stamp.clone(),
+                    drawn: self.bitmaps.contains_key(&it.stamp),
+                    selected,
+                    hover: self.hover == Some(i),
+                    focus: focus && focused,
+                    cut: self.cut.contains(&it.key.to_lowercase()),
+                }
+            })
+            .collect();
+        Look {
+            shown: self.view.show_icons,
+            focused,
+            items,
+            band: self.band.as_ref().map(|(a, b, _)| dk::band(*a, *b)),
+            rename: self.rename.as_ref().map(|rn| rn.rect),
+        }
+    }
+
     pub fn item_rect(&self, i: usize) -> Rect {
         let size = self.view.size;
         let icon = self.grid.icon_rect(self.cells[i], size);
@@ -327,19 +385,46 @@ impl Shell {
             desk.save();
         }
         desk.measure_labels(&gfx, &theme);
-        self.desk_invalidate();
+        self.desk_invalidate_all();
     }
 
     /// Redraw the desktop window, icons or not.
     pub fn desk_invalidate_all(&self) {
         if let Some(d) = &self.desktop {
             shell::invalidate(d.hwnd);
+            if let Some(desk) = &self.desk {
+                let focused = unsafe { GetFocus() } == d.hwnd;
+                desk.look.replace(Some(desk.look(focused)));
+            }
         }
     }
 
+    /// Redraw what changed about the icons since the last time: the icons
+    /// whose look changed, the rubber band and the rename box.
     pub fn desk_invalidate(&self) {
-        if let Some(h) = self.desk_hwnd() {
+        let Some(h) = self.desk_hwnd() else { return };
+        let Some(desk) = &self.desk else {
             shell::invalidate(h);
+            return;
+        };
+        let focused = unsafe { GetFocus() } == h;
+        let now = desk.look(focused);
+        let before = desk.look.replace(Some(now.clone()));
+        let Some(before) = before else {
+            shell::invalidate(h);
+            return;
+        };
+        let scale = self.desktop.as_ref().map(|d| d.scale()).unwrap_or(1.0);
+        for r in changed_areas(&before, &now) {
+            let px = windows::Win32::Foundation::RECT {
+                left: (r.x * scale).floor() as i32,
+                top: (r.y * scale).floor() as i32,
+                right: ((r.x + r.w) * scale).ceil() as i32,
+                bottom: ((r.y + r.h) * scale).ceil() as i32,
+            };
+            unsafe {
+                let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(h), Some(&px), false);
+            }
         }
     }
 
@@ -717,7 +802,7 @@ impl Shell {
                 if msg == WM_KILLFOCUS {
                     self.desk_commit_rename();
                 }
-                self.desk_invalidate();
+                self.desk_invalidate_all();
                 None
             }
             _ => None,
@@ -1347,4 +1432,40 @@ impl Shell {
         desk.save();
         self.desk_invalidate();
     }
+}
+
+/// The parts of the desktop to draw again going from `a` to `b`: everything
+/// when the icons were shown or hidden, added or taken away.
+fn changed_areas(a: &Look, b: &Look) -> Vec<Rect> {
+    const ALL: Rect = Rect { x: -100_000.0, y: -100_000.0, w: 200_000.0, h: 200_000.0 };
+    if a.shown != b.shown || a.items.len() != b.items.len() {
+        return vec![ALL];
+    }
+    if !b.shown {
+        return Vec::new();
+    }
+    if a.focused != b.focused {
+        // The selection's colour follows the window's focus.
+        return vec![ALL];
+    }
+    let mut out = Vec::new();
+    for (x, y) in a.items.iter().zip(&b.items) {
+        if x != y {
+            out.push(x.area);
+            if y.area != x.area {
+                out.push(y.area);
+            }
+        }
+    }
+    let grow = |r: Rect| Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0);
+    if a.band != b.band {
+        out.extend(a.band.map(grow));
+        out.extend(b.band.map(grow));
+    }
+    // The rename box redraws with every key and click while it is open.
+    out.extend(a.rename.map(grow));
+    if b.rename != a.rename {
+        out.extend(b.rename.map(grow));
+    }
+    out
 }

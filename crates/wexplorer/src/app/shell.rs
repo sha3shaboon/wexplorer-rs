@@ -1524,7 +1524,7 @@ impl Shell {
         if surface_was != self.cfg.surface.active {
             self.surface_mode_changed();
         }
-        self.desk_invalidate();
+        self.desk_invalidate_all();
         self.schedule_clock();
     }
 
