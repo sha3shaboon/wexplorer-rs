@@ -112,8 +112,8 @@ impl Widgets {
         let white = Color::WHITE;
         let shade = Color::BLACK.with_alpha(0.22);
         let shadowed = |p: &mut Painter, text: &str, r: Rect, st: &wex_win::gfx::TextStyle, a: f32| {
-            p.text(text, Rect::new(r.x + 1.0, r.y + 2.0, r.w, r.h), st, shade.with_alpha(shade.a * a));
-            p.text(text, r, st, white.with_alpha(a));
+            p.big_text(text, Rect::new(r.x + 1.0, r.y + 2.0, r.w, r.h), st, shade.with_alpha(shade.a * a));
+            p.big_text(text, r, st, white.with_alpha(a));
         };
 
         // The clock: big, the AM/PM (if any) small beside it.

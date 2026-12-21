@@ -57,6 +57,8 @@ pub struct Gfx {
     /// never kept).
     backdrops: RefCell<Vec<(String, ID2D1Bitmap1)>>,
     backdrops_seen: RefCell<Vec<String>>,
+    /// Big text drawn once into pictures ([`Painter::big_text`]).
+    big_texts: RefCell<Vec<(String, ID2D1Bitmap1)>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
     /// Material shapes as outlines of radius [`SHAPE_UNIT`] around 0,0.
     shapes: RefCell<HashMap<Shape, ID2D1PathGeometry1>>,
@@ -228,6 +230,7 @@ impl Gfx {
                 glass: RefCell::new(None),
                 backdrops: RefCell::new(Vec::new()),
                 backdrops_seen: RefCell::new(Vec::new()),
+                big_texts: RefCell::new(Vec::new()),
                 rtl: std::cell::Cell::new(false),
             }))
         }
@@ -1511,6 +1514,63 @@ impl Painter<'_> {
                 DWRITE_MEASURING_MODE_NATURAL,
             )
         }
+    }
+
+    /// Like [`Painter::text`], for big text that stays the same for a
+    /// while (the desktop clock): its glyphs, too big for the glyph cache,
+    /// are drawn once into a picture, then copied pixel for pixel. Its
+    /// alpha (fading in) is applied to the copy.
+    pub fn big_text(&mut self, s: &str, r: Rect, style: &TextStyle, c: Color) {
+        let mut t = windows_numerics::Matrix3x2::default();
+        unsafe { self.ctx.GetTransform(&mut t) };
+        let sc = self.scale.max(0.01);
+        let (w, h) = ((r.w * sc).ceil() as u32, (r.h * sc).ceil() as u32);
+        if s.is_empty() || self.mirror.is_some() || t != windows_numerics::Matrix3x2::identity() || w == 0 || h == 0 || w > 4096 || h > 4096
+        {
+            return self.text(s, r, style, c);
+        }
+        let solid = c.with_alpha(1.0);
+        let key = format!("{s}|{style:?}|{:?}|{w}x{h}|{sc}", (solid.r, solid.g, solid.b));
+        let found = {
+            let mut cache = self.gfx.big_texts.borrow_mut();
+            cache.iter().position(|(k, _)| *k == key).map(|i| {
+                let e = cache.remove(i);
+                let b = e.1.clone();
+                cache.push(e);
+                b
+            })
+        };
+        let bmp = match found {
+            Some(b) => b,
+            None => {
+                let Ok(fmt) = self.gfx.format(style) else { return };
+                let utf16: Vec<u16> = s.encode_utf16().collect();
+                let made = self.gfx.render_offscreen(w, h, |ctx| unsafe {
+                    ctx.SetTransform(&windows_numerics::Matrix3x2 { m11: sc, m12: 0.0, m21: 0.0, m22: sc, m31: 0.0, m32: 0.0 });
+                    let brush = ctx.CreateSolidColorBrush(&color_f(solid), None)?;
+                    ctx.DrawText(
+                        &utf16,
+                        &fmt,
+                        &rect_f(Rect::new(0.0, 0.0, r.w, r.h)),
+                        &brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    Ok(())
+                });
+                let Ok(b) = made else { return self.text(s, r, style, c) };
+                let mut cache = self.gfx.big_texts.borrow_mut();
+                if cache.len() >= 12 {
+                    cache.remove(0);
+                }
+                cache.push((key, b.clone()));
+                b
+            }
+        };
+        // On whole device pixels, so the copy is exact.
+        let (x, y) = ((r.x * sc).round() / sc, (r.y * sc).round() / sc);
+        let dst = Rect::new(x, y, w as f32 / sc, h as f32 / sc);
+        unsafe { self.ctx.DrawBitmap(&bmp, Some(&rect_f(dst)), c.a, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) };
     }
 
     pub fn text_layout(&mut self, layout: &IDWriteTextLayout, x: f32, y: f32, c: Color) {
