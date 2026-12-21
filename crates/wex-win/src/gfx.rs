@@ -59,6 +59,8 @@ pub struct Gfx {
     backdrops_seen: RefCell<Vec<String>>,
     /// Big text drawn once into pictures ([`Painter::big_text`]).
     big_texts: RefCell<Vec<(String, ID2D1Bitmap1)>>,
+    /// Still backgrounds drawn once into pictures ([`Painter::cached_layer`]).
+    layers: RefCell<Vec<(String, ID2D1Bitmap1)>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
     /// Material shapes as outlines of radius [`SHAPE_UNIT`] around 0,0.
     shapes: RefCell<HashMap<Shape, ID2D1PathGeometry1>>,
@@ -231,6 +233,7 @@ impl Gfx {
                 backdrops: RefCell::new(Vec::new()),
                 backdrops_seen: RefCell::new(Vec::new()),
                 big_texts: RefCell::new(Vec::new()),
+                layers: RefCell::new(Vec::new()),
                 rtl: std::cell::Cell::new(false),
             }))
         }
@@ -1514,6 +1517,55 @@ impl Painter<'_> {
                 DWRITE_MEASURING_MODE_NATURAL,
             )
         }
+    }
+
+    /// Draw what `draw` draws over `r` from a picture of it kept under
+    /// `key`, drawing it into one first if there is none. For a window's
+    /// still background (glass, shadows, panels): one copy each frame in
+    /// place of many big blends. `key` must name everything that changes
+    /// the drawing; where the surface is and the glass under it are added.
+    pub fn cached_layer(&mut self, key: &str, r: Rect, draw: impl FnOnce(&mut Painter)) {
+        let mut t = windows_numerics::Matrix3x2::default();
+        unsafe { self.ctx.GetTransform(&mut t) };
+        let sc = self.scale.max(0.01);
+        let (x0, y0) = ((r.x * sc).floor(), (r.y * sc).floor());
+        let (w, h) = ((((r.x + r.w) * sc).ceil() - x0) as u32, (((r.y + r.h) * sc).ceil() - y0) as u32);
+        if self.mirror.is_some() || t != windows_numerics::Matrix3x2::identity() || w == 0 || h == 0 || w > 8192 || h > 8192 {
+            return draw(self);
+        }
+        let glass = self.gfx.glass.borrow().as_ref().map(|g| (g.bitmap.as_raw() as usize, g.background, g.pieces.len()));
+        let full = format!("{key}|{:?}|{w}x{h}+{x0}+{y0}|{sc}|{glass:?}", self.origin);
+        let found = {
+            let mut cache = self.gfx.layers.borrow_mut();
+            cache.iter().position(|(k, _)| *k == full).map(|i| {
+                let e = cache.remove(i);
+                let b = e.1.clone();
+                cache.push(e);
+                b
+            })
+        };
+        let bmp = match found {
+            Some(b) => b,
+            None => {
+                let (gfx, origin, label) = (self.gfx, self.origin, self.label);
+                let made = gfx.render_offscreen(w, h, |ctx| unsafe {
+                    ctx.SetTransform(&windows_numerics::Matrix3x2 { m11: sc, m12: 0.0, m21: 0.0, m22: sc, m31: -x0, m32: -y0 });
+                    let brush = ctx.CreateSolidColorBrush(&color_f(Color::BLACK), None)?;
+                    let mut p = Painter { ctx, brush: &brush, gfx, origin, scale: sc, mirror: None, label };
+                    draw(&mut p);
+                    Ok(())
+                });
+                let Ok(b) = made else { return };
+                let mut cache = self.gfx.layers.borrow_mut();
+                if cache.len() >= 4 {
+                    cache.remove(0);
+                }
+                cache.push((full, b.clone()));
+                b
+            }
+        };
+        let dst = Rect::new(x0 / sc, y0 / sc, w as f32 / sc, h as f32 / sc);
+        unsafe { self.ctx.DrawBitmap(&bmp, Some(&rect_f(dst)), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) };
     }
 
     /// Like [`Painter::text`], for big text that stays the same for a

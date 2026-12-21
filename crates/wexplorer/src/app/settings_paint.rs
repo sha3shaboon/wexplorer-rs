@@ -209,13 +209,17 @@ fn paint(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     let m = l.m;
     p.clear(Color::TRANSPARENT);
     let full = Rect::new(0.0, 0.0, f.w, f.h);
-    if p.backdrop(full, 0.0) {
-        p.fill_rect(full, l.chrome().with_alpha(0.86));
-    } else {
-        p.fill_rect(full, l.chrome());
-    }
-    mat::shadow(p, f.panel, PANEL_R, l.dark, 0.8);
-    p.fill_round(f.panel, PANEL_R, l.panel());
+    // The glass, the chrome and the panel stay put: drawn once, then copied.
+    let key = format!("settings|{:?}|{:?}|{:?}|{:?}|{}", f.panel, l.chrome(), l.panel(), (f.w, f.h), l.dark);
+    p.cached_layer(&key, full, |p| {
+        if p.backdrop(full, 0.0) {
+            p.fill_rect(full, l.chrome().with_alpha(0.86));
+        } else {
+            p.fill_rect(full, l.chrome());
+        }
+        mat::shadow(p, f.panel, PANEL_R, l.dark, 0.8);
+        p.fill_round(f.panel, PANEL_R, l.panel());
+    });
     paint_account(p, sw, l);
     paint_search(p, sw, l);
     paint_nav(p, sw, l);
