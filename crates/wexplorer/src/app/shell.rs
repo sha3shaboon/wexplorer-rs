@@ -269,6 +269,8 @@ pub fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> Option<R> {
 }
 
 fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // For the hang watch: in a message, and handling messages.
+    let _busy = wex_win::hang::Busy::enter();
     // UI Automation asks for a window's provider; it may ask while the state
     // is borrowed, so this is answered before borrowing it.
     if msg == wex_win::uia::WM_WEX_UIA_CALL {
@@ -697,6 +699,8 @@ pub fn run(opts: Options) -> u32 {
     wex_win::uia::set_source(super::a11y::source);
     with_shell(|sh| sh.start());
 
+    // A UI thread stuck in one message logs where it is.
+    wex_win::hang::watch(std::time::Duration::from_secs(20), log::warn);
     let code = message_loop();
     let code = with_shell(|sh| sh.exit_code).flatten().unwrap_or(code);
     // Drop windows and device objects before COM goes away.
