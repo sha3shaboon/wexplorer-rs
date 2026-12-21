@@ -42,7 +42,7 @@ const TIMER_CARET: usize = 2;
 /// Hero pictures are drawn 2:1, as Windows does.
 const HERO_H: f32 = W / 2.0;
 const LOGO: f32 = 48.0;
-const IMAGE_MAX_H: f32 = 200.0;
+const IMAGE_MAX_H: f32 = 160.0;
 const BOX_H: f32 = 34.0;
 const BUTTON_H: f32 = 32.0;
 
@@ -577,7 +577,7 @@ impl Shell {
                     p.push_clip(r);
                     p.bitmap_cover(b, r, 1.0);
                     p.pop_clip();
-                    p.pop_clip();
+                    p.pop_layer();
                 }
             }
             // The app: its symbol in a small tonal square, then its name.
@@ -598,7 +598,7 @@ impl Shell {
                 let radius = if toast.logo_circle { r.w / 2.0 } else { 12.0 };
                 if p.push_round_clip(r, radius, 1.0) {
                     p.bitmap_cover(b, r, 1.0);
-                    p.pop_clip();
+                    p.pop_layer();
                 }
             }
             p.text(&title, parts.title, &mat::text(family, fs + 1.0, Weight::Medium), m.on_surface);
@@ -609,7 +609,7 @@ impl Shell {
             if let (Some(r), Some((b, _))) = (parts.image, &pics.image) {
                 if p.push_round_clip(r, 16.0, 1.0) {
                     p.bitmap_cover(b, r, 1.0);
-                    p.pop_clip();
+                    p.pop_layer();
                 }
             }
             if let (Some((tr, bar, line)), Some(pr)) = (parts.progress, &toast.progress) {

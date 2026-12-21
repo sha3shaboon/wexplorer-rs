@@ -1104,6 +1104,11 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             let pct = (cpu_time_100ns() - c0) as f64 / wall_100ns.max(1.0) * 100.0;
             st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s"));
             st.check("launches_succeeded", st.launch_errors.is_empty(), st.launch_errors.join("; "));
+            st.check(
+                "every_frame_drawn",
+                sh.stats.draw_failures == 0,
+                format!("{} failed: {}", sh.stats.draw_failures, sh.stats.draw_errors.join("; ")),
+            );
             let passed = st.write_report(sh, pct);
             unsafe {
                 let _ = KillTimer(Some(sh.controller), TIMER_SELFTEST);

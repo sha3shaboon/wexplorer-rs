@@ -104,6 +104,10 @@ pub struct Stats {
     pub paints: u32,
     pub paint_total_ms: f64,
     pub paint_max_ms: f64,
+    /// Frames that could not be drawn (other than a lost device), with the
+    /// first few reasons.
+    pub draw_failures: u32,
+    pub draw_errors: Vec<String>,
     /// The sign-in's shell-ready events that were set (shell mode).
     pub shell_ready: Vec<&'static str>,
 }
@@ -764,6 +768,10 @@ impl Shell {
             self.quit(EXIT_RESTART);
         } else {
             log::error(&format!("drawing {what} failed: {e}"));
+            self.stats.draw_failures += 1;
+            if self.stats.draw_errors.len() < 5 {
+                self.stats.draw_errors.push(format!("{what}: {e}"));
+            }
         }
     }
 
