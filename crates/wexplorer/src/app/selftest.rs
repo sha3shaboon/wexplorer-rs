@@ -1148,11 +1148,11 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 })
                 .collect();
             let drew = if drew.is_empty() { "no frames".to_owned() } else { format!("frames: {}", drew.join(", ")) };
-            // One busy moment with nothing drawn (a system callback, a
-            // worker finishing) is measured again once: a shell that
-            // really keeps busy is busy the second time too.
-            if pct >= 1.0 && !st.idle_retried && drew == "no frames" {
-                log::info(&format!("idle CPU {pct:.3}% with no frames: measuring again"));
+            // One busy moment (a system callback, a worker finishing, the
+            // clocks' minute coming round) is measured again once: a shell
+            // that really keeps busy is busy the second time too.
+            if pct >= 1.0 && !st.idle_retried {
+                log::info(&format!("idle CPU {pct:.3}% ({drew}): measuring again"));
                 st.idle_retried = true;
                 st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
                 st.idle_frames = frame_counts();
