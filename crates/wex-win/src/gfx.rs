@@ -1051,8 +1051,15 @@ impl Surface {
             }
             let t3 = std::time::Instant::now();
             let f = wex_core::perf::Frame { wait: ms(tw, t0), draw: ms(t0, t1), end: ms(t1, t2), present: ms(t2, t3) };
-            PERF.with(|p| p.borrow_mut().frame(self.label, f));
             let n = self.shown_frames.get();
+            PERF.with(|p| {
+                let mut p = p.borrow_mut();
+                if visible && n == 0 {
+                    p.latency(wex_core::perf::lat::SHOWN_FRAME, f.draw + f.end);
+                } else {
+                    p.frame(self.label, f);
+                }
+            });
             self.shown_frames.set(n.saturating_add(1));
             if f.draw + f.end > SLOW_FRAME_MS {
                 let shown = if visible { format!("#{} after show", n + 1) } else { "hidden".to_owned() };

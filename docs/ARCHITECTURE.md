@@ -668,7 +668,9 @@ waits for the frame that answers it.
 
 The self-test writes them all to `report.json` (`perf.measured`) and
 checks them against `wex_core::perf::BUDGETS`, so CI fails when something
-gets slower. The worst surface counts for the frame budgets:
+gets slower. The worst surface counts for the frame budgets. A window's
+first frame each time it is shown is part of opening it: it is kept out
+of the frame budgets and held to one of its own.
 
 | Budget | Limit |
 |---|---|
@@ -679,6 +681,7 @@ gets slower. The worst surface counts for the frame budgets:
 | notification center / Task View / folder window open (median) | 60 / 80 / 120 ms |
 | key or click to its frame, 95th percentile | 66 ms |
 | first frame after start | 400 ms |
+| a window's first frame each time it is shown (work), 95th percentile | 40 ms |
 | the shell's private memory at the end of the run | 160 MB |
 
 What keeps frames cheap:

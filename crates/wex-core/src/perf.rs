@@ -252,6 +252,10 @@ pub mod lat {
     /// Alt+Space: the command palette created, listed and drawn.
     pub const PALETTE_OPEN: &str = "palette_open";
     pub const FIRST_FRAME: &str = "first_frame";
+    /// The drawing work of a window's first frame each time it is shown:
+    /// part of opening it, not of its animation, so kept apart from the
+    /// frame budgets.
+    pub const SHOWN_FRAME: &str = "frame_after_show";
     /// A key or click until the frame that answers it is on screen.
     pub const INPUT_TO_FRAME: &str = "input_to_frame";
 }
@@ -278,6 +282,7 @@ pub const BUDGETS: &[Budget] = &[
     // (the CI VM draws in software and measured 31 to 56 ms).
     Budget { name: "input_answered", what: What::Latency { name: lat::INPUT_TO_FRAME, quantile: 0.95 }, limit: 66.0 },
     Budget { name: "first_frame", what: What::Latency { name: lat::FIRST_FRAME, quantile: 1.0 }, limit: 400.0 },
+    Budget { name: "frame_after_show_p95", what: What::Latency { name: lat::SHOWN_FRAME, quantile: 0.95 }, limit: 40.0 },
     Budget { name: "private_memory", what: What::Memory, limit: 160.0 },
 ];
 
