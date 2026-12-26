@@ -219,7 +219,7 @@ impl Counters {
         let c = self.cpu_perf?;
         let mut v = PDH_FMT_COUNTERVALUE::default();
         (unsafe { PdhGetFormattedCounterValue(c, FMT, None, &mut v) } == 0 && v.CStatus == 0)
-            .then(|| unsafe { v.Anonymous.doubleValue } / 100.0)
+            .then_some(unsafe { v.Anonymous.doubleValue } / 100.0)
     }
 
     pub fn disks(&mut self) -> Vec<DiskInfo> {
