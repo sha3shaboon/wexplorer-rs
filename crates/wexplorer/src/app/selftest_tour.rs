@@ -91,19 +91,22 @@ pub(super) fn set_look(sh: &mut Shell, dark: bool, view: &str) {
 }
 
 /// Close what Windows itself pops up on a CI machine (the "System
-/// Properties" warning about a temporary paging file), which no
-/// show-desktop hides and which would sit in every picture.
+/// Properties" warning about a temporary paging file, with "Performance
+/// Options" behind it), which no show-desktop hides and which would sit
+/// in every picture.
 pub(super) fn close_system_popups() {
-    for _ in 0..4 {
-        let Ok(h) = (unsafe { FindWindowW(None, w!("System Properties")) }) else { break };
-        if h.is_invalid() {
-            break;
+    for title in [w!("System Properties"), w!("Performance Options")] {
+        for _ in 0..4 {
+            let Ok(h) = (unsafe { FindWindowW(None, title) }) else { break };
+            if h.is_invalid() {
+                break;
+            }
+            log::info(&format!("tour: closing Windows' {} pop-up", unsafe { title.to_string() }.unwrap_or_default()));
+            unsafe {
+                let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
         }
-        log::info("tour: closing Windows' System Properties pop-up");
-        unsafe {
-            let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(150));
     }
 }
 
