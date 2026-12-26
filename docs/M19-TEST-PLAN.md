@@ -63,7 +63,7 @@ pop-ups. The design tour adds `tour-*-island`, `tour-*-island-open`,
 - [ ] A finished timer rings: the island opens with Dismiss and the
   sound repeats until it is dismissed.
 - [ ] ★ An alarm rings at its time with Snooze and Dismiss
-  (`island_alarm`); Snooze brings it back in ten minutes. A one-off
+  (`island_alarm`); Snooze brings it back in nine minutes. A one-off
   alarm is removed once it has rung.
 - [ ] Alt+Space: `timer 10m tea`, `alarm 6:45 weekdays Work` and
   `stopwatch` do what they say.
