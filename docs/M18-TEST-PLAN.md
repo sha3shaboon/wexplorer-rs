@@ -3,12 +3,14 @@
 M18 adds widgets: a board on the desktop and a second one in a panel
 that Win+W opens. CI automates the starred (★) items: they are checks in
 `report.json` in the `selftest-results` artifact, and the screenshots
-`m18-` show each one as the test left it. The design tour adds
+`m18-` show each one as the test left it. The stage tries the widgets on
+the desktop's board in shell mode and on the panel's in dev mode, which
+has no desktop. The design tour adds
 `tour-*-widgets` and `tour-*-widgets-panel`.
 
 ## The desktop board
 - [ ] ★ The board sits at the top right of the main monitor, right of the
-  icons, which never sit under it (`widgets_desktop_board`).
+  icons, which never sit under it (`desktop_widgets` in shell mode).
 - [ ] With many icons the board narrows to two columns, then goes, so
   every icon keeps a cell of its own.
 - [ ] Settings › Widgets › Desktop columns (2–4) widens the board at once.

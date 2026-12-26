@@ -1,10 +1,13 @@
-//! Self-test stage: the widget boards (M18). The desktop board shows right
-//! of the icons; widgets are added, sized and dragged in edit mode; the
-//! system monitor gets its meters, world clocks tell the time elsewhere,
-//! a note and a to-do list are typed into and kept as files; the agenda
-//! answers; Win+W opens the panel and Esc closes it.
+//! Self-test stage: the widget boards (M18). In shell mode the widgets are
+//! tried on the desktop's board; in dev mode, which has no desktop, on the
+//! Win+W panel's. The board shows; the system monitor gets its meters,
+//! world clocks tell the time elsewhere, a note and a to-do list are typed
+//! into and kept as files; widgets drag and resize in edit mode; the
+//! agenda answers; Win+W opens the panel and Esc closes it.
 
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use std::cell::Cell;
+
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_LWIN, VK_RETURN, VK_W};
 use windows::Win32::UI::WindowsAndMessaging::{WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE};
 
@@ -13,14 +16,35 @@ use wex_core::keys::Command;
 use wex_core::Point;
 
 use super::board::Typing;
+use super::popup::ids::WIDGET_BASE;
 use super::selftest::{key_event, send, SelfTest, AFTER, M18};
 use super::shell::Shell;
 
 const DONE: u32 = 90;
 
 thread_local! {
+    /// The board under test.
+    static PLACE: Cell<Where> = const { Cell::new(Where::Desktop) };
     /// Whether the desktop icons showed before the stage hid them.
-    static ICONS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static ICONS: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+fn place() -> Where {
+    PLACE.with(|c| c.get())
+}
+
+fn file_name(place: Where) -> &'static str {
+    match place {
+        Where::Desktop => "desktop",
+        Where::Panel => "panel",
+    }
+}
+
+fn hwnd_of(sh: &Shell, place: Where) -> Option<HWND> {
+    match place {
+        Where::Desktop => sh.desktop.as_ref().map(|d| d.hwnd),
+        Where::Panel => sh.wpanel.win.as_ref().map(|w| w.hwnd),
+    }
 }
 
 fn lp(sh: &Shell, place: Where, pt: Point) -> LPARAM {
@@ -32,39 +56,58 @@ fn lp(sh: &Shell, place: Where, pt: Point) -> LPARAM {
     LPARAM(((y & 0xFFFF) << 16) | (x & 0xFFFF))
 }
 
-/// A click on the board at `pt` (window DIPs), as the mouse makes it.
-fn click(sh: &mut Shell, place: Where, pt: Point) {
-    let Some(h) = desk_hwnd(sh, place) else { return };
-    let l = lp(sh, place, pt);
-    sh.board_input(place, h, WM_LBUTTONDOWN, WPARAM(0), l, pt);
-    sh.board_input(place, h, WM_LBUTTONUP, WPARAM(0), l, pt);
+/// The panel stays open for the steps that use it (it closes itself when
+/// something else comes to the front).
+fn ready(sh: &mut Shell) -> Option<HWND> {
+    let p = place();
+    if p == Where::Panel && sh.wpanel.win.is_none() {
+        sh.open_widget_panel();
+    }
+    hwnd_of(sh, p)
 }
 
-fn desk_hwnd(sh: &Shell, place: Where) -> Option<windows::Win32::Foundation::HWND> {
-    match place {
-        Where::Desktop => sh.desktop.as_ref().map(|d| d.hwnd),
-        Where::Panel => sh.wpanel.win.as_ref().map(|w| w.hwnd),
-    }
+/// A click on the board at `pt` (window DIPs), as the mouse makes it.
+fn click(sh: &mut Shell, h: HWND, pt: Point) {
+    let p = place();
+    let l = lp(sh, p, pt);
+    sh.board_input(p, h, WM_LBUTTONDOWN, WPARAM(0), l, pt);
+    sh.board_input(p, h, WM_LBUTTONUP, WPARAM(0), l, pt);
 }
 
 /// Typing, as WM_CHAR messages (and Enter as a key).
-fn type_text(sh: &mut Shell, place: Where, text: &str) {
-    let Some(h) = desk_hwnd(sh, place) else { return };
+fn type_text(sh: &mut Shell, h: HWND, text: &str) {
+    let p = place();
     for unit in text.encode_utf16() {
         if unit == '\n' as u16 {
-            sh.board_input(place, h, WM_KEYDOWN, WPARAM(VK_RETURN.0 as usize), LPARAM(0), Point::default());
+            sh.board_input(p, h, WM_KEYDOWN, WPARAM(VK_RETURN.0 as usize), LPARAM(0), Point::default());
         } else {
-            sh.board_input(place, h, WM_CHAR, WPARAM(unit as usize), LPARAM(0), Point::default());
+            sh.board_input(p, h, WM_CHAR, WPARAM(unit as usize), LPARAM(0), Point::default());
         }
     }
 }
 
-fn first_of(sh: &Shell, place: Where, kind: Kind) -> Option<u32> {
-    sh.host(place).board.items.iter().find(|i| i.kind == kind).map(|i| i.id)
+fn first_of(sh: &Shell, kind: Kind) -> Option<u32> {
+    sh.host(place()).board.items.iter().find(|i| i.kind == kind).map(|i| i.id)
 }
 
-fn no_overlaps(sh: &Shell, place: Where) -> bool {
-    let b = &sh.host(place).board;
+/// A widget of `kind` on the board under test, added when there is none
+/// (in the place of one the stage doesn't use, so it lands where it shows).
+fn ensure(sh: &mut Shell, kind: Kind) -> u32 {
+    match first_of(sh, kind) {
+        Some(id) => id,
+        None => {
+            if let Some(spare) = [Kind::Agenda, Kind::NowPlaying, Kind::Clocks, Kind::Focus].iter().find_map(|k| first_of(sh, *k)) {
+                sh.host_mut(place()).board.remove(spare);
+            }
+            let id = sh.widget_add(place(), kind);
+            sh.board_invalidate(place());
+            id
+        }
+    }
+}
+
+fn no_overlaps(sh: &Shell) -> bool {
+    let b = &sh.host(place()).board;
     b.items.iter().enumerate().all(|(n, a)| {
         let (w, h) = a.cells();
         a.col + w <= b.cols
@@ -87,7 +130,10 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let mut raw = sh.cfg_raw.clone();
             raw.desktop.widgets = true;
             raw.widgets.desktop_columns = 2;
+            raw.widgets.panel = true;
             sh.set_config(raw);
+            let shell = sh.mode == super::shell::Mode::Shell && sh.desktop.is_some();
+            PLACE.with(|c| c.set(if shell { Where::Desktop } else { Where::Panel }));
             // Earlier stages leave many items on a small screen; the board
             // makes way for icons, so hide them (in memory) for this stage.
             if let Some(d) = sh.desk.as_mut() {
@@ -95,30 +141,36 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 d.view.show_icons = false;
             }
             sh.showcase_widgets();
+            ready(sh);
             st.next();
         }
         1 if st.waited(1500) => {
-            let l = sh.widget_layout();
-            let board = l.as_ref().and_then(|l| l.board);
-            let beside = match (l.as_ref(), board) {
-                (Some(l), Some(b)) => l.icons.right() <= b.grid.x,
-                _ => false,
-            };
-            let shown = sh.wdesk.shown().count();
-            st.check(
-                "widgets_desktop_board",
-                board.is_some() && beside && shown > 0 && no_overlaps(sh, Where::Desktop),
-                format!(
-                    "board {:?}, {shown} of {} widgets shown, icons beside it {beside}",
-                    board.map(|b| b.rect()),
-                    sh.wdesk.board.items.len()
+            ready(sh);
+            let p = place();
+            let shown = sh.host(p).shown().count();
+            let (ok, detail) = match p {
+                Where::Desktop => {
+                    let l = sh.widget_layout();
+                    let board = l.as_ref().and_then(|l| l.board);
+                    let beside = matches!((l.as_ref(), board), (Some(l), Some(b)) if l.icons.right() <= b.grid.x);
+                    (board.is_some() && beside, format!("desktop board {:?}, icons beside it {beside}", board.map(|b| b.rect())))
+                }
+                Where::Panel => (
+                    sh.wpanel.win.is_some() && sh.wpanel.host.rect_of(sh.wpanel.host.board.items[0].id).is_some(),
+                    "panel board (dev mode has no desktop)".to_owned(),
                 ),
+            };
+            st.check(
+                "widgets_board_shows",
+                ok && shown > 0 && no_overlaps(sh),
+                format!("{detail}; {shown} of {} widgets shown", sh.host(p).board.items.len()),
             );
-            st.shot(sh, "m18-01-desktop-board");
+            st.shot(sh, "m18-01-board");
             st.next();
         }
         // The system monitor's meters, sampled once a second while it shows.
         2 => {
+            ready(sh);
             let got = sh.wdata.meters.last.is_some() && sh.wdata.meters.cpu.len() >= 2;
             if got || st.waited(6000) {
                 let r = sh.wdata.meters.last;
@@ -137,120 +189,120 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let list: Vec<String> =
                 v.clocks.iter().map(|c| format!("{} {} ({}m)", c.label, super::board::hm(c.civil, false), c.ahead_min)).collect();
             st.check("widgets_world_clocks", ok, format!("{list:?}"));
+            ensure(sh, Kind::Notes);
+            ready(sh);
             st.next();
         }
         // A note: click into it, type, and find the file.
-        4 => {
-            match first_of(sh, Where::Desktop, Kind::Notes).and_then(|id| sh.wdesk.rect_of(id).map(|r| (id, r))) {
-                Some((id, r)) => {
-                    click(sh, Where::Desktop, Point::new(r.x + 40.0, r.y + 60.0));
-                    let typing = sh.wdesk.typing == Some(Typing::Note(id));
-                    if let Some(n) = sh.wdesk.notes.get_mut(&id) {
+        4 if st.waited(600) => {
+            let p = place();
+            let id = ensure(sh, Kind::Notes);
+            match (ready(sh), sh.host(p).rect_of(id)) {
+                (Some(h), Some(r)) => {
+                    click(sh, h, Point::new(r.x + 40.0, r.y + 60.0));
+                    let typing = sh.host(p).typing == Some(Typing::Note(id));
+                    if let Some(n) = sh.host_mut(p).notes.get_mut(&id) {
                         n.edit.set_text("");
                     }
-                    type_text(sh, Where::Desktop, "Self-test note\nsecond line");
-                    let path = super::paths::config_dir().join("notes").join(format!("desktop-{id}.md"));
+                    type_text(sh, h, "Self-test note\nsecond line");
+                    let path = super::paths::config_dir().join("notes").join(format!("{}-{id}.md", file_name(p)));
                     let file = std::fs::read_to_string(&path).unwrap_or_default();
                     st.check(
                         "widgets_note_typing",
                         typing && file == "Self-test note\r\nsecond line",
                         format!("typing {typing}, {} holds {file:?}", path.display()),
                     );
-                    let h = desk_hwnd(sh, Where::Desktop);
-                    if let Some(h) = h {
-                        sh.board_input(Where::Desktop, h, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0), Point::default());
-                    }
+                    st.shot(sh, "m18-02-note");
+                    sh.board_input(p, h, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0), Point::default());
                 }
-                None => st.check("widgets_note_typing", false, "no note on the board"),
+                got => {
+                    st.check("widgets_note_typing", false, format!("no note to type into: window {}, rect {:?}", got.0.is_some(), got.1))
+                }
             }
+            ensure(sh, Kind::Todo);
             st.next();
         }
         // A to-do list: add one, tick it.
-        5 => {
-            let id = sh.widget_add(Where::Desktop, Kind::Todo);
-            let shows = sh.wdesk.shown().any(|i| i.id == id);
-            if !shows {
-                // The board is full: make room.
-                if let Some(c) = first_of(sh, Where::Desktop, Kind::Clocks) {
-                    sh.widget_menu_command(Where::Desktop, Some(c), super::popup::ids::WIDGET_BASE + 1);
-                }
-            }
-            sh.board_invalidate(Where::Desktop);
-            st.next();
-        }
-        6 if st.waited(600) => {
-            let id = first_of(sh, Where::Desktop, Kind::Todo);
-            match id.and_then(|id| sh.wdesk.rect_of(id).map(|r| (id, r))) {
-                Some((id, r)) => {
-                    sh.wdesk.todo(id).items.clear();
-                    click(sh, Where::Desktop, Point::new(r.x + 60.0, r.bottom() - 21.0));
-                    let typing = sh.wdesk.typing == Some(Typing::Todo(id));
-                    type_text(sh, Where::Desktop, "buy milk\n");
-                    let added = sh.wdesk.todo(id).items.iter().any(|t| t.text == "buy milk" && !t.done);
-                    // Its box, on the first row.
-                    click(sh, Where::Desktop, Point::new(r.x + 24.0, r.y + 38.0 + 12.0));
-                    let ticked = sh.wdesk.todo(id).items.iter().any(|t| t.text == "buy milk" && t.done);
-                    let path = super::paths::config_dir().join("notes").join(format!("desktop-{id}-todo.md"));
+        5 if st.waited(600) => {
+            let p = place();
+            let id = ensure(sh, Kind::Todo);
+            match (ready(sh), sh.host(p).rect_of(id)) {
+                (Some(h), Some(r)) => {
+                    sh.host_mut(p).todo(id).items.clear();
+                    click(sh, h, Point::new(r.x + 60.0, r.bottom() - 21.0));
+                    let typing = sh.host(p).typing == Some(Typing::Todo(id));
+                    type_text(sh, h, "buy milk\n");
+                    let added = sh.host_mut(p).todo(id).items.iter().any(|t| t.text == "buy milk" && !t.done);
+                    // Stop typing, then tick its box on the first row.
+                    sh.board_input(p, h, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0), Point::default());
+                    click(sh, h, Point::new(r.x + 24.0, r.y + 38.0 + 12.0));
+                    let ticked = sh.host_mut(p).todo(id).items.iter().any(|t| t.text == "buy milk" && t.done);
+                    let path = super::paths::config_dir().join("notes").join(format!("{}-{id}-todo.md", file_name(p)));
                     let file = std::fs::read_to_string(&path).unwrap_or_default();
                     st.check(
                         "widgets_todo",
                         typing && added && ticked && file.contains("- [x] buy milk"),
                         format!("typing {typing}, added {added}, ticked {ticked}, file {file:?}"),
                     );
+                    st.shot(sh, "m18-03-todo");
                 }
-                None => st.check("widgets_todo", false, "no to-do list on the board"),
+                got => st.check("widgets_todo", false, format!("no to-do list: window {}, rect {:?}", got.0.is_some(), got.1)),
             }
-            st.shot(sh, "m18-02-notes-todo");
             st.next();
         }
         // Edit mode: drag a widget to another cell.
-        7 => {
-            sh.board_edit(Where::Desktop, true);
-            let pick = sh.wdesk.shown().find(|i| i.size == Size::Small).or_else(|| sh.wdesk.shown().next()).cloned();
-            let (Some(it), Some(h)) = (pick, desk_hwnd(sh, Where::Desktop)) else {
+        6 => {
+            let p = place();
+            let Some(h) = ready(sh) else {
+                st.check("widgets_drag", false, "no board window");
+                st.next();
+                return;
+            };
+            sh.board_edit(p, true);
+            let host = sh.host(p);
+            let pick = host.shown().find(|i| i.size == Size::Small).or_else(|| host.shown().next()).cloned();
+            let (Some(it), Some(r)) = (pick.clone(), pick.and_then(|i| host.rect_of(i.id))) else {
                 st.check("widgets_drag", false, "nothing to drag");
                 st.next();
                 return;
             };
-            let r = sh.wdesk.rect_of(it.id).unwrap_or_default();
+            let cols = host.board.cols;
             let from = Point::new(r.x + 30.0, r.y + 30.0);
-            // Over to the other column, a row down.
-            let dx = if it.col == 0 { r.w + 12.0 } else { -(r.w + 12.0) };
+            // Over a column (away from the edge it is at), and a row down.
+            let step_x = 110.0 + 12.0;
+            let dx = if it.col + it.cells().0 < cols { step_x } else { -step_x };
             let to = Point::new(from.x + dx, from.y + 122.0);
-            sh.board_input(Where::Desktop, h, WM_LBUTTONDOWN, WPARAM(0), lp(sh, Where::Desktop, from), from);
+            sh.board_input(p, h, WM_LBUTTONDOWN, WPARAM(0), lp(sh, p, from), from);
             let mid = Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
-            sh.board_input(Where::Desktop, h, WM_MOUSEMOVE, WPARAM(0), lp(sh, Where::Desktop, mid), mid);
-            sh.board_input(Where::Desktop, h, WM_MOUSEMOVE, WPARAM(0), lp(sh, Where::Desktop, to), to);
-            st.shot(sh, "m18-03-edit-drag");
-            sh.board_input(Where::Desktop, h, WM_LBUTTONUP, WPARAM(0), lp(sh, Where::Desktop, to), to);
-            let now = sh.wdesk.board.get(it.id).cloned();
+            sh.board_input(p, h, WM_MOUSEMOVE, WPARAM(0), lp(sh, p, mid), mid);
+            sh.board_input(p, h, WM_MOUSEMOVE, WPARAM(0), lp(sh, p, to), to);
+            st.shot(sh, "m18-04-edit-drag");
+            sh.board_input(p, h, WM_LBUTTONUP, WPARAM(0), lp(sh, p, to), to);
+            let now = sh.host(p).board.get(it.id).cloned();
             let moved = now.as_ref().is_some_and(|n| (n.col, n.row) != (it.col, it.row));
             st.check(
                 "widgets_drag",
-                moved && no_overlaps(sh, Where::Desktop),
+                moved && no_overlaps(sh),
                 format!("{} from {},{} to {:?}", it.kind.name(), it.col, it.row, now.map(|n| (n.col, n.row))),
             );
             st.next();
         }
         // Sizes from the menu.
-        8 => {
-            let id = first_of(sh, Where::Desktop, Kind::System);
+        7 => {
+            let p = place();
+            let id = first_of(sh, Kind::System);
             if let Some(id) = id {
-                sh.widget_menu_command(Where::Desktop, Some(id), super::popup::ids::WIDGET_BASE + 20);
+                sh.widget_menu_command(p, Some(id), WIDGET_BASE + 20);
             }
-            let size = id.and_then(|id| sh.wdesk.board.get(id)).map(|i| i.size);
-            st.check(
-                "widgets_resize",
-                size == Some(Size::Small) && no_overlaps(sh, Where::Desktop),
-                format!("system monitor now {size:?}"),
-            );
-            sh.board_edit(Where::Desktop, false);
+            let size = id.and_then(|id| sh.host(p).board.get(id)).map(|i| i.size);
+            st.check("widgets_resize", size == Some(Size::Small) && no_overlaps(sh), format!("system monitor now {size:?}"));
+            sh.board_edit(p, false);
             let cfg = sh.cfg.widgets.clone();
             sh.wdata.refresh_agenda(&cfg, true, sh.controller);
             st.next();
         }
         // The agenda answers: events, or why there are none.
-        9 => {
+        8 => {
             let s = &sh.wdata.agenda_state;
             if s.fetched.is_some() || st.waited(20_000) {
                 st.check(
@@ -258,11 +310,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     s.fetched.is_some(),
                     format!("{} events from {} calendars; {:?}", sh.wdata.agenda.len(), s.sources, s.errors),
                 );
+                sh.close_widget_panel();
                 st.next();
             }
         }
         // Win+W: the panel.
-        10 => {
+        9 if st.waited(500) => {
             if sh.winkey.is_some() {
                 send(&[key_event(VK_LWIN, false), key_event(VK_W, false), key_event(VK_W, true), key_event(VK_LWIN, true)]);
             } else {
@@ -270,7 +323,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        11 if st.waited(1200) => {
+        10 if st.waited(1200) => {
             let open = sh.wpanel.win.is_some();
             let names: Vec<String> = sh
                 .wpanel
@@ -287,18 +340,19 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     && names.iter().any(|n| n.starts_with("To do")),
                 format!("open {open}, {} widgets, UIA {names:?}", sh.wpanel.host.board.items.len()),
             );
-            st.shot(sh, "m18-04-panel");
+            st.shot(sh, "m18-05-panel");
             if let Some(h) = sh.wpanel.win.as_ref().map(|w| w.hwnd) {
                 sh.widget_panel_message(h, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0));
             }
             st.next();
         }
-        12 if st.waited(500) => {
+        11 if st.waited(500) => {
             st.check("widgets_panel_closes", sh.wpanel.win.is_none(), "Esc");
             st.goto(M18 + DONE);
         }
         DONE => {
             // Back to the boards as they were on disk.
+            sh.close_widget_panel();
             let battery = super::boardshell::has_battery();
             sh.wdesk = super::board::BoardHost::new(Where::Desktop, battery);
             sh.wpanel = Default::default();
