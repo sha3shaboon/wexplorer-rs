@@ -376,11 +376,10 @@ impl BoardHost {
         let st = mat::text(family, 13.0, Weight::SemiBold).align(Align::Center);
         let y = grid.y - 40.0;
         let done = Rect::new(grid.x + Grid::width(self.board.cols) - 84.0, y, 84.0, 30.0);
-        p.fill_round(done, 15.0, t.accent);
-        p.text("Done", done, &st, t.text_on_accent);
+        wex_win::calm::button(p, done, "Done", &st, wex_win::calm::Kind::Primary, wex_win::calm::State::default(), t);
         self.hot.push((done, 0, Part::EditDone));
         let add = Rect::new(done.x - 8.0 - 128.0, y, 128.0, 30.0);
-        mat::island(p, add, 15.0, t.flyout, t);
+        mat::island(p, add, wex_core::design::shape::CONTROL, t.flyout, t);
         p.text(&s(symbols::ADD), Rect::new(add.x + 10.0, add.y, 20.0, add.h), &mat::sym(16.0), t.text_accent);
         p.text(
             "Add widget",

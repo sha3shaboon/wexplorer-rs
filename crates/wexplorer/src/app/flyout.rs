@@ -250,15 +250,8 @@ fn glyph(code: u32) -> String {
 }
 
 fn draw_switch(p: &mut Painter, r: Rect, on: bool, enabled: bool, theme: &Theme) {
-    let alpha = if enabled { 1.0 } else { 0.4 };
-    let cy = r.y + r.h / 2.0;
-    if on {
-        p.fill_round(r, r.h / 2.0, theme.accent.with_alpha(alpha));
-        p.fill_circle(r.right() - r.h / 2.0, cy, r.h / 2.0 - 4.0, on_color(theme.accent).with_alpha(alpha));
-    } else {
-        p.stroke_round(r, r.h / 2.0, theme.foreground_dim.with_alpha(alpha), 1.0);
-        p.fill_circle(r.x + r.h / 2.0, cy, r.h / 2.0 - 5.0, theme.foreground_dim.with_alpha(alpha));
-    }
+    let r = Rect::new(r.right() - 40.0, r.y + (r.h - 20.0) / 2.0, 40.0, 20.0);
+    wex_win::calm::switch(p, r, on, wex_win::calm::State::default().off(!enabled), &theme.tokens);
 }
 
 fn security_text(sec: Security, connected: bool, saved: bool) -> String {
@@ -917,11 +910,9 @@ impl Shell {
                                         "Connect"
                                     };
                                     let enabled = n.security != Security::Unsupported;
-                                    let bg = if n.connected { theme.foreground.with_alpha(0.08) } else { theme.accent };
-                                    let fg = if n.connected { theme.foreground } else { on_color(theme.accent) };
-                                    let a = if enabled { 1.0 } else { 0.4 };
-                                    p.fill_round(b, 4.0, bg.with_alpha(bg.a * a));
-                                    p.text(label, b, &text.clone().align(Align::Center), fg.with_alpha(a));
+                                    let kind = if n.connected { wex_win::calm::Kind::Secondary } else { wex_win::calm::Kind::Primary };
+                                    let st = wex_win::calm::State::default().off(!enabled);
+                                    wex_win::calm::button(p, b, label, &text.clone().align(Align::Center), kind, st, &theme.tokens);
                                 }
                             }
                             if let Some(e) = &view.wlan.error {
