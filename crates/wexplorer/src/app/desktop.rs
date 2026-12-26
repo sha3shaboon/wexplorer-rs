@@ -59,12 +59,36 @@ fn system_wallpaper() -> String {
     from_wide(&buf)
 }
 
-/// The picture the desktop shows: the configured one, else Windows' own.
+/// `desktop.wallpaper = "wexplorer"`: our own picture, Folds, in the
+/// shell's light or dark mode.
+pub const OWN_WALLPAPER: &str = "wexplorer";
+static FOLDS_DARK: &[u8] = include_bytes!("../../../../assets/wallpapers/folds-dark.jpg");
+static FOLDS_LIGHT: &[u8] = include_bytes!("../../../../assets/wallpapers/folds-light.jpg");
+
+/// Folds, written out next to the log the first time (and again when this
+/// build carries a different picture), so it decodes like any other file.
+fn own_wallpaper(dark: bool) -> String {
+    let (name, bytes) = if dark { ("folds-dark.jpg", FOLDS_DARK) } else { ("folds-light.jpg", FOLDS_LIGHT) };
+    let dir = super::paths::state_dir().join("wallpapers");
+    let path = dir.join(name);
+    let current = std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes.len() as u64);
+    if !current {
+        let tmp = dir.join(format!("{name}.part"));
+        let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&tmp, bytes)).and_then(|_| std::fs::rename(&tmp, &path));
+        if let Err(e) = written {
+            log::warn(&format!("could not write the wallpaper {}: {e}", path.display()));
+            return system_wallpaper();
+        }
+    }
+    path.display().to_string()
+}
+
+/// The picture the desktop shows: the configured one, ours, else Windows' own.
 pub fn wallpaper_file(cfg: &Config) -> String {
-    if cfg.desktop.wallpaper.is_empty() {
-        system_wallpaper()
-    } else {
-        wex_win::util::expand_env(&cfg.desktop.wallpaper)
+    match cfg.desktop.wallpaper.as_str() {
+        "" => system_wallpaper(),
+        w if w.eq_ignore_ascii_case(OWN_WALLPAPER) => own_wallpaper(cfg.theme.tokens.dark),
+        w => wex_win::util::expand_env(w),
     }
 }
 

@@ -96,10 +96,31 @@ Opacity and position only, eased out; surfaces open with one movement
 and their parts follow in a short stagger. Reduced motion (Windows'
 setting or `accessibility.animations = false`) turns it off.
 
+## The wallpaper: Folds
+
+wexplorer's own wallpaper is the default (`desktop.wallpaper =
+"wexplorer"`; `""` goes back to the one Windows is set to). Layers of cut
+paper rise to the right and a low sun sits behind the farthest ridge,
+lighting the layers' edges as they near it. The left stays open sky,
+where the clock and the icons are. Dusk in dark mode, dawn in light; the
+shell swaps them as the mode changes, and the colour scheme follows the
+picture like any other.
+
+`tools/wallpaper/folds.py` draws both from code (numpy and Pillow): the
+ridges are sums of slow sines, each layer casts a soft shadow on the one
+behind and carries a thin rim of light, and a fine grain keeps the sky
+free of bands under glass and JPEG. `assets/wallpapers/` holds the 4K
+pictures it made; the shell carries them and writes them to
+`%LOCALAPPDATA%\wexplorer\wallpapers` on first use.
+
+On a bright wallpaper (the light Folds, say) the clock and the desktop's
+names turn to dark ink: the shell measures the left of the picture when
+it loads it.
+
 ## Looking at it
 
 `wexplorer --selftest DIR --tour` opens every surface in dark and then
 light mode and saves a screenshot of each (`tour-dark-start.png` and so
 on). The *Design tour* workflow runs it on every push in a few minutes,
-over the wallpapers in `ci/tour/`, and uploads the pictures as the
+over Folds, and uploads the pictures as the
 `design-tour` artifact.

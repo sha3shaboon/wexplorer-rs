@@ -99,7 +99,7 @@ win_key = true               # the Windows key alone opens Start (when explorer 
 search_files = true          # search finds your files by name too
 
 [desktop]
-wallpaper = ""               # empty = use the Windows wallpaper setting
+wallpaper = "wexplorer"      # our own, Folds (light or dark with the shell); "" = the Windows wallpaper; or a path
 mode = "fill"                # "fill", "fit", "stretch", "center", "tile", "span"
 background = "#0B2A4A"       # behind the image, or alone when there is none
 widgets = true               # a big clock, the date and widgets (today, battery, focus timer)

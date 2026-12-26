@@ -620,7 +620,8 @@ pub enum WallpaperMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesktopConfig {
-    /// Image path. Empty means "use the Windows wallpaper setting".
+    /// Image path; "wexplorer" is our own picture (Folds, light or dark with
+    /// the shell); empty means "use the Windows wallpaper setting".
     pub wallpaper: String,
     pub mode: WallpaperMode,
     /// Shown behind the image, or alone when there is none.
@@ -631,7 +632,7 @@ pub struct DesktopConfig {
 
 impl Default for DesktopConfig {
     fn default() -> Self {
-        Self { wallpaper: String::new(), mode: WallpaperMode::Fill, background: Color::parse("#0B2A4A").unwrap(), widgets: true }
+        Self { wallpaper: "wexplorer".into(), mode: WallpaperMode::Fill, background: Color::parse("#0B2A4A").unwrap(), widgets: true }
     }
 }
 

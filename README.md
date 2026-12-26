@@ -80,7 +80,8 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   status), Start greets you with a today card and recent files, quick
   settings has quiet tiles that light up with the accent, notifications
   slide in as hairline cards, and the desktop shows a big light clock
-  with glass widgets. Light and dark follow Windows. Folder windows have
+  with glass widgets. Light and dark follow Windows, and so does our own
+  wallpaper, Folds: paper layers under a low sun, at dusk or at dawn. Folder windows have
   a navigation rail with a storage card, filter chips and a Cards view
   with picture previews.
 - **Settings app.** Start's Settings button (and the gears in quick

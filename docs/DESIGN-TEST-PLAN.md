@@ -19,7 +19,10 @@ Personalization > Colors), with a colourful wallpaper:
 - [ ] The accent follows the wallpaper (or Windows' accent with
       `theme.color_source = "accent"`) and appears only on things that
       are on, chosen or the main action.
-- [ ] Desktop names read on a light wallpaper.
+- [ ] The wallpaper is Folds: the dusk picture in dark mode, the dawn one
+      in light, swapping when the mode changes; Settings > Personalization
+      > Wallpaper > Windows' wallpaper brings back your own.
+- [ ] Desktop names and the clock read on both (dark ink on the dawn one).
 - [ ] Weather symbols and folders are a warm amber in both modes.
 - [ ] Nothing anywhere is a scalloped blob.
 - [ ] High contrast (left Alt + left Shift + Print Screen) still draws

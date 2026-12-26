@@ -64,8 +64,8 @@ fn make_samples(st: &SelfTest) {
     let _ = std::fs::write(dir.join("Launch film.mp4"), [0u8; 4096]);
 }
 
-/// The wallpaper made for the tour, from `WEX_TOUR_WALLPAPERS` (a folder
-/// with `wallpaper-dark.jpg` and `wallpaper-light.jpg`).
+/// A wallpaper for the tour from `WEX_TOUR_WALLPAPERS` (a folder with
+/// `wallpaper-dark.jpg` and `wallpaper-light.jpg`); else our own, Folds.
 fn wallpaper(dark: bool) -> Option<String> {
     let dir = std::env::var("WEX_TOUR_WALLPAPERS").ok()?;
     let p = PathBuf::from(dir).join(if dark { "wallpaper-dark.jpg" } else { "wallpaper-light.jpg" });
@@ -75,9 +75,7 @@ fn wallpaper(dark: bool) -> Option<String> {
 fn set_look(sh: &mut Shell, dark: bool, view: &str) {
     let mut raw = sh.cfg_raw.clone();
     raw.theme.mode = if dark { ThemeMode::Dark } else { ThemeMode::Light };
-    if let Some(w) = wallpaper(dark) {
-        raw.desktop.wallpaper = w;
-    }
+    raw.desktop.wallpaper = wallpaper(dark).unwrap_or_else(|| super::desktop::OWN_WALLPAPER.to_owned());
     raw.desktop.widgets = true;
     raw.files.view = view.to_owned();
     sh.set_config(raw);
