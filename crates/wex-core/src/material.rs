@@ -52,14 +52,14 @@ impl SchemeStyle {
         }
     }
 
-    /// For people: "Tonal spot".
+    /// For people: "Calm".
     pub fn label(self) -> &'static str {
         match self {
-            SchemeStyle::TonalSpot => "Tonal spot",
-            SchemeStyle::Vibrant => "Vibrant",
-            SchemeStyle::Expressive => "Expressive",
-            SchemeStyle::Fidelity => "Fidelity",
-            SchemeStyle::Neutral => "Neutral",
+            SchemeStyle::TonalSpot => "Calm",
+            SchemeStyle::Vibrant => "Vivid",
+            SchemeStyle::Expressive => "Bold",
+            SchemeStyle::Fidelity => "True to source",
+            SchemeStyle::Neutral => "Grey",
         }
     }
 

@@ -188,13 +188,13 @@ pub struct Theme {
     /// wallpaper behind every surface (works whatever Windows' settings
     /// are), "system" leaves the blur to Windows (DWM).
     pub glass_source: GlassSource,
-    /// Where the colour scheme comes from: "wallpaper" (Material You) or
+    /// Where the colour scheme comes from: "wallpaper" (its main colour) or
     /// "accent" (Windows' accent colour). An `accent` set here wins.
     pub color_source: ColorSource,
     /// How colourful the scheme is.
     pub scheme: crate::material::SchemeStyle,
-    /// Well-known apps as Material symbols in tonal shapes, or every app
-    /// with its own picture.
+    /// Every app with its own picture, or well-known apps as line symbols
+    /// on quiet squares.
     pub app_icons: AppIcons,
     pub menu_background: Color,
     pub menu_border: Color,
