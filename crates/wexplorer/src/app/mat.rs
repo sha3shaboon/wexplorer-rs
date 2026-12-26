@@ -114,7 +114,7 @@ pub fn button_colors(t: &Tokens, style: wex_core::toast::ButtonStyle, first: boo
 }
 
 /// How big an app's own picture is drawn inside a 48-DIP cell.
-pub const PICTURE_IN_48: f32 = 32.0;
+pub const PICTURE_IN_48: f32 = 30.0;
 
 /// An app filling the square `r`: its own picture as it is, or a line
 /// symbol or its first letter on a quiet rounded square. `lift` (0..1) is

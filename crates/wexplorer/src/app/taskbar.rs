@@ -80,7 +80,8 @@ pub struct Taskbar {
     swallow_release: bool,
     tracking_mouse: bool,
     topmost: bool,
-    pinned_icons: Option<Vec<Option<ID2D1Bitmap1>>>,
+    /// Pinned apps' icons, and the pixel size they were made at.
+    pinned_icons: Option<(u32, Vec<Option<ID2D1Bitmap1>>)>,
     pub(super) clock: (String, String),
     clock_w: f32,
     /// The clock's height on a vertical bar (its lines stacked).
@@ -564,15 +565,24 @@ impl Shell {
         unsafe { SetTimer(Some(self.taskbar.hwnd), TIMER_CLOCK, ms, None) };
     }
 
-    fn pinned_icons(&mut self) {
-        if self.taskbar.pinned_icons.is_some() {
+    fn pinned_icons(&mut self, px: u32) {
+        if self.taskbar.pinned_icons.as_ref().is_some_and(|(made, _)| *made == px) {
             return;
         }
-        let h = self.taskbar.size_dip().1 - 2.0 * taskbar::PAD;
-        let px = (self.taskbar.icon_dip(h) * self.taskbar.scale()).round() as u32;
         let icons =
             self.cfg.taskbar.pinned.iter().map(|p| icons::file_icon(&self.gfx, p.icon.as_deref().unwrap_or(&p.command), px)).collect();
-        self.taskbar.pinned_icons = Some(icons);
+        self.taskbar.pinned_icons = Some((px, icons));
+    }
+
+    /// The pixel size app icons are drawn at, so they are made at it: the
+    /// islands draw a picture at `mat::PICTURE_IN_48` of its button, the
+    /// other styles at `icon_dip`.
+    fn app_icon_px(&self, layout: &Layout) -> u32 {
+        let dip = match layout.buttons.first() {
+            Some(b) if self.taskbar.look.style == TaskbarStyle::Islands => (b.h * mat::PICTURE_IN_48 / 48.0).round(),
+            _ => self.taskbar.icon_dip(layout.launcher.h),
+        };
+        (dip * self.taskbar.scale()).round() as u32
     }
 
     pub(super) fn window_icon(&mut self, id: WindowId, px: u32) -> Option<ID2D1Bitmap1> {
@@ -623,17 +633,17 @@ impl Shell {
                 return;
             }
         }
-        self.pinned_icons();
         let groups = self.groups();
         let tray_visible = self.tray_visible();
         let views = self.indicator_views();
         let layout = self.compute_layout(&groups, tray_visible.len(), &views);
         let h = layout.launcher.h;
         let icon = self.taskbar.icon_dip(h);
-        let icon_px = (icon * self.taskbar.scale()).round() as u32;
+        let icon_px = self.app_icon_px(&layout);
+        self.pinned_icons(icon_px);
         // Fetch icons and labels before borrowing the surface for drawing.
         let shown = &groups[..layout.buttons.len()];
-        let pinned_icons = self.taskbar.pinned_icons.clone().unwrap_or_default();
+        let pinned_icons = self.taskbar.pinned_icons.clone().map(|(_, v)| v).unwrap_or_default();
         let button_icons: Vec<Option<ID2D1Bitmap1>> = shown
             .iter()
             .map(|g| match g.pinned.and_then(|p| pinned_icons.get(p).cloned().flatten()) {

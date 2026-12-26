@@ -75,7 +75,7 @@ impl Progress {
         }
         let &(t0, f0) = self.samples.iter().rev().find(|s| t1 - s.0 >= window).or(self.samples.first())?;
         let (dt, df) = (t1 - t0, f1 - f0);
-        (dt > 0.2 && df > 0.0).then(|| (1.0 - f1) * dt / df)
+        (dt > 0.2 && df > 0.0).then_some((1.0 - f1) * dt / df)
     }
 }
 
