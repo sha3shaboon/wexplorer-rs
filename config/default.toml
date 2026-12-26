@@ -180,6 +180,19 @@ windows_calendar = true      # also read Windows' own calendars, when Windows le
 photos = ""                  # the photo frame's folder; empty: your Pictures folder
 calendar_refresh_minutes = 30
 
+[island]                     # a pill that shows what is happening and grows to show more (click it; drag it to move it)
+enabled = true
+placement = "top"            # "top" of the screen, "bottom" (above the taskbar) or "taskbar" (in it)
+idle = "auto"                # with nothing to show: "auto" (a pill in the taskbar, else hidden), "hide" or "pill"
+media = true                 # what plays, with its controls
+osd = true                   # volume and brightness show in the island instead of their pop-up
+notifications = true         # new notifications arrive in the island instead of the corner
+timers = true                # focus, timers, the stopwatch and alarms
+activities = true            # copies, screen recording, microphone and camera in use, charging, Bluetooth
+expand_on_hover = false      # hovering the island opens it wide
+hide_full_screen = true      # hide it while an app is full screen
+alarms = ""                  # e.g. "6:45 weekdays Work; 9:00 weekends" (or type "alarm 7:30" in the Alt+Space palette)
+
 [accessibility]              # "auto" follows Windows; "on" / "off" force it (directions: "auto", "ltr", "rtl")
 high_contrast = "auto"       # draw with the system's high contrast colors (Settings > Accessibility > Contrast themes)
 animations = "auto"          # open animations in the compositor; off with Settings > Accessibility > Animation effects

@@ -30,6 +30,7 @@ pub struct Config {
     pub update: UpdateConfig,
     pub weather: crate::weather::WeatherConfig,
     pub widgets: WidgetsConfig,
+    pub island: IslandConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
     #[serde(skip)]
@@ -629,6 +630,68 @@ pub struct DesktopConfig {
     pub background: Color,
     /// A big clock, the date, chips and the widgets board.
     pub widgets: bool,
+}
+
+/// The island: a pill that shows what is happening and grows to show more.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IslandConfig {
+    pub enabled: bool,
+    /// "top" of the screen, "bottom" (above the taskbar) or "taskbar".
+    pub placement: crate::island::Placement,
+    /// With nothing to show: "auto" (a pill in the taskbar, else hidden),
+    /// "hide" or "pill".
+    pub idle: crate::island::Idle,
+    /// What plays, with its controls.
+    pub media: bool,
+    /// Volume and brightness show in the island instead of their pop-up.
+    pub osd: bool,
+    /// New notifications arrive in the island instead of the corner.
+    pub notifications: bool,
+    /// Focus, timers, the stopwatch and alarms.
+    pub timers: bool,
+    /// Copies, screen recording, microphone and camera in use, charging
+    /// and Bluetooth devices.
+    pub activities: bool,
+    /// Hovering the island opens it wide.
+    pub expand_on_hover: bool,
+    /// Hide it while an app is full screen.
+    pub hide_full_screen: bool,
+    /// Alarms, separated by semicolons: "6:45 weekdays Work; 9:00 weekends".
+    pub alarms: String,
+}
+
+impl Default for IslandConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            placement: Default::default(),
+            idle: Default::default(),
+            media: true,
+            osd: true,
+            notifications: true,
+            timers: true,
+            activities: true,
+            expand_on_hover: false,
+            hide_full_screen: true,
+            alarms: String::new(),
+        }
+    }
+}
+
+impl IslandConfig {
+    /// Whether the island shows `kind` at all.
+    pub fn shows(&self, kind: crate::island::Kind) -> bool {
+        use crate::island::Kind as K;
+        self.enabled
+            && match kind {
+                K::Media => self.media,
+                K::Osd => self.osd,
+                K::Notification => self.notifications,
+                K::Alarm | K::Timer | K::Focus | K::Stopwatch => self.timers,
+                K::Recording | K::Privacy | K::Transfer | K::Power | K::Device => self.activities,
+            }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

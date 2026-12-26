@@ -51,6 +51,7 @@ pub enum PageId {
     Taskbar,
     Start,
     Widgets,
+    Island,
     Files,
     Multitasking,
     Surface,
@@ -62,12 +63,13 @@ pub enum PageId {
 }
 
 impl PageId {
-    pub const ALL: [PageId; 13] = [
+    pub const ALL: [PageId; 14] = [
         PageId::Home,
         PageId::Personalization,
         PageId::Taskbar,
         PageId::Start,
         PageId::Widgets,
+        PageId::Island,
         PageId::Files,
         PageId::Multitasking,
         PageId::Surface,
@@ -86,6 +88,7 @@ impl PageId {
             PageId::Taskbar => "taskbar",
             PageId::Start => "start",
             PageId::Widgets => "widgets",
+            PageId::Island => "island",
             PageId::Files => "files",
             PageId::Multitasking => "multitasking",
             PageId::Surface => "surface",
@@ -500,6 +503,78 @@ const NOTIFICATIONS: &[Group] = &[
     },
 ];
 
+const ISLAND: &[Group] = &[
+    Group {
+        title: "The island",
+        settings: &[
+            toggle(
+                "island",
+                "enabled",
+                "Island",
+                "A pill that shows what is happening and grows to show more",
+                "dynamic island pill activities",
+            ),
+            choice(
+                "island",
+                "placement",
+                "Where",
+                "Or drag the island to the top, the bottom or the taskbar",
+                &[("top", "Top"), ("bottom", "Bottom"), ("taskbar", "Taskbar")],
+                "position dock place",
+            ),
+            choice(
+                "island",
+                "idle",
+                "With nothing to show",
+                "Auto keeps a pill in the taskbar and hides it at the screen's edges",
+                &[("auto", "Auto"), ("pill", "Pill"), ("hide", "Hide")],
+                "idle empty hide",
+            ),
+            toggle("island", "expand_on_hover", "Open on hover", "Pointing at the island opens it wide", "hover expand"),
+            toggle(
+                "island",
+                "hide_full_screen",
+                "Hide over full screen",
+                "Out of the way of games, videos and presentations",
+                "fullscreen games",
+            ),
+        ],
+    },
+    Group {
+        title: "What it shows",
+        settings: &[
+            toggle("island", "media", "Now playing", "What plays, with its album art and controls", "music media player"),
+            toggle("island", "osd", "Volume and brightness", "Instead of their pop-up", "osd volume brightness"),
+            toggle(
+                "island",
+                "notifications",
+                "Notifications",
+                "New notifications arrive in the island instead of the corner",
+                "toasts notifications",
+            ),
+            toggle("island", "timers", "Timers and focus", "Focus, timers, the stopwatch and alarms", "timer stopwatch alarm focus"),
+            toggle(
+                "island",
+                "activities",
+                "Activities",
+                "Copies, screen recording, microphone and camera in use, charging and Bluetooth",
+                "copy record microphone camera privacy battery bluetooth",
+            ),
+        ],
+    },
+    Group {
+        title: "Alarms",
+        settings: &[Setting {
+            section: "island",
+            key: "alarms",
+            title: "Alarms",
+            help: "Times, separated by semicolons; or type \"alarm 7:30\" in the Alt+Space palette",
+            control: Control::Text { placeholder: "e.g. 6:45 weekdays Work; 9:00 weekends" },
+            keywords: "alarm wake clock",
+        }],
+    },
+];
+
 const WIDGETS: &[Group] = &[
     Group {
         title: "Where",
@@ -673,6 +748,14 @@ pub const PAGES: &[Page] = &[
         icon: symbols::WIDGETS,
         tint: tint::TEAL,
         groups: WIDGETS,
+    },
+    Page {
+        id: PageId::Island,
+        title: "Island",
+        subtitle: "What is happening, in a pill that grows",
+        icon: symbols::DYNAMIC_FEED,
+        tint: tint::BLUE,
+        groups: ISLAND,
     },
     Page { id: PageId::Files, title: "Files", subtitle: "How folders open", icon: symbols::FOLDER, tint: tint::YELLOW, groups: FILES },
     Page {
