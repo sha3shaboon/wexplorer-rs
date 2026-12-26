@@ -43,7 +43,7 @@ has no desktop. The design tour adds
   move by line, the wheel scrolls. The note is a Markdown file in
   `%APPDATA%\wexplorer\notes` (`widgets_note_typing`).
 - [ ] ★ To do: Add a task, Enter adds it; its box ticks it; the × removes
-  it; Show done items and Clear done items (`widgets_todo`).
+  it; Show done items and Clear done items (`widgets_todo_add`, `widgets_todo_tick`).
 - [ ] ★ Agenda: events from the calendar links in Settings › Widgets
   (https or webcal, as iCalendar: Google Calendar's secret address,
   Outlook's published calendar) and from Windows' calendars when Windows

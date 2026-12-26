@@ -233,25 +233,31 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     let typing = sh.host(p).typing == Some(Typing::Todo(id));
                     type_text(sh, h, "buy milk\n");
                     let added = sh.host_mut(p).todo(id).items.iter().any(|t| t.text == "buy milk" && !t.done);
-                    // Stop typing, then tick its box on the first row.
                     sh.board_input(p, h, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0), Point::default());
-                    click(sh, h, Point::new(r.x + 24.0, r.y + 38.0 + 12.0));
-                    let ticked = sh.host_mut(p).todo(id).items.iter().any(|t| t.text == "buy milk" && t.done);
-                    let path = super::paths::config_dir().join("notes").join(format!("{}-{id}-todo.md", file_name(p)));
-                    let file = std::fs::read_to_string(&path).unwrap_or_default();
-                    st.check(
-                        "widgets_todo",
-                        typing && added && ticked && file.contains("- [x] buy milk"),
-                        format!("typing {typing}, added {added}, ticked {ticked}, file {file:?}"),
-                    );
-                    st.shot(sh, "m18-03-todo");
+                    st.check("widgets_todo_add", typing && added, format!("typing {typing}, added {added}"));
                 }
-                got => st.check("widgets_todo", false, format!("no to-do list: window {}, rect {:?}", got.0.is_some(), got.1)),
+                got => st.check("widgets_todo_add", false, format!("no to-do list: window {}, rect {:?}", got.0.is_some(), got.1)),
             }
             st.next();
         }
+        // Its box, on the first row, once it has been drawn.
+        6 if st.waited(500) => {
+            let p = place();
+            let id = first_of(sh, Kind::Todo);
+            if let (Some(h), Some(id), Some(r)) = (ready(sh), id, id.and_then(|id| sh.host(p).rect_of(id))) {
+                click(sh, h, Point::new(r.x + 24.0, r.y + 38.0 + 12.0));
+                let ticked = sh.host_mut(p).todo(id).items.iter().any(|t| t.text == "buy milk" && t.done);
+                let path = super::paths::config_dir().join("notes").join(format!("{}-{id}-todo.md", file_name(p)));
+                let file = std::fs::read_to_string(&path).unwrap_or_default();
+                st.check("widgets_todo_tick", ticked && file.contains("- [x] buy milk"), format!("ticked {ticked}, file {file:?}"));
+            } else {
+                st.check("widgets_todo_tick", false, "no to-do list");
+            }
+            st.shot(sh, "m18-03-todo");
+            st.next();
+        }
         // Edit mode: drag a widget to another cell.
-        6 => {
+        7 => {
             let p = place();
             let Some(h) = ready(sh) else {
                 st.check("widgets_drag", false, "no board window");
@@ -288,7 +294,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         // Sizes from the menu.
-        7 => {
+        8 => {
             let p = place();
             let id = first_of(sh, Kind::System);
             if let Some(id) = id {
@@ -302,7 +308,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         // The agenda answers: events, or why there are none.
-        8 => {
+        9 => {
             let s = &sh.wdata.agenda_state;
             if s.fetched.is_some() || st.waited(20_000) {
                 st.check(
@@ -315,7 +321,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
         }
         // Win+W: the panel.
-        9 if st.waited(500) => {
+        10 if st.waited(500) => {
             if sh.winkey.is_some() {
                 send(&[key_event(VK_LWIN, false), key_event(VK_W, false), key_event(VK_W, true), key_event(VK_LWIN, true)]);
             } else {
@@ -323,7 +329,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        10 if st.waited(1200) => {
+        11 if st.waited(1200) => {
             let open = sh.wpanel.win.is_some();
             let names: Vec<String> = sh
                 .wpanel
@@ -346,7 +352,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        11 if st.waited(500) => {
+        12 if st.waited(500) => {
             st.check("widgets_panel_closes", sh.wpanel.win.is_none(), "Esc");
             st.goto(M18 + DONE);
         }
