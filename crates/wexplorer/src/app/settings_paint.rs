@@ -52,22 +52,23 @@ impl Look<'_> {
         }
     }
 
-    /// Cards on the panel.
+    /// Cards on the panel: a neutral veil, no hue and no shadow.
     fn card(&self) -> Color {
-        if self.dark {
-            self.m.surface_container_high
-        } else {
-            self.m.surface_container
-        }
+        self.m.on_surface.with_alpha(if self.dark { 0.05 } else { 0.035 })
     }
 
-    /// Buttons and fields on the rail.
+    /// Buttons and fields on the rail: a quiet control fill.
     fn button(&self) -> Color {
-        if self.dark {
-            self.m.surface_container_high
-        } else {
-            self.m.surface_container_lowest
-        }
+        self.th.tokens.control
+    }
+
+    fn tk(&self) -> &wex_core::design::Tokens {
+        &self.th.tokens
+    }
+
+    /// A section's label: semibold, in the text colour.
+    fn section(&self) -> TextStyle {
+        self.t(13.5, Weight::SemiBold)
     }
 
     fn tint(&self, i: usize) -> Tint {
@@ -218,6 +219,7 @@ fn paint(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
         }
         mat::shadow(p, f.panel, PANEL_R, l.dark, 0.8);
         p.fill_round(f.panel, PANEL_R, l.panel());
+        p.stroke_round(f.panel.inset(0.5, 0.5), PANEL_R - 0.5, l.th.tokens.stroke, 1.0);
     });
     paint_account(p, sw, l);
     paint_search(p, sw, l);
@@ -249,20 +251,22 @@ fn paint_account(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let m = l.m;
     let r = sw.frame.account;
     let k = lift(sw, Hit::Account, l.now);
-    p.fill_round(r, 22.0, l.button());
-    state(p, r, 22.0, m.on_surface, k, pressed(sw, Hit::Account));
+    let rr = wex_core::design::shape::CARD;
+    p.fill_round(r, rr, l.button());
+    p.stroke_round(r.inset(0.5, 0.5), rr - 0.5, l.tk().control_stroke, 1.0);
+    state(p, r, rr, m.on_surface, k, pressed(sw, Hit::Account));
     let av = Rect::new(r.x + 12.0, r.y + 12.0, 40.0, 40.0);
     match &sw.avatar {
         Some(b) => p.bitmap(b, av, 1.0),
         None => {
-            p.fill_circle(av.x + 20.0, av.y + 20.0, 20.0, m.tertiary_container);
+            p.fill_circle(av.x + 20.0, av.y + 20.0, 20.0, wex_win::calm::accent_veil(l.tk()));
             let initial: String = l.user.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-            p.text(&initial, av, &l.t(17.0, Weight::Medium).align(Align::Center), m.on_tertiary_container);
+            p.text(&initial, av, &l.t(17.0, Weight::SemiBold).align(Align::Center), wex_win::calm::on_accent_veil(l.tk()));
         }
     }
     let tx = av.right() + 12.0;
     let tw = (r.right() - 36.0 - tx).max(0.0);
-    p.text(&l.user, Rect::new(tx, r.y + 12.0, tw, 22.0), &l.t(15.0, Weight::Medium), m.on_surface);
+    p.text(&l.user, Rect::new(tx, r.y + 12.0, tw, 22.0), &l.t(14.0, Weight::SemiBold), m.on_surface);
     p.text(&l.account, Rect::new(tx, r.y + 33.0, tw, 18.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
     p.text(&sym(symbols::CHEVRON_RIGHT), Rect::new(r.right() - 34.0, r.y, 24.0, r.h), &mat::sym(20.0), m.on_surface_variant);
 }
@@ -272,11 +276,7 @@ fn paint_search(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     let r = sw.frame.search;
     let focused = sw.focus == Focus::Search && sw.focused;
     let k = lift(sw, Hit::Search, l.now);
-    p.fill_round(r, r.h / 2.0, if l.dark { m.surface_container_highest } else { m.surface_container_high });
-    state(p, r, r.h / 2.0, m.on_surface, k * 0.6, false);
-    if focused {
-        p.stroke_round(r, r.h / 2.0, m.primary, 2.0);
-    }
+    wex_win::calm::field(p, r, r.h / 2.0, focused, k > 0.5, l.tk());
     p.text(&sym(symbols::SEARCH), Rect::new(r.x + 12.0, r.y, 24.0, r.h), &mat::sym(20.0), m.on_surface_variant);
     let field = Rect::new(r.x + 36.0, r.y, r.w - 36.0 - if sw.searching() { 36.0 } else { 8.0 }, r.h);
     let caret = sw.caret_on;
@@ -284,7 +284,7 @@ fn paint_search(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     if sw.searching() {
         let c = Rect::new(r.right() - 38.0, r.y + 6.0, 32.0, 32.0);
         let kc = lift(sw, Hit::SearchClear, l.now);
-        state(p, c, 16.0, m.on_surface, kc, pressed(sw, Hit::SearchClear));
+        state(p, c, wex_core::design::shape::SMALL, m.on_surface, kc, pressed(sw, Hit::SearchClear));
         p.text(&sym(symbols::CLOSE), c, &mat::sym(18.0), m.on_surface_variant);
     }
 }
@@ -293,26 +293,26 @@ fn paint_nav(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let m = l.m;
     let f = &sw.frame;
     let current = PAGES.iter().position(|p| p.id == sw.page).unwrap_or(0);
-    // The chosen page's pill slides to it.
+    // The chosen page's veil, with its accent bar, slides to it.
     if !sw.searching() {
         let at = sw.tweens.get(RAIL, l.now, current as f32);
         let (a, b) = (at.floor() as usize, (at.ceil() as usize).min(f.nav.len().saturating_sub(1)));
         if let (Some(ra), Some(rb)) = (f.nav.get(a), f.nav.get(b)) {
             let y = mat::lerp(ra.y, rb.y, at - at.floor());
-            p.fill_round(Rect::new(ra.x, y, ra.w, ra.h), ra.h / 2.0, m.secondary_container);
+            wex_win::calm::nav_back(p, Rect::new(ra.x, y, ra.w, ra.h), true, wex_win::calm::State::default(), l.tk());
         }
     }
     for (i, (page, r)) in PAGES.iter().zip(&f.nav).enumerate() {
         let on = i == current && !sw.searching();
         let h = Hit::Nav(i);
-        state(p, *r, r.h / 2.0, m.on_surface, if on { 0.0 } else { lift(sw, h, l.now) }, pressed(sw, h));
+        state(p, *r, wex_core::design::shape::CONTROL, m.on_surface, if on { 0.0 } else { lift(sw, h, l.now) }, pressed(sw, h));
+        // Each page's symbol in its own colour, on nothing.
         let t = l.tint(page.tint);
-        let d = 28.0f32.min(r.h - 2.0);
-        let c = Rect::new(r.x + 8.0 + (28.0 - d) / 2.0, r.y + (r.h - d) / 2.0, d, d);
-        p.fill_circle(c.x + d / 2.0, c.y + d / 2.0, d / 2.0, t.container);
-        p.text(&sym(page.icon), c, &mat::sym_filled(16.0), t.on_container);
-        let (fg, w) = if on { (m.on_secondary_container, Weight::Medium) } else { (m.on_surface, Weight::Normal) };
-        p.text(page.title, Rect::new(r.x + 48.0, r.y, r.w - 56.0, r.h), &l.t(14.0, w), fg);
+        let c = Rect::new(r.x + 12.0, r.y, 24.0, r.h);
+        let style = if on { mat::sym_filled(19.0) } else { mat::sym(19.0) };
+        p.text(&sym(page.icon), c, &style, t.fill);
+        let (fg, w) = if on { (m.on_surface, Weight::SemiBold) } else { (m.on_surface, Weight::Normal) };
+        p.text(page.title, Rect::new(r.x + 46.0, r.y, r.w - 54.0, r.h), &l.t(13.5, w), fg);
     }
 }
 
@@ -322,8 +322,7 @@ fn paint_top(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let f = &sw.frame;
     let can_back = !sw.history.is_empty() || sw.searching();
     let k = if can_back { lift(sw, Hit::Back, l.now) } else { 0.0 };
-    p.fill_round(f.back, 18.0, l.button());
-    state(p, f.back, 18.0, m.on_surface, k, pressed(sw, Hit::Back));
+    state(p, f.back, wex_core::design::shape::SMALL, m.on_surface, k, pressed(sw, Hit::Back));
     p.text(&sym(symbols::ARROW_BACK), f.back, &mat::sym(20.0), if can_back { m.on_surface } else { m.on_surface.with_alpha(0.38) });
     let x = f.back.right() + 14.0;
     let base = l.t(14.0, Weight::Normal);
@@ -337,17 +336,16 @@ fn paint_top(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         let h = Hit::Caption(k);
         let v = lift(sw, h, l.now).clamp(0.0, 1.0);
         let close = k == 2;
-        let (fill, fg) = if close {
-            (m.error_container.mix(m.error, v), m.on_error_container.mix(m.on_error, v))
+        let rest = if sw.focused { m.on_surface } else { m.on_surface_variant };
+        let rr = wex_core::design::shape::SMALL;
+        let fg = if close {
+            p.fill_round(*r, rr, l.tk().critical.with_alpha(v));
+            rest.mix(m.on_error, v)
         } else {
-            (l.button(), if sw.focused { m.on_surface } else { m.on_surface_variant })
+            state(p, *r, rr, m.on_surface, v, pressed(sw, h));
+            rest
         };
-        let r2 = mat::scaled(*r, 1.0 + 0.05 * v);
-        p.fill_round(r2, r2.h / 2.0, fill);
-        if !close {
-            state(p, r2, r2.h / 2.0, m.on_surface, v, pressed(sw, h));
-        }
-        p.text(&sym(syms[k]), r2, &mat::sym(18.0), fg);
+        p.text(&sym(syms[k]), *r, &mat::sym(18.0), fg);
     }
 }
 
@@ -368,7 +366,7 @@ fn paint_head(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         (pg.title.to_owned(), pg.subtitle.to_owned())
     };
     let title_w = if home { (f.mode[0].x - r.x - 16.0).max(0.0) } else { r.w };
-    p.text(&title, Rect::new(r.x, r.y, title_w, 44.0), &l.t(34.0, Weight::Normal), m.on_surface.with_alpha(e.max(0.3)));
+    p.text(&title, Rect::new(r.x, r.y, title_w, 44.0), &l.t(28.0, Weight::SemiBold), m.on_surface.with_alpha(e.max(0.3)));
     p.text(&sub, Rect::new(r.x + 2.0, r.y + 46.0, title_w, 20.0), &l.t(13.5, Weight::Normal), m.on_surface_variant);
     if !home {
         return;
@@ -379,37 +377,33 @@ fn paint_head(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         let r = f.mode[k];
         let on = mode == *v;
         let h = Hit::Mode(k);
-        // The outer corners round fully, the inner ones less.
-        let radius = if k == 1 { 10.0 } else { r.h / 2.0 };
-        let (fill, fg) = if on { (m.primary, m.on_primary) } else { (l.card(), m.on_surface) };
-        p.fill_round(r, radius, fill);
-        state(p, r, radius, fg, lift(sw, h, l.now), pressed(sw, h));
-        p.text(&sym(*icon), Rect::new(r.x + 12.0, r.y, 20.0, r.h), &mat::sym_filled(17.0), fg);
+        let st = wex_win::calm::State::new(lift(sw, h, l.now) > 0.5, pressed(sw, h));
+        let fg = wex_win::calm::option_back(p, r, on, st, l.tk());
+        let style = if on { mat::sym_filled(17.0) } else { mat::sym(17.0) };
+        p.text(&sym(*icon), Rect::new(r.x + 12.0, r.y, 20.0, r.h), &style, fg);
         p.text(label, Rect::new(r.x + 36.0, r.y, r.w - 40.0, r.h), &l.t(13.5, Weight::Medium), fg);
     }
 }
 
-/// A Material 3 switch: `k` 0 off, 1 on (in between while it slides).
+/// A calm switch, 40 by 20 in the middle of `r`: `k` 0 off, 1 on (in
+/// between while it slides).
 fn switch(p: &mut Painter, l: &Look, r: Rect, k: f32, hover: f32, enabled: bool) {
-    let m = l.m;
+    let tk = l.tk();
     let k = k.clamp(0.0, 1.0);
     let a = if enabled { 1.0 } else { 0.38 };
-    let track = m.surface_container_highest.mix(m.primary, k);
-    p.fill_round(r, r.h / 2.0, track.with_alpha(a));
+    let hv = if enabled { hover.clamp(0.0, 1.0) } else { 0.0 };
+    let (w, h) = (40.0f32.min(r.w), 20.0f32.min(r.h));
+    let t = Rect::new(r.right() - w - (r.w - w) / 2.0, r.y + (r.h - h) / 2.0, w, h);
+    let off_fill = tk.control.mix(tk.control_hover, hv);
+    let on_fill = tk.accent.mix(tk.accent_hover, hv);
+    p.fill_round(t, h / 2.0, off_fill.mix(on_fill, k).with_alpha(a));
     if k < 1.0 {
-        p.stroke_round(r, r.h / 2.0, m.outline.with_alpha((1.0 - k) * a), 2.0);
+        p.stroke_round(t.inset(0.5, 0.5), h / 2.0 - 0.5, tk.text_secondary.with_alpha((1.0 - k) * a), 1.0);
     }
-    let d = mat::lerp(16.0, 24.0, k) + if enabled { 2.0 * hover.clamp(0.0, 1.0) } else { 0.0 };
-    let cx = mat::lerp(r.x + 16.0, r.right() - 16.0, k);
-    let cy = r.y + r.h / 2.0;
-    if enabled && hover > 0.0 {
-        p.fill_circle(cx, cy, 20.0, m.on_surface.with_alpha(0.08 * hover.clamp(0.0, 1.0)));
-    }
-    p.fill_circle(cx, cy, d / 2.0, m.outline.mix(m.on_primary, k).with_alpha(a));
-    if k > 0.5 {
-        let c = Rect::new(cx - 10.0, cy - 10.0, 20.0, 20.0);
-        p.text(&sym(symbols::CHECK), c, &mat::sym(14.0), m.primary.with_alpha((k - 0.5) * 2.0 * a));
-    }
+    let d = mat::lerp(12.0, 14.0, k) + 2.0 * hv;
+    let cx = mat::lerp(t.x + h / 2.0, t.right() - h / 2.0, k);
+    let cy = t.y + h / 2.0;
+    p.fill_circle(cx, cy, d / 2.0, tk.text_secondary.mix(tk.text_on_accent, k).with_alpha(a));
 }
 
 fn paint_home(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
@@ -431,22 +425,22 @@ fn paint_home(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
                 let t = l.tint(model::tint::GREEN);
                 let k = lift(sw, Hit::Update, l.now);
                 let r2 = mat::scaled(r, 1.0 + 0.015 * k);
-                p.fill_round(r2, wex_core::design::shape::CARD + 2.0, t.container);
-                state(p, r2, wex_core::design::shape::CARD + 2.0, t.on_container, k, pressed(sw, Hit::Update));
-                let mark = Rect::new(r2.x + 20.0, r2.y + 20.0, 48.0, 48.0);
-                p.fill_round(mark, wex_core::design::shape::CONTROL + 2.0, t.fill);
-                p.text(&sym(symbols::SYNC), mark, &mat::sym(24.0), t.on_fill);
+                p.fill_round(r2, wex_core::design::shape::CARD + 2.0, l.card());
+                state(p, r2, wex_core::design::shape::CARD + 2.0, l.m.on_surface, k, pressed(sw, Hit::Update));
+                let mark = Rect::new(r2.x + 20.0, r2.y + 20.0, 40.0, 40.0);
+                p.fill_round(mark, wex_core::design::shape::CONTROL, t.container);
+                p.text(&sym(symbols::SYNC), mark, &mat::sym(21.0), t.on_container);
                 p.text(
                     "Windows Update",
                     Rect::new(r2.x + 20.0, r2.bottom() - 56.0, r2.w - 40.0, 24.0),
-                    &l.t(17.0, Weight::Medium),
-                    t.on_container,
+                    &l.t(15.0, Weight::SemiBold),
+                    l.m.on_surface,
                 );
                 p.text(
                     "Check for updates",
                     Rect::new(r2.x + 20.0, r2.bottom() - 32.0, r2.w - 40.0, 18.0),
                     &l.t(12.5, Weight::Normal),
-                    t.on_container.with_alpha(0.8),
+                    l.m.on_surface_variant,
                 );
             }
             2..=5 => paint_tile(p, sw, l, i - 2, r, info),
@@ -458,30 +452,31 @@ fn paint_home(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
 
 fn paint_device(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect, info: &super::settings::DeviceInfo) {
     let m = l.m;
-    p.fill_round(r, wex_core::design::shape::CARD + 2.0, m.primary_container);
-    let fg = m.on_primary_container;
+    p.fill_round(r, wex_core::design::shape::CARD + 2.0, l.card());
+    let fg = m.on_surface;
     let x = r.x + 22.0;
     let text_w = if r.w > 460.0 { r.w * 0.55 } else { r.w - 44.0 };
-    p.text(&sym(symbols::LAPTOP), Rect::new(x, r.y + 16.0, 18.0, 20.0), &mat::sym(16.0), fg);
-    p.text("This device", Rect::new(x + 24.0, r.y + 16.0, text_w, 20.0), &l.t(12.5, Weight::Medium), fg);
+    p.text(&sym(symbols::LAPTOP), Rect::new(x, r.y + 16.0, 18.0, 20.0), &mat::sym(16.0), m.on_surface_variant);
+    p.text("This device", Rect::new(x + 24.0, r.y + 16.0, text_w, 20.0), &l.t(12.5, Weight::Medium), m.on_surface_variant);
     let name = if info.model.is_empty() { &info.computer } else { &info.model };
-    p.text(name, Rect::new(x, r.y + 38.0, text_w, 32.0), &l.t(24.0, Weight::Normal), fg);
+    p.text(name, Rect::new(x, r.y + 38.0, text_w, 32.0), &l.t(22.0, Weight::SemiBold), fg);
     let line = if info.model.is_empty() || info.computer.is_empty() {
         info.windows.clone()
     } else {
         format!("{} · {}", info.computer, info.windows)
     };
-    p.text(&line, Rect::new(x, r.y + 70.0, text_w, 18.0), &l.t(12.0, Weight::Normal), fg.with_alpha(0.85));
+    p.text(&line, Rect::new(x, r.y + 70.0, text_w, 18.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
     let [b0, b1] = device_buttons(sw.home.device);
     let o = Rect::new(r.x - sw.place(sw.home.device).x, r.y - sw.place(sw.home.device).y, 0.0, 0.0);
     let shift = |b: Rect| Rect::new(sw.place(b).x + o.x, sw.place(b).y + o.y, b.w, b.h);
     let (b0, b1) = (shift(b0), shift(b1));
-    p.fill_round(b0, 18.0, m.primary);
-    state(p, b0, 18.0, m.on_primary, lift(sw, Hit::Device(0), l.now), pressed(sw, Hit::Device(0)));
-    p.text("Rename", b0, &l.t(13.5, Weight::Medium).align(Align::Center), m.on_primary);
-    p.stroke_round(b1, 18.0, m.outline, 1.0);
-    state(p, b1, 18.0, fg, lift(sw, Hit::Device(1), l.now), pressed(sw, Hit::Device(1)));
-    p.text("System info", b1, &l.t(13.5, Weight::Medium).align(Align::Center), fg);
+    let font = wex_win::calm::label(&l.family, 13.0);
+    for (k, (b, text, kind)) in
+        [(b0, "Rename", wex_win::calm::Kind::Primary), (b1, "System info", wex_win::calm::Kind::Secondary)].into_iter().enumerate()
+    {
+        let st = wex_win::calm::State::new(lift(sw, Hit::Device(k), l.now) > 0.5, pressed(sw, Hit::Device(k)));
+        wex_win::calm::button(p, b, text, &font, kind, st, l.tk());
+    }
     // A little picture of a laptop, in the scheme's colours.
     if r.w > 460.0 {
         let sw_w = (r.w * 0.32).min(170.0);
@@ -491,12 +486,12 @@ fn paint_device(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect, info: &
         p.fill_circle(screen.right() - 26.0, screen.y + 24.0, 14.0, sun.fill);
         let hill = Rect::new(screen.x + screen.w * 0.25, screen.y + screen.h * 0.45, screen.w * 0.9, screen.h * 0.9);
         if p.push_round_clip(screen, 12.0, 1.0) {
-            p.fill_circle(hill.x + hill.w / 2.0, hill.y + hill.h / 2.0, hill.w / 2.0, m.primary_container.with_alpha(0.9));
+            p.fill_circle(hill.x + hill.w / 2.0, hill.y + hill.h / 2.0, hill.w / 2.0, m.on_primary.with_alpha(0.35));
             p.pop_layer();
         }
         let pill = Rect::new(screen.x + 12.0, screen.bottom() - 34.0, screen.w * 0.45, 22.0);
         p.fill_round(pill, 11.0, l.tint(model::tint::RED).fill);
-        p.fill_round(Rect::new(screen.x - 12.0, screen.bottom() + 8.0, screen.w + 24.0, 10.0), 5.0, m.on_primary_container);
+        p.fill_round(Rect::new(screen.x - 12.0, screen.bottom() + 8.0, screen.w + 24.0, 10.0), 5.0, m.on_surface_variant.with_alpha(0.6));
     }
 }
 
@@ -508,29 +503,21 @@ fn paint_tile(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, r: Rect,
     let h = Hit::Tile(i);
     let k = lift(sw, h, l.now);
     let r2 = mat::scaled(r, 1.0 + 0.025 * k.clamp(0.0, 1.0));
-    if k > 0.01 {
-        mat::shadow(p, r2, 28.0, l.dark, 0.5 * k.clamp(0.0, 1.0));
-    }
-    p.fill_round(r2, wex_core::design::shape::CARD + 2.0, t.container);
-    state(p, r2, wex_core::design::shape::CARD + 2.0, t.on_container, k * 0.5, pressed(sw, h));
+    p.fill_round(r2, wex_core::design::shape::CARD + 2.0, l.card());
+    state(p, r2, wex_core::design::shape::CARD + 2.0, l.m.on_surface, k, pressed(sw, h));
+    // Colour only on the small square.
     let c = Rect::new(r2.x + 16.0, r2.y + 16.0, 36.0, 36.0);
-    p.fill_circle(c.x + 18.0, c.y + 18.0, 18.0, t.fill);
-    p.text(&sym(icons[i]), c, &mat::sym_filled(18.0), t.on_fill);
-    p.text(&sym(symbols::ARROW_OUTWARD), Rect::new(r2.right() - 40.0, r2.y + 16.0, 24.0, 24.0), &mat::sym(18.0), t.on_container);
+    p.fill_round(c, wex_core::design::shape::CONTROL, t.container);
+    p.text(&sym(icons[i]), c, &mat::sym(19.0), t.on_container);
+    p.text(&sym(symbols::ARROW_OUTWARD), Rect::new(r2.right() - 40.0, r2.y + 16.0, 24.0, 24.0), &mat::sym(18.0), l.m.on_surface_variant);
     let (value, detail) = &info.tiles[i];
     let label = if detail.is_empty() { labels[i].to_owned() } else { format!("{} · {detail}", labels[i]) };
-    p.text(
-        &label,
-        Rect::new(r2.x + 16.0, r2.bottom() - 52.0, r2.w - 32.0, 18.0),
-        &l.t(12.0, Weight::Normal),
-        t.on_container.with_alpha(0.85),
-    );
-    p.text(value, Rect::new(r2.x + 16.0, r2.bottom() - 34.0, r2.w - 32.0, 24.0), &l.t(18.5, Weight::Medium), t.on_container);
+    p.text(&label, Rect::new(r2.x + 16.0, r2.bottom() - 52.0, r2.w - 32.0, 18.0), &l.t(12.0, Weight::Normal), l.m.on_surface_variant);
+    p.text(value, Rect::new(r2.x + 16.0, r2.bottom() - 34.0, r2.w - 32.0, 24.0), &l.t(17.0, Weight::SemiBold), l.m.on_surface);
     if i == 3 && info.storage > 0.0 {
         let bar = Rect::new(r2.x + 64.0, r2.y + 30.0, (r2.w - 120.0).max(0.0), 8.0);
         if bar.w > 20.0 {
-            p.fill_round(bar, 4.0, t.on_container.with_alpha(0.15));
-            p.fill_round(Rect::new(bar.x, bar.y, bar.w * info.storage.clamp(0.02, 1.0), bar.h), 4.0, t.fill);
+            wex_win::calm::bar(p, Rect::new(bar.x, bar.y + 1.0, bar.w, 6.0), info.storage.clamp(0.02, 1.0), Some(t.fill), l.tk());
         }
     }
 }
@@ -544,7 +531,7 @@ fn paint_color(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
         None => "From Windows' accent colour",
     };
     let tw = (seed_rects(sw.home.color)[0].x - sw.home.color.x - 32.0).max(80.0);
-    p.text("Dynamic colour", Rect::new(r.x + 20.0, r.y + 16.0, tw, 22.0), &l.t(15.0, Weight::Medium), m.on_surface);
+    p.text("Dynamic colour", Rect::new(r.x + 20.0, r.y + 16.0, tw, 22.0), &l.t(14.5, Weight::SemiBold), m.on_surface);
     p.text(sub, Rect::new(r.x + 20.0, r.y + 39.0, tw, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
     let dy = r.y - sw.place(sw.home.color).y;
     for (k, s) in seed_rects(sw.home.color).iter().enumerate() {
@@ -555,13 +542,14 @@ fn paint_color(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
         let chosen = l.seed == Some(k);
         let (cx, cy, rad) = (s.x + s.w / 2.0, s.y + s.h / 2.0, s.w / 2.0 * (1.0 + 0.06 * v));
         if chosen {
-            p.fill_circle(cx, cy, rad + 5.0, m.primary);
+            p.fill_circle(cx, cy, rad + 5.0, l.tk().accent);
             p.fill_circle(cx, cy, rad + 2.5, l.card());
         }
-        let fill = if k == 0 { m.primary_container } else { Color::parse(model::SEEDS[k - 1].1).unwrap_or(m.primary) };
+        let fill =
+            if k == 0 { l.tk().group_hover.mix(l.tk().accent, 0.25) } else { Color::parse(model::SEEDS[k - 1].1).unwrap_or(m.primary) };
         p.fill_circle(cx, cy, rad, fill);
         let on = if k == 0 {
-            m.on_primary_container
+            m.on_surface
         } else if luminance(fill) > 0.5 {
             Color::BLACK
         } else {
@@ -584,8 +572,13 @@ fn paint_wifi(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
     p.fill_round(r, wex_core::design::shape::CARD + 2.0, l.card());
     let (on, net) = &l.wifi;
     let c = Rect::new(r.x + 16.0, r.y + (r.h - 40.0) / 2.0, 40.0, 40.0);
-    p.fill_circle(c.x + 20.0, c.y + 20.0, 20.0, m.primary_container);
-    p.text(&sym(if *on == Some(false) { symbols::WIFI_OFF } else { symbols::WIFI }), c, &mat::sym(20.0), m.on_primary_container);
+    p.fill_round(c, wex_core::design::shape::CONTROL, wex_win::calm::accent_veil(l.tk()));
+    p.text(
+        &sym(if *on == Some(false) { symbols::WIFI_OFF } else { symbols::WIFI }),
+        c,
+        &mat::sym(20.0),
+        wex_win::calm::on_accent_veil(l.tk()),
+    );
     let tx = c.right() + 12.0;
     let tw = (r.right() - 84.0 - tx).max(0.0);
     let sub = match on {
@@ -594,7 +587,7 @@ fn paint_wifi(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
         Some(true) if net.is_empty() => "Not connected".to_owned(),
         Some(true) => net.clone(),
     };
-    p.text("Wi-Fi", Rect::new(tx, r.y + 18.0, tw, 20.0), &l.t(15.0, Weight::Medium), m.on_surface);
+    p.text("Wi-Fi", Rect::new(tx, r.y + 18.0, tw, 20.0), &l.t(14.5, Weight::SemiBold), m.on_surface);
     p.text(&sub, Rect::new(tx, r.y + 39.0, tw, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
     let dy = r.y - sw.place(sw.home.wifi).y;
     let s = sw.place(wifi_switch(sw.home.wifi));
@@ -620,13 +613,13 @@ fn paint_groups(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
             p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
             let mut t = sw.place(gl.title);
             t.y += dy;
-            p.text(&g.title, t, &l.t(14.0, Weight::Medium), m.primary);
+            p.text(&g.title, t, &l.section(), m.on_surface);
             let mut first = true;
             for (i, row) in sw.layout.rows.iter().enumerate().filter(|(_, r)| r.group == gi) {
                 let mut rr = sw.place(row.rect);
                 rr.y += dy;
                 if !first {
-                    p.line(rr.x + 8.0, rr.y, rr.right() - 8.0, rr.y, m.outline_variant.with_alpha(0.6), 1.0);
+                    p.line(rr.x + 8.0, rr.y, rr.right() - 8.0, rr.y, l.tk().divider, 1.0);
                 }
                 first = false;
                 paint_row(p, sw, l, i, dy);
@@ -647,7 +640,7 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
     let text = at(row.text);
     let h = Hit::Control(i);
     if s.control == Control::Toggle {
-        state(p, rr, 16.0, m.on_surface, lift(sw, h, l.now) * 0.6, false);
+        state(p, rr, wex_core::design::shape::CONTROL, m.on_surface, lift(sw, h, l.now) * 0.6, false);
     }
     p.text(s.title, Rect::new(text.x, text.y + 12.0, text.w, 22.0), &l.t(14.5, Weight::Normal), m.on_surface);
     p.text(s.help, Rect::new(text.x, text.y + 34.0, text.w, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
@@ -667,14 +660,8 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
                 let hk = Hit::Chip(i, k);
                 let r = at(*chip);
                 let r = if on { mat::scaled(r, 0.9 + 0.1 * pop) } else { r };
-                let radius = 10.0;
-                if on {
-                    p.fill_round(r, radius, m.secondary_container);
-                } else {
-                    p.stroke_round(r, radius, m.outline_variant, 1.0);
-                }
-                state(p, r, radius, m.on_surface, lift(sw, hk, l.now), pressed(sw, hk));
-                let fg = if on { m.on_secondary_container } else { m.on_surface };
+                let st = wex_win::calm::State::new(lift(sw, hk, l.now) > 0.5, pressed(sw, hk));
+                let fg = wex_win::calm::option_back(p, r, on, st, l.tk());
                 let mut x = r.x + 16.0;
                 if on {
                     p.text(&sym(symbols::CHECK), Rect::new(x - 2.0, r.y, 18.0, r.h), &mat::sym(16.0), fg);
@@ -715,8 +702,7 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
                 // The value over the thumb.
                 let bubble = Rect::new(tx - 24.0, c.y - 30.0, 48.0, 26.0);
                 if sw.drag.is_some_and(|d| d.0 == i) {
-                    p.fill_round(bubble, 13.0, m.inverse_surface);
-                    p.text(&label, bubble, &l.t(12.5, Weight::Medium).align(Align::Center), m.inverse_on_surface);
+                    wex_win::calm::hint(p, bubble, &label, &l.t(12.5, Weight::Medium).align(Align::Center));
                 } else {
                     p.text(
                         &label,
@@ -730,12 +716,7 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
         Control::Text { placeholder } => {
             let editing = sw.focus == Focus::Field(i);
             let k = lift(sw, h, l.now);
-            p.fill_round(c, 12.0, l.panel());
-            if editing && sw.focused {
-                p.stroke_round(c, 12.0, m.primary, 2.0);
-            } else {
-                p.stroke_round(c, 12.0, m.outline.mix(m.on_surface, k * 0.5), 1.0);
-            }
+            wex_win::calm::field(p, c, wex_core::design::shape::CONTROL, editing && sw.focused, k > 0.5, l.tk());
             let inner = Rect::new(c.x + 4.0, c.y, c.w - 8.0, c.h);
             if editing {
                 // Drawn by its text box (painted after: see paint_focus).
@@ -759,7 +740,7 @@ fn paint_links(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     if !sw.groups.is_empty() {
         if let Some(first) = sw.link_rects.first() {
             let r = sw.place(*first);
-            p.text("Windows settings", Rect::new(r.x + 4.0, r.y - 30.0, 300.0, 22.0), &l.t(14.0, Weight::Medium), m.primary);
+            p.text("Windows settings", Rect::new(r.x + 4.0, r.y - 30.0, 300.0, 22.0), &l.section(), m.on_surface);
         }
     }
     let base = sw.groups.len() + 1;
@@ -780,7 +761,7 @@ fn paint_links(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
             state(p, r2, wex_core::design::shape::CARD + 2.0, m.on_surface, v, pressed(sw, h));
             let t = l.tint(link.tint);
             let c = Rect::new(r2.x + 18.0, r2.y + (r2.h - 44.0) / 2.0, 44.0, 44.0);
-            p.fill_round(c, wex_core::design::shape::CONTROL + 2.0, t.container);
+            p.fill_round(c, wex_core::design::shape::CONTROL, t.container);
             p.text(&sym(link.icon), c, &mat::sym(20.0), t.on_container);
             let tx = c.right() + 14.0;
             let tw = (r2.right() - 44.0 - tx).max(0.0);
@@ -803,10 +784,10 @@ fn paint_edit_config(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let m = l.m;
     let r = sw.place(sw.edit_config);
     let h = Hit::EditConfig;
-    p.stroke_round(r, r.h / 2.0, m.outline, 1.0);
-    state(p, r, r.h / 2.0, m.primary, lift(sw, h, l.now), pressed(sw, h));
-    p.text(&sym(symbols::CODE), Rect::new(r.x + 16.0, r.y, 22.0, r.h), &mat::sym(18.0), m.primary);
-    p.text("Edit config.toml", Rect::new(r.x + 44.0, r.y, r.w - 56.0, r.h), &l.t(13.5, Weight::Medium), m.primary);
+    let st = wex_win::calm::State::new(lift(sw, h, l.now) > 0.5, pressed(sw, h));
+    let font = wex_win::calm::label(&l.family, 13.0);
+    wex_win::calm::button_with(p, r, symbols::CODE, "Edit config.toml", &font, wex_win::calm::Kind::Secondary, st, l.tk());
+    let _ = m;
 }
 
 /// The Shell page's crash reports: a summary, the last few, and buttons.
@@ -821,11 +802,11 @@ fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
         return;
     }
-    p.text("Crash reports", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.t(14.0, Weight::Medium), m.primary);
+    p.text("Crash reports", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
     p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
     let none = sw.crashes.is_empty();
-    let (icon, tone) = if none { (symbols::CHECK_CIRCLE, m.primary) } else { (symbols::ERROR, m.error) };
-    p.fill_round(Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), 20.0, tone.with_alpha(0.14));
+    let (icon, tone) = if none { (symbols::CHECK_CIRCLE, l.tk().success) } else { (symbols::ERROR, l.tk().critical) };
+    p.fill_round(Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), wex_core::design::shape::CONTROL, tone.with_alpha(0.14));
     p.text(&sym(icon), Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), &mat::sym(22.0).align(Align::Center), tone);
     let head = if none { "Everything has run without crashing".to_string() } else { "Something crashed".to_string() };
     p.text(&head, Rect::new(card.x + 74.0, card.y + 16.0, card.w - 96.0, 22.0), &l.t(14.5, Weight::Medium), m.on_surface);
@@ -838,7 +819,7 @@ fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let now = now_secs();
     for (k, (_, r)) in sw.crashes.iter().take(CRASH_ROWS).enumerate() {
         let row = sw.place(crash_row(sw.crash_card, k));
-        p.line(row.x, row.y, row.right(), row.y, m.outline_variant.with_alpha(0.6), 1.0);
+        p.line(row.x, row.y, row.right(), row.y, l.tk().divider, 1.0);
         let when = wex_core::crash::ago(r.when, now);
         let ww = 120.0_f32.min(row.w * 0.3);
         p.text(&r.title(), Rect::new(row.x, row.y, row.w - ww - 8.0, row.h), &l.t(13.0, Weight::Normal), m.on_surface);
@@ -853,10 +834,9 @@ fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     for (k, r) in crash_buttons(sw.crash_card, sw.crashes.len()).into_iter().enumerate() {
         let r = sw.place(r);
         let h = Hit::Crash(k);
-        p.stroke_round(r, r.h / 2.0, m.outline, 1.0);
-        state(p, r, r.h / 2.0, m.primary, lift(sw, h, l.now), pressed(sw, h));
-        p.text(&sym(icons[k]), Rect::new(r.x + 14.0, r.y, 22.0, r.h), &mat::sym(18.0), m.primary);
-        p.text(CRASH_BUTTONS[k], Rect::new(r.x + 40.0, r.y, r.w - 48.0, r.h), &l.t(13.5, Weight::Medium), m.primary);
+        let st = wex_win::calm::State::new(lift(sw, h, l.now) > 0.5, pressed(sw, h));
+        let font = wex_win::calm::label(&l.family, 13.0);
+        wex_win::calm::button_with(p, r, icons[k], CRASH_BUTTONS[k], &font, wex_win::calm::Kind::Secondary, st, l.tk());
     }
 }
 
@@ -872,7 +852,7 @@ fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
         return;
     }
-    p.text("Monitors", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.t(14.0, Weight::Medium), m.primary);
+    p.text("Monitors", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
     p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
     let help = if sw.monitors.len() > 1 {
         "Each monitor's taskbar can have its own edge, style, clock and search"
@@ -889,7 +869,7 @@ fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let tc: wex_core::config::TaskbarConfig = l.table.get("taskbar").cloned().and_then(|v| v.try_into().ok()).unwrap_or_default();
     for (i, mon) in sw.monitors.iter().enumerate() {
         let row = sw.place(edge_row(sw.edges_card, &sw.monitors, i));
-        p.line(row.x, row.y, row.right(), row.y, m.outline_variant.with_alpha(0.6), 1.0);
+        p.line(row.x, row.y, row.right(), row.y, l.tk().divider, 1.0);
         if mon.primary {
             p.text(&mon.label, Rect::new(row.x, row.y, row.w * 0.6, row.h), &l.t(13.5, Weight::Normal), m.on_surface);
             p.text(
@@ -914,21 +894,15 @@ fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
             let r = sw.place(c);
             let h = Hit::EdgeChip(i, k);
             let toggle = k >= TOGGLE_CHIP;
-            let dim = if !shown && k != TOGGLE_CHIP { 0.45 } else { 1.0 };
-            if on[k] {
-                let fill = if toggle { m.primary_container } else { m.secondary_container };
-                p.fill_round(r, 12.0, fill.with_alpha(fill.a * dim));
+            let dim = !shown && k != TOGGLE_CHIP;
+            let st = wex_win::calm::State::new(lift(sw, h, l.now) > 0.5, pressed(sw, h)).off(dim);
+            let font = l.t(13.0, Weight::Medium).align(Align::Center);
+            if toggle {
+                wex_win::calm::option(p, r, MON_CHIPS[k], &font, on[k], st, l.tk());
             } else {
-                p.stroke_round(r, 12.0, m.outline_variant.with_alpha(m.outline_variant.a * dim), 1.0);
+                let fg = wex_win::calm::option_back(p, r, on[k], st, l.tk());
+                p.text(MON_CHIPS[k], r, &font, fg);
             }
-            state(p, r, 12.0, m.on_surface, lift(sw, h, l.now), pressed(sw, h));
-            let fg = match (on[k], toggle) {
-                (true, true) => m.on_primary_container,
-                (true, false) => m.on_secondary_container,
-                _ => m.on_surface_variant,
-            };
-            let text = if toggle && on[k] { format!("\u{2713} {}", MON_CHIPS[k]) } else { MON_CHIPS[k].to_owned() };
-            p.text(&text, r, &l.t(13.0, Weight::Medium).align(Align::Center), fg.with_alpha(fg.a * dim));
         }
     }
 }
@@ -948,12 +922,12 @@ fn paint_focus(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     let Some((h, r)) = items.get(k) else { return };
     let radius = match h {
         Hit::Seed(_) => r.w / 2.0 + 4.0,
-        Hit::Chip(..) => 12.0,
-        Hit::Tile(_) | Hit::Update | Hit::Link(_) => 30.0,
-        _ => r.h / 2.0 + 3.0,
+        Hit::Search => r.h / 2.0 + 3.0,
+        Hit::Tile(_) | Hit::Update | Hit::Link(_) => wex_core::design::shape::CARD + 5.0,
+        _ => wex_core::design::shape::CONTROL + 3.0,
     };
     let ring = Rect::new(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0);
-    p.stroke_round(ring, radius, l.m.primary, 2.5);
+    p.stroke_round(ring, radius, l.tk().focus, 2.0);
 }
 
 fn paint_scrollbar(p: &mut Painter, sw: &SettingsWindow, l: &Look) {

@@ -87,13 +87,13 @@ impl Look<'_> {
         }
     }
 
-    /// Round buttons on the chrome.
+    /// Buttons and fields on the chrome: a quiet control fill.
     fn button(&self) -> Color {
-        if self.dark {
-            self.m.surface_container_high
-        } else {
-            self.m.surface_container_lowest
-        }
+        self.th.tokens.control
+    }
+
+    fn tk(&self) -> &wex_core::design::Tokens {
+        &self.th.tokens
     }
 
     /// A field or card on the panel.
@@ -280,6 +280,7 @@ fn paint(p: &mut Painter, fw: &mut FolderWindow, l: &Look, crumbs: &[Crumb]) {
     }
     mat::shadow(p, f.panel, PANEL_R, l.dark, 0.8);
     p.fill_round(f.panel, PANEL_R, l.panel());
+    p.stroke_round(f.panel.inset(0.5, 0.5), PANEL_R - 0.5, l.th.tokens.stroke, 1.0);
     paint_rail_header(p, fw, l);
     paint_new(p, fw, l);
     paint_nav(p, fw, l);
@@ -314,13 +315,17 @@ fn state(p: &mut Painter, r: Rect, radius: f32, on: Color, k: f32, down: bool) {
     }
 }
 
-/// A round icon button: `fill` (may be transparent) under a state layer.
+/// An icon button: `fill` (may be transparent; a hairline when not) under a state layer.
 #[allow(clippy::too_many_arguments)]
 fn round_button(p: &mut Painter, fw: &FolderWindow, l: &Look, r: Rect, h: Hit, sym: char, fill: Color, fg: Color, enabled: bool) {
     let k = if enabled { lift(fw, h, l.now) } else { 0.0 };
-    let r2 = mat::scaled(r, 1.0 + 0.04 * k);
-    p.fill_round(r2, r2.h / 2.0, fill);
-    state(p, r2, r2.h / 2.0, l.m.on_surface, k, enabled && pressed(fw, h));
+    let r2 = mat::scaled(r, 1.0 + 0.03 * k);
+    let rr = wex_core::design::shape::CONTROL.min(r2.h / 2.0);
+    p.fill_round(r2, rr, fill);
+    if fill.a > 0.0 {
+        p.stroke_round(r2.inset(0.5, 0.5), rr - 0.5, l.tk().control_stroke, 1.0);
+    }
+    state(p, r2, rr, l.m.on_surface, k, enabled && pressed(fw, h));
     let c = if enabled { fg } else { fg.with_alpha(0.38) };
     p.text(&sym.to_string(), r2, &mat::sym(20.0), c);
 }
@@ -339,23 +344,22 @@ fn paint_rail_header(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     round_button(p, fw, l, f.nav_more, Hit::NavMore, symbols::MORE_VERT, Color::TRANSPARENT, m.on_surface_variant, true);
 }
 
-/// The New button: a tonal FAB at the top of the rail.
+/// The New button at the top of the rail: a quiet control with an accent plus.
 fn paint_new(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let Some(&(_, r)) = fw.frame.cmds.iter().find(|(c, _)| *c == CmdButton::New) else { return };
     let m = l.m;
     let enabled = fw.cmd_enabled(CmdButton::New, l.can_paste);
     let h = Hit::Cmd(CmdButton::New);
     let k = if enabled { lift(fw, h, l.now) } else { 0.0 };
-    let r2 = mat::scaled(r, 1.0 + 0.03 * k);
-    mat::shadow(p, r2, 16.0, l.dark, 1.0 + k);
-    p.fill_round(r2, wex_core::design::shape::CONTROL + 2.0, m.primary_container);
-    state(p, r2, wex_core::design::shape::CONTROL + 2.0, m.on_primary_container, k, pressed(fw, h));
-    let fg = if enabled { m.on_primary_container } else { m.on_primary_container.with_alpha(0.38) };
-    p.text(&symbols::ADD.to_string(), Rect::new(r2.x + 14.0, r2.y, 26.0, r2.h), &mat::sym(24.0), fg);
-    p.text("New", Rect::new(r2.x + 48.0, r2.y, r2.w - 54.0, r2.h), &l.st.t(15.0, Weight::Medium), fg);
+    let st = wex_win::calm::State::new(k > 0.5, pressed(fw, h)).off(!enabled);
+    let fg = wex_win::calm::button_back(p, r, wex_win::calm::Kind::Secondary, st, l.tk());
+    let plus = if enabled { l.tk().text_accent } else { fg };
+    p.text(&symbols::ADD.to_string(), Rect::new(r.x + 12.0, r.y, 24.0, r.h), &mat::sym(22.0), plus);
+    p.text("New", Rect::new(r.x + 42.0, r.y, r.w - 48.0, r.h), &l.st.t(14.0, Weight::SemiBold), fg);
+    let _ = m;
 }
 
-/// Minimize, maximize/restore and close, as circles.
+/// Minimize, maximize/restore and close: quiet until hovered; close turns red.
 fn paint_caption(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let m = l.m;
     let zoomed = unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(fw.hwnd).as_bool() };
@@ -364,18 +368,18 @@ fn paint_caption(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         let h = Hit::Caption(k);
         let close = k == 2;
         let v = lift(fw, h, l.now);
-        let (fill, fg) = if close {
-            let fill = m.error_container.mix(m.error, v.clamp(0.0, 1.0));
-            (fill, m.on_error_container.mix(m.on_error, v.clamp(0.0, 1.0)))
+        let rest = if fw.focused { m.on_surface } else { m.on_surface_variant };
+        let rr = wex_core::design::shape::SMALL;
+        let fg = if close {
+            let tk = l.tk();
+            let v = v.clamp(0.0, 1.0);
+            p.fill_round(*r, rr, tk.critical.with_alpha(v));
+            rest.mix(tk.m.on_error, v)
         } else {
-            (l.button(), if fw.focused { m.on_surface } else { m.on_surface_variant })
+            state(p, *r, rr, m.on_surface, v, pressed(fw, h));
+            rest
         };
-        let r2 = mat::scaled(*r, 1.0 + 0.05 * v);
-        p.fill_round(r2, r2.h / 2.0, fill);
-        if !close {
-            state(p, r2, r2.h / 2.0, m.on_surface, v, pressed(fw, h));
-        }
-        p.text(&syms[k].to_string(), r2, &mat::sym(18.0), fg);
+        p.text(&syms[k].to_string(), *r, &mat::sym(18.0), fg);
     }
 }
 
@@ -392,13 +396,15 @@ fn paint_tabs(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         let r = f.tab_rect(i, tw);
         let active = i == fw.tabs.active;
         let k = lift(fw, Hit::Tab(i), l.now);
+        let rr = wex_core::design::shape::CONTROL;
         if active {
-            p.fill_round(r, r.h / 2.0, m.secondary_container);
+            // The open tab: a lighter veil with a hairline.
+            p.fill_round(r, rr, l.tk().group_hover);
+            p.stroke_round(r.inset(0.5, 0.5), rr - 0.5, l.tk().stroke, 1.0);
         } else {
-            p.fill_round(r, r.h / 2.0, l.button().with_alpha(0.6));
-            state(p, r, r.h / 2.0, m.on_surface, k, pressed(fw, Hit::Tab(i)));
+            state(p, r, rr, m.on_surface, k, pressed(fw, Hit::Tab(i)));
         }
-        let fg = if active { m.on_secondary_container } else { m.on_surface_variant };
+        let fg = if active { m.on_surface } else { m.on_surface_variant };
         let sym = if t.loading { symbols::HOURGLASS_TOP } else { symbols::FOLDER };
         p.text(&sym.to_string(), Rect::new(r.x + 8.0, r.y, 24.0, r.h), &mat::sym_filled(16.0), fg);
         let close = active || k > 0.05;
@@ -408,7 +414,7 @@ fn paint_tabs(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         if close {
             let c = f.tab_close(i, tw);
             if fw.hover == Hit::TabClose(i) {
-                p.fill_round(c, c.h / 2.0, fg.with_alpha(if pressed(fw, Hit::TabClose(i)) { 0.18 } else { 0.1 }));
+                p.fill_round(c, wex_core::design::shape::SMALL, fg.with_alpha(if pressed(fw, Hit::TabClose(i)) { 0.14 } else { 0.08 }));
             }
             p.text(&symbols::CLOSE.to_string(), c, &mat::sym(16.0), fg);
         }
@@ -430,33 +436,33 @@ fn paint_toolbar(p: &mut Painter, fw: &mut FolderWindow, l: &Look, crumbs: &[Cru
         (f.forward, symbols::ARROW_FORWARD, can_fwd, Hit::Forward),
         (f.up, symbols::ARROW_UPWARD, up, Hit::Up),
     ] {
-        round_button(p, fw, l, r, h, s, l.button(), m.on_surface, enabled);
+        round_button(p, fw, l, r, h, s, Color::TRANSPARENT, m.on_surface, enabled);
     }
     // The path: crumbs, the current folder in a pill; a text box while editing.
     let focused = fw.focused;
     let (focus, caret) = (fw.focus, fw.caret_on);
     let th = l.th;
     if let Some(a) = &mut fw.address {
-        p.fill_round(f.address, f.address.h / 2.0, l.button());
-        p.stroke_round(f.address, f.address.h / 2.0, m.primary, 2.0);
+        wex_win::calm::field(p, f.address, wex_core::design::shape::CONTROL, true, false, l.tk());
         a.paint_text(p, f.address.inset(8.0, 0.0), th, focused && focus == Focus::Address, caret);
     } else {
         let style = mat::text(&l.st.family, th.font_size, Weight::Medium);
         let lay = crumb_layout(p.gfx, &style, crumbs, f.address);
         p.push_clip(f.address);
         if let Some((r, i)) = lay.overflow {
-            state(p, r, r.h / 2.0, m.on_surface, lift(fw, Hit::Crumb(i), l.now), false);
+            state(p, r, wex_core::design::shape::SMALL, m.on_surface, lift(fw, Hit::Crumb(i), l.now), false);
             p.text(&symbols::MORE_HORIZ.to_string(), r, &mat::sym(18.0), m.on_surface_variant);
         }
         let last = crumbs.len().saturating_sub(1);
         for (i, r, sep) in &lay.items {
             let here = *i == last;
+            let rr = wex_core::design::shape::SMALL;
             if here {
-                p.fill_round(*r, r.h / 2.0, m.secondary_container);
+                p.fill_round(*r, rr, wex_win::calm::chosen_veil(l.tk()));
             }
-            state(p, *r, r.h / 2.0, m.on_surface, lift(fw, Hit::Crumb(*i), l.now), pressed(fw, Hit::Crumb(*i)));
+            state(p, *r, rr, m.on_surface, lift(fw, Hit::Crumb(*i), l.now), pressed(fw, Hit::Crumb(*i)));
             let label = Rect::new(r.x + CRUMB_PAD, r.y, (r.w - 2.0 * CRUMB_PAD).max(0.0), r.h);
-            let c = if here { m.on_secondary_container } else { m.on_surface_variant };
+            let c = if here { m.on_surface } else { m.on_surface_variant };
             p.text(&crumbs[*i].label, label, &style, c);
             if !here {
                 p.text(&symbols::CHEVRON_RIGHT.to_string(), *sep, &mat::sym(16.0), m.on_surface_variant.with_alpha(0.7));
@@ -467,24 +473,20 @@ fn paint_toolbar(p: &mut Painter, fw: &mut FolderWindow, l: &Look, crumbs: &[Cru
     // Search: a pill with the glass in front.
     let searching = focused && focus == Focus::Search;
     let s = f.search;
-    p.fill_round(s, s.h / 2.0, l.button());
-    state(p, s, s.h / 2.0, m.on_surface, lift(fw, Hit::Search, l.now) * 0.6, false);
-    if searching {
-        p.stroke_round(s, s.h / 2.0, m.primary, 2.0);
-    }
+    wex_win::calm::field(p, s, s.h / 2.0, searching, lift(fw, Hit::Search, l.now) > 0.5, l.tk());
     p.text(&symbols::SEARCH.to_string(), Rect::new(s.x + 8.0, s.y, 28.0, s.h), &mat::sym(20.0), m.on_surface_variant);
     let title = fw.tab().title.clone();
     fw.search.placeholder = if title.is_empty() { "Search".into() } else { format!("Search in {title}") };
     fw.search.paint_text(p, Rect::new(s.x + 34.0, s.y, (s.w - 44.0).max(0.0), s.h), th, searching, caret);
 }
 
-/// The places: pills, the current one filled.
+/// The places: the current one on a veil with an accent bar.
 fn paint_nav(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let f = &fw.frame;
     let m = l.m;
     p.push_clip(f.nav);
     let cur = fw.tab().loc.trim_end_matches('\\').to_lowercase();
-    let label = l.st.t(14.0, Weight::Medium);
+    let label = l.st.t(13.5, Weight::Normal);
     for (i, row) in super::fm::nav_rows(fw) {
         let n = &fw.nav[i];
         if row.bottom() < f.nav.y || row.y > f.nav.bottom() {
@@ -495,23 +497,23 @@ fn paint_nav(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         let r = Rect::new(f.nav.x + 12.0 + indent, row.y + 2.0, f.nav.w - 24.0 - indent, NAV_ROW - 4.0);
         let here = n.loc.trim_end_matches('\\').to_lowercase() == cur;
         let k = lift(fw, Hit::Nav(i), l.now);
-        if here {
-            p.fill_round(r, r.h / 2.0, m.secondary_container);
+        wex_win::calm::nav_back(p, r, here, wex_win::calm::State::default(), l.tk());
+        if !here {
+            state(p, r, wex_core::design::shape::CONTROL, m.on_surface, k, pressed(fw, Hit::Nav(i)));
         }
-        state(p, r, r.h / 2.0, m.on_surface, k, pressed(fw, Hit::Nav(i)));
-        let fg = if here { m.on_secondary_container } else { m.on_surface_variant };
+        let fg = if here { l.tk().text_accent } else { m.on_surface_variant };
         let sym = symbols::from_fluent(n.glyph).unwrap_or(symbols::FOLDER);
         let style = if here { mat::sym_filled(20.0) } else { mat::sym(20.0) };
         let icon = Rect::new(r.x + 10.0, r.y, 28.0, r.h);
         let icon_c = if header && n.glyph == '\u{E734}' { l.tint("yellow").fill } else { fg };
         p.text(&sym.to_string(), icon, &style, icon_c);
         let tail = if header { 34.0 } else { 8.0 };
-        let text_c = if here { m.on_secondary_container } else { m.on_surface };
+        let text_c = m.on_surface;
         p.text(&n.label, Rect::new(icon.right() + 8.0, r.y, (r.right() - tail - icon.right() - 8.0).max(0.0), r.h), &label, text_c);
         if let Some(g) = n.group.filter(|g| g.header) {
             let open = !fw.nav_collapsed.contains(&g.id);
             let c = Rect::new(r.right() - 32.0, r.y + 2.0, 28.0, r.h - 4.0);
-            state(p, c, c.h / 2.0, m.on_surface, lift(fw, Hit::NavToggle(i), l.now), false);
+            state(p, c, wex_core::design::shape::SMALL, m.on_surface, lift(fw, Hit::NavToggle(i), l.now), false);
             let s = if open { symbols::EXPAND_MORE } else { symbols::CHEVRON_RIGHT };
             p.text(&s.to_string(), c, &mat::sym(18.0), m.on_surface_variant);
         }
@@ -533,21 +535,22 @@ fn paint_storage(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
     }
     let k = lift(fw, Hit::Storage, l.now);
     let r2 = mat::scaled(r, 1.0 + 0.02 * k);
-    p.fill_round(r2, wex_core::design::shape::CARD, l.raised());
-    state(p, r2, 20.0, m.on_surface, k, pressed(fw, Hit::Storage));
+    wex_win::calm::card(p, r2, wex_core::design::shape::CARD, false, l.tk());
+    state(p, r2, wex_core::design::shape::CARD, m.on_surface, k, pressed(fw, Hit::Storage));
     let x = r2.x + 16.0;
     p.text(&symbols::COMPUTER.to_string(), Rect::new(x - 2.0, r2.y + 12.0, 22.0, 22.0), &mat::sym(18.0), m.on_surface_variant);
     p.text("This PC", Rect::new(x + 26.0, r2.y + 12.0, r2.w - 50.0, 22.0), &l.st.t(13.5, Weight::Medium), m.on_surface);
-    let bar = Rect::new(x, r2.y + 44.0, r2.w - 32.0, 8.0);
-    p.fill_round(bar, 4.0, m.surface_container_highest);
+    let bar = Rect::new(x, r2.y + 46.0, r2.w - 32.0, 6.0);
     let text = match fw.drive_space.get(&root).copied().flatten() {
         Some((free, total)) => {
             let used = 1.0 - free as f32 / total.max(1) as f32;
-            let c = if used >= 0.9 { m.error } else { m.primary };
-            p.fill_round(Rect::new(bar.x, bar.y, (bar.w * used).max(8.0), bar.h), 4.0, c);
+            wex_win::calm::bar(p, bar, used, (used >= 0.9).then_some(l.tk().critical), l.tk());
             format!("{} of {} used", size_short(total - free), size_short(total))
         }
-        None => "Local disk".into(),
+        None => {
+            wex_win::calm::bar(p, bar, 0.0, None, l.tk());
+            "Local disk".into()
+        }
     };
     p.text(&text, Rect::new(x, bar.bottom() + 4.0, r2.w - 32.0, 20.0), &l.st.t(12.0, Weight::Normal), m.on_surface_variant);
 }
@@ -560,7 +563,7 @@ fn paint_panel_head(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let e = enter(fw, l, 0);
     let r = Rect::new(f.title.x, f.title.y + 8.0 * (1.0 - e), f.title.w, f.title.h);
     let title = if t.title.is_empty() { "…" } else { t.title.as_str() };
-    p.text(title, Rect::new(r.x, r.y, r.w, 42.0), &l.st.t(32.0, Weight::Normal), m.on_surface.with_alpha(e.max(0.3)));
+    p.text(title, Rect::new(r.x, r.y, r.w, 42.0), &l.st.t(28.0, Weight::SemiBold), m.on_surface.with_alpha(e.max(0.3)));
     let files: Vec<&Entry> = t.shown.iter().filter_map(|&k| t.all.get(k)).collect();
     let n = files.len();
     let bytes: u64 = files.iter().filter(|e| !e.folder).map(|e| e.size).sum();
@@ -574,36 +577,41 @@ fn paint_panel_head(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         sub.push_str(&format!(" · {}", t.kind.label()));
     }
     p.text(&sub, Rect::new(r.x + 2.0, r.y + 44.0, r.w, 20.0), &l.st.t(13.0, Weight::Normal), m.on_surface_variant);
-    // Sort: an outlined pill naming the column.
+    // Sort: a quiet control naming the column.
     for (c, b) in &f.cmds {
         let h = Hit::Cmd(*c);
         let k = lift(fw, h, l.now);
         match c {
             CmdButton::Sort => {
-                p.stroke_round(*b, b.h / 2.0, m.outline_variant, 1.0);
-                state(p, *b, b.h / 2.0, m.on_surface, k, pressed(fw, h));
+                let st = wex_win::calm::State::new(false, pressed(fw, h));
+                wex_win::calm::button_back(p, *b, wex_win::calm::Kind::Secondary, st, l.tk());
+                state(p, *b, wex_core::design::shape::CONTROL, m.on_surface, k, false);
                 let arrow = if fw.sort.descending { symbols::KEYBOARD_ARROW_DOWN } else { symbols::KEYBOARD_ARROW_UP };
                 p.text(&arrow.to_string(), Rect::new(b.x + 10.0, b.y, 24.0, b.h), &mat::sym(18.0), m.on_surface_variant);
                 p.text(fw.sort.column.title(), Rect::new(b.x + 38.0, b.y, b.w - 46.0, b.h), &l.st.t(13.5, Weight::Medium), m.on_surface);
             }
-            CmdButton::View => round_button(p, fw, l, *b, h, symbols::TUNE, l.raised(), m.on_surface_variant, true),
-            CmdButton::More => round_button(p, fw, l, *b, h, symbols::MORE_VERT, l.raised(), m.on_surface_variant, true),
+            CmdButton::View => round_button(p, fw, l, *b, h, symbols::TUNE, l.button(), m.on_surface_variant, true),
+            CmdButton::More => round_button(p, fw, l, *b, h, symbols::MORE_VERT, Color::TRANSPARENT, m.on_surface_variant, true),
             _ => {}
         }
     }
-    // Cards or rows, side by side.
+    // Cards or rows, side by side: one quiet control, the chosen half an accent veil.
+    if let (Some(first), Some(last)) = (f.view_seg.first(), f.view_seg.last()) {
+        let whole = Rect::new(first.x, first.y, last.right() - first.x, first.h);
+        wex_win::calm::button_back(p, whole, wex_win::calm::Kind::Secondary, wex_win::calm::State::default(), l.tk());
+    }
     for (k, r) in f.view_seg.iter().enumerate() {
         let on = (k == 0 && fw.mode == ViewMode::Cards) || (k == 1 && fw.mode == ViewMode::Details);
-        let radius = r.h / 2.0;
-        // Each half is rounded on its outer side only: a pill cut in two.
-        let outer = if k == 0 { Rect::new(r.x, r.y, r.w + radius, r.h) } else { Rect::new(r.x - radius, r.y, r.w + radius, r.h) };
-        p.push_clip(*r);
-        p.fill_round(outer, radius, if on { m.primary } else { l.raised() });
-        state(p, outer, radius, if on { m.on_primary } else { m.on_surface }, lift(fw, Hit::ViewSeg(k), l.now), false);
-        p.pop_clip();
+        let inner = r.inset(3.0, 3.0);
+        let rr = wex_core::design::shape::SMALL;
+        if on {
+            p.fill_round(inner, rr, wex_win::calm::accent_veil(l.tk()));
+        }
+        state(p, inner, rr, m.on_surface, lift(fw, Hit::ViewSeg(k), l.now), false);
         let s = if k == 0 { symbols::GRID_VIEW } else { symbols::VIEW_LIST };
-        let fg = if on { m.on_primary } else { m.on_surface_variant };
-        p.text(&s.to_string(), Rect::new(r.x + if k == 0 { 4.0 } else { -4.0 }, r.y, r.w, r.h), &mat::sym_filled(20.0), fg);
+        let fg = if on { wex_win::calm::on_accent_veil(l.tk()) } else { m.on_surface_variant };
+        let style = if on { mat::sym_filled(19.0) } else { mat::sym(19.0) };
+        p.text(&s.to_string(), *r, &style, fg);
     }
 }
 
@@ -634,7 +642,7 @@ fn faded(p: &mut Painter, area: Rect, o: f32, f: impl FnOnce(&mut Painter)) {
     }
 }
 
-/// The chips' row. With a selection, a tonal bar with the count and every
+/// The chips' row. With a selection, a bar with the count and every
 /// action that works takes its place: the two cross-fade as they slide.
 fn paint_row(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let f = &fw.frame;
@@ -651,13 +659,15 @@ fn paint_row(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         let m = l.m;
         let dy = -10.0 * (1.0 - k);
         let bar = Rect::new(f.row.x, f.row.y + dy, f.row.w, f.row.h);
-        p.fill_round(bar, bar.h / 2.0, m.secondary_container);
+        let rr = wex_core::design::shape::CONTROL;
+        p.fill_round(bar, rr, wex_win::calm::accent_veil(l.tk()));
+        p.stroke_round(bar.inset(0.5, 0.5), rr - 0.5, l.tk().accent.with_alpha(0.35), 1.0);
         let x = Rect::new(f.clear_sel.x, f.clear_sel.y + dy, f.clear_sel.w, f.clear_sel.h);
-        round_button(p, fw, l, x, Hit::ClearSel, symbols::CLOSE, Color::TRANSPARENT, m.on_secondary_container, true);
+        round_button(p, fw, l, x, Hit::ClearSel, symbols::CLOSE, Color::TRANSPARENT, m.on_surface, true);
         let n = fw.sel_last;
         let text = format!("{} selected", group_digits(n as u64));
         let tr = Rect::new(x.right() + 6.0, bar.y, (bar.w * 0.5).max(0.0), bar.h);
-        p.text(&text, tr, &l.st.t(14.0, Weight::Medium), m.on_secondary_container);
+        p.text(&text, tr, &l.st.t(13.5, Weight::SemiBold), wex_win::calm::on_accent_veil(l.tk()));
         if selecting {
             paint_actions(p, fw, l, true);
         }
@@ -665,36 +675,21 @@ fn paint_row(p: &mut Painter, fw: &FolderWindow, l: &Look) {
 }
 
 fn paint_chips(p: &mut Painter, fw: &FolderWindow, l: &Look, dy: f32) {
-    let m = l.m;
     let cur = fw.tab().kind;
     let style = l.st.t(13.0, Weight::Medium);
     let compact = fw.frame.compact_chips;
     for (k, r) in &fw.frame.chips {
-        let r = &Rect::new(r.x, r.y + dy, r.w, r.h);
+        let r = Rect::new(r.x, r.y + dy, r.w, r.h);
         let on = *k == cur;
         let h = Hit::Chip(*k);
-        let v = lift(fw, h, l.now);
-        let radius = 10.0;
-        if on {
-            p.fill_round(*r, radius, m.secondary_container);
-        } else {
-            p.stroke_round(*r, radius, m.outline_variant, 1.0);
-        }
-        state(p, *r, radius, m.on_surface, v, false);
-        let fg = if on { m.on_secondary_container } else { m.on_surface_variant };
+        let st = wex_win::calm::State::new(lift(fw, h, l.now) > 0.5, pressed(fw, h));
         let show_icon = !compact && (on || *k != Kind::All);
-        let sym = if on { symbols::CHECK } else { kind_symbol(*k) };
-        let mut x = r.x + 12.0;
-        if show_icon {
-            p.text(&sym.to_string(), Rect::new(x - 2.0, r.y, 20.0, r.h), &mat::sym(16.0), fg);
-            x += 20.0;
-        }
-        let tc = if on { m.on_secondary_container } else { m.on_surface };
-        p.text(k.label(), Rect::new(x, r.y, (r.right() - x - 6.0).max(0.0), r.h), &style, tc);
+        let glyph = show_icon.then(|| if on { symbols::CHECK } else { kind_symbol(*k) });
+        wex_win::calm::chip(p, r, k.label(), &style, glyph, on, st, l.tk());
     }
 }
 
-/// Select, cut, copy, paste, rename and delete: circles at the end of the
+/// Select, cut, copy, paste, rename and delete: quiet symbols at the end of the
 /// chips' row, shown when they can be used (`on_bar`: over the selection bar).
 fn paint_actions(p: &mut Painter, fw: &FolderWindow, l: &Look, on_bar: bool) {
     let m = l.m;
@@ -709,8 +704,8 @@ fn paint_actions(p: &mut Painter, fw: &FolderWindow, l: &Look, on_bar: bool) {
             _ => continue,
         };
         let fg = match (danger, on_bar) {
-            (true, _) => m.error,
-            (false, true) => m.on_secondary_container,
+            (true, _) => l.tk().critical,
+            (false, true) => m.on_surface,
             (false, false) => m.on_surface_variant,
         };
         round_button(p, fw, l, *r, Hit::Cmd(*c), sym, Color::TRANSPARENT, fg, true);
@@ -752,31 +747,25 @@ fn paint_header(p: &mut Painter, fw: &FolderWindow, l: &Look) {
             let s = if fw.sort.descending { symbols::EXPAND_MORE } else { symbols::EXPAND_LESS };
             let ar =
                 if c.column.right_aligned() { Rect::new(x + 4.0, r.y, 16.0, r.h) } else { Rect::new(r.right() - 22.0, r.y, 18.0, r.h) };
-            p.text(&s.to_string(), ar, &mat::sym(16.0), m.primary);
+            p.text(&s.to_string(), ar, &mat::sym(16.0), l.tk().text_accent);
         }
     }
     p.pop_clip();
-    p.line(
-        f.header.x + 8.0,
-        f.header.bottom() - 0.5,
-        f.header.right() - 8.0,
-        f.header.bottom() - 0.5,
-        m.outline_variant.with_alpha(0.6),
-        1.0,
-    );
+    p.line(f.header.x + 8.0, f.header.bottom() - 0.5, f.header.right() - 8.0, f.header.bottom() - 0.5, l.tk().divider, 1.0);
 }
 
 /// The selection and hover of a row or cell (not cards).
 #[allow(clippy::too_many_arguments)]
 fn item_background(p: &mut Painter, r: Rect, radius: f32, selected: bool, k: f32, focus: bool, window_focused: bool, l: &Look) {
     let m = l.m;
+    let tk = &l.th.tokens;
     if selected {
-        let c = if window_focused { m.secondary_container } else { m.surface_container_high };
+        let c = if window_focused { wex_win::calm::accent_veil(tk) } else { wex_win::calm::chosen_veil(tk) };
         p.fill_round(r, radius, c);
     }
     state(p, r, radius, m.on_surface, k, false);
     if focus && window_focused {
-        p.stroke_round(r, radius, m.primary.with_alpha(if selected { 0.7 } else { 0.4 }), 1.5);
+        p.stroke_round(r.inset(0.75, 0.75), radius - 0.75, tk.accent.with_alpha(if selected { 0.85 } else { 0.45 }), 1.5);
     }
 }
 
@@ -876,7 +865,7 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
             }
             ViewMode::Details => {
                 let row = Rect::new(r.x, r.y + 1.0, fw.columns.total().max(f.items.w - 2.0 * PAD), r.h - 2.0);
-                item_background(p, row, row.h / 2.0, selected, k, focus, fw.focused, l);
+                item_background(p, row, wex_core::design::shape::CONTROL, selected, k, focus, fw.focused, l);
                 for (ci, c) in fw.columns.list.iter().enumerate() {
                     let x = r.x + fw.columns.x(ci);
                     match c.column {
@@ -903,7 +892,7 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
             }
             ViewMode::Tiles => {
                 let cell = r.inset(3.0, 3.0);
-                item_background(p, cell, 16.0, selected, k, focus, fw.focused, l);
+                item_background(p, cell, wex_core::design::shape::CARD, selected, k, focus, fw.focused, l);
                 draw_icon(p, Rect::new(r.x + (r.h - ic) / 2.0, r.y + (r.h - ic) / 2.0, ic, ic));
                 if !is_renaming {
                     let x = r.x + r.h;
@@ -912,9 +901,8 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
                     if let Some(Some((free, total))) = spaces.get(&e.key) {
                         let used = 1.0 - *free as f32 / *total as f32;
                         let bar = Rect::new(x, r.y + 8.0 + line_h + 6.0, w.min(200.0), 6.0);
-                        p.fill_round(bar, 3.0, m.surface_container_highest);
-                        let c = if used >= 0.9 { m.error } else { m.primary };
-                        p.fill_round(Rect::new(bar.x, bar.y, (bar.w * used).max(6.0), bar.h), 3.0, c);
+                        let tk = &l.th.tokens;
+                        wex_win::calm::bar(p, bar, used, (used >= 0.9).then_some(tk.critical), tk);
                         let label = format!("{} free of {}", size_short(*free), size_short(*total));
                         p.text(&label, Rect::new(x, bar.bottom() + 3.0, w, line_h + 2.0), &st.dim, m.on_surface_variant);
                     } else {
@@ -932,7 +920,7 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
             }
             _ => {
                 let cell = r.inset(3.0, 3.0);
-                item_background(p, cell, 16.0, selected, k, focus, fw.focused, l);
+                item_background(p, cell, wex_core::design::shape::CARD, selected, k, focus, fw.focused, l);
                 draw_icon(p, Rect::new(r.x + (r.w - ic) / 2.0, r.y + 8.0, ic, ic));
                 if !is_renaming {
                     let ly = r.y + 8.0 + ic + 4.0;
@@ -950,7 +938,8 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
                             }
                             if tm.height > line_h * 2.0 + 1.0 {
                                 let bg = Rect::new(r.x + 4.0 + (w - tm.width) / 2.0 - 4.0, ly - 1.0, tm.width + 8.0, tm.height + 2.0);
-                                p.fill_round(bg, 8.0, m.secondary_container);
+                                p.fill_round(bg, 8.0, l.th.tokens.flyout.with_alpha(1.0));
+                                p.fill_round(bg, 8.0, wex_win::calm::accent_veil(&l.th.tokens));
                             }
                         }
                         p.text_layout(&layout, r.x + 4.0, ly, fg);
@@ -1227,18 +1216,15 @@ fn paint_status(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     if !right.is_empty() {
         let rw = p.gfx.measure(&right, &st.dim).0 + 24.0;
         let pill = Rect::new(x - 8.0, f.status.y + 3.0, rw, f.status.h - 6.0);
-        p.fill_round(pill, pill.h / 2.0, m.secondary_container);
-        p.text(&right, pill, &st.center.clone().align(Align::Center), m.on_secondary_container);
+        p.fill_round(pill, pill.h / 2.0, wex_win::calm::accent_veil(l.tk()));
+        p.text(&right, pill, &st.center.clone().align(Align::Center), wex_win::calm::on_accent_veil(l.tk()));
         x += rw + 12.0;
     }
     // Right side: a running operation, else the last message.
     let end = f.status.right() - 8.0;
     if let Some((label, frac)) = &fw.progress {
         let bar = Rect::new(end - 140.0, f.status.y + (f.status.h - 6.0) / 2.0, 140.0, 6.0);
-        p.fill_round(bar, 3.0, m.surface_container_highest);
-        if *frac > 0.0 {
-            p.fill_round(Rect::new(bar.x, bar.y, (bar.w * frac.clamp(0.0, 1.0)).max(6.0), bar.h), 3.0, m.primary);
-        }
+        wex_win::calm::bar(p, bar, *frac, None, l.tk());
         let lr = Rect::new(x.max(bar.x - 260.0), f.status.y, (bar.x - 12.0 - x.max(bar.x - 260.0)).max(0.0), f.status.h);
         p.text(label, lr, &st.right, m.on_surface);
     } else if let Hit::Cmd(c) = fw.hover {
@@ -1260,8 +1246,7 @@ fn paint_op_card(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     if c.w < 200.0 || c.y < f.items.y {
         return;
     }
-    mat::shadow(p, c, 24.0, l.dark, 2.0);
-    p.fill_round(c, wex_core::design::shape::CARD + 2.0, m.surface_container_high);
+    wex_win::calm::floating(p, c, wex_core::design::shape::CARD + 2.0, l.tk());
     let frac = op.progress.fraction();
     let pct = format!("{}", (frac * 100.0).floor() as u32);
     let big = st.t(38.0, Weight::Normal);
@@ -1273,27 +1258,25 @@ fn paint_op_card(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     p.text(&op.title, Rect::new(tx, c.y + 14.0, (c.right() - 18.0 - tx).max(0.0), 40.0), &title, m.on_surface_variant);
     // Speed by how far it got, as an area; a marker where it is now.
     let g = Rect::new(c.x + 18.0, c.y + 62.0, c.w - 36.0, 50.0);
-    p.fill_round(g, 10.0, m.surface_container_highest);
+    p.fill_round(g, 10.0, l.tk().group_hover);
     let n = 72;
     let cw = g.w / n as f32;
     for (i, v) in op.progress.speed_profile(n).into_iter().enumerate() {
         if v > 0.0 {
             let h = (g.h - 6.0) * v.max(0.08);
-            p.fill_rect(Rect::new(g.x + i as f32 * cw, g.bottom() - h, cw + 0.5, h), m.primary.with_alpha(0.35));
+            p.fill_rect(Rect::new(g.x + i as f32 * cw, g.bottom() - h, cw + 0.5, h), l.tk().accent.with_alpha(0.30));
         }
     }
-    p.fill_round(Rect::new(g.x, g.bottom() - 3.0, (g.w * frac).max(3.0), 3.0), 1.5, m.primary);
+    p.fill_round(Rect::new(g.x, g.bottom() - 3.0, (g.w * frac).max(3.0), 3.0), 1.5, l.tk().accent);
     let mx = g.x + g.w * frac;
-    p.fill_circle(mx, g.y + 6.0, 5.0, m.primary);
-    p.fill_circle(mx, g.y + 6.0, 2.5, m.surface_container_high);
+    p.fill_circle(mx, g.y + 6.0, 5.0, l.tk().accent);
+    p.fill_circle(mx, g.y + 6.0, 2.5, l.tk().flyout.with_alpha(1.0));
     let left = match op.progress.eta(3.0) {
         Some(s) => format!("Time remaining: {}", wex_core::files::progress::remaining_text(s).to_lowercase()),
         None => "Working out the time remaining…".into(),
     };
     let cb = super::fm::op_cancel_rect(f);
     p.text(&left, Rect::new(c.x + 18.0, cb.y, (cb.x - c.x - 26.0).max(0.0), cb.h), &st.dim, m.on_surface_variant);
-    let k = lift(fw, Hit::OpCancel, l.now);
-    p.fill_round(cb, cb.h / 2.0, m.secondary_container);
-    state(p, cb, cb.h / 2.0, m.on_secondary_container, k, pressed(fw, Hit::OpCancel));
-    p.text("Cancel", cb, &st.t(13.5, Weight::Medium).align(Align::Center), m.on_secondary_container);
+    let look = wex_win::calm::State::new(lift(fw, Hit::OpCancel, l.now) > 0.5, pressed(fw, Hit::OpCancel));
+    wex_win::calm::button(p, cb, "Cancel", &wex_win::calm::label(&st.family, 13.0), wex_win::calm::Kind::Secondary, look, l.tk());
 }
