@@ -34,6 +34,10 @@ impl Look<'_> {
         TextStyle::new(&self.th.font_family, size).weight(weight)
     }
 
+    pub fn tk(&self) -> &wex_core::design::Tokens {
+        &self.th.tokens
+    }
+
     /// The photo canvas: near black in dark mode, a soft grey in light.
     fn canvas(&self) -> Color {
         if self.dark {
@@ -98,13 +102,13 @@ fn icon_button(p: &mut Painter, app: &mut App, r: Rect, icon: char, hit: Hit, la
     reg(app, r, hit, label, Role::Button);
 }
 
-/// A toggle icon button (shuffle, repeat): a tonal circle when on.
+/// A toggle icon button (shuffle, repeat): the accent veil and symbol when on.
 #[allow(clippy::too_many_arguments)]
 fn toggle_button(p: &mut Painter, app: &mut App, r: Rect, icon: char, hit: Hit, label: &str, on: bool, l: &Look) {
     if on {
-        p.fill_round(r, r.h / 2.0, l.m.secondary_container);
+        p.fill_round(r, wex_core::design::shape::CONTROL.min(r.h / 2.0), wex_win::calm::accent_veil(l.tk()));
     }
-    let c = if on { l.m.on_secondary_container } else { l.m.on_surface_variant };
+    let c = if on { wex_win::calm::on_accent_veil(l.tk()) } else { l.m.on_surface_variant };
     icon_button(p, app, r, icon, hit, label, c, on);
     if let Some(t) = app.targets.last_mut() {
         t.role = Role::ToggleButton;
@@ -112,30 +116,21 @@ fn toggle_button(p: &mut Painter, app: &mut App, r: Rect, icon: char, hit: Hit, 
     }
 }
 
-/// A pill with an icon and a label; `primary` fills it with the accent.
+/// A button with an optional icon and a label: `kind` 0 is the accent
+/// (the one primary action), 1 and 2 quiet controls with a hairline.
 #[allow(clippy::too_many_arguments)]
 fn pill(p: &mut Painter, app: &mut App, x: f32, y: f32, icon: Option<char>, label: &str, hit: Hit, kind: u8, l: &Look) -> Rect {
-    let style = l.t(l.th.font_size, Weight::Medium);
+    let style = wex_win::calm::label(&l.th.font_family, l.th.font_size);
     let (tw, _) = p.gfx.measure(label, &style);
     let w = tw + if icon.is_some() { 52.0 } else { 32.0 };
-    let r = Rect::new(x, y, w, 40.0);
-    let (bg, fg) = match kind {
-        0 => (l.m.primary, l.m.on_primary),
-        1 => (l.m.secondary_container, l.m.on_secondary_container),
-        _ => (Color::TRANSPARENT, l.m.primary),
-    };
-    if kind == 2 {
-        p.stroke_round(r.inset(0.5, 0.5), 20.0, l.m.outline_variant, 1.0);
-    } else {
-        p.fill_round(r, 20.0, bg);
+    let r = Rect::new(x, y + 2.0, w, 36.0);
+    let kind = if kind == 0 { wex_win::calm::Kind::Primary } else { wex_win::calm::Kind::Secondary };
+    let hover = app.hover == hit && hit != Hit::None;
+    let st = wex_win::calm::State::new(hover, hover && app.press == Some(hit));
+    match icon {
+        Some(i) => wex_win::calm::button_with(p, r, i, label, &style, kind, st, l.tk()),
+        None => wex_win::calm::button(p, r, label, &style, kind, st, l.tk()),
     }
-    state(p, app, r, 20.0, hit, fg);
-    let mut tx = r.x + 16.0;
-    if let Some(i) = icon {
-        p.text(&s(i), Rect::new(r.x + 12.0, r.y, 22.0, r.h), &sym(19.0), fg);
-        tx += 22.0;
-    }
-    p.text(label, Rect::new(tx, r.y, tw + 4.0, r.h), &style, fg);
     reg(app, r, hit, label, Role::Button);
     r
 }
@@ -162,15 +157,16 @@ fn caption(p: &mut Painter, app: &mut App, right: f32, top: f32, fg: Color) -> f
     let mut x = right - 46.0 * 3.0;
     let left = x;
     for (i, ic) in icons.iter().enumerate() {
-        let r = Rect::new(x, top, 46.0, TOP_H - 8.0);
+        let cell = Rect::new(x, top, 46.0, TOP_H - 8.0);
+        let r = Rect::new(cell.x + 5.0, cell.y + (cell.h - 32.0) / 2.0, 36.0, 32.0);
         let hit = Hit::Caption(i as u8);
         if app.hover == hit {
             let c = if i == 2 { Color::rgba(0.77, 0.17, 0.11, 1.0) } else { fg.with_alpha(0.08) };
-            p.fill_rect(r, c);
+            p.fill_round(r, wex_core::design::shape::SMALL, c);
         }
         let c = if i == 2 && app.hover == hit { Color::WHITE } else { fg };
         p.text(&s(*ic), r, &sym(16.0), c);
-        reg(app, r, hit, names[i], Role::Button);
+        reg(app, cell, hit, names[i], Role::Button);
         x += 46.0;
     }
     left
@@ -196,8 +192,8 @@ fn draw(p: &mut Painter, app: &mut App, l: &Look) {
         let bottom = if app.mode == Mode::Library && !app.queue.is_empty() { BAR_H } else { 0.0 }
             + if app.mode == Mode::Player { 120.0 } else { 0.0 };
         let r = Rect::new((w - bw) / 2.0, h - bottom - 72.0, bw, 48.0);
-        p.fill_round(r, 12.0, l.m.inverse_surface);
-        p.text(&text, r.inset(24.0, 0.0), &style, l.m.inverse_on_surface);
+        wex_win::calm::floating(p, r, wex_core::design::shape::CARD, l.tk());
+        p.text(&text, r.inset(24.0, 0.0), &style, l.m.on_surface);
         reg(app, r, Hit::None, &text, Role::StatusBar);
     }
 }
@@ -242,7 +238,7 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     }
     // The top bar: over the photo, on a soft scrim.
     let bar = Rect::new(0.0, 0.0, canvas.w, TOP_H + 8.0);
-    p.fill_rect(bar, if l.dark { Color::BLACK.with_alpha(0.45) } else { l.m.surface_container.with_alpha(0.9) });
+    p.fill_rect(bar, if l.dark { Color::BLACK.with_alpha(0.45) } else { l.tk().flyout.with_alpha(0.9) });
     let fg = if l.dark { Color::WHITE } else { l.m.on_surface };
     let sub = fg.with_alpha(0.7);
     p.text(&name, Rect::new(16.0, 4.0, canvas.w * 0.4, 26.0), &l.t(14.0, Weight::Medium), fg);
@@ -267,7 +263,7 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             // The zoom level, which fits the photo again when clicked.
             let lbl = size.map(|(iw, ih)| view.label(iw, ih, canvas)).unwrap_or_default();
             let r = Rect::new(x - 64.0, 8.0, 60.0, 40.0);
-            state(p, app, r, 20.0, Hit::Tool(tool), fg);
+            state(p, app, r, wex_core::design::shape::CONTROL, Hit::Tool(tool), fg);
             p.text(&lbl, r, &l.t(13.0, Weight::Medium).align(Align::Center), fg);
             reg(app, r, Hit::Tool(tool), &format!("Zoom {lbl}, fit"), Role::Button);
             x -= 68.0;
@@ -276,7 +272,7 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         let r = Rect::new(x - 44.0, 8.0, 40.0, 40.0);
         let on = (tool == Tool::Info && info) || (tool == Tool::Slideshow && slideshow);
         if on {
-            p.fill_round(r, 20.0, fg.with_alpha(0.16));
+            p.fill_round(r, wex_core::design::shape::CONTROL, fg.with_alpha(0.16));
         }
         icon_button(p, app, r, icon, Hit::Tool(tool), label, fg, on);
         x -= 44.0;
@@ -291,7 +287,7 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         {
             let x = if i == 0 { 16.0 } else { canvas.w - 64.0 };
             let r = Rect::new(x, canvas.y + canvas.h / 2.0 - 24.0, 48.0, 48.0);
-            p.fill_round(r, 24.0, if l.dark { Color::BLACK.with_alpha(0.5) } else { l.m.surface_container_highest.with_alpha(0.9) });
+            p.fill_round(r, 24.0, if l.dark { Color::BLACK.with_alpha(0.5) } else { l.tk().flyout.with_alpha(0.9) });
             icon_button(p, app, r, *icon, *hit, label, fg, false);
         }
     }
@@ -302,7 +298,8 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
 
 fn draw_info(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let r = Rect::new(w - PANEL_W, 0.0, PANEL_W, h);
-    p.fill_rect(r, l.m.surface_container);
+    p.fill_rect(r, l.tk().chrome);
+    p.line(r.x + 0.5, r.y, r.x + 0.5, r.bottom(), l.tk().divider, 1.0);
     let Some(pv) = app.photo.as_ref() else { return };
     let mut rows: Vec<(String, String)> = Vec::new();
     rows.push(("Name".into(), pv.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
@@ -318,7 +315,7 @@ fn draw_info(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         rows.push(("Size".into(), wex_core::taskmgr::fmt_size(md.len())));
     }
     rows.push(("Folder".into(), pv.path.parent().map(|p| p.display().to_string()).unwrap_or_default()));
-    p.text("Info", Rect::new(r.x + 24.0, TOP_H + 16.0, r.w - 48.0, 32.0), &l.t(20.0, Weight::Medium), l.m.on_surface);
+    p.text("Info", Rect::new(r.x + 24.0, TOP_H + 16.0, r.w - 48.0, 32.0), &l.t(16.0, Weight::SemiBold), l.m.on_surface);
     let mut y = TOP_H + 64.0;
     for (k, v) in rows {
         p.text(&k, Rect::new(r.x + 24.0, y, r.w - 48.0, 18.0), &l.t(12.0, Weight::Medium), l.m.on_surface_variant);
@@ -333,7 +330,7 @@ fn draw_info(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
 fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let fg = l.m.on_surface;
     // The bar: Cancel on the left, Save a copy and Save on the right.
-    p.fill_rect(Rect::new(0.0, 0.0, w, TOP_H + 8.0), l.m.surface_container);
+    p.fill_rect(Rect::new(0.0, 0.0, w, TOP_H + 8.0), l.tk().chrome);
     let right = if app.fullscreen.is_some() { w } else { caption(p, app, w, 0.0, fg) - 12.0 };
     let r = Rect::new(12.0, 8.0, 40.0, 40.0);
     icon_button(p, app, r, symbols::CLOSE, Hit::Tool(Tool::Cancel), "Cancel", fg, false);
@@ -381,20 +378,21 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     }
     // The panel.
     let r = Rect::new(w - PANEL_W, TOP_H + 8.0, PANEL_W, h - TOP_H - 8.0);
-    p.fill_rect(r, l.m.surface_container_low);
+    p.fill_rect(r, l.tk().chrome);
+    p.line(r.x + 0.5, r.y, r.x + 0.5, r.bottom(), l.tk().divider, 1.0);
     let tabs = ["Crop", "Adjust"];
     let tw = (PANEL_W - 48.0) / 2.0;
-    let seg = Rect::new(r.x + 24.0, r.y + 16.0, PANEL_W - 48.0, 40.0);
-    p.stroke_round(seg, 20.0, l.m.outline, 1.0);
+    let seg = Rect::new(r.x + 24.0, r.y + 16.0, PANEL_W - 48.0, 36.0);
+    wex_win::calm::button_back(p, seg, wex_win::calm::Kind::Secondary, wex_win::calm::State::default(), l.tk());
     for (i, t) in tabs.iter().enumerate() {
         let tr = Rect::new(seg.x + i as f32 * tw, seg.y, tw, seg.h);
         let on = tab == i as u8;
+        let inner = tr.inset(3.0, 3.0);
         if on {
-            let rr = if i == 0 { Rect::new(tr.x, tr.y, tr.w, tr.h) } else { tr };
-            p.fill_round(rr.inset(1.0, 1.0), 19.0, l.m.secondary_container);
+            p.fill_round(inner, wex_core::design::shape::SMALL, wex_win::calm::accent_veil(l.tk()));
         }
-        let c = if on { l.m.on_secondary_container } else { fg };
-        state(p, app, tr, 20.0, Hit::EditTab(i as u8), c);
+        let c = if on { wex_win::calm::on_accent_veil(l.tk()) } else { fg };
+        state(p, app, inner, wex_core::design::shape::SMALL, Hit::EditTab(i as u8), c);
         p.text(t, tr, &l.t(14.0, Weight::Medium).align(Align::Center), c);
         reg(app, tr, Hit::EditTab(i as u8), t, Role::TabItem);
         if let Some(tg) = app.targets.last_mut() {
@@ -415,14 +413,9 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             }
             let cr = Rect::new(x, y, cw, 32.0);
             let on = *a == aspect;
-            if on {
-                p.fill_round(cr, 8.0, l.m.secondary_container);
-            } else {
-                p.stroke_round(cr.inset(0.5, 0.5), 8.0, l.m.outline_variant, 1.0);
-            }
-            let c = if on { l.m.on_secondary_container } else { fg };
-            state(p, app, cr, 8.0, Hit::Aspect(i as u8), c);
-            p.text(a.label(), cr, &style.align(Align::Center), c);
+            let hover = app.hover == Hit::Aspect(i as u8);
+            let st = wex_win::calm::State::new(hover, hover && app.press == Some(Hit::Aspect(i as u8)));
+            wex_win::calm::chip(p, cr, a.label(), &style, None, on, st, l.tk());
             reg(app, cr, Hit::Aspect(i as u8), a.label(), Role::ToggleButton);
             if let Some(tg) = app.targets.last_mut() {
                 tg.on = Some(on);
@@ -440,7 +433,7 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         ];
         for (i, (icon, tool, label)) in tools.iter().enumerate() {
             let br = Rect::new(r.x + 24.0 + i as f32 * 56.0, y, 48.0, 48.0);
-            p.fill_round(br, 16.0, l.m.surface_container_highest);
+            wex_win::calm::button_back(p, br, wex_win::calm::Kind::Secondary, wex_win::calm::State::default(), l.tk());
             icon_button(p, app, br, *icon, Hit::Tool(*tool), label, fg, false);
         }
         y += 72.0;
@@ -460,7 +453,7 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
                 l.m.on_surface_variant,
             );
             let sr = Rect::new(r.x + 32.0, y + 28.0, PANEL_W - 64.0, 28.0);
-            slider(p, app, sr, (v + 1.0) / 2.0, Hit::Slider(i as u8), label, l.m.surface_container_highest, l.m.primary, true);
+            slider(p, app, sr, (v + 1.0) / 2.0, Hit::Slider(i as u8), label, l.tk().control_stroke, l.tk().accent, true);
             y += 80.0;
         }
     }
@@ -489,7 +482,7 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
             draw_subs(p, app, l, d, pos);
         }
     } else {
-        let bg = l.m.surface_container;
+        let bg = l.tk().chrome;
         p.fill_rect(area, bg);
         if let Some(art) = app.pv.art.clone() {
             p.bitmap_cover(&art, area, if l.dark { 0.22 } else { 0.16 });
@@ -522,8 +515,7 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
                 }
             }
             None => {
-                p.fill_round(ar, 24.0, l.m.primary_container);
-                p.text(&s(symbols::MUSIC_NOTE), ar, &sym_filled(side * 0.4), l.m.on_primary_container);
+                wex_win::calm::symbol_tile(p, ar, symbols::MUSIC_NOTE, l.tk());
             }
         }
         let title = app.pv.title.clone();
@@ -545,8 +537,8 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
     }
     if let Some(e) = app.pv.error.clone() {
         let r = Rect::new(area.x + 32.0, area.y + area.h / 2.0 - 40.0, area.w - 64.0, 80.0);
-        p.fill_round(r, 16.0, l.m.error_container);
-        p.text(&e, r.inset(20.0, 8.0), &l.t(14.0, Weight::Normal).align(Align::Center).wrapped(), l.m.on_error_container);
+        wex_win::calm::floating(p, r, wex_core::design::shape::CARD, l.tk());
+        p.text(&e, r.inset(20.0, 8.0), &l.t(14.0, Weight::Normal).align(Align::Center).wrapped(), l.tk().critical);
         reg(app, r, Hit::None, &e, Role::Text);
     }
     if !show {
@@ -727,8 +719,7 @@ fn draw_mini(p: &mut Painter, app: &mut App, l: &Look, area: Rect, video: bool, 
                 }
             }
             None => {
-                p.fill_round(ar, 12.0, l.m.primary_container);
-                p.text(&s(symbols::MUSIC_NOTE), ar, &sym_filled(28.0), l.m.on_primary_container);
+                wex_win::calm::symbol_tile(p, ar, symbols::MUSIC_NOTE, l.tk());
             }
         }
         let tx = ar.right() + 12.0;
@@ -854,10 +845,10 @@ fn draw_subs(p: &mut Painter, app: &mut App, l: &Look, d: Rect, t: f64) {
 
 fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let m = l.m;
-    p.fill_rect(Rect::new(0.0, 0.0, w, h), m.surface_container);
+    wex_win::calm::window(p, Rect::new(0.0, 0.0, w, h), l.tk());
     // The rail.
-    p.text(&s(symbols::LIBRARY_MUSIC), Rect::new(16.0, 12.0, 32.0, 32.0), &sym_filled(24.0), m.primary);
-    p.text("Media", Rect::new(52.0, 12.0, 140.0, 32.0), &l.t(18.0, Weight::Medium), m.on_surface);
+    p.text(&s(symbols::LIBRARY_MUSIC), Rect::new(16.0, 12.0, 32.0, 32.0), &sym_filled(24.0), l.tk().text_accent);
+    p.text("Media", Rect::new(52.0, 12.0, 140.0, 32.0), &l.t(16.0, Weight::SemiBold), m.on_surface);
     let bar = !app.queue.is_empty();
     // Eleven pages and a heading: tighter when the window is short.
     let room = h - TOP_H - 16.0 - if bar { BAR_H } else { 0.0 } - 48.0 - 28.0;
@@ -865,18 +856,18 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let mut y = TOP_H + 16.0;
     for (i, v) in LibView::ALL.iter().enumerate() {
         if i == LibView::FIRST_ONLINE {
-            p.fill_rect(Rect::new(28.0, y + 4.0, RAIL_W - 56.0, 1.0), m.outline_variant);
+            p.fill_rect(Rect::new(28.0, y + 4.0, RAIL_W - 56.0, 1.0), l.tk().divider);
             p.text("Online", Rect::new(28.0, y + 8.0, RAIL_W - 56.0, 20.0), &l.t(12.0, Weight::Medium), m.on_surface_variant);
             y += 28.0;
         }
         let r = Rect::new(12.0, y, RAIL_W - 24.0, step - 4.0);
         let on = app.lib_view == *v && app.found.is_none();
-        if on {
-            p.fill_round(r, 16.0, m.secondary_container);
+        wex_win::calm::nav_back(p, r, on, wex_win::calm::State::default(), l.tk());
+        let c = if on { l.tk().text_accent } else { m.on_surface_variant };
+        if !on {
+            state(p, app, r, wex_core::design::shape::CONTROL, Hit::Nav(i as u8), m.on_surface);
         }
-        let c = if on { m.on_secondary_container } else { m.on_surface_variant };
-        state(p, app, r, 24.0, Hit::Nav(i as u8), c);
-        p.text(&s(v.icon()), Rect::new(r.x + 12.0, r.y, 28.0, r.h), &if on { sym_filled(22.0) } else { sym(22.0) }, c);
+        p.text(&s(v.icon()), Rect::new(r.x + 12.0, r.y, 28.0, r.h), &if on { sym_filled(21.0) } else { sym(21.0) }, c);
         let downloading = app.online.running_count();
         let label = if *v == LibView::Queue && !app.queue.is_empty() {
             format!("{} ({})", v.title(), app.queue.len())
@@ -885,7 +876,12 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         } else {
             v.title().to_string()
         };
-        p.text(&label, Rect::new(r.x + 52.0, r.y, r.w - 60.0, r.h), &l.t(14.0, if on { Weight::SemiBold } else { Weight::Medium }), c);
+        p.text(
+            &label,
+            Rect::new(r.x + 52.0, r.y, r.w - 60.0, r.h),
+            &l.t(13.5, if on { Weight::SemiBold } else { Weight::Normal }),
+            m.on_surface,
+        );
         reg(app, r, Hit::Nav(i as u8), v.title(), Role::TabItem);
         if let Some(t) = app.targets.last_mut() {
             t.on = Some(on);
@@ -904,11 +900,12 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     // The panel.
     let panel = Rect::new(RAIL_W, 8.0, w - RAIL_W - 8.0, h - 16.0 - if bar { BAR_H - 8.0 } else { 0.0 });
     p.fill_round(panel, 16.0, if l.dark { m.surface } else { m.surface_container_lowest });
+    p.stroke_round(panel.inset(0.5, 0.5), 15.5, l.tk().stroke, 1.0);
     // The top: search, window buttons.
     let right = caption(p, app, w, 0.0, m.on_surface);
     let sw = (right - panel.x - 48.0).min(480.0);
-    let sr = Rect::new(panel.x + 24.0, 12.0 + 4.0, sw, 40.0);
-    p.fill_round(sr, 20.0, m.surface_container_high);
+    let sr = Rect::new(panel.x + 24.0, 12.0 + 6.0, sw, 36.0);
+    wex_win::calm::field(p, sr, sr.h / 2.0, app.search_focus, app.hover == Hit::Search, l.tk());
     p.text(&s(symbols::SEARCH), Rect::new(sr.x + 10.0, sr.y, 24.0, sr.h), &sym(20.0), m.on_surface_variant);
     let field = Rect::new(sr.x + 34.0, sr.y, sr.w - 70.0, sr.h);
     app.search.placeholder = match app.lib_view {
@@ -924,7 +921,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     app.search.paint_text(p, field, &th, focus, caret);
     app.targets.push(Target { r: sr, hit: Hit::Search, label: "Search".into(), role: Role::Edit, on: None, range: None });
     if !app.search.edit.text().is_empty() {
-        let cr = Rect::new(sr.right() - 36.0, sr.y + 4.0, 32.0, 32.0);
+        let cr = Rect::new(sr.right() - 34.0, sr.y + 2.0, 32.0, 32.0);
         icon_button(p, app, cr, symbols::CLOSE, Hit::SearchClear, "Clear search", m.on_surface_variant, false);
     }
     // The page.
@@ -950,7 +947,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             m.on_surface,
             false,
         );
-        p.text(&title, Rect::new(header.x + 40.0, header.y, header.w - 40.0, header.h), &l.t(22.0, Weight::Normal), m.on_surface);
+        p.text(&title, Rect::new(header.x + 40.0, header.y, header.w - 40.0, header.h), &l.t(22.0, Weight::SemiBold), m.on_surface);
     } else if app.detail.is_some() && app.found.is_none() {
         icon_button(
             p,
@@ -963,7 +960,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             false,
         );
     } else {
-        p.text(&title, header, &l.t(24.0, Weight::Normal), m.on_surface);
+        p.text(&title, header, &l.t(24.0, Weight::SemiBold), m.on_surface);
     }
     // Page actions.
     let mut ax = header.right();
@@ -1000,8 +997,8 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         if let Some((_, title)) = app.online.resolving.clone() {
             let text = format!("Opening “{title}”…");
             let r = Rect::new(body.x + 24.0, body.bottom() - 64.0, (body.w - 48.0).min(560.0), 48.0);
-            p.fill_round(r, 16.0, m.inverse_surface);
-            p.text(&text, Rect::new(r.x + 20.0, r.y, r.w - 40.0, r.h), &l.t(14.0, Weight::Medium), m.inverse_on_surface);
+            wex_win::calm::floating(p, r, wex_core::design::shape::CARD, l.tk());
+            p.text(&text, Rect::new(r.x + 20.0, r.y, r.w - 40.0, r.h), &l.t(14.0, Weight::Medium), m.on_surface);
             reg(app, r, Hit::None, &text, Role::StatusBar);
         }
         if bar {
@@ -1052,11 +1049,10 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
                     if r.y > body.bottom() {
                         break;
                     }
-                    state(p, app, r, 12.0, Hit::Row(i), m.on_surface);
+                    state(p, app, r, wex_core::design::shape::CONTROL, Hit::Row(i), m.on_surface);
                     let ir = Rect::new(r.x + 12.0, r.y + 8.0, 36.0, 36.0);
-                    p.fill_round(ir, 18.0, m.secondary_container);
                     let icon = if app.lib_view == LibView::Artists { symbols::PERSON } else { symbols::GENRES };
-                    p.text(&s(icon), ir, &sym_filled(20.0), m.on_secondary_container);
+                    wex_win::calm::symbol_tile(p, ir, icon, l.tk());
                     p.text(&g.name, Rect::new(r.x + 60.0, r.y, r.w * 0.5, r.h), &l.t(14.0, Weight::Medium), m.on_surface);
                     let info = format!("{} albums · {} songs", g.albums, g.tracks.len());
                     p.text(
@@ -1072,16 +1068,20 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
                 let n = app.lib.playlists.len();
                 for i in 0..=n {
                     let r = Rect::new(body.x + 8.0, list_y + i as f32 * ROW_H, body.w - 8.0, ROW_H);
-                    state(p, app, r, 12.0, Hit::Row(i), m.on_surface);
+                    state(p, app, r, wex_core::design::shape::CONTROL, Hit::Row(i), m.on_surface);
                     let ir = Rect::new(r.x + 12.0, r.y + 8.0, 36.0, 36.0);
-                    p.fill_round(ir, 10.0, if i == n { m.surface_container_high } else { m.tertiary_container });
+                    p.fill_round(
+                        ir,
+                        wex_core::design::shape::CONTROL,
+                        if i == n { l.tk().group_hover } else { wex_win::calm::accent_veil(l.tk()) },
+                    );
                     let (icon, name, info) = if i == n {
                         (symbols::ADD, "New playlist".to_string(), String::new())
                     } else {
                         let pl = &app.lib.playlists[i];
                         (symbols::QUEUE_MUSIC, pl.name.clone(), format!("{} songs", pl.paths.len()))
                     };
-                    p.text(&s(icon), ir, &sym(20.0), if i == n { m.on_surface } else { m.on_tertiary_container });
+                    p.text(&s(icon), ir, &sym(20.0), if i == n { m.on_surface } else { wex_win::calm::on_accent_veil(l.tk()) });
                     p.text(&name, Rect::new(r.x + 60.0, r.y, r.w * 0.6, r.h), &l.t(14.0, Weight::Medium), m.on_surface);
                     p.text(
                         &info,
@@ -1186,12 +1186,11 @@ fn draw_detail_header(p: &mut Painter, app: &mut App, l: &Look, r: Rect, d: Deta
             }
         }
         None => {
-            p.fill_round(ar, 20.0, m.primary_container);
-            p.text(&s(icon), ar, &sym_filled(64.0), m.on_primary_container);
+            wex_win::calm::symbol_tile(p, ar, icon, l.tk());
         }
     }
     let tx = ar.right() + 24.0;
-    p.text(&title, Rect::new(tx, r.y + 24.0, r.right() - tx, 40.0), &l.t(30.0, Weight::Normal), m.on_surface);
+    p.text(&title, Rect::new(tx, r.y + 24.0, r.right() - tx, 40.0), &l.t(28.0, Weight::SemiBold), m.on_surface);
     p.text(&line, Rect::new(tx, r.y + 70.0, r.right() - tx, 24.0), &l.t(14.0, Weight::Normal), m.on_surface_variant);
     reg(app, Rect::new(tx, r.y + 24.0, r.right() - tx, 70.0), Hit::None, &format!("{title}, {line}"), Role::Text);
     let b = pill(p, app, tx, r.y + 116.0, Some(symbols::PLAY_ARROW), "Play", Hit::Tool(Tool::PlayAll), 0, l);
@@ -1253,9 +1252,9 @@ fn song_row_n(
 ) {
     let m = l.m;
     if playing {
-        p.fill_round(r, 12.0, m.secondary_container.with_alpha(0.6));
+        p.fill_round(r, wex_core::design::shape::CONTROL, wex_win::calm::accent_veil(l.tk()));
     }
-    state(p, app, r, 12.0, Hit::Row(i), m.on_surface);
+    state(p, app, r, wex_core::design::shape::CONTROL, Hit::Row(i), m.on_surface);
     let ir = Rect::new(r.x + 12.0, r.y + 8.0, 36.0, 36.0);
     match (num, art) {
         (Some(n), _) => {
@@ -1268,14 +1267,14 @@ fn song_row_n(
             }
         }
         (None, None) => {
-            p.fill_round(ir, 8.0, m.surface_container_high);
+            p.fill_round(ir, 8.0, l.tk().group_hover);
             p.text(&s(symbols::MUSIC_NOTE), ir, &sym(18.0), m.on_surface_variant);
         }
     }
     if playing {
-        p.text(&s(symbols::GRAPHIC_EQ), Rect::new(ir.x, ir.y, ir.w, ir.h), &sym(18.0), m.primary);
+        p.text(&s(symbols::GRAPHIC_EQ), Rect::new(ir.x, ir.y, ir.w, ir.h), &sym(18.0), l.tk().text_accent);
     }
-    let tc = if playing { m.primary } else { m.on_surface };
+    let tc = if playing { l.tk().text_accent } else { m.on_surface };
     let tw = if album.is_empty() { r.w - 160.0 } else { r.w * 0.45 };
     p.text(title, Rect::new(r.x + 60.0, r.y + 6.0, tw, 22.0), &l.t(14.0, Weight::Medium), tc);
     p.text(artist, Rect::new(r.x + 60.0, r.y + 27.0, tw, 20.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
@@ -1352,13 +1351,12 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
             }
         }
         None => {
-            p.fill_round(ar, 12.0, m.primary_container);
             let icon = if app.pv.player.as_ref().is_some_and(|pl| pl.has_video()) { symbols::MOVIE } else { symbols::MUSIC_NOTE };
-            p.text(&s(icon), ar, &sym_filled(24.0), m.on_primary_container);
+            wex_win::calm::symbol_tile(p, ar, icon, l.tk());
         }
     }
     let info = Rect::new(r.x + 8.0, r.y + 6.0, (r.w * 0.28).max(160.0), r.h - 12.0);
-    state(p, app, info, 16.0, Hit::Tool(Tool::NowPlaying), m.on_surface);
+    state(p, app, info, wex_core::design::shape::CARD, Hit::Tool(Tool::NowPlaying), m.on_surface);
     let tw = info.right() - ar.right() - 16.0;
     p.text(&app.pv.title.clone(), Rect::new(ar.right() + 12.0, r.y + 22.0, tw, 22.0), &l.t(14.0, Weight::Medium), m.on_surface);
     p.text(&app.pv.artist.clone(), Rect::new(ar.right() + 12.0, r.y + 44.0, tw, 20.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
@@ -1395,7 +1393,7 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
     );
     p.text(&fmt_time(dur), Rect::new(seek.right() + 8.0, seek.y, 48.0, 20.0), &l.t(11.0, Weight::Normal), m.on_surface_variant);
     let frac = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
-    slider(p, app, seek, frac, Hit::Seek, "Seek", m.surface_container_highest, m.primary, false);
+    slider(p, app, seek, frac, Hit::Seek, "Seek", l.tk().control_stroke, l.tk().accent, false);
     if let Some(t) = app.targets.last_mut() {
         t.range = Some((pos, 0.0, dur.max(0.0)));
     }
@@ -1421,8 +1419,8 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
             if muted { 0.0 } else { vol },
             Hit::Volume,
             "Volume",
-            m.surface_container_highest,
-            m.primary,
+            l.tk().control_stroke,
+            l.tk().accent,
             false,
         );
         icon_button(
@@ -1442,10 +1440,10 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
 
 fn draw_peek(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let m = l.m;
-    p.fill_rect(Rect::new(0.0, 0.0, w, h), m.surface_container);
+    wex_win::calm::window(p, Rect::new(0.0, 0.0, w, h), l.tk());
     let name =
         app.peek.as_ref().map(|pk| pk.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).unwrap_or_default();
-    p.text(&name, Rect::new(20.0, 4.0, w - 260.0, 40.0), &l.t(15.0, Weight::Medium), m.on_surface);
+    p.text(&name, Rect::new(20.0, 4.0, w - 260.0, 40.0), &l.t(14.0, Weight::SemiBold), m.on_surface);
     let cr = Rect::new(w - 48.0, 4.0, 40.0, 40.0);
     icon_button(p, app, cr, symbols::CLOSE, Hit::Caption(2), "Close", m.on_surface, false);
     let label = if app.peek.as_ref().is_some_and(|pk| media::is_media(&pk.path)) { "Open in Media" } else { "Open" };
@@ -1463,6 +1461,7 @@ fn draw_peek(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     });
     let bg = if l.dark { m.surface_container_low } else { m.surface_container_lowest };
     p.fill_round(body, 16.0, bg);
+    p.stroke_round(body.inset(0.5, 0.5), 15.5, l.tk().stroke, 1.0);
     let clipped = p.push_round_clip(body, 16.0, 1.0);
     match content {
         Some(0) => {
@@ -1551,25 +1550,17 @@ fn draw_menu(p: &mut Painter, app: &mut App, l: &Look) {
     let Some(menu) = app.menu.as_ref() else { return };
     let m = l.m;
     let r = menu.rect;
-    for i in 1..=4 {
-        let g = i as f32 * 1.5;
-        p.fill_round(
-            Rect::new(r.x - g * 0.5, r.y + g * 0.4, r.w + g, r.h + g * 0.6),
-            12.0 + g * 0.5,
-            Color::BLACK.with_alpha(0.05 / i as f32),
-        );
-    }
-    p.fill_round(r, 12.0, m.surface_container_high);
+    wex_win::calm::floating(p, r, wex_core::design::shape::CARD, l.tk());
     let rows: Vec<(Rect, String, bool, bool)> =
         menu.items.iter().enumerate().map(|(i, e)| (menu.row_rect(i), e.label.clone(), e.checked, menu.hover == Some(i))).collect();
     for (i, (rr, label, checked, hover)) in rows.into_iter().enumerate() {
         if hover {
-            p.fill_round(rr, 8.0, m.on_surface.with_alpha(0.08));
+            p.fill_round(rr, wex_core::design::shape::SMALL, l.tk().subtle_hover);
         }
         if checked {
-            p.text(&s(symbols::CHECK), Rect::new(rr.x + 6.0, rr.y, 24.0, rr.h), &sym(18.0), m.primary);
+            p.text(&s(symbols::CHECK), Rect::new(rr.x + 6.0, rr.y, 24.0, rr.h), &sym(18.0), l.tk().text_accent);
         }
-        p.text(&label, Rect::new(rr.x + 36.0, rr.y, rr.w - 44.0, rr.h), &l.t(14.0, Weight::Normal), m.on_surface);
+        p.text(&label, Rect::new(rr.x + 36.0, rr.y, rr.w - 44.0, rr.h), &l.t(13.5, Weight::Normal), m.on_surface);
         reg(app, rr, Hit::Menu(i), &label, Role::MenuItem);
         if let Some(t) = app.targets.last_mut() {
             t.on = checked.then_some(true);
@@ -1582,10 +1573,10 @@ fn draw_dialog(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let m = l.m;
     p.fill_rect(Rect::new(0.0, 0.0, w, h), m.scrim.with_alpha(0.32));
     let r = Rect::new((w - 400.0) / 2.0, (h - 210.0) / 2.0, 400.0, 210.0);
-    p.fill_round(r, 16.0, m.surface_container_high);
-    p.text(&d.title, Rect::new(r.x + 24.0, r.y + 24.0, r.w - 48.0, 32.0), &l.t(22.0, Weight::Normal), m.on_surface);
-    let fr = Rect::new(r.x + 24.0, r.y + 72.0, r.w - 48.0, 48.0);
-    p.stroke_round(fr, 6.0, m.primary, 2.0);
+    wex_win::calm::floating(p, r, wex_core::design::shape::SURFACE, l.tk());
+    p.text(&d.title, Rect::new(r.x + 24.0, r.y + 24.0, r.w - 48.0, 32.0), &l.t(18.0, Weight::SemiBold), m.on_surface);
+    let fr = Rect::new(r.x + 24.0, r.y + 72.0, r.w - 48.0, 44.0);
+    wex_win::calm::field(p, fr, wex_core::design::shape::CONTROL, true, false, l.tk());
     let th = app.theme.clone();
     d.field.paint_text(p, fr.inset(6.0, 0.0), &th, true, app.caret_on);
     reg(app, fr, Hit::None, &d.title, Role::Edit);

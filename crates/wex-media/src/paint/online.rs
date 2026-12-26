@@ -25,27 +25,16 @@ pub(super) fn draw(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32
 
 /// A row of filter chips.
 fn chips(p: &mut Painter, app: &mut App, l: &Look, x: f32, y: f32, labels: &[&str], sel: u8) {
-    let m = l.m;
-    let style = l.t(13.5, Weight::Medium);
+    let style = l.t(13.0, Weight::Medium);
     let mut cx = x;
     for (i, label) in labels.iter().enumerate() {
         let on = sel == i as u8;
         let tw = p.gfx.measure(label, &style).0;
-        let r = Rect::new(cx, y, tw + if on { 48.0 } else { 32.0 }, 32.0);
-        if on {
-            p.fill_round(r, 8.0, m.secondary_container);
-        } else {
-            p.stroke_round(r.inset(0.5, 0.5), 8.0, m.outline_variant, 1.0);
-        }
+        let r = Rect::new(cx, y, tw + if on { 50.0 } else { 32.0 }, 32.0);
         let hit = Hit::On(On::Tab(i as u8));
-        let fg = if on { m.on_secondary_container } else { m.on_surface_variant };
-        state(p, app, r, 8.0, hit, fg);
-        let mut tx = r.x + 16.0;
-        if on {
-            p.text(&s(symbols::CHECK), Rect::new(r.x + 8.0, r.y, 20.0, r.h), &sym(16.0), fg);
-            tx += 16.0;
-        }
-        p.text(label, Rect::new(tx, r.y, tw + 4.0, r.h), &style, fg);
+        let hover = app.hover == hit;
+        let st = wex_win::calm::State::new(hover, hover && app.press == Some(hit));
+        wex_win::calm::chip(p, r, label, &style, on.then_some(symbols::CHECK), on, st, l.tk());
         reg(app, r, hit, label, Role::TabItem);
         if let Some(t) = app.targets.last_mut() {
             t.on = Some(on);
@@ -58,11 +47,12 @@ fn chips(p: &mut Painter, app: &mut App, l: &Look, x: f32, y: f32, labels: &[&st
 #[allow(clippy::too_many_arguments)]
 fn notice(p: &mut Painter, app: &mut App, l: &Look, r: Rect, icon: char, title: &str, text: &str, button: Option<(&str, On, char)>) {
     let m = l.m;
-    p.fill_round(r, 20.0, m.surface_container);
+    wex_win::calm::card(p, r, wex_core::design::shape::CARD + 2.0, false, l.tk());
+    p.stroke_round(r.inset(0.5, 0.5), wex_core::design::shape::CARD + 1.5, l.tk().stroke, 1.0);
     let ir = Rect::new(r.x + 20.0, r.y + 20.0, 48.0, 48.0);
-    p.fill_round(ir, 24.0, m.primary_container);
-    p.text(&s(icon), ir, &sym_filled(24.0), m.on_primary_container);
-    p.text(title, Rect::new(r.x + 84.0, r.y + 18.0, r.w - 104.0, 26.0), &l.t(16.0, Weight::Medium), m.on_surface);
+    p.fill_round(ir, wex_core::design::shape::CONTROL + 2.0, wex_win::calm::accent_veil(l.tk()));
+    p.text(&s(icon), ir, &sym(24.0), wex_win::calm::on_accent_veil(l.tk()));
+    p.text(title, Rect::new(r.x + 84.0, r.y + 18.0, r.w - 104.0, 26.0), &l.t(15.0, Weight::SemiBold), m.on_surface);
     p.text(text, Rect::new(r.x + 84.0, r.y + 44.0, r.w - 104.0, r.h - 100.0), &l.t(13.0, Weight::Normal).wrapped(), m.on_surface_variant);
     reg(app, r, Hit::None, &format!("{title}. {text}"), Role::Text);
     if let Some((label, on, ic)) = button {
@@ -84,7 +74,7 @@ fn web_picture(p: &mut Painter, app: &mut App, l: &Look, r: Rect, url: &str, rad
             }
         }
         None => {
-            p.fill_round(r, radius, l.m.surface_container_high);
+            p.fill_round(r, radius, l.tk().group_hover);
             p.text(&s(icon), r, &sym(r.h.min(r.w) * 0.42), l.m.on_surface_variant);
         }
     }
@@ -138,7 +128,7 @@ fn rows(p: &mut Painter, app: &mut App, l: &Look, body: Rect, top: f32, row_h: f
             }
         };
         if playing {
-            p.fill_round(r, 12.0, m.secondary_container.with_alpha(0.6));
+            p.fill_round(r, wex_core::design::shape::CONTROL, wex_win::calm::accent_veil(l.tk()));
         }
         state(p, app, r, 12.0, hit, m.on_surface);
         let pic = if video {
@@ -158,7 +148,7 @@ fn rows(p: &mut Painter, app: &mut App, l: &Look, body: Rect, top: f32, row_h: f
         let tx = pic.right() + 14.0;
         let buttons = if video { 92.0 } else { 80.0 };
         let tw = r.right() - tx - buttons;
-        let tc = if playing { m.primary } else { m.on_surface };
+        let tc = if playing { l.tk().text_accent } else { m.on_surface };
         let mid = r.y + r.h / 2.0;
         p.text(&title, Rect::new(tx, mid - 21.0, tw, 22.0), &l.t(14.0, Weight::Medium), tc);
         p.text(&sub, Rect::new(tx, mid + 1.0, tw, 20.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
@@ -266,7 +256,8 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     // The remote: what plays, where, and its controls.
     let pl = app.online.sp_player.clone();
     let card = Rect::new(x, y0 + 8.0, w, 152.0);
-    p.fill_round(card, 16.0, m.surface_container);
+    wex_win::calm::card(p, card, 16.0, false, l.tk());
+    p.stroke_round(card.inset(0.5, 0.5), 15.5, l.tk().stroke, 1.0);
     let art = Rect::new(card.x + 12.0, card.y + 12.0, 128.0, 128.0);
     let (title, artist, art_url, dur) = match &pl.track {
         Some(t) => (t.name.clone(), t.artists.clone(), t.art.clone(), t.ms),
@@ -283,8 +274,7 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     let elapsed = if pl.playing { ((now() - app.online.sp_polled).max(0.0) * 1000.0) as u64 } else { 0 };
     let pos = (pl.progress_ms + elapsed).min(dur.max(1));
     let f = if dur > 0 { pos as f32 / dur as f32 } else { 0.0 };
-    p.fill_round(Rect::new(bar.x, bar.y + 4.0, bar.w, 4.0), 2.0, m.surface_container_highest);
-    p.fill_round(Rect::new(bar.x, bar.y + 4.0, bar.w * f, 4.0), 2.0, m.primary);
+    wex_win::calm::bar(p, Rect::new(bar.x, bar.y + 4.0, bar.w, 4.0), f, None, l.tk());
     if dur > 0 {
         let t = format!("{} / {}", fmt_ms(pos), fmt_ms(dur));
         p.text(&t, Rect::new(bar.x, bar.bottom() + 2.0, 160.0, 18.0), &l.t(11.5, Weight::Normal), m.on_surface_variant);
@@ -297,7 +287,7 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     icon_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), symbols::SKIP_PREVIOUS, Hit::On(On::SpPrev), "Previous", m.on_surface, true);
     bx += 44.0;
     let play = Rect::new(bx, cy, 48.0, 48.0);
-    p.fill_round(play, 24.0, m.primary);
+    p.fill_round(play, 24.0, l.tk().accent);
     icon_button(
         p,
         app,
@@ -305,7 +295,7 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
         if pl.playing { symbols::PAUSE } else { symbols::PLAY_ARROW },
         Hit::On(On::SpPlay),
         if pl.playing { "Pause" } else { "Play" },
-        m.on_primary,
+        l.tk().text_on_accent,
         true,
     );
     bx += 52.0;
@@ -328,8 +318,8 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
                 v as f32 / 100.0,
                 Hit::On(On::SpVolume),
                 "Spotify volume",
-                m.surface_container_highest,
-                m.primary,
+                l.tk().control_stroke,
+                l.tk().accent,
                 false,
             );
         }
@@ -366,26 +356,26 @@ fn draw_downloads(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32)
         if r.bottom() < body.y || r.y > body.bottom() {
             continue;
         }
-        p.fill_round(r, 16.0, m.surface_container);
+        wex_win::calm::card(p, r, 16.0, false, l.tk());
+        p.stroke_round(r.inset(0.5, 0.5), 15.5, l.tk().stroke, 1.0);
         let icon = if j.keep == yt::Keep::Audio { symbols::MUSIC_NOTE } else { symbols::SMART_DISPLAY };
         let ir = Rect::new(r.x + 16.0, r.y + 16.0, 40.0, 40.0);
-        let (bg, fg) = match j.state {
-            JobState::Done(_) => (m.primary_container, m.on_primary_container),
-            JobState::Failed(_) => (m.error_container, m.on_error_container),
-            _ => (m.secondary_container, m.on_secondary_container),
+        let tone = match j.state {
+            JobState::Done(_) => l.tk().success,
+            JobState::Failed(_) => l.tk().critical,
+            _ => l.tk().accent,
         };
-        p.fill_round(ir, 20.0, bg);
-        p.text(&s(icon), ir, &sym_filled(20.0), fg);
+        p.fill_round(ir, wex_core::design::shape::CONTROL, tone.with_alpha(if l.dark { 0.20 } else { 0.13 }));
+        p.text(&s(icon), ir, &sym(20.0), tone);
         let tx = ir.right() + 16.0;
         let tw = r.right() - tx - 140.0;
         p.text(&j.title, Rect::new(tx, r.y + 12.0, tw, 22.0), &l.t(14.0, Weight::Medium), m.on_surface);
         let st = j.status();
-        let sc = if matches!(j.state, JobState::Failed(_)) { m.error } else { m.on_surface_variant };
+        let sc = if matches!(j.state, JobState::Failed(_)) { l.tk().critical } else { m.on_surface_variant };
         p.text(&st, Rect::new(tx, r.y + 34.0, tw, 18.0), &l.t(12.0, Weight::Normal), sc);
         if j.active() || j.state == JobState::Paused {
             let br = Rect::new(tx, r.y + 56.0, tw, 4.0);
-            p.fill_round(br, 2.0, m.surface_container_highest);
-            p.fill_round(Rect::new(br.x, br.y, br.w * j.fraction(), br.h), 2.0, m.primary);
+            wex_win::calm::bar(p, br, j.fraction(), None, l.tk());
         }
         reg(app, r, Hit::None, &format!("{}, {st}", j.title), Role::ListItem);
         let mut bx = r.right() - 52.0;
@@ -449,10 +439,7 @@ fn draw_downloads(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32)
 fn field(p: &mut Painter, app: &mut App, l: &Look, r: Rect, i: u8, label: &str, secret: bool) {
     let m = l.m;
     let focus = app.online.field_focus == Some(i);
-    p.fill_round(r, 12.0, m.surface_container_highest);
-    if focus {
-        p.stroke_round(r.inset(1.0, 1.0), 12.0, m.primary, 2.0);
-    }
+    wex_win::calm::field(p, r, wex_core::design::shape::CONTROL, focus, app.hover == Hit::On(On::Field(i)), l.tk());
     let fr = Rect::new(r.x + 4.0, r.y, r.w - 8.0, r.h);
     let text = app.online.fields[i as usize].edit.text().to_string();
     if secret && !focus && !text.is_empty() {
@@ -471,7 +458,7 @@ fn field(p: &mut Painter, app: &mut App, l: &Look, r: Rect, i: u8, label: &str, 
 }
 
 fn section(p: &mut Painter, l: &Look, x: f32, y: f32, title: &str) {
-    p.text(title, Rect::new(x, y, 600.0, 28.0), &l.t(15.0, Weight::SemiBold), l.m.primary);
+    p.text(title, Rect::new(x, y, 600.0, 28.0), &l.t(14.0, Weight::SemiBold), l.m.on_surface);
 }
 
 fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
@@ -485,7 +472,8 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
     section(p, l, x, y, "YouTube engine");
     y += 34.0;
     let card = Rect::new(x, y, w, 132.0);
-    p.fill_round(card, 20.0, m.surface_container);
+    wex_win::calm::card(p, card, wex_core::design::shape::CARD + 2.0, false, l.tk());
+    p.stroke_round(card.inset(0.5, 0.5), wex_core::design::shape::CARD + 1.5, l.tk().stroke, 1.0);
     let status = match (&app.online.ytdlp, app.online.ytdlp_version.is_empty()) {
         (Some(p), false) => format!("yt-dlp {} · {}", app.online.ytdlp_version, p.display()),
         (Some(p), true) => format!("yt-dlp · {}", p.display()),
@@ -540,7 +528,8 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
     section(p, l, x, y, "YouTube account (Google)");
     y += 34.0;
     let card = Rect::new(x, y, w, 250.0);
-    p.fill_round(card, 20.0, m.surface_container);
+    wex_win::calm::card(p, card, wex_core::design::shape::CARD + 2.0, false, l.tk());
+    p.stroke_round(card.inset(0.5, 0.5), wex_core::design::shape::CARD + 1.5, l.tk().stroke, 1.0);
     let help = "For subscriptions, playlists and liked videos: create an OAuth client of type “Desktop app” in Google Cloud Console \
                 with the YouTube Data API v3 turned on, and enter its ID and secret. Searching and playing need no account.";
     p.text(help, Rect::new(card.x + 20.0, card.y + 12.0, card.w - 40.0, 56.0), &small, m.on_surface_variant);
@@ -553,7 +542,8 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
     section(p, l, x, y, "Spotify");
     y += 34.0;
     let card = Rect::new(x, y, w, 210.0);
-    p.fill_round(card, 20.0, m.surface_container);
+    wex_win::calm::card(p, card, wex_core::design::shape::CARD + 2.0, false, l.tk());
+    p.stroke_round(card.inset(0.5, 0.5), wex_core::design::shape::CARD + 1.5, l.tk().stroke, 1.0);
     let help = format!(
         "Create an app at developer.spotify.com, add {} as its Redirect URI, and enter its client ID. Playback needs Spotify Premium.",
         wex_core::media::oauth::redirect_uri(wex_core::media::oauth::SPOTIFY.port)
@@ -573,8 +563,8 @@ fn account_line(p: &mut Painter, app: &mut App, l: &Look, card: Rect, svc: u8) {
         Some(a) => {
             let name = if a.name.is_empty() { "Signed in".to_string() } else { format!("Signed in as {}", a.name) };
             let ir = Rect::new(card.x + 20.0, y + 4.0, 32.0, 32.0);
-            p.fill_round(ir, 16.0, m.primary_container);
-            p.text(&s(symbols::PERSON), ir, &sym_filled(18.0), m.on_primary_container);
+            p.fill_round(ir, 16.0, wex_win::calm::accent_veil(l.tk()));
+            p.text(&s(symbols::PERSON), ir, &sym_filled(18.0), wex_win::calm::on_accent_veil(l.tk()));
             p.text(&name, Rect::new(ir.right() + 12.0, y, card.w - 220.0, 40.0), &l.t(14.0, Weight::Medium), m.on_surface);
             reg(app, Rect::new(ir.x, y, card.w - 200.0, 40.0), Hit::None, &name, Role::Text);
             pill(p, app, card.right() - 140.0, y, Some(symbols::LOGOUT), "Sign out", Hit::On(On::SignOut(svc)), 2, l);
