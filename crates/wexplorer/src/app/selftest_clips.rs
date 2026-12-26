@@ -5,7 +5,8 @@
 //! with animations on: the island, the palette, Start, quick settings,
 //! notifications, the widgets panel and light and dark. Every clip is
 //! `DIR\clip-NAME.mp4`; `DIR\clips.txt` lists them with their sizes.
-//! The design tour workflow runs it and turns the clips into GIFs.
+//! The design tour workflow runs it; the README shows the clips as
+//! animated WebP.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -17,6 +18,7 @@ use std::time::Instant;
 use wex_core::config::Follow;
 use wex_core::geom::PxRect;
 use wex_core::island::Idle;
+use wex_core::quick::TileKind;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetCursorPos, WM_CHAR, WM_KEYDOWN};
@@ -160,7 +162,7 @@ fn clips() -> Vec<Clip> {
     }
     v.push(Clip {
         name: "island",
-        area: |m| top(m, 1000, 700),
+        area: |m| top(m, 720, 620),
         setup: |sh| {
             base(sh, true, Idle::Pill);
             island_quiet(sh);
@@ -195,29 +197,34 @@ fn clips() -> Vec<Clip> {
     v.push(Clip {
         name: "start",
         area: |m| {
-            let (w, h) = (1100, 940.min(m.height()));
-            let x = m.left + (m.width() - w) / 2;
-            PxRect::new(x, m.bottom - h, x + w, m.bottom)
+            // Start opens on the left with the islands taskbar.
+            let (w, h) = (1100.min(m.width()), 940.min(m.height()));
+            PxRect::new(m.left, m.bottom - h, m.left + w, m.bottom)
         },
         setup: |sh| base(sh, true, Idle::Hide),
         beats,
         length: 7200,
     });
 
-    // Quick settings, its sound page and back.
+    // Quick settings: focus and night light on, the Project page, and
+    // back. (The sound page is empty on a machine with no speakers.)
     v.push(Clip {
         name: "quick-settings",
         area: |m| PxRect::new(m.right - 760, m.bottom - 880.min(m.height()), m.right, m.bottom),
         setup: |sh| base(sh, true, Idle::Hide),
         beats: vec![
             beat(600, |sh| sh.open_quick_settings(None, Page::Main)),
-            beat(2800, |sh| sh.quick_page(Page::Sound)),
-            beat(4800, |sh| sh.quick_page(Page::Main)),
-            beat(6400, |sh| {
+            beat(1900, |sh| sh.quick_tile(TileKind::Focus)),
+            beat(2900, |sh| sh.quick_tile(TileKind::NightLight)),
+            beat(4200, |sh| sh.quick_page(Page::Project)),
+            beat(6000, |sh| sh.quick_page(Page::Main)),
+            beat(6900, |sh| sh.quick_tile(TileKind::Focus)),
+            beat(7400, |sh| sh.quick_tile(TileKind::NightLight)),
+            beat(8400, |sh| {
                 sh.close_flyout();
             }),
         ],
-        length: 7600,
+        length: 9600,
     });
 
     // A notification pops up, then the notification center over the calendar.
@@ -266,6 +273,10 @@ fn clips() -> Vec<Clip> {
         beats: vec![beat(1500, |sh| base(sh, false, Idle::Hide)), beat(4500, |sh| base(sh, true, Idle::Hide))],
         length: 6500,
     });
+    // Beats run in time order.
+    for c in &mut v {
+        c.beats.sort_by_key(|b| b.0);
+    }
     v
 }
 

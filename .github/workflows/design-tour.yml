@@ -2,8 +2,8 @@ name: Design tour
 
 # Every surface in dark and light, as screenshots, in a few minutes: the
 # quick look at the design (the full self-test runs in CI). Then short
-# recordings of the features with animations on, as MP4 and GIF, for the
-# README.
+# recordings of the features with animations on, as MP4, for the README
+# (turned into animated WebP for it).
 on:
   push:
   workflow_dispatch:
@@ -76,15 +76,7 @@ jobs:
             exit 1
           }
           Get-Content "$out\clips.txt" -ErrorAction SilentlyContinue
-          # GIFs for the README: 20 frames a second, at most 960 wide, one
-          # palette per clip.
-          $ff = 'target\release\ffmpeg\ffmpeg.exe'
-          $vf = "fps=20,scale='min(960,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
-          Get-ChildItem $out -Filter 'clip-*.mp4' | ForEach-Object {
-            $gif = [IO.Path]::ChangeExtension($_.FullName, '.gif')
-            & $ff -hide_banner -loglevel error -y -i $_.FullName -vf $vf -loop 0 $gif
-          }
-          Get-ChildItem $out -Include 'clip-*.mp4','clip-*.gif' -Recurse | Format-Table Name, Length
+          Get-ChildItem $out -Filter 'clip-*.mp4' | Format-Table Name, Length
           "exit code: $($p.ExitCode)"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -92,7 +84,6 @@ jobs:
           name: design-clips
           path: |
             clips/clip-*.mp4
-            clips/clip-*.gif
             clips/clips.txt
             clips/wexplorer.log
       - uses: actions/upload-artifact@v4
