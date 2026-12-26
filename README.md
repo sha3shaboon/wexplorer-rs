@@ -1,288 +1,611 @@
+<div align="center">
+
 # wexplorer
 
-A fast, native replacement for the Windows shell (`explorer.exe`), written in Rust.
+**A fast, native replacement for the whole Windows 11 shell, written in Rust.**
 
-Every shell surface (taskbar, desktop, tray, Start, menus, run box, the file
-manager, and later Alt-Tab and quick settings) is drawn by our own renderer
-on Direct2D, DirectWrite and DirectComposition. There's no web view, no
-XAML and no UI framework. The goal is a shell that starts instantly, answers
-on the next frame, and uses no CPU while you're not touching it.
+The taskbar, desktop, Start, the file manager, quick settings, notifications,
+Alt-Tab, Task Manager and the media app. Each one is drawn by our own
+renderer on Direct2D, DirectWrite and DirectComposition, with no web view,
+no XAML and no UI framework.
 
-**Status: 10 milestones done**:
-1. shell foundation;
-2. grouped taskbar, tray and session plumbing;
-3. Start and search;
-4. desktop icons and context menus;
-5. the file manager;
-6. window switching;
-7. quick settings and notifications;
-8. multiple monitors and accessibility;
-9. deployment: a setup for a running Windows, and a patcher for any
-   Windows 11 ISO;
-10. the look and feel: light and dark following Windows, the accent
-    colour, a centred taskbar or floating dock, and a restyled file
-    manager and Start;
-11. a Material redesign of the shell (step 1): colours from the
-    wallpaper, Google Sans and Material Symbols, taskbar islands with live
-    weather, a new Start, quick settings and notifications, desktop
-    widgets, and spring animations throughout;
-12. the file manager in the Material look (step 2): a navigation rail,
-    a round top bar, filter chips and a Cards view with previews.
+[![CI](https://github.com/sha3shaboon/wexplorer-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/sha3shaboon/wexplorer-rs/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sha3shaboon/wexplorer-rs)](https://github.com/sha3shaboon/wexplorer-rs/releases/latest)
+![Windows 11 22H2+](https://img.shields.io/badge/Windows%2011-22H2%2B-0a5bd6)
+![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-555)
 
-Since then: a Settings app (M11), Task Manager (M12), media (M12.5),
-hardening, file search and accessibility (M13), speed (M14): every
-surface is timed against a budget in CI, and icons are drawn pixel for
-pixel; everyday tools (M15): clipboard history and emoji, screenshots
-and screen recording, archives as folders, Properties and paste conflicts;
-the last shell gaps (M16): per-monitor taskbars, grouped and live
-notifications, snap assist and snap groups, Bluetooth and Cast; and
-power tools (M17): an Alt+Space command palette, text from the screen,
-a colour picker, keep on top, and updates from GitHub Releases. Then
-a new look replaced Material: calm glass, one accent, thin line icons,
-Segoe UI Variable and every app's own icon (see
-[docs/DESIGN.md](docs/DESIGN.md)).
+![The wexplorer desktop in dark mode: the big clock, widgets, the floating taskbar and the island](docs/img/readme/widgets-dark.jpg)
 
-See [docs/ROADMAP.md](docs/ROADMAP.md).
+</div>
 
-![wexplorer as the real shell on a CI VM: a folder of 20,000 files with the preview pane](docs/img/m5-files.png)
+> **Status:** 19 milestones done, and 0.25.0 is released. It runs as the
+> real shell with explorer.exe gone, and a fresh Windows VM tests it on
+> every push. It is still young, so try it in a VM first.
 
-*Real shell mode on a fresh Windows VM with explorer.exe killed, from the CI self-test.
-A folder of 20,000 files lists in 39 ms (first items after 8 ms) and scrolls at 15 ms a frame.
-Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% idle CPU.*
+## Contents
 
-![The Material shell: Start with its today card over the taskbar islands, from the CI self-test](docs/img/material-start.png)
+- [Why](#why)
+- [Quick start](#quick-start)
+- [A tour](#a-tour)
+  - [The desktop and the look](#the-desktop-and-the-look)
+  - [The taskbar](#the-taskbar)
+  - [Start and search](#start-and-search)
+  - [The island](#the-island)
+  - [Widgets](#widgets)
+  - [Quick settings](#quick-settings)
+  - [Notifications and the calendar](#notifications-and-the-calendar)
+  - [The command palette](#the-command-palette)
+  - [Clipboard, emoji and screen tools](#clipboard-emoji-and-screen-tools)
+  - [Files](#files)
+  - [Window switching and snapping](#window-switching-and-snapping)
+  - [Settings](#settings)
+  - [Task Manager](#task-manager)
+  - [Media](#media)
+  - [Menus, the run box and keys](#menus-the-run-box-and-keys)
+  - [Several monitors, tablets and accessibility](#several-monitors-tablets-and-accessibility)
+  - [Under the hood](#under-the-hood)
+- [Speed](#speed)
+- [Install for good](#install-for-good)
+- [Configure](#configure)
+- [Build from source](#build-from-source)
+- [How it's laid out](#how-its-laid-out)
+- [Documentation](#documentation)
 
-![Files in the Material look: the rail, filter chips and the Cards view, from the CI self-test](docs/img/material-files.png)
+## Why
 
-## What works today
+The Windows shell is a pile of frameworks from different decades. Some
+parts are Win32, some XAML, some web views. It is slow to open things and
+it keeps working while you aren't touching it. wexplorer replaces all of
+it with one native renderer and one look. The aims:
 
-- **Real shell replacement.** Registers as the shell (`SetShellWindow`,
-  `SetTaskmanWindow`, a `Progman` desktop, work area, hidden minimized
-  windows). A supervisor process restarts the shell if it crashes and falls
-  back to `explorer.exe` after repeated crashes.
-- **Store apps without explorer.exe.** Settings, the Store and Store apps
-  start through Windows' own Store-app host (`ShellAppRuntime.exe`), which
-  wexplorer runs in place of explorer.exe. This needs Windows 11 24H2 or
-  later; on older builds those apps can't start without explorer.exe.
-- **Desktop.** Your Windows wallpaper (or one from the config) on every
-  monitor, in fill/fit/stretch/center/tile/span modes, with your desktop
-  icons: Explorer's icons and thumbnails, selection, rename, copy/paste,
-  drag and drop, icon sizes, sorting and saved positions.
-- **File manager.** Folder windows with tabs, a breadcrumb address bar,
-  search, navigation and preview panes, details/tiles/icon views with
-  thumbnails, and every file operation. Win+E, desktop folders and
-  `explorer.exe PATH` open here; `wexplorer --register-folders` makes
-  other apps' *Show in folder* open here too.
-- **Calm glass look.** Near-neutral glass over the blurred wallpaper
-  with a trace of its colour, one accent, one soft shadow and a lit rim;
-  thin line icons (wexplorer Symbols, built in), Segoe UI Variable, and
-  every app's own icon. The taskbar floats as islands (weather, apps,
-  status), Start greets you with a today card and recent files, quick
-  settings has quiet tiles that light up with the accent, notifications
-  slide in as hairline cards, and the desktop shows a big light clock
-  with glass widgets. Light and dark follow Windows, and so does our own
-  wallpaper, Liquid: a splash of molten glass lit from orange round to
-  purple, throwing its caustics onto the surface below. Folder windows have
-  a navigation rail with a storage card, filter chips and a Cards view
-  with picture previews.
-- **Widgets.** A board of glass widgets on the desktop, right of the
-  icons, and a second board in a panel that Win+W opens: today with the
-  weather, battery, focus timer, a system monitor (processor, memory,
-  GPU, disk and network, each with its last minute), notes and to-do
-  lists you type into in place (kept as Markdown in
-  `%APPDATA%\wexplorer\notes`), an agenda from your calendar links and
-  Windows' own calendars, world clocks, what's playing with its album
-  art, and a photo frame. Each comes in small, medium or large and has
-  its own options on right-click; Edit widgets adds, removes and drags
-  them on a snapping grid.
-- **The island.** A dark capsule at the top of the screen (or the
-  bottom, or inside the taskbar; drag it to move it) that shows what is
-  going on and springs open to show more: what's playing with its
-  controls, volume and brightness, new notifications, timers, a
-  stopwatch and alarms, long copies, screen recording, the microphone or
-  camera in use, charging and Bluetooth. Quick settings and the
-  notification center grow out of it. Type `timer 10m tea` or
-  `alarm 6:45 weekdays` in the Alt+Space palette.
-- **Settings app.** Start's Settings button (and the gears in quick
-  settings and folder windows) open wexplorer's own Settings: a home page
-  with your PC, light/dark, colour seeds, Wi-Fi and tiles for the display,
-  sound, battery and storage, then pages of switches, chips and sliders
-  for the taskbar, Start, files, weather and the rest, plus links to
-  Windows' own Settings pages. Changes write one line of `config.toml` and
-  apply at once. `wexplorer --settings taskbar` opens a page directly.
-- **Surface mode.** On a tablet or 2-in-1 the shell turns touch-first by
-  itself (or from a quick settings tile): everything larger, a taskbar
-  that collapses to a thin bar over full-screen apps, drag and flick to
-  scroll, press and hold for menus, swipe toasts away, pinch folders,
-  swipes in from the screen's edges for notifications, Task View and
-  Start, a full-screen Start and the touch keyboard for text boxes.
-- **Look and feel.** Dark and light follow Windows (the shell the system
-  mode, folder windows the apps' mode), as does the accent colour, live.
-  The taskbar is centred (or left) with a search button and dots under
-  running apps, or is a floating dock. Folder windows draw their own
-  title bar. This PC is grouped with drive usage, and copies show a
-  progress card with a speed graph. Start has an account footer with
-  folder shortcuts.
-- **Window switching.** Alt+Tab with live previews in most-recently-used
-  order (a quick tap switches straight back), Task View (Win+Tab) with
-  every window and your virtual desktops, Win+Ctrl+Left/Right/D/F4 for
-  desktops, Win+arrow snapping and a Win+Z snap layouts flyout. Releasing
-  Alt or Win never opens a menu bar or Windows' Start.
-- **Quick settings and notifications.** Win+A quick settings (Wi-Fi with
-  network list and connect, Bluetooth, airplane mode, night light, dark
-  mode, focus, project, brightness, volume and sound output, the playing
-  media). Win+N notification center over a calendar, reading Windows' own
-  notification store, with toast pop-ups (pictures, progress bars and
-  reply boxes), volume/media keys and a volume OSD, all without
-  explorer.exe. Windows' own leftover pop-ups are hidden.
-- **Multiple monitors and accessibility.** A taskbar on every monitor,
-  with window buttons on all bars or only on the window's own monitor.
-  Every surface is visible to UI Automation, so Narrator, NVDA and voice
-  access can read and use it, text boxes included (text, words, lines and
-  selection). High contrast themes, right-to-left layout (folder windows
-  fully mirrored) and open animations in DirectComposition follow
-  Windows, and animations turn off when animation effects are off.
-- **Context menus** with other apps' entries (Open with, Send to, 7-Zip…),
-  built in a separate process so a bad shell extension can't hang or crash
-  the shell.
-- **Start.** Pinned apps, recent apps, All apps and instant search over
-  apps, Settings pages and commands, opened by the Start button, the Win
-  key, Ctrl+Esc or Win+S. Right-click to pin, run as administrator or open
-  the file location. The app list comes from the same place as Windows'
-  Start and is cached, so Start is full from the first frame.
-- **Taskbar.** Start button, pinned apps, and one button per app with
-  its windows grouped as in Windows 11: a count badge, a window list on
-  click, Ctrl+click to cycle, Shift+click for a new instance. Active,
-  flashing and minimized states, tooltips, a right-click menu, overflow,
-  and a clock that updates once a minute (no timers ticking in between).
-- **Notification area.** Apps' tray icons on the taskbar (a chevron menu
-  holds the rest), with clicks, balloons and tooltips working as under
-  Explorer. Volume (with a flyout), network, battery and keyboard-layout
-  indicators.
-- **Session plumbing.** Startup apps run once per sign-in, AppBar docks
-  get their screen edge, and a changed environment reaches apps you start
-  next.
-- **Menus** for Win+X (power-user tools, also on right-click of the Start
-  button), windows, the taskbar and the desktop, with keyboard navigation
-  and mnemonics.
-- **Run box** (Win+R): history, inline completion, Ctrl+Shift+Enter to run
-  as administrator, paths with spaces work without quotes.
-- **Hotkeys** (when explorer isn't running): Win or Ctrl+Esc Start, Win+S
-  search, Win+X power menu, Win+R run, Win+E files, Win+D show desktop,
-  Alt+Tab, Win+Tab, Win+Ctrl+arrows/D/F4, Win+arrows, Win+Z, Win+W.
-- **Session:** lock, sign out, restart and shut down from Start or Win+X.
-- **Task Manager.** `wex-taskmgr.exe` replaces taskmgr.exe everywhere
-  (Ctrl+Shift+Esc, Ctrl+Alt+Del, Run): processes grouped by app,
-  performance graphs for CPU, memory, disks, networks and GPUs, startup
-  apps, users, details and services, in the same Material look. It opens
-  without UAC and offers *Run as administrator* when an action needs it.
-- **Media.** `wex-media.exe` opens photos (zoom, slideshow, rotate, crop
-  and colour adjustments with Save or Save a copy), video (exact seeking,
-  0.25× to 2× speed, subtitles and audio tracks, full screen) and music,
-  with a library of your Music folder (albums with covers, artists,
-  genres, playlists, a queue with shuffle and repeat), media keys and the
-  lock screen's controls, and a mini player that stays on top. Space in a
-  folder window is **Quick Look**. FFmpeg's LGPL DLLs decode the video.
-- **Media online.** Add your YouTube and Spotify accounts in Media:
-  YouTube videos (search, subscriptions, playlists, links) play in Media's
-  own native player through yt-dlp, and download for offline as video or
-  sound only; Spotify's playlists and library drive whichever of your
-  devices is playing, through Spotify Connect.
-- **Instant file search.** Start lists your files and folders as you type,
-  and a folder window's search box searches every folder below it.
-  `wex-search.exe` keeps the index: as a service that follows every NTFS
-  drive's change journal (installed for everyone) and shows each user only
-  files they can open, or as each account's own indexer of its profile.
-- **Taskbar on any edge:** bottom, top, left or right, each monitor its own.
-- **Install for good:** `wexplorer-setup.exe` installs on a running
-  Windows, for everyone or for one account, updates in place and
-  uninstalls from Settings > Apps. `deploy\wexplorer-iso.cmd` patches any
-  Windows 11 ISO, so new installs start with wexplorer. See
-  [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-- **Live config:** `%APPDATA%\wexplorer\config.toml` reloads the moment you
-  save it. See [config/default.toml](config/default.toml) for every option.
-- Per-monitor DPI, and frosted glass over a blurred copy of the wallpaper on every surface (works with Transparency effects off), or Windows' acrylic, blur or Mica.
+- **Instant.** Start, quick settings and menus open in about 5 ms. The
+  shell's first frame is up about 50 ms after it starts.
+- **Quiet.** It uses 0% CPU when you aren't using it, because no timers
+  tick in between.
+- **Complete.** Every shell surface is replaced, not just restyled. Store
+  apps, tray icons, startup apps and shell extensions still work with
+  explorer.exe gone.
+- **Safe.** A supervisor restarts the shell if it crashes, and falls back
+  to explorer.exe if it keeps crashing. Shell extensions run in a
+  separate process, so a bad one can't hang the taskbar.
 
-## Try it
+## Quick start
 
-Get `wexplorer.exe` and `wexplorer-setup.exe` from the latest CI run's
-`wexplorer-windows-x64` artifact, or build them yourself (below). Then
-pick one:
+1. Download `wexplorer-<version>-windows-x64.zip` from the
+   [latest release](https://github.com/sha3shaboon/wexplorer-rs/releases/latest)
+   and unzip it.
+2. Choose how to run it:
 
 | How | What happens | How to go back |
 |---|---|---|
-| `wexplorer-setup.exe` | Installs it for everyone or just for you, from a dialog; it starts at your next sign-in | Settings > Apps > wexplorer > Uninstall |
-| `deploy\wexplorer-iso.cmd` | Patches a Windows 11 ISO, so the Windows it installs starts with wexplorer | The same, on that Windows |
-| `scripts\try-now.cmd` (double-click) or `try-now.ps1` | Asks explorer.exe to exit and starts wexplorer in this session. Changes no settings. | Right-click the taskbar → *Switch to Windows Explorer*, or sign out |
-| `scripts\install-shell.ps1` | Sets wexplorer as your shell (per user, `-Scope Machine` for everyone). Takes effect at next sign-in. | `scripts\uninstall-shell.ps1`, then sign out |
-| `wexplorer.exe --dev` | Runs next to explorer, docked as an app bar. Good for poking around (no tray icons, startup apps or Win key in this mode). | Right-click the taskbar → *Exit wexplorer* |
+| **`scripts\try-now.cmd`** (double-click) | Closes explorer.exe and runs wexplorer in this session. It changes no settings. | Right-click the taskbar, then *Switch to Windows Explorer*, or sign out |
+| `wexplorer.exe --dev` | Runs next to Explorer, docked at the screen edge, so you can look around. Tray icons, startup apps and the Win key stay with Explorer in this mode. | Right-click the taskbar, then *Exit wexplorer* |
+| **`wexplorer-setup.exe`** | Installs it for everyone or just for you. It starts at your next sign-in. | Settings > Apps > wexplorer > Uninstall |
+| `deploy\wexplorer-iso.cmd` | Patches a Windows 11 ISO, so every Windows it installs starts with wexplorer | The same, on that Windows |
+| `scripts\install-shell.ps1` | Makes wexplorer your shell from the next sign-in, for you or (with `-Scope Machine`) for everyone | `scripts\uninstall-shell.ps1`, then sign out |
 
-**If you get stuck:** Ctrl+Shift+Esc opens Task Manager → *Run new task* →
-`explorer.exe`. Signing out always works too.
+**If you get stuck:** press Ctrl+Shift+Esc for Task Manager, choose *Run new
+task* and type `explorer.exe`. Signing out always works too.
 
-Testing in a VM is recommended. The self-test in CI runs exactly this
-scenario on a fresh Windows VM on every push.
+## A tour
 
-## Build
+Every picture and clip below comes from CI. A fresh Windows VM runs
+wexplorer as the real shell, with explorer.exe stopped, and records itself.
+The [design tour workflow](.github/workflows/design-tour.yml) makes them
+again on every push.
+
+### The desktop and the look
+
+![The desktop in light mode](docs/img/readme/widgets-light.jpg)
+
+- **Calm glass.** Every surface is near-neutral frosted glass over a
+  blurred copy of the wallpaper, with a trace of its colour. There is one
+  accent colour, one soft shadow and a lit rim. The type is Segoe UI
+  Variable, with thin line icons (wexplorer Symbols, built in) and every
+  app's own icon. The glass works even with Windows' transparency effects
+  off. You can choose Windows' acrylic, blur or Mica instead.
+- **Light and dark follow Windows**, live. So does the accent colour, and
+  so does our own wallpaper, *Liquid*: molten glass lit from orange round
+  to purple.
+- **Desktop icons** work as in Explorer, with the same icons and
+  thumbnails. You can select, rename, copy and paste, drag and drop,
+  resize, sort, and keep icons where you put them. Your own wallpaper
+  works too, on every monitor, in fill, fit, stretch, centre, tile or span.
+- **A big clock** with the date, the weather and a focus chip, and
+  [widgets](#widgets) to its right.
+- **Motion.** Surfaces open and close on springs in DirectComposition.
+  Motion turns off when Windows' animation effects are off.
+
+<p align="center"><img src="docs/img/readme/clip-light-and-dark.webp" width="860" alt="Switching between dark and light mode: every surface and the wallpaper follow"></p>
+
+### The taskbar
+
+- **Islands that float.** Weather is on the left; Start, search and your
+  apps are in the middle; the tray and clock are on the right. Or choose
+  one floating dock, or a classic full-width bar, centred or on the left.
+  It can sit on any edge (bottom, top, left or right), set per monitor.
+- **Apps are grouped as in Windows 11.** Each group has a count badge and
+  a window list on click. Ctrl+click cycles through the windows and
+  Shift+click opens a new one. Active, flashing and minimized states,
+  tooltips, a right-click menu and overflow all work.
+- **The notification area** shows apps' tray icons, with clicks, balloons
+  and tooltips working as under Explorer, plus a chevron for the rest.
+  It also has volume, network, battery and keyboard-layout indicators.
+- **The clock** updates once a minute, with no timer ticking in between.
+
+<p align="center">
+  <img src="docs/img/readme/window-list.jpg" width="420" alt="Two Notepad windows grouped under one taskbar button, with the window list open">
+</p>
+
+### Start and search
+
+<p align="center">
+  <img src="docs/img/readme/clip-start.webp" width="720" alt="Start opening, then searching for settings as you type">
+</p>
+
+- Start opens with **Win, Ctrl+Esc or the Start button**. It shows a
+  greeting, pinned apps, a today card with the weather and a focus timer,
+  and the files you opened recently.
+- **Search as you type** (or press Win+S) across apps, Settings pages,
+  commands and **every file on your PC**. The file index comes from
+  `wex-search.exe`, a service that follows each NTFS drive's change
+  journal and shows each user only the files they can open.
+- **All apps**: right-click any app to pin or unpin it, run it as
+  administrator or open its file location. The list comes from the same
+  place as Windows' Start and is cached, so Start is full from its first
+  frame.
+- An account footer has folder shortcuts and lock, sign out, restart and
+  shut down.
+
+| Start | Search |
+|---|---|
+| ![Start in dark mode](docs/img/readme/start-dark.jpg) | ![Start searching](docs/img/readme/search-dark.jpg) |
+
+### The island
+
+<p align="center">
+  <img src="docs/img/readme/clip-island.webp" width="760" alt="The island: a timer starts, a stopwatch joins it, it opens and closes, the volume changes, a notification arrives, and quick settings grows out of it">
+</p>
+
+A dark capsule at the top of the screen shows what is going on, then
+springs open to show more. You can drag it to the bottom of the screen
+or into the taskbar.
+
+- **Live activities:** what's playing, with its art and controls; volume
+  and brightness; timers, a stopwatch and alarms; long copies; screen
+  recording; the microphone or camera in use; charging; Bluetooth.
+- **Two at once:** with two activities it splits into a capsule and a
+  bubble.
+- **Notifications** drop in as a banner you can act on or dismiss.
+- **Flyouts grow out of it.** Quick settings and the notification centre
+  morph out of the capsule and shrink back into it. Scroll over it to
+  change the volume.
+- If you like, it hides over full-screen apps and games, or when nothing
+  is going on.
+- Type `timer 10m tea` or `alarm 6:45 weekdays` in the
+  [command palette](#the-command-palette).
+
+| Open | A notification | Quick settings out of the island |
+|---|---|---|
+| ![The island open on a timer](docs/img/readme/island-open-dark.jpg) | ![A notification in the island](docs/img/readme/island-notification-dark.jpg) | ![Quick settings grown out of the island](docs/img/readme/island-quick-dark.jpg) |
+
+### Widgets
+
+<p align="center">
+  <img src="docs/img/readme/clip-widgets.webp" width="860" alt="The desktop's widgets, then the Win+W widget panel sliding in">
+</p>
+
+There is a board of glass widgets on the desktop, and a second board in a
+panel that **Win+W** opens.
+
+- **Today:** the weather, battery and a focus timer.
+- **System monitor:** processor, memory, GPU, disk and network, each with
+  its last minute.
+- **Notes and to-do lists** you type into in place. They are kept as
+  Markdown in `%APPDATA%\wexplorer\notes`.
+- **Agenda** from your calendar links and Windows' own calendars, and
+  **world clocks**.
+- **Now playing** with its album art, and a **photo frame**.
+- Each widget comes in small, medium or large and has its own options on
+  right-click. *Edit widgets* adds, removes and drags them on a snapping
+  grid.
+
+![Editing widgets: dragging one on the grid](docs/img/readme/widgets-edit.jpg)
+
+### Quick settings
+
+<p align="center">
+  <img src="docs/img/readme/clip-quick-settings.webp" width="520" alt="Quick settings opening, its sound page, and back">
+</p>
+
+**Win+A**, or the status island on the taskbar, opens quick settings:
+
+- **Wi-Fi** with the network list and connecting, **Bluetooth** with
+  pairing, and **Cast** and **Project**.
+- Airplane mode, night light, dark mode, focus, energy saver,
+  accessibility and Surface mode.
+- **Brightness and volume** sliders, the sound output, and the media
+  that's playing.
+- It all works without explorer.exe, through Windows' own APIs.
+
+| Dark | Light |
+|---|---|
+| ![Quick settings in dark mode](docs/img/readme/quick-settings-dark.jpg) | ![Quick settings in light mode](docs/img/readme/quick-settings-light.jpg) |
+
+### Notifications and the calendar
+
+<p align="center">
+  <img src="docs/img/readme/clip-notifications.webp" width="520" alt="A toast slides in, then the notification centre opens over the calendar">
+</p>
+
+- **Toasts** slide in as hairline cards, with pictures, progress bars,
+  buttons and reply boxes. wexplorer reads Windows' own notification
+  store, so every app's notifications arrive.
+- **Win+N** opens the notification centre over a calendar. Notifications
+  are grouped by app, and live ones update in place.
+- **Volume and media keys** show a small on-screen display, or show in
+  the island.
+- Windows' own leftover pop-ups are hidden.
+
+| Notification centre | Toast with a reply box |
+|---|---|
+| ![The notification centre and the calendar](docs/img/readme/notifications-dark.jpg) | ![A toast with a picture, a progress bar and a reply box](docs/img/readme/toast-reply.jpg) |
+
+### The command palette
+
+<p align="center">
+  <img src="docs/img/readme/clip-palette.webp" width="760" alt="Typing 'timer 5m tea' into the palette starts a timer in the island">
+</p>
+
+**Alt+Space** opens one box for everything:
+
+- Apps, windows, files, Settings pages and shell commands.
+- A **calculator** (`2+3*4`), and **timers and alarms**.
+- Prefixes: `>` runs a command, `?` searches the web, `@` lists your open
+  windows and `/` searches files.
+
+| Results | The calculator |
+|---|---|
+| ![The palette in dark mode](docs/img/readme/palette-dark.jpg) | ![The palette calculating 2+3*4](docs/img/readme/palette-calc.jpg) |
+
+### Clipboard, emoji and screen tools
+
+| Emoji and symbols (Win+.) | Screenshot (Win+Shift+S) | Colour picker (Win+Shift+C) |
+|---|---|---|
+| ![The emoji panel searching for "grinning face"](docs/img/readme/emoji.jpg) | ![The screenshot bar: area, window, screen and recording](docs/img/readme/screenshot.jpg) | ![The colour picker's magnifier](docs/img/readme/color-picker.jpg) |
+
+- **Clipboard history (Win+V)** keeps text and pictures, and you can pin
+  items. **Win+.** gives emoji, kaomoji and symbols, with search.
+- **Screenshots:** Win+Shift+S or Print Screen. Choose an area, a window
+  or the whole screen. The picture is copied and saved, with a toast to
+  open or share it.
+- **Screen recording:** Win+Shift+R records to MP4 through FFmpeg, with a
+  small control, while the island shows the time.
+- **Text from the screen:** press Win+Shift+T and drag round anything.
+  Its text is copied, using Windows' own OCR.
+- **Colour picker:** Win+Shift+C copies the colour under a magnifier.
+- **Keep on top:** Win+Ctrl+T pins the window you're in above the rest.
+
+### Files
+
+| Cards view | Details view |
+|---|---|
+| ![Files in the Cards view, with previews](docs/img/readme/files-cards-dark.jpg) | ![Files in the details view](docs/img/readme/files-details-dark.jpg) |
+
+wexplorer's file manager opens for Win+E, for desktop folders and for
+`explorer.exe PATH`. After `wexplorer --register-folders`, other apps'
+*Show in folder* opens it too.
+
+- **A navigation rail** with Quick access and a storage card. **Tabs**
+  sit in the title bar, with a breadcrumb address bar, back and forward.
+- **Views:** Cards with picture previews, details, tiles, and three icon
+  sizes. Filter chips narrow the list by kind (folders, images,
+  documents, videos, music).
+- **Huge folders:** a folder of 100,000 files lists in about 130 ms, with
+  the first items after about 40 ms. Slow and network drives never block
+  the window.
+- **Search** through every folder below, and type-to-find.
+- **A preview pane**, and **Quick Look** with Space.
+- **Every file operation**, with a progress card and speed graph, and a
+  clear dialog when names clash (skip, keep both or replace).
+- **Archives are folders.** You can open and browse zip, 7z and tar
+  (plain, gz, xz or bz2) archives and copy out of them, and compress to
+  zip or 7z.
+- **Properties:** size, contents, dates, owner and your access, with
+  read-only and hidden switches.
+- **Context menus** include other apps' entries (Open with, Send to,
+  7-Zip and so on). They are built in a separate process.
+
+| A copy in progress | Name conflict | Properties |
+|---|---|---|
+| ![The copy progress card with its speed graph](docs/img/readme/copy-progress.jpg) | ![The name conflict dialog](docs/img/readme/conflict.jpg) | ![The Properties sheet](docs/img/readme/properties.jpg) |
+
+![A folder of 100,000 files with one selected and the preview pane](docs/img/readme/huge-folder.jpg)
+
+### Window switching and snapping
+
+| Alt+Tab | Task View (Win+Tab) |
+|---|---|
+| ![Alt+Tab with live previews](docs/img/readme/alt-tab.jpg) | ![Task View with the desktop strip](docs/img/readme/task-view-dark.jpg) |
+
+- **Alt+Tab** shows live previews in most-recently-used order. A quick tap
+  switches straight back.
+- **Task View** shows every window and your **virtual desktops**.
+  Win+Ctrl+Left, Right, D and F4 switch, add and close desktops.
+- **Snapping:** Win+arrows, the **Win+Z snap layouts** flyout, and **snap
+  assist**, which offers your other windows for the empty side. Snapped
+  windows become **snap groups**, which come back together from the
+  taskbar or Alt+Tab.
+- Win+Shift+Left and Right move a window to the next monitor.
+- Releasing Alt or Win never opens a menu bar or Windows' Start.
+
+| Snap layouts (Win+Z) | Snap assist |
+|---|---|
+| ![The snap layouts flyout](docs/img/readme/snap-layouts.jpg) | ![Snap assist offering the other windows](docs/img/readme/snap-assist.jpg) |
+
+### Settings
+
+![wexplorer's Settings app on the Personalization page, in dark mode](docs/img/readme/settings-dark.jpg)
+
+Start's Settings button, and the gears in quick settings and in folder
+windows, open wexplorer's own **Settings**:
+
+- A **home page** with your PC, light and dark mode, colour seeds, Wi-Fi,
+  and tiles for the display, sound, battery and storage.
+- **Pages** for the taskbar, Start, widgets, the island, files,
+  multitasking, Surface mode, notifications, weather, accessibility and
+  the shell. They use switches, chips and sliders, and link to Windows'
+  own Settings pages.
+- Each change writes one line of `config.toml` and applies at once.
+  `wexplorer --settings taskbar` opens a page directly.
+- **Check for updates** fetches new versions from GitHub Releases.
+
+### Task Manager
+
+| Processes | Performance |
+|---|---|
+| ![Task Manager's Processes page in dark mode](docs/img/readme/taskmgr-processes.jpg) | ![Task Manager's Performance page](docs/img/readme/taskmgr-performance.jpg) |
+
+`wex-taskmgr.exe` replaces taskmgr.exe everywhere: Ctrl+Shift+Esc,
+Ctrl+Alt+Del and Run.
+
+- **Processes** are grouped by app, with search, *End task* and *Run new
+  task*.
+- **Performance** has graphs for the CPU (overall or each core), memory,
+  each disk, network and GPU.
+- **Startup apps, users, details and services.**
+- It opens without UAC, and offers *Run as administrator* when an action
+  needs it.
+
+### Media
+
+| Music library | Video with subtitles | Photo editor |
+|---|---|---|
+| ![The music library's albums](docs/img/readme/media-albums.jpg) | ![A video playing with subtitles](docs/img/readme/media-video.jpg) | ![The photo editor's adjustments](docs/img/readme/media-photo.jpg) |
+
+*The media self-test plays generated test patterns, so these show coloured
+bars instead of real films.*
+
+`wex-media.exe` is one app for photos, video and music:
+
+- **Photos:** zoom, slideshow, rotate, crop and colour adjustments, then
+  Save or Save a copy.
+- **Video:** exact seeking, 0.25× to 2× speed, subtitles and audio tracks,
+  and full screen. Decoding uses FFmpeg's LGPL DLLs, which ship in the
+  zip.
+- **Music:** a library of your Music folder (albums with covers, artists,
+  genres, playlists) and a queue with shuffle and repeat. Media keys and
+  the lock screen's controls work, and a mini player stays on top.
+- **Online:** add your YouTube account to search, follow subscriptions and
+  open playlists. Videos play in Media's own player through yt-dlp, and
+  can be downloaded to watch offline. Spotify's playlists and library
+  drive your devices through Spotify Connect.
+- Press **Space** in a folder window for Quick Look.
+
+### Menus, the run box and keys
+
+| Win+X | A desktop context menu |
+|---|---|
+| ![The Win+X power menu](docs/img/readme/win-x.jpg) | ![A context menu with 7-Zip's submenu, from the menu host](docs/img/readme/context-menu.jpg) |
+
+- **Menus** for Win+X (also on right-click of Start), windows, the taskbar
+  and the desktop, with keyboard navigation and mnemonics.
+- **The run box (Win+R)** has history and inline completion.
+  Ctrl+Shift+Enter runs as administrator, and paths with spaces work
+  without quotes.
+- **Keys**, when Explorer isn't running:
+
+| Keys | What they do |
+|---|---|
+| Win, Ctrl+Esc | Start |
+| Win+S | Search |
+| Alt+Space | Command palette |
+| Win+A | Quick settings |
+| Win+N, Win+Alt+D | Notifications and the calendar |
+| Win+W | Widgets |
+| Win+E | Files |
+| Win+R | Run |
+| Win+X | Power menu |
+| Win+D | Show desktop |
+| Alt+Tab, Win+Tab | Switcher, Task View |
+| Win+Ctrl+Left, Right, D, F4 | Virtual desktops |
+| Win+arrows, Win+Z | Snap, snap layouts |
+| Win+Shift+Left, Right | Move a window to the next monitor |
+| Win+V, Win+. | Clipboard history, emoji |
+| Win+Shift+S, Print Screen | Screenshot |
+| Win+Shift+R | Record the screen |
+| Win+Shift+T | Text from the screen |
+| Win+Shift+C | Colour picker |
+| Win+Ctrl+T | Keep on top |
+| Ctrl+Shift+Esc | Task Manager |
+
+### Several monitors, tablets and accessibility
+
+| Surface mode | High contrast | Right to left |
+|---|---|---|
+| ![Surface mode: Start full screen, opened by a swipe up](docs/img/readme/surface.jpg) | ![High contrast: system colours everywhere](docs/img/readme/high-contrast.jpg) | ![A folder window mirrored right to left](docs/img/readme/right-to-left.jpg) |
+
+- **Several monitors:** each monitor gets its own taskbar. A window's
+  button shows on every bar or only on its own monitor's. Per-monitor DPI
+  works everywhere.
+- **Surface mode:** on a tablet or 2-in-1 the shell turns touch-first by
+  itself, or from a quick settings tile:
+  - Everything gets larger.
+  - The taskbar collapses to a thin bar over full-screen apps.
+  - You drag and flick to scroll, press and hold for menus, swipe toasts
+    away and pinch folders.
+  - Swiping in from the edges opens notifications, Task View and Start.
+  - Start goes full screen, and the touch keyboard opens for text boxes.
+- **Accessibility:** every surface is visible to UI Automation, so
+  Narrator, NVDA and voice access can read and use it, text boxes
+  included. High contrast themes and right-to-left layouts follow Windows,
+  and animations stop when Windows' animation effects are off.
+
+### Under the hood
+
+- **It is the real shell.** It registers as the shell (`SetShellWindow`,
+  `SetTaskmanWindow`, a `Progman` desktop, the work area, hidden
+  minimized windows). Startup apps run once per sign-in, AppBar docks get
+  their screen edge, and a changed environment reaches the apps you start
+  next.
+- **Store apps without explorer.exe.** Settings, the Store and Store apps
+  start through Windows' own Store-app host (`ShellAppRuntime.exe`), which
+  wexplorer runs in place of explorer.exe. This needs Windows 11 24H2 or
+  later.
+- **A supervisor** restarts the shell after a crash, saves a crash dump,
+  and falls back to explorer.exe after repeated crashes.
+- **Shell extensions** (context menu entries) run in a separate process,
+  which is restarted if it hangs or crashes.
+
+## Speed
+
+These numbers are from the latest CI run. CI uses a Windows Server VM with
+no GPU, so Windows draws in software. wexplorer runs as the real shell,
+with explorer.exe stopped. Every number has a budget, and CI fails if a
+number goes over it.
+
+| What | Median | Budget |
+|---|---|---|
+| First frame after the shell starts | 51 ms | 400 ms |
+| Start opens | 5.5 ms | 50 ms |
+| Quick settings opens | 4.2 ms | 50 ms |
+| Alt+Tab opens | 5.2 ms | 50 ms |
+| Menus open | 5.1 ms | 50 ms |
+| Notification centre opens | 6.7 ms | 60 ms |
+| Task View opens | 13 ms | 80 ms |
+| A folder window opens | 16 ms | 120 ms |
+| A key or click is answered on screen | 4.9 ms | 66 ms (95th percentile) |
+| Start's search finds an app | 0.3 ms | |
+| A folder of 100,000 files lists | 133 ms (first items after 41 ms) | 5 s |
+| CPU while idle | 0.000% | under 1% |
+| Private memory after the whole self-test | 139 MB | 160 MB |
+
+The self-test runs 410 checks in shell mode. See
+[docs/M14-TEST-PLAN.md](docs/M14-TEST-PLAN.md) for how it measures.
+
+## Install for good
+
+- **`wexplorer-setup.exe`** installs on a running Windows, for everyone or
+  for one account. It updates in place and uninstalls from Settings > Apps.
+  Everything is inside it: the shell, Task Manager, Media, the search
+  service and FFmpeg.
+- **`deploy\wexplorer-iso.cmd`** patches any Windows 11 ISO, so new
+  installs start with wexplorer.
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Configure
+
+Everything is in `%APPDATA%\wexplorer\config.toml`, which reloads the
+moment you save it. The Settings app writes the same file.
+[config/default.toml](config/default.toml) lists every option with its
+default. For example:
+
+```toml
+[theme]
+mode = "auto"          # "auto" (follow Windows), "light" or "dark"
+
+[taskbar]
+position = "bottom"    # "bottom", "top", "left" or "right"
+style = "islands"      # "islands", "bar" or "dock"
+alignment = "center"   # "center" or "left"
+
+[island]
+enabled = true
+placement = "top"      # "top", "bottom" or "taskbar"
+idle = "auto"          # with nothing to show: "auto", "hide" or "pill"
+```
+
+## Build from source
 
 ```powershell
-# On Windows (MSVC toolchain)
-cargo build --release          # target\release\wexplorer.exe, wex-taskmgr.exe, wex-media.exe, wexplorer-setup.exe
-ci\ffmpeg.ps1                   # FFmpeg 7.1 LGPL DLLs into target\release\ffmpeg\ (and sample media)
-# one-file setup, with everything inside:
+# On Windows, with the MSVC toolchain
+cargo build --release          # wexplorer.exe, wex-taskmgr.exe, wex-media.exe, wex-search.exe, wexplorer-setup.exe
+ci\ffmpeg.ps1                  # FFmpeg 7.1 LGPL DLLs into target\release\ffmpeg\ (and sample media)
+cargo test --workspace
+
+# The end-to-end self-test on your own machine or VM (screenshots and report.json)
+target\release\wexplorer.exe --dev --selftest .\selftest-out
+
+# The design tour (every surface in dark and light) and the README's clips
+target\release\wexplorer.exe --selftest .\tour --tour
+target\release\wexplorer.exe --selftest .\clips --clips
+```
+
+To make a one-file setup with everything inside:
+
+```powershell
 $env:WEX_EMBED_EXE = "$PWD\target\release\wexplorer.exe"
 $env:WEX_EMBED_TASKMGR = "$PWD\target\release\wex-taskmgr.exe"
 $env:WEX_EMBED_MEDIA = "$PWD\target\release\wex-media.exe"
-$env:WEX_EMBED_FFMPEG = "$PWD\target\release\ffmpeg"; cargo build --release -p wexplorer-setup
-cargo test --workspace
-
-# End-to-end self-test on your own machine/VM (writes screenshots + report.json)
-target\release\wexplorer.exe --dev --selftest .\selftest-out
+$env:WEX_EMBED_FFMPEG = "$PWD\target\release\ffmpeg"
+cargo build --release -p wexplorer-setup
 ```
 
-From Linux or macOS you can run the core tests and cross-check the Windows code:
+From Linux or macOS you can run the core tests and check the Windows code:
 
 ```sh
 cargo test --workspace
 rustup target add x86_64-pc-windows-gnu
 cargo clippy --workspace --target x86_64-pc-windows-gnu
-# with mingw-w64 installed you can also link a real .exe:
-cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-## Layout
+## How it's laid out
 
 | Crate | What it does |
 |---|---|
-| `crates/wex-core` | Platform-independent logic: config, taskbar model, grouping and layout, the tray and AppBar protocols (parsing and state), startup-app planning, the app catalog format, search ranking, Start layout and pins, menus, text editing, history, watchdog policy, desktop icon layout, the file manager's locations, listings, sorting, search and view layout, the shortcut key router, Alt-Tab and Task View layouts, snap zones, the calendar grid, quick settings layout, the night light blob, Wi-Fi profiles and the toast XML parser. Unit-tested on any OS. |
-| `crates/wex-win` | Native Windows layer: the D3D11/D2D/DirectWrite/DirectComposition renderer, windows and DPI, menu and text box widgets, icons, backdrops, Core Audio, clipboard, capture. |
-| `crates/wex-taskmgr` | `wex-taskmgr.exe`, the Task Manager: the sampler thread (processes, performance counters, services, sessions, startup apps), the window, its pages and actions, UI Automation, self-test. |
-| `crates/wex-media` | `wex-media.exe`, the media app: FFmpeg bindings (loaded at run time), the decoder and WASAPI audio threads, WIC photos and saving, the library scanner and cover loader, system media controls, the window (photos and the editor, the player, the library, the mini player, Quick Look), UI Automation, self-test. |
-| `crates/wex-search` | `wex-search.exe`: the file search index as a service (every NTFS drive, through the change journal, answering as the asking user) or as one account's indexer of its profile. |
-| `crates/wexplorer-setup` | `wexplorer-setup.exe`: installs, updates and removes wexplorer on a running Windows (task dialog or command line), with `wexplorer.exe`, `wex-taskmgr.exe`, `wex-media.exe`, `wex-search.exe` and FFmpeg built in. |
-| `deploy/` | The ISO patcher (`wexplorer-iso.cmd`, `Build-WexplorerIso.ps1`), offline image servicing (`Add-Wexplorer.ps1`), the IMAPI2 ISO writer and an answer file example. |
-| `crates/wexplorer` | The shell executable: supervisor, shell registration, window tracking, taskbar, tray and AppBar hosts, indicators and flyouts, startup apps, app catalog, Start, keyboard hook, desktop and its icons, drag and drop, file operations, the context-menu host, folder windows, Alt-Tab, Task View, virtual desktops, snapping, quick settings and its system backends, the notification store reader, notification center, toasts and OSD, menus, run box, self-test. |
+| [`wex-core`](crates/wex-core) | Platform-independent logic, unit-tested on any OS: config, the taskbar model and layout, tray and AppBar protocols, Start, search ranking, menus, text editing, the file manager's listings, sorting and views, the key router, Alt-Tab, Task View and snap layouts, quick settings, the calendar, widgets, the island, design tokens and the settings model. |
+| [`wex-win`](crates/wex-win) | The native Windows layer: the D3D11, Direct2D, DirectWrite and DirectComposition renderer, windows and DPI, text boxes, icons, backdrops, Core Audio, the clipboard and capture. |
+| [`wexplorer`](crates/wexplorer) | The shell: supervisor, shell registration, taskbar, tray, desktop, Start, the island, widgets, flyouts, notifications, folder windows, Alt-Tab, Task View, snapping, the palette, the screen tools, Settings and the self-test. |
+| [`wex-taskmgr`](crates/wex-taskmgr) | `wex-taskmgr.exe`, Task Manager. |
+| [`wex-media`](crates/wex-media) | `wex-media.exe`: photos, video, music, YouTube and Spotify, and Quick Look. FFmpeg is loaded at run time. |
+| [`wex-search`](crates/wex-search) | `wex-search.exe`: the file index, as a service following NTFS change journals or as one account's indexer. |
+| [`wex-archive`](crates/wex-archive) | Archives as folders. |
+| [`wexplorer-setup`](crates/wexplorer-setup) | `wexplorer-setup.exe`: installs, updates and removes wexplorer. |
+| [`deploy/`](deploy) | The ISO patcher and offline image servicing. |
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and
-[docs/M1-TEST-PLAN.md](docs/M1-TEST-PLAN.md),
-[docs/M2-TEST-PLAN.md](docs/M2-TEST-PLAN.md),
-[docs/M3-TEST-PLAN.md](docs/M3-TEST-PLAN.md),
-[docs/M4-TEST-PLAN.md](docs/M4-TEST-PLAN.md),
-[docs/M5-TEST-PLAN.md](docs/M5-TEST-PLAN.md),
-[docs/M6-TEST-PLAN.md](docs/M6-TEST-PLAN.md),
-[docs/M7-TEST-PLAN.md](docs/M7-TEST-PLAN.md),
-[docs/M8-TEST-PLAN.md](docs/M8-TEST-PLAN.md),
-[docs/M9-TEST-PLAN.md](docs/M9-TEST-PLAN.md),
-[docs/M10-TEST-PLAN.md](docs/M10-TEST-PLAN.md) and
-[docs/M12-TEST-PLAN.md](docs/M12-TEST-PLAN.md),
-[docs/M12.5-TEST-PLAN.md](docs/M12.5-TEST-PLAN.md),
-[docs/M13-TEST-PLAN.md](docs/M13-TEST-PLAN.md),
-[docs/M14-TEST-PLAN.md](docs/M14-TEST-PLAN.md),
-[docs/M15-TEST-PLAN.md](docs/M15-TEST-PLAN.md),
-[docs/M16-TEST-PLAN.md](docs/M16-TEST-PLAN.md),
-[docs/M17-TEST-PLAN.md](docs/M17-TEST-PLAN.md) for the manual test checklists,
-and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for installing it for good.
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md): how it fits together.
+- [Design](docs/DESIGN.md): the look, its tokens and motion.
+- [Roadmap](docs/ROADMAP.md): every milestone, what each one added, and
+  what comes next (taskbar tools, then utilities).
+- [Deployment](docs/DEPLOYMENT.md): setup, the ISO patcher and machine
+  config.
+- Manual test plans:
+  [M1](docs/M1-TEST-PLAN.md) · [M2](docs/M2-TEST-PLAN.md) ·
+  [M3](docs/M3-TEST-PLAN.md) · [M4](docs/M4-TEST-PLAN.md) ·
+  [M5](docs/M5-TEST-PLAN.md) · [M6](docs/M6-TEST-PLAN.md) ·
+  [M7](docs/M7-TEST-PLAN.md) · [M8](docs/M8-TEST-PLAN.md) ·
+  [M9](docs/M9-TEST-PLAN.md) · [M10](docs/M10-TEST-PLAN.md) ·
+  [M12](docs/M12-TEST-PLAN.md) · [Media](docs/M12.5-TEST-PLAN.md) ·
+  [Media online](docs/MEDIA-ONLINE-TEST-PLAN.md) ·
+  [M13](docs/M13-TEST-PLAN.md) · [M14](docs/M14-TEST-PLAN.md) ·
+  [M15](docs/M15-TEST-PLAN.md) · [M16](docs/M16-TEST-PLAN.md) ·
+  [M17](docs/M17-TEST-PLAN.md) · [Design](docs/DESIGN-TEST-PLAN.md) ·
+  [Surface](docs/SURFACE-TEST-PLAN.md) · [M18](docs/M18-TEST-PLAN.md) ·
+  [M19](docs/M19-TEST-PLAN.md)
 
 ## License
 
-MIT OR Apache-2.0
+MIT OR Apache-2.0, at your choice.
