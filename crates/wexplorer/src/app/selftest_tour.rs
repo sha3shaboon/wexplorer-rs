@@ -6,8 +6,9 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
+use windows::core::w;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_RBUTTONUP};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE, WM_RBUTTONUP};
 
 use wex_core::config::ThemeMode;
 use wex_core::keys::Command;
@@ -89,7 +90,25 @@ pub(super) fn set_look(sh: &mut Shell, dark: bool, view: &str) {
     sh.set_config(raw);
 }
 
+/// Close what Windows itself pops up on a CI machine (the "System
+/// Properties" warning about a temporary paging file), which no
+/// show-desktop hides and which would sit in every picture.
+pub(super) fn close_system_popups() {
+    for _ in 0..4 {
+        let Ok(h) = (unsafe { FindWindowW(None, w!("System Properties")) }) else { break };
+        if h.is_invalid() {
+            break;
+        }
+        log::info("tour: closing Windows' System Properties pop-up");
+        unsafe {
+            let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+}
+
 pub(super) fn close_all(sh: &mut Shell) {
+    close_system_popups();
     sh.hide_start();
     sh.close_flyout();
     sh.close_center();
