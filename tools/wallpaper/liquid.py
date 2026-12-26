@@ -49,12 +49,12 @@ STUDIO = {
             (-60, 78, 10, 6, "#FFFFFF", 25.0),  # White key, small and high.
         ],
         env_gain=1.0,
-        floor=("#6A6274", 0.07),  # Colour, gloss roughness.
-        floor_gain=0.55,  # The surface's light, kept under the glass's.
+        floor=("#3A3540", 0.035),  # Colour, gloss roughness: dark lacquer.
+        floor_gain=0.15,  # The surface's light, kept under the glass's.
         ambient=("#3A2E55", 0.02),  # The sky's soft light on the surface.
         lights=[  # Area lights: (position, colour, strength, size).
-            ((-10.0, 2.5, 0.6), "#FF6A00", 80.0, 1.7),  # Orange pool, low left, out of frame.
-            ((13.0, 4.0, 0.6), "#7A2DFF", 40.0, 1.8),  # Purple pool, low right, out of frame.
+            ((-10.0, 2.5, 0.6), "#FF6A00", 14.0, 1.7),  # A faint orange wash, low left, out of frame.
+            ((13.0, 4.0, 0.6), "#7A2DFF", 10.0, 1.8),  # A faint purple wash, low right, out of frame.
             # Spotlights through the glass, throwing its shadow and caustics
             # onto open surface beside it: (position, colour, intensity,
             # cut-off and full-beam angles).
@@ -75,9 +75,9 @@ STUDIO = {
             (-60, 78, 10, 6, "#FFFFFF", 18.0),
         ],
         env_gain=1.0,
-        floor=("#D9D2E2", 0.1),
-        floor_gain=0.75,
-        ambient=("#F4ECEA", 0.8),
+        floor=("#D9D2E2", 0.05),
+        floor_gain=0.55,
+        ambient=("#F4ECEA", 0.6),
         lights=[
             ((-10.0, 2.5, 0.6), "#FF6A1A", 36.0, 1.7),
             ((13.0, 4.0, 0.6), "#7A3DFF", 22.0, 1.8),
@@ -262,9 +262,10 @@ def grain_normals(n=1024, seed=3):
     noise = np.fft.fft2(rng.normal(size=(n, n)))
     grain = np.real(np.fft.ifft2(noise * np.exp(-((k / 0.12) ** 2)) * (k > 0.02)))
     ripple = np.real(np.fft.ifft2(noise * np.exp(-((k / 0.006) ** 2)) * (k > 0.0015)))
-    hgt = grain / grain.std() * 0.6 + ripple / ripple.std() * 6.0
+    # No fine grain: a smooth lacquer with only a faint, slow swell.
+    hgt = ripple / ripple.std() * 6.0 + 0.0 * grain
     gy, gx = np.gradient(hgt)
-    nrm = np.stack([-gx * 0.25, -gy * 0.25, np.ones_like(hgt)], 2)
+    nrm = np.stack([-gx * 0.06, -gy * 0.06, np.ones_like(hgt)], 2)
     nrm /= np.linalg.norm(nrm, axis=2, keepdims=True)
     return mi.Bitmap(((nrm + 1) / 2).astype(np.float32))
 
@@ -521,7 +522,7 @@ def scene_dict(look, w, h, spp, mesh, floor_z, ior, region, lit):
                 "type": "roughplastic",
                 "distribution": "ggx",
                 "alpha": rough,
-                "specular_reflectance": {"type": "rgb", "value": [0.25, 0.25, 0.25]},
+                "specular_reflectance": {"type": "rgb", "value": [0.035, 0.035, 0.035]},
                 "diffuse_reflectance": {"type": "rgb", "value": [0, 0, 0]},
             },
         },
