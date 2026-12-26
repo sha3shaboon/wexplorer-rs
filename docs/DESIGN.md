@@ -58,6 +58,17 @@ Meters are thin rings and sparklines in the accent, warm when near full.
 Edit mode outlines each widget with a dashed rim and a round remove
 button, and the cell a dragged widget will land in shows as a veil.
 
+## The island
+
+The island is the one surface that is dark in both light and dark mode:
+a near-black capsule (radius half its height, at most 28 DIPs) with no
+glass, so it reads as part of the screen's edge. Each kind of activity
+has one colour for its icon, ring or bars (orange for timers, red for
+recording and alarms, green for the microphone and charging, purple for
+focus, cyan for copies, the accent for media). Text is white, secondary
+text 60% white. It moves on a spring (damping 0.72, stiffness 320);
+content crossfades over 340 ms.
+
 ## Shape
 
 | Level | Radius (DIPs) |

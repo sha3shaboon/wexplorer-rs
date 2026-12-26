@@ -230,6 +230,35 @@ window, installs the Win key hook and starts the startup apps.
 - **Notes** are plain Markdown files in `%APPDATA%\wexplorer\notes`,
   written on each change; to-do lists are `- [ ]` / `- [x]` lines.
 
+## The island
+
+- **The model** (`wex_core::island`): a list of activities, each of a
+  kind with a fixed priority (alarm, volume, notification, recording,
+  microphone/camera, timer, focus, stopwatch, copy, media, power,
+  device). `Island::shape` picks the form (hidden, pill, compact, split,
+  expanded) and size from the leading activity and the next one;
+  `dock` places it at the top, the bottom or in a free stretch of the
+  taskbar; `drop_placement` says where a drag lands. Timers, the
+  stopwatch and alarms are `wex_core::timers`, kept in
+  `%APPDATA%\wexplorer\timers.json` (alarms in `[island] alarms`).
+- **One still window** (`island.rs`): a tool window owned by the
+  taskbar, sized to the largest shape the dock allows, so a morph never
+  moves or resizes it; the capsule springs (`motion::Tweens`) inside
+  it, and the content of the old and new shapes crossfades, clipped to
+  the moving capsule. While still, the window region is cut to the
+  capsule; outside its parts the hit test answers `HTTRANSPARENT`.
+  Frames are drawn only while it moves or shows something live.
+- **Sources:** media from the quick settings backends, volume and
+  brightness from the OSD path, notifications from the toast listener,
+  copies from the file operations, recording from the snipping tool,
+  power from `WM_POWERBROADCAST`, Bluetooth from the radio watcher, and
+  microphone and camera from a thread (`privacy.rs`) that waits on the
+  consent store's registry keys.
+- **Flyouts out of it:** `island_flyout` sets `from_island` to the
+  island's rect; quick settings and the notification center then open
+  centred under it and play `OpenMotion::Morph`, scaled about the
+  island's middle from its width, and close the same way.
+
 ## Task Manager
 
 - **Its own process** (`wex-taskmgr.exe`), so it opens when the shell is

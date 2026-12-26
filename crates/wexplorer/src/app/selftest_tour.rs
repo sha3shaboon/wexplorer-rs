@@ -32,6 +32,10 @@ const SCENES: &[&str] = &[
     "menu",
     "widgets",
     "widgets-panel",
+    "island",
+    "island-open",
+    "island-notification",
+    "island-quick",
     "files-cards",
     "files-details",
     "settings",
@@ -79,6 +83,8 @@ fn set_look(sh: &mut Shell, dark: bool, view: &str) {
     raw.theme.mode = if dark { ThemeMode::Dark } else { ThemeMode::Light };
     raw.desktop.wallpaper = wallpaper(dark).unwrap_or_else(|| super::desktop::OWN_WALLPAPER.to_owned());
     raw.desktop.widgets = true;
+    raw.island.enabled = true;
+    raw.island.idle = wex_core::island::Idle::Pill;
     raw.files.view = view.to_owned();
     sh.set_config(raw);
 }
@@ -93,6 +99,12 @@ fn close_all(sh: &mut Shell) {
     sh.close_all_toasts();
     sh.close_menu();
     sh.close_task_view();
+    // The island back to its resting pill.
+    sh.island.clocks.timers.clear();
+    sh.island.clocks.stopwatch.reset();
+    sh.island.note = None;
+    sh.island.model = Default::default();
+    sh.island_sync();
     let windows: Vec<_> = sh.folders.iter().map(|f| f.hwnd).chain(sh.settings.iter().map(|s| s.hwnd)).collect();
     for h in windows {
         unsafe {
@@ -137,6 +149,16 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
             sh.showcase_widgets();
             sh.key_command(Command::Widgets);
         }
+        "island" | "island-open" => {
+            sh.island_start_timer(25 * 60, "Deep work");
+            sh.island.clocks.stopwatch.toggle(super::island::now_ms() - 83_400);
+            sh.island_sync();
+            if scene == "island-open" {
+                sh.island_click(super::island_paint::Part::Body, None);
+            }
+        }
+        "island-notification" => sh.island_note(super::selftest_m19::sample_note()),
+        "island-quick" => sh.island_flyout(super::island::Fly::Quick(Page::Main)),
         "files-cards" => {
             set_look(sh, dark, "cards");
             sh.open_folder_window(&samples);

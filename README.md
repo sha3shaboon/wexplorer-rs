@@ -95,6 +95,14 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   art, and a photo frame. Each comes in small, medium or large and has
   its own options on right-click; Edit widgets adds, removes and drags
   them on a snapping grid.
+- **The island.** A dark capsule at the top of the screen (or the
+  bottom, or inside the taskbar; drag it to move it) that shows what is
+  going on and springs open to show more: what's playing with its
+  controls, volume and brightness, new notifications, timers, a
+  stopwatch and alarms, long copies, screen recording, the microphone or
+  camera in use, charging and Bluetooth. Quick settings and the
+  notification center grow out of it. Type `timer 10m tea` or
+  `alarm 6:45 weekdays` in the Alt+Space palette.
 - **Settings app.** Start's Settings button (and the gears in quick
   settings and folder windows) open wexplorer's own Settings: a home page
   with your PC, light/dark, colour seeds, Wi-Fi and tiles for the display,

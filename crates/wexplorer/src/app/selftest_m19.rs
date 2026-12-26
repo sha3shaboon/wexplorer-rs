@@ -46,6 +46,23 @@ fn paint(sh: &mut Shell) {
     sh.paint_island();
 }
 
+/// A notification as an app would send it.
+pub fn sample_note() -> Notification {
+    Notification {
+        id: -900,
+        app: "Sample.Calendar_0!App".into(),
+        toast: Toast {
+            title: "Lunch with Sam".into(),
+            body: vec!["Tomorrow at 12:30, the place by the river".into()],
+            actions: vec![Action { content: "Snooze".into(), arguments: "snooze".into(), ..Default::default() }],
+            ..Default::default()
+        },
+        arrival: 0,
+        tag: String::new(),
+        group: String::new(),
+    }
+}
+
 pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let n = st.step - M19;
     match n {
@@ -198,19 +215,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             paint(sh);
             let (f, ..) = form(sh);
             st.check("island_banner_ends", f == Form::Pill, format!("{f:?}"));
-            let n = Notification {
-                id: -900,
-                app: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into(),
-                toast: Toast {
-                    title: "Lunch with Sam".into(),
-                    body: vec!["Tomorrow at 12:30, the place by the river".into()],
-                    actions: vec![Action { content: "Snooze".into(), arguments: "snooze".into(), ..Default::default() }],
-                    ..Default::default()
-                },
-                arrival: 0,
-                tag: String::new(),
-                group: String::new(),
-            };
+            let n = sample_note();
             let takes = sh.island_takes(&n);
             sh.island_note(n);
             paint(sh);

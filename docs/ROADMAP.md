@@ -1043,9 +1043,23 @@ PC with a graphics card does better.
 - **Shared counters:** Task Manager's performance counters move to
   wex-win; the widgets sample them only while a system monitor shows.
 
-Next: M19 taskbar tools (live meters, folder stacks, timers and alarms in
-the clock flyout, taskbar groups), then M20 utilities (colour picker and
-ruler, workspaces, keep awake, batch rename and file tools).
+## M19 — The island ✅
+
+- **A capsule that morphs:** a dark pill at the top centre of the screen
+  springs between a pill, a compact capsule, a split with a bubble for a
+  second activity, and a wide card with controls.
+- **Docking:** at the top, the bottom (above the taskbar) or in the
+  taskbar's widest free stretch; drag it and let go to dock it.
+- **What it shows:** now playing; volume and brightness in place of
+  their pop-up; new notifications; timers, a stopwatch with laps, focus
+  and alarms; long copies, screen recording, microphone and camera in
+  use, charging and Bluetooth devices.
+- **Flyouts out of it:** quick settings and the notification center
+  grow out of the island and shrink back into it.
+
+Next: M20 taskbar tools (live meters, folder stacks, taskbar groups),
+then M21 utilities (colour picker and ruler, workspaces, keep awake,
+batch rename and file tools).
 
 ## The new look (0.23)
 
