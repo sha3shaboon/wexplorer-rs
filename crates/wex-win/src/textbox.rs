@@ -119,13 +119,8 @@ impl TextBox {
     }
 
     pub fn paint(&mut self, p: &mut Painter, rect: Rect, theme: &Theme, focused: bool, caret_on: bool) {
-        p.fill_round(rect, theme.corner_radius, theme.input_background);
-        p.stroke_round(rect, theme.corner_radius, theme.input_border, 1.0);
-        if focused {
-            // Fluent-style focus underline.
-            let u = Rect::new(rect.x + 1.0, rect.bottom() - 2.0, rect.w - 2.0, 2.0);
-            p.fill_round(u, 1.0, theme.accent);
-        }
+        // A calm field: its hairline turns to the accent while focused.
+        crate::calm::field(p, rect, theme.corner_radius, focused, false, &theme.tokens);
         self.paint_text(p, rect, theme, focused, caret_on);
     }
 

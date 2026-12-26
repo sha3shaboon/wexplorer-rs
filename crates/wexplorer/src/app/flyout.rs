@@ -759,8 +759,8 @@ impl Shell {
                         p.stroke_round(c.inset(0.5, 0.5), card_r - 0.5, t.stroke.with_alpha(t.stroke.a * a), 1.0);
                         let on = m.on_surface.with_alpha(a);
                         let art = Rect::new(c.x + 16.0, c.y + 16.0, 52.0, 52.0);
-                        p.fill_round(art, wex_core::design::shape::CONTROL, m.primary_container.with_alpha(a));
-                        p.text(&s(symbols::MUSIC_NOTE), art, &mat::sym(24.0), m.on_primary_container.with_alpha(a));
+                        p.fill_round(art, wex_core::design::shape::CONTROL, t.group_hover.with_alpha(t.group_hover.a * a));
+                        p.text(&s(symbols::MUSIC_NOTE), art, &mat::sym(24.0), t.text_secondary.with_alpha(a));
                         let chip_st = mat::text(family, fs - 2.0, Weight::Medium);
                         let app = if view.media_app.is_empty() { "Media" } else { view.media_app.as_str() };
                         let cw = (p.gfx.measure(app, &chip_st).0 + 22.0).min(120.0);

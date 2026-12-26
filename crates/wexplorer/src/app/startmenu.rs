@@ -1099,7 +1099,7 @@ impl Shell {
                                 let is_sel = keyboard && sel == Some(i);
                                 let rr = wex_core::design::shape::CONTROL;
                                 if is_sel {
-                                    p.fill_round(r.inset(2.0, 1.0), rr, m.secondary_container);
+                                    p.fill_round(r.inset(2.0, 1.0), rr, wex_win::calm::chosen_veil(t));
                                 } else if hover == Some(Target::Row(i)) {
                                     p.fill_round(r.inset(2.0, 1.0), rr, t.subtle_hover);
                                 }
@@ -1132,7 +1132,7 @@ impl Shell {
                                         (hit.map(|h| h.name().to_owned()).unwrap_or_default(), if dir { "Folder" } else { "File" })
                                     }
                                 };
-                                let fg = if is_sel { m.on_secondary_container } else { m.on_surface };
+                                let fg = m.on_surface;
                                 let tr = Rect::new(r.x + 52.0, r.y, r.w - 52.0 - 90.0, r.h);
                                 p.text(&name, tr, &body, fg.with_alpha(va));
                                 if view == View::Search {
@@ -1234,7 +1234,7 @@ impl Shell {
                         p.fill_round(
                             r.inset(0.0, 2.0),
                             wex_core::design::shape::CONTROL,
-                            if is_sel { m.secondary_container } else { t.subtle_hover.with_alpha(t.subtle_hover.a * lf) },
+                            if is_sel { wex_win::calm::chosen_veil(t) } else { t.subtle_hover.with_alpha(t.subtle_hover.a * lf) },
                         );
                     }
                     let ir = Rect::new(r.x + 8.0 + 2.0 * lf, r.y + (r.h - 34.0) / 2.0, 34.0, 34.0);
@@ -1257,7 +1257,7 @@ impl Shell {
             // The user.
             let ul = lift(Target::User).min(1.0);
             if ul > 0.0 {
-                p.fill_round(l.user, l.user.h / 2.0, t.subtle_hover.with_alpha(t.subtle_hover.a * ul));
+                p.fill_round(l.user, wex_core::design::shape::CONTROL, t.subtle_hover.with_alpha(t.subtle_hover.a * ul));
             }
             let d = 36.0;
             let (cx, cy) = (l.user.x + 8.0 + d / 2.0, l.user.y + l.user.h / 2.0);
@@ -1265,9 +1265,9 @@ impl Shell {
             match &picture {
                 Some(b) => p.bitmap(b, pic, 1.0),
                 None => {
-                    p.fill_circle(cx, cy, d / 2.0, m.primary_container);
+                    p.fill_circle(cx, cy, d / 2.0, wex_win::calm::accent_veil(t));
                     let ini = mat::text(family, 14.0, Weight::SemiBold).align(Align::Center);
-                    p.text(&initials(&user), pic, &ini, m.on_primary_container);
+                    p.text(&initials(&user), pic, &ini, wex_win::calm::on_accent_veil(t));
                 }
             }
             let tx = pic.right() + 12.0;

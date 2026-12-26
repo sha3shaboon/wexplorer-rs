@@ -552,7 +552,7 @@ impl Shell {
             if let Some((r, cells, picked)) = &loupe {
                 let n = tools::LOUPE_CELLS as usize;
                 let grid = Rect::new(r.x, r.y, r.w, r.w);
-                p.fill_round(grow(*r, 3.0), 14.0, t.m.surface_container);
+                wex_win::calm::floating(p, grow(*r, 3.0), 14.0, t);
                 p.push_round_clip(grid, 11.0, 1.0);
                 for (i, c) in cells.iter().enumerate() {
                     let cell = Rect::new(
@@ -577,14 +577,13 @@ impl Shell {
                     let lr = Rect::new(r.x, grid.bottom(), r.w, tools::LOUPE_LABEL_H);
                     let sw = Rect::new(lr.x + 8.0, lr.y + 9.0, 16.0, 16.0);
                     p.fill_round(sw, 8.0, rgb8(*cr, *cg, *cb));
-                    p.stroke_round(sw, 8.0, t.m.outline_variant, 1.0);
+                    p.stroke_round(sw, 8.0, t.control_stroke, 1.0);
                     let text = tools::format_color(*cr, *cg, *cb, color_fmt);
                     let st = TextStyle::new(&theme.font_family, theme.font_size).weight(Weight::SemiBold);
-                    p.text(&text, Rect::new(sw.right() + 8.0, lr.y, lr.right() - sw.right() - 12.0, lr.h), &st, t.m.on_surface);
+                    p.text(&text, Rect::new(sw.right() + 8.0, lr.y, lr.right() - sw.right() - 12.0, lr.h), &st, t.text);
                 }
                 if !dragging {
-                    p.fill_round(hint_rect, hint_rect.h / 2.0, t.m.inverse_surface);
-                    p.text(&hint, hint_rect, &hint_st, t.m.inverse_on_surface);
+                    wex_win::calm::hint(p, hint_rect, &hint, &hint_st);
                 }
                 return;
             }
@@ -596,7 +595,7 @@ impl Shell {
                     p.fill_rect(Rect::new(full.x, l.bottom(), full.w, full.bottom() - l.bottom()), shade);
                     p.fill_rect(Rect::new(full.x, l.y, l.x - full.x, l.h), shade);
                     p.fill_rect(Rect::new(l.right(), l.y, full.right() - l.right(), l.h), shade);
-                    p.stroke_round(l, 0.0, t.m.primary, 2.0 * k);
+                    p.stroke_round(l, 0.0, t.accent, 2.0 * k);
                     if let Some(text) = &label_text {
                         if dragging || mode != Mode::Region {
                             let h = 28.0 * k;
@@ -605,8 +604,7 @@ impl Shell {
                                 lr.y = l.bottom() - h - 8.0 * k;
                             }
                             lr.x = lr.x.max(full.x);
-                            p.fill_round(lr, h / 2.0, t.m.inverse_surface);
-                            p.text(text, lr, &label, t.m.inverse_on_surface);
+                            wex_win::calm::hint(p, lr, text, &label);
                         }
                     }
                 }
@@ -614,14 +612,12 @@ impl Shell {
             }
             if !purpose.toolbar() {
                 if !dragging {
-                    p.fill_round(hint_rect, hint_rect.h / 2.0, t.m.inverse_surface);
-                    p.text(&hint, hint_rect, &hint_st, t.m.inverse_on_surface);
+                    wex_win::calm::hint(p, hint_rect, &hint, &hint_st);
                 }
                 return;
             }
             // The toolbar, and under it what to do.
-            p.fill_round(bar, bar.h / 2.0, t.m.surface_container);
-            p.stroke_round(bar, bar.h / 2.0, t.m.outline_variant, 1.0);
+            wex_win::calm::floating(p, bar, wex_core::design::shape::CARD * k, t);
             let icons =
                 [symbols::PHOTO_CAMERA, symbols::VIDEOCAM, symbols::CROP_FREE, symbols::WEB_ASSET, symbols::FULLSCREEN, symbols::CLOSE];
             let hits = [
@@ -638,34 +634,18 @@ impl Shell {
                     Hit::Mode(x) => x == mode,
                     Hit::Close => false,
                 };
-                let fill = if pressed == Some(hits[i]) {
-                    Some(t.subtle_pressed)
-                } else if on {
-                    Some(if matches!(hits[i], Hit::Purpose(Purpose::Record)) { t.m.error_container } else { t.m.secondary_container })
-                } else if hover == Some(hits[i]) {
-                    Some(t.subtle_hover)
-                } else {
-                    None
-                };
-                if let Some(f) = fill {
-                    p.fill_round(*r, r.h / 2.0, f);
-                }
-                let fg = match (on, hits[i]) {
-                    (true, Hit::Purpose(Purpose::Record)) => t.m.on_error_container,
-                    (true, _) => t.m.on_secondary_container,
-                    _ => t.m.on_surface,
-                };
-                p.text(&icons[i].to_string(), *r, &mat::sym(20.0 * k), fg);
+                let st = wex_win::calm::State::new(hover == Some(hits[i]), pressed == Some(hits[i]));
+                let danger = matches!(hits[i], Hit::Purpose(Purpose::Record));
+                wex_win::calm::tool(p, *r, icons[i], 20.0 * k, on, danger, st, t);
             }
             let sep_x = |a: &Rect, b: &Rect| (a.right() + b.x) / 2.0;
             for (a, b) in [(1, 2), (4, 5)] {
                 let x = sep_x(&buttons[a], &buttons[b]);
-                p.line(x, bar.y + 12.0 * k, x, bar.bottom() - 12.0 * k, t.m.outline_variant, 1.0);
+                p.line(x, bar.y + 12.0 * k, x, bar.bottom() - 12.0 * k, t.divider, 1.0);
             }
             if !dragging {
                 let hr = Rect::new(bar.x + (bar.w - hint_w) / 2.0, bar.bottom() + 8.0 * k, hint_w, 30.0 * k);
-                p.fill_round(hr, hr.h / 2.0, t.m.inverse_surface);
-                p.text(&hint, hr, &hint_st, t.m.inverse_on_surface);
+                wex_win::calm::hint(p, hr, &hint, &hint_st);
             }
         });
         if let Err(e) = result {
@@ -1022,15 +1002,16 @@ impl Shell {
         let result = r.surface.draw(|p| {
             let b = Rect::new(0.0, 0.0, PILL_W, PILL_H);
             p.clear(Color::TRANSPARENT);
-            p.fill_round(b, PILL_H / 2.0, t.m.surface_container_high);
-            p.stroke_round(b, PILL_H / 2.0, t.m.outline_variant, 1.0);
+            let radius = wex_core::design::shape::CARD;
+            p.glass(b, radius, t.flyout, t.rim, t.stroke, t.sheen);
             if blink {
-                p.fill_circle(22.0, PILL_H / 2.0, 6.0, t.m.error);
+                p.fill_circle(22.0, PILL_H / 2.0, 5.0, t.critical);
             }
-            p.text(&text, Rect::new(38.0, 0.0, PILL_W - 38.0 - PILL_H, PILL_H), &st, t.m.on_surface);
-            let stop = Rect::new(PILL_W - PILL_H + 4.0, 4.0, PILL_H - 8.0, PILL_H - 8.0);
-            p.fill_round(stop, stop.h / 2.0, if hover { t.m.error } else { t.m.error_container });
-            p.text(&symbols::STOP_CIRCLE.to_string(), stop, &mat::sym(20.0), if hover { t.m.on_error } else { t.m.on_error_container });
+            p.text(&text, Rect::new(36.0, 0.0, PILL_W - 36.0 - PILL_H, PILL_H), &st, t.text);
+            let stop = Rect::new(PILL_W - PILL_H + 5.0, 5.0, PILL_H - 10.0, PILL_H - 10.0);
+            let look = wex_win::calm::State::new(hover, false);
+            let fg = wex_win::calm::button_back(p, stop, wex_win::calm::Kind::Danger, look, t);
+            p.text(&symbols::STOP.to_string(), stop, &mat::sym_filled(18.0), fg);
         });
         if let Err(e) = result {
             self.render_failed("recording control", &e);

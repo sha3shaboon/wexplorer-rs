@@ -45,12 +45,7 @@ pub fn text(family: &str, size: f32, weight: Weight) -> TextStyle {
 /// One soft shadow under a rounded shape: a few faint layers, each wider
 /// and lower than the last, so it reads as a single blur below the shape.
 pub fn shadow(p: &mut Painter, r: Rect, radius: f32, dark: bool, strength: f32) {
-    let total = if dark { 0.30 } else { 0.10 } * strength;
-    const LAYERS: [(f32, f32, f32); 4] = [(2.0, 1.0, 0.34), (6.0, 3.0, 0.28), (12.0, 7.0, 0.22), (20.0, 12.0, 0.16)];
-    for (spread, drop, share) in LAYERS {
-        let rr = Rect::new(r.x - spread * 0.5, r.y + drop - spread * 0.25, r.w + spread, r.h + spread * 0.75);
-        p.fill_round(rr, radius + spread * 0.5, Color::BLACK.with_alpha(total * share));
-    }
+    wex_win::calm::shadow(p, r, radius, dark, strength);
 }
 
 /// An island: glass (the blurred wallpaper) under a quiet tint, one soft

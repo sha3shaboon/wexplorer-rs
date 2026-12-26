@@ -13,7 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wex_core::files::conflict::{self, Conflict, Resolve, Side};
 use wex_core::files::entry::civil;
 use wex_core::geom::PxRect;
-use wex_core::{symbols, Color, Point, Rect};
+use wex_core::{symbols, Point, Rect};
+use wex_win::calm::{self, Kind, State};
 use wex_win::gfx::{Align, Surface, TextStyle, Weight};
 use wex_win::util::{x_of, y_of};
 use wex_win::window::{self, CreateSpec};
@@ -32,7 +33,7 @@ const TOP: f32 = 96.0;
 const ROW_H: f32 = 84.0;
 const SHOWN: usize = 4;
 const THUMB: f32 = 48.0;
-const BTN_H: f32 = 40.0;
+const BTN_H: f32 = 36.0;
 
 /// Where the paste goes once a choice is made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,28 +226,28 @@ impl Shell {
         let Some(c) = &mut self.conflict else { return };
         shell::validate_paint(c.hwnd);
         let hd = height(c.conflicts.len());
-        let title = mat::text(&theme.font_family, theme.font_size + 7.0, Weight::SemiBold);
+        let title = mat::text(&theme.font_family, theme.font_size + 4.0, Weight::SemiBold);
         let body = TextStyle::new(&theme.font_family, theme.font_size);
         let name_t = mat::text(&theme.font_family, theme.font_size + 1.0, Weight::SemiBold);
         let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
-        let btn = mat::text(&theme.font_family, theme.font_size, Weight::SemiBold).align(Align::Center);
+        let btn = calm::label(&theme.font_family, theme.font_size);
         let (hover, pressed) = (c.hover, c.pressed);
         let (conflicts, previews, dest_name) = (&c.conflicts, &c.previews, &c.dest_name);
         let result = c.surface.draw(|p| {
-            p.fill_rect(Rect::new(0.0, 0.0, W, hd), t.m.surface_container_low);
-            p.text(&conflict::heading(conflicts.len(), dest_name), Rect::new(PAD, 22.0, W - 2.0 * PAD, 30.0), &title, t.m.on_surface);
+            calm::window(p, Rect::new(0.0, 0.0, W, hd), t);
+            p.text(&conflict::heading(conflicts.len(), dest_name), Rect::new(PAD, 24.0, W - 2.0 * PAD, 28.0), &title, t.text);
             p.text(
                 "Choose what happens to each pasted item whose name is taken.",
                 Rect::new(PAD, 56.0, W - 2.0 * PAD, 22.0),
                 &body,
-                t.m.on_surface_variant,
+                t.text_secondary,
             );
             let half = (W - 2.0 * PAD - 16.0) / 2.0;
             for (i, k) in conflicts.iter().take(SHOWN).enumerate() {
                 let y = TOP + i as f32 * ROW_H;
                 let card = Rect::new(PAD, y, W - 2.0 * PAD, ROW_H - 8.0);
-                p.fill_round(card, 16.0, t.m.surface_container);
-                p.text(&k.name, Rect::new(card.x + 16.0, y + 6.0, card.w - 32.0, 22.0), &name_t, t.m.on_surface);
+                calm::card(p, card, wex_core::design::shape::CARD, false, t);
+                p.text(&k.name, Rect::new(card.x + 16.0, y + 6.0, card.w - 32.0, 22.0), &name_t, t.text);
                 let newer = k.pasted_newer();
                 for (j, (side, label)) in [(&k.from, "Pasted"), (&k.here, "Already here")].into_iter().enumerate() {
                     let x = card.x + 12.0 + j as f32 * (half + 16.0);
@@ -254,9 +255,8 @@ impl Shell {
                     match previews.get(&side.path) {
                         Some(b) => p.icon(b, thumb, 1.0),
                         None => {
-                            p.fill_round(thumb, 10.0, t.m.secondary_container);
                             let g = if side.folder { symbols::FOLDER } else { symbols::DESCRIPTION };
-                            p.text(&g.to_string(), thumb, &mat::sym(22.0), t.m.on_secondary_container);
+                            calm::symbol_tile(p, thumb, g, t);
                         }
                     }
                     let tx = thumb.right() + 10.0;
@@ -266,57 +266,32 @@ impl Shell {
                         &head,
                         Rect::new(tx, y + 28.0, x + half - tx, 18.0),
                         &small,
-                        if is_newer { t.m.primary } else { t.m.on_surface_variant },
+                        if is_newer { t.text_accent } else { t.text_secondary },
                     );
                     let when = (side.modified != 0).then(|| civil(side.modified, offset));
-                    p.text(&conflict::side_line(side, when), Rect::new(tx, y + 46.0, x + half - tx, 20.0), &body, t.m.on_surface);
+                    p.text(&conflict::side_line(side, when), Rect::new(tx, y + 46.0, x + half - tx, 20.0), &body, t.text);
                 }
                 if k.looks_same() {
                     p.text(
                         "Same size and date",
                         Rect::new(card.right() - 160.0, y + 6.0, 144.0, 22.0),
                         &small.clone().align(Align::Trailing),
-                        t.m.on_surface_variant,
+                        t.text_secondary,
                     );
                 }
             }
             if conflicts.len() > SHOWN {
                 let y = TOP + SHOWN as f32 * ROW_H;
-                p.text(
-                    &format!("and {} more", conflicts.len() - SHOWN),
-                    Rect::new(PAD, y, W - 2.0 * PAD, 22.0),
-                    &body,
-                    t.m.on_surface_variant,
-                );
+                p.text(&format!("and {} more", conflicts.len() - SHOWN), Rect::new(PAD, y, W - 2.0 * PAD, 22.0), &body, t.text_secondary);
             }
             for (ch, r) in button_rects(hd) {
-                let lit = hover == Some(ch);
-                let down = pressed == Some(ch);
-                match ch {
-                    Choice::Replace => {
-                        let fill = if down {
-                            t.m.primary.mix(Color::BLACK, 0.12)
-                        } else if lit {
-                            t.m.primary.mix(Color::WHITE, 0.08)
-                        } else {
-                            t.m.primary
-                        };
-                        p.fill_round(r, r.h / 2.0, fill);
-                        p.text(ch.label(), r, &btn, t.m.on_primary);
-                    }
-                    Choice::KeepBoth | Choice::Skip => {
-                        let fill =
-                            if lit { t.m.secondary_container.mix(t.m.on_secondary_container, 0.08) } else { t.m.secondary_container };
-                        p.fill_round(r, r.h / 2.0, fill);
-                        p.text(ch.label(), r, &btn, t.m.on_secondary_container);
-                    }
-                    Choice::Cancel => {
-                        if lit {
-                            p.fill_round(r, r.h / 2.0, t.m.surface_container_high);
-                        }
-                        p.text(ch.label(), r, &btn, t.m.primary);
-                    }
-                }
+                let st = State::new(hover == Some(ch), pressed == Some(ch));
+                let kind = match ch {
+                    Choice::Replace => Kind::Primary,
+                    Choice::KeepBoth | Choice::Skip => Kind::Secondary,
+                    Choice::Cancel => Kind::Quiet,
+                };
+                calm::button(p, r, ch.label(), &btn, kind, st, t);
             }
         });
         if let Err(e) = result {

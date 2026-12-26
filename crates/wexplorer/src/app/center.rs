@@ -494,14 +494,14 @@ impl Shell {
                     let st = mat::text(family, fs - 2.0, Weight::Medium);
                     let cw = p.gfx.measure(&label, &st).0 + 34.0;
                     let chip = Rect::new(clear.x - 8.0 - cw, 12.0, cw, 24.0);
-                    p.fill_round(chip, 12.0, m.primary_container);
+                    p.fill_round(chip, 12.0, wex_win::calm::accent_veil(t));
                     p.text(
                         &s(symbols::NOTIFICATIONS),
                         Rect::new(chip.x + 6.0, chip.y, 16.0, chip.h),
                         &mat::sym(14.0),
-                        m.on_primary_container,
+                        wex_win::calm::on_accent_veil(t),
                     );
-                    p.text(&label, Rect::new(chip.x + 24.0, chip.y, cw - 28.0, chip.h), &st, m.on_primary_container);
+                    p.text(&label, Rect::new(chip.x + 24.0, chip.y, cw - 28.0, chip.h), &st, wex_win::calm::on_accent_veil(t));
                 }
             }
             p.push_clip(Rect::new(0.0, NOTIF_HEADER_H, w, cal_top - NOTIF_HEADER_H));
@@ -596,8 +596,12 @@ impl Shell {
                     for (k, (ar, label, style)) in card.actions.iter().enumerate() {
                         let ar = Rect::new(ar.x + dx, ar.y - scroll, ar.w, ar.h);
                         let (bg, fg) = mat::button_colors(t, *style, k == 0);
-                        p.fill_round(ar, ar.h / 2.0, bg.with_alpha(a));
-                        p.fill_round(ar, ar.h / 2.0, layer(fg, CPart::Action(card.id, k)));
+                        let rr = wex_core::design::shape::CONTROL.min(ar.h / 2.0);
+                        p.fill_round(ar, rr, bg.with_alpha(bg.a * a));
+                        if bg == t.control {
+                            p.stroke_round(ar.inset(0.5, 0.5), rr - 0.5, t.control_stroke.with_alpha(t.control_stroke.a * a), 1.0);
+                        }
+                        p.fill_round(ar, rr, layer(fg, CPart::Action(card.id, k)));
                         p.text(label, ar, &mat::text(family, fs - 1.5, Weight::SemiBold).align(Align::Center), fg.with_alpha(a));
                     }
                 }

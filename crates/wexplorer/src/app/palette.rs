@@ -508,7 +508,7 @@ impl Shell {
                     Some(bmp) => pt.bitmap(bmp, icon.inset(2.0, 2.0), 1.0),
                     None => {
                         let (bg, fg) = match it.kind {
-                            Kind::Answer => (m.primary_container, m.on_primary_container),
+                            Kind::Answer => (wex_win::calm::accent_veil(t), wex_win::calm::on_accent_veil(t)),
                             Kind::Command => (t.tints[4].container, t.tints[4].on_container),
                             Kind::Setting => (t.tints[1].container, t.tints[1].on_container),
                             _ => (t.group_hover, m.on_surface),

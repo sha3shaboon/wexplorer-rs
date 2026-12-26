@@ -11,7 +11,8 @@ use wex_core::config::Edge;
 use wex_core::geom::PxRect;
 use wex_core::{Point, Rect};
 use wex_win::backdrop;
-use wex_win::gfx::{Align, Surface, TextStyle, Weight};
+use wex_win::calm::{self, Kind, State};
+use wex_win::gfx::{Surface, TextStyle, Weight};
 use wex_win::textbox::{TextBox, TextInput};
 use wex_win::util::{loword, x_of, y_of};
 use wex_win::window::{self, CreateSpec};
@@ -166,17 +167,16 @@ impl Shell {
         let Some(r) = &mut self.run else { return };
         shell::validate_paint(r.hwnd);
         let theme = &self.cfg.theme;
-        let title = TextStyle::new(&theme.font_family, theme.font_size + 5.0).weight(Weight::SemiBold);
+        let title = TextStyle::new(&theme.font_family, theme.font_size + 3.0).weight(Weight::SemiBold);
         let body = TextStyle::new(&theme.font_family, theme.font_size);
-        let btn = TextStyle::new(&theme.font_family, theme.font_size).align(Align::Center);
+        let btn = calm::label(&theme.font_family, theme.font_size);
         let (hover, pressed, focused, caret_on, busy) = (r.hover, r.pressed, r.focused, r.caret_on, r.busy);
         let error = r.error.clone();
         let tb = &mut r.textbox;
         let result = r.surface.draw(|p| {
             let bounds = Rect::new(0.0, 0.0, W, H);
-            let radius = theme.corner_radius + 2.0;
-            p.glass(bounds, radius, theme.menu_background, theme.tokens.rim, theme.menu_border, theme.tokens.sheen);
-            p.text("Run", Rect::new(MARGIN, 12.0, W - 2.0 * MARGIN, 28.0), &title, theme.foreground);
+            p.glass_surface(bounds, theme);
+            p.text("Run", Rect::new(MARGIN, 14.0, W - 2.0 * MARGIN, 26.0), &title, theme.foreground);
             p.text(
                 "Type the name of a program, folder, document or website.",
                 Rect::new(MARGIN, 42.0, W - 2.0 * MARGIN, 22.0),
@@ -192,21 +192,9 @@ impl Shell {
             }
             for b in [Button::Ok, Button::Cancel] {
                 let r = button_rect(b);
-                let primary = b == Button::Ok;
-                let base = if primary { theme.accent } else { theme.input_background };
-                let fill = if pressed == Some(b) {
-                    base.mix(wex_core::Color::BLACK, 0.2)
-                } else if hover == Some(b) {
-                    base.mix(wex_core::Color::WHITE, 0.12)
-                } else {
-                    base
-                };
-                p.fill_round(r, theme.corner_radius, fill);
-                if !primary {
-                    p.stroke_round(r, theme.corner_radius, theme.input_border, 1.0);
-                }
-                let fg = if primary { super::flyout::on_color(theme.accent) } else { theme.foreground };
-                p.text(if primary { "OK" } else { "Cancel" }, r, &btn, fg);
+                let st = State::new(hover == Some(b), pressed == Some(b));
+                let (text, kind) = if b == Button::Ok { ("OK", Kind::Primary) } else { ("Cancel", Kind::Secondary) };
+                calm::button(p, r, text, &btn, kind, st, &theme.tokens);
             }
         });
         if let Err(e) = result {

@@ -1,4 +1,4 @@
-//! The Properties sheet: one Material card for a file, a folder, a drive
+//! The Properties sheet: one glass window for a file, a folder, a drive
 //! or a selection. What is quick to know shows at once; a folder's size is
 //! counted on a worker and comes in as it goes, and hashes are worked out
 //! when asked. Read-only and Hidden are chips that apply at once. "More"
@@ -18,8 +18,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wex_core::files::entry::attr;
 use wex_core::geom::PxRect;
 use wex_core::props::{self, Access, Drive, Hashes, Info, Tally};
-use wex_core::{symbols, Color, Point, Rect};
-use wex_win::gfx::{Align, Surface, TextStyle, Weight};
+use wex_core::{symbols, Point, Rect};
+use wex_win::calm::{self, Kind, State};
+use wex_win::gfx::{Surface, TextStyle, Weight};
 use wex_win::util::{wide, x_of, y_of};
 use wex_win::window::{self, CreateSpec};
 
@@ -37,7 +38,7 @@ const HEAD_H: f32 = 92.0;
 const ROW_H: f32 = 30.0;
 const MONO_ROW_H: f32 = 46.0;
 const LABEL_W: f32 = 112.0;
-const BTN_H: f32 = 40.0;
+const BTN_H: f32 = 36.0;
 const ICON: f32 = 48.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +142,7 @@ fn layout(info: &Info, offset: i64, show_attrs: bool) -> Layout {
     let mut buttons = vec![
         (Button::Close, Rect::new(W - PAD - 96.0, by, 96.0, BTN_H)),
         (Button::More, Rect::new(W - PAD - 96.0 - 8.0 - 96.0, by, 96.0, BTN_H)),
-        (Button::X, Rect::new(W - 12.0 - 36.0, 12.0, 36.0, 36.0)),
+        (Button::X, Rect::new(W - 14.0 - 32.0, 14.0, 32.0, 32.0)),
     ];
     if info.file && info.count == 1 && info.hashes == Hashes::NotAsked {
         buttons.push((Button::Hashes, Rect::new(PAD, by, 112.0, BTN_H)));
@@ -278,23 +279,22 @@ impl Shell {
         shell::validate_paint(hwnd);
         let show_attrs = s.keys.iter().all(|k| !props::is_drive_root(k));
         let l = layout(&s.info, offset, show_attrs);
-        let title = mat::text(&theme.font_family, theme.font_size + 7.0, Weight::SemiBold);
+        let title = mat::text(&theme.font_family, theme.font_size + 4.0, Weight::SemiBold);
         let sub = TextStyle::new(&theme.font_family, theme.font_size);
         let label = TextStyle::new(&theme.font_family, theme.font_size);
         let value = TextStyle::new(&theme.font_family, theme.font_size);
         let mono = TextStyle::new("Consolas", theme.font_size).wrapped();
-        let btn = mat::text(&theme.font_family, theme.font_size, Weight::SemiBold).align(Align::Center);
+        let btn = calm::label(&theme.font_family, theme.font_size);
         let chip_t = TextStyle::new(&theme.font_family, theme.font_size);
         let (hover, pressed, info, icon, copied) = (s.hover, s.pressed, &s.info, s.icon.clone(), s.copied);
         let result = s.surface.draw(|p| {
             let b = Rect::new(0.0, 0.0, W, H);
-            p.fill_rect(b, t.m.surface_container_low);
+            calm::window(p, b, t);
             // Header: the icon, the name and the type.
             let icon_r = Rect::new(PAD, 24.0, ICON, ICON);
             match &icon {
                 Some(bmp) => p.icon(bmp, icon_r, 1.0),
                 None => {
-                    p.fill_round(icon_r, 14.0, t.m.secondary_container);
                     let glyph = if info.drive.is_some() {
                         symbols::HARD_DRIVE
                     } else if info.file {
@@ -302,86 +302,47 @@ impl Shell {
                     } else {
                         symbols::FOLDER
                     };
-                    p.text(&glyph.to_string(), icon_r, &mat::sym(28.0), t.m.on_secondary_container);
+                    calm::symbol_tile(p, icon_r, glyph, t);
                 }
             }
             let tx = PAD + ICON + 16.0;
-            p.text(&info.title, Rect::new(tx, 22.0, W - tx - 56.0, 30.0), &title, t.m.on_surface);
+            p.text(&info.title, Rect::new(tx, 24.0, W - tx - 56.0, 26.0), &title, t.text);
             let kind = if info.kind.is_empty() { "\u{2026}" } else { &info.kind };
-            p.text(kind, Rect::new(tx, 52.0, W - tx - 56.0, 22.0), &sub, t.m.on_surface_variant);
-            p.line(PAD, HEAD_H, W - PAD, HEAD_H, t.m.outline_variant, 1.0);
-            // A drive's fill, as a bar.
+            p.text(kind, Rect::new(tx, 50.0, W - tx - 56.0, 22.0), &sub, t.text_secondary);
+            p.line(PAD, HEAD_H, W - PAD, HEAD_H, t.divider, 1.0);
+            // A drive's fill, as a thin bar.
             if let (Some(bar), Some(d)) = (l.bar, &info.drive) {
-                p.fill_round(bar, bar.h / 2.0, t.m.surface_container_highest);
                 let f = d.fraction();
-                if f > 0.0 {
-                    let full = Rect::new(bar.x, bar.y, (bar.w * f).max(bar.h), bar.h);
-                    p.fill_round(full, bar.h / 2.0, if f > 0.9 { t.m.error } else { t.m.primary });
-                }
+                calm::bar(p, Rect::new(bar.x, bar.y + 2.0, bar.w, 6.0), f, (f > 0.9).then_some(t.critical), t);
             }
             for (i, (row, r)) in l.rows.iter().enumerate() {
-                p.text(row.label, Rect::new(r.x, r.y, LABEL_W - 8.0, ROW_H), &label, t.m.on_surface_variant);
+                p.text(row.label, Rect::new(r.x, r.y, LABEL_W - 8.0, ROW_H), &label, t.text_secondary);
                 let vr = Rect::new(r.x + LABEL_W, r.y, r.w - LABEL_W, r.h);
                 if row.mono {
                     let lit = hover == Some(Button::Copy(i));
                     if lit {
-                        p.fill_round(Rect::new(vr.x - 6.0, vr.y + 2.0, vr.w + 6.0, vr.h - 4.0), 8.0, t.m.surface_container_high);
+                        p.fill_round(Rect::new(vr.x - 6.0, vr.y + 2.0, vr.w + 6.0, vr.h - 4.0), 8.0, t.subtle_hover);
                     }
                     let shown = if copied.is_some_and(|(k, at)| k == i && at.elapsed().as_millis() < 1500) { "Copied" } else { &row.value };
-                    p.text(shown, Rect::new(vr.x, vr.y + 5.0, vr.w, vr.h - 6.0), &mono, t.m.on_surface);
+                    p.text(shown, Rect::new(vr.x, vr.y + 5.0, vr.w, vr.h - 6.0), &mono, t.text);
                 } else {
-                    p.text(&row.value, vr, &value, t.m.on_surface);
+                    p.text(&row.value, vr, &value, t.text);
                 }
             }
-            // Attribute chips: filter chips, on when the attribute is set.
+            // Attribute chips: on when the attribute is set.
             for (i, r) in l.chips.iter().enumerate() {
                 let (bit, name) = props::ATTRS[i];
                 let on = info.attrs & bit != 0;
-                let lit = hover == Some(Button::Attr(i));
-                let fill = if on {
-                    t.m.secondary_container
-                } else if lit {
-                    t.m.surface_container_high
-                } else {
-                    Color::TRANSPARENT
-                };
-                p.fill_round(*r, 8.0, fill);
-                if !on {
-                    p.stroke_round(*r, 8.0, t.m.outline, 1.0);
-                }
-                let fg = if on { t.m.on_secondary_container } else { t.m.on_surface_variant };
-                let mark = if on { symbols::CHECK } else { symbols::ADD };
-                p.text(&mark.to_string(), Rect::new(r.x + 8.0, r.y, 20.0, r.h), &mat::sym(18.0), fg);
-                p.text(name, Rect::new(r.x + 30.0, r.y, r.w - 34.0, r.h), &chip_t, fg);
+                let st = State::new(hover == Some(Button::Attr(i)), pressed == Some(Button::Attr(i)));
+                calm::chip(p, *r, name, &chip_t, Some(if on { symbols::CHECK } else { symbols::ADD }), on, st, t);
             }
             for (b, r) in &l.buttons {
-                let lit = hover == Some(*b);
-                let down = pressed == Some(*b);
+                let st = State::new(hover == Some(*b), pressed == Some(*b));
                 match b {
-                    Button::X => {
-                        if lit {
-                            p.fill_round(*r, r.h / 2.0, t.m.surface_container_high);
-                        }
-                        p.text(&symbols::CLOSE.to_string(), *r, &mat::sym(20.0), t.m.on_surface_variant);
-                    }
-                    Button::Close => {
-                        let fill = if down {
-                            t.m.primary.mix(Color::BLACK, 0.12)
-                        } else if lit {
-                            t.m.primary.mix(Color::WHITE, 0.08)
-                        } else {
-                            t.m.primary
-                        };
-                        p.fill_round(*r, r.h / 2.0, fill);
-                        p.text("Close", *r, &btn, t.m.on_primary);
-                    }
-                    Button::More | Button::Hashes => {
-                        let fill =
-                            if lit { t.m.secondary_container.mix(t.m.on_secondary_container, 0.08) } else { t.m.secondary_container };
-                        p.fill_round(*r, r.h / 2.0, fill);
-                        let text = if *b == Button::More { "More\u{2026}" } else { "Hashes" };
-                        p.text(text, *r, &btn, t.m.on_secondary_container);
-                    }
+                    Button::X => calm::icon_button(p, *r, symbols::CLOSE, 18.0, st, t, None),
+                    Button::Close => calm::button(p, *r, "Close", &btn, Kind::Primary, st, t),
+                    Button::More => calm::button(p, *r, "More\u{2026}", &btn, Kind::Secondary, st, t),
+                    Button::Hashes => calm::button(p, *r, "Hashes", &btn, Kind::Secondary, st, t),
                     _ => {}
                 }
             }

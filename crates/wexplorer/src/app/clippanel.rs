@@ -743,7 +743,7 @@ impl Shell {
                 let r = tab_rect(i);
                 let on = *tb == tab;
                 if let Some(f) = fill_for(Hit::Tab(*tb), on) {
-                    p.fill_round(r, r.h / 2.0, f);
+                    p.fill_round(r, wex_core::design::shape::CONTROL, f);
                 }
                 let fg = if on { t.text_accent } else { t.m.on_surface_variant };
                 match tb {
@@ -756,7 +756,7 @@ impl Shell {
             if tab == Tab::Emoji {
                 let r = tone_rect();
                 if let Some(f) = fill_for(Hit::Tone, false) {
-                    p.fill_round(r, r.h / 2.0, f);
+                    p.fill_round(r, wex_core::design::shape::CONTROL, f);
                 }
                 let hand = clip::emoji().iter().find(|e| e.text == "✋");
                 if let Some(h) = hand {
@@ -765,16 +765,15 @@ impl Shell {
             }
             let r = close_rect();
             if let Some(f) = fill_for(Hit::Close, false) {
-                p.fill_round(r, r.h / 2.0, f);
+                p.fill_round(r, wex_core::design::shape::CONTROL, f);
             }
             p.text(&symbols::CLOSE.to_string(), r, &mat::sym(18.0), theme.foreground);
             // Search.
             search.paint(p, search_rect(tab), theme, focused, caret_on);
             if tab == Tab::Clipboard {
                 let r = clear_rect();
-                let f = fill_for(Hit::ClearAll, false).unwrap_or(theme.input_background);
-                p.fill_round(r, r.h / 2.0, f);
-                p.text("Clear all", r, &center, theme.foreground);
+                let st = wex_win::calm::State::new(hover == Some(Hit::ClearAll), pressed == Some(Hit::ClearAll));
+                wex_win::calm::button(p, r, "Clear all", &center, wex_win::calm::Kind::Secondary, st, t);
             }
             // Group strip.
             if has_strip {
@@ -817,16 +816,13 @@ impl Shell {
                     Item::Clip(k) => {
                         let Some(card) = card_iter.next().copied() else { continue };
                         let Some(clip) = clips.get(*k) else { continue };
-                        let fill = if selected {
-                            t.m.secondary_container
-                        } else if hover == Some(Hit::Cell(i)) {
-                            t.card_hover
-                        } else {
-                            t.card
-                        };
-                        p.fill_round(card, 14.0, fill);
+                        // A veil with a hairline; the chosen one an accent ring over a faint accent veil.
+                        wex_win::calm::card(p, card, 14.0, hover == Some(Hit::Cell(i)), t);
                         if selected {
-                            p.stroke_round(card, 14.0, t.focus, 1.5);
+                            p.fill_round(card, 14.0, wex_win::calm::accent_veil(t));
+                            p.stroke_round(card.inset(0.75, 0.75), 13.25, t.accent, 1.5);
+                        } else {
+                            p.stroke_round(card.inset(0.5, 0.5), 13.5, t.stroke, 1.0);
                         }
                         let inner = Rect::new(card.x + 12.0, card.y + 8.0, card.w - 24.0 - 72.0, card.h - 16.0);
                         match (&clip.kind, pictures.get(&clip.id)) {
@@ -846,7 +842,7 @@ impl Shell {
                         let show = selected || hover.is_some_and(|h| matches!(h, Hit::Cell(x) | Hit::Pin(x) | Hit::Delete(x) if x == i));
                         if show || clip.pinned {
                             if let Some(f) = fill_for(Hit::Pin(i), false) {
-                                p.fill_round(pin, pin.h / 2.0, f);
+                                p.fill_round(pin, wex_core::design::shape::SMALL, f);
                             }
                             let style = if clip.pinned { mat::sym_filled(18.0) } else { mat::sym(18.0) };
                             let fg = if clip.pinned { t.text_accent } else { theme.foreground_dim };
@@ -854,7 +850,7 @@ impl Shell {
                         }
                         if show {
                             if let Some(f) = fill_for(Hit::Delete(i), false) {
-                                p.fill_round(del, del.h / 2.0, f);
+                                p.fill_round(del, wex_core::design::shape::SMALL, f);
                             }
                             p.text(&symbols::DELETE.to_string(), del, &mat::sym(18.0), theme.foreground_dim);
                         }
@@ -862,7 +858,7 @@ impl Shell {
                     item => {
                         let inset = Rect::new(cell.x + 2.0, cell.y + 2.0, cell.w - 4.0, cell.h - 4.0);
                         let fill = if selected {
-                            Some(t.m.secondary_container)
+                            Some(wex_win::calm::accent_veil(t))
                         } else if hover == Some(Hit::Cell(i)) {
                             Some(t.subtle_hover)
                         } else {
@@ -887,9 +883,8 @@ impl Shell {
             p.pop_clip();
             if tab == Tab::Clipboard && state == Some(State::Off) {
                 let r = turn_on_rect();
-                let f = if hover == Some(Hit::TurnOn) { t.accent_hover } else { t.accent };
-                p.fill_round(r, r.h / 2.0, f);
-                p.text("Turn on", r, &center, t.text_on_accent);
+                let st = wex_win::calm::State::new(hover == Some(Hit::TurnOn), pressed == Some(Hit::TurnOn));
+                wex_win::calm::button(p, r, "Turn on", &center, wex_win::calm::Kind::Primary, st, t);
             }
         });
         if let Err(e) = result {

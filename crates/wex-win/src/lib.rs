@@ -3,6 +3,7 @@
 //! - [`gfx`]: Direct3D11 + Direct2D + DirectWrite + DirectComposition renderer.
 //! - [`window`]: window classes, creation, DPI, deferred actions.
 //! - [`menu`], [`textbox`]: reusable widgets drawn with [`gfx`].
+//! - [`calm`]: the calm control set (buttons, chips, fields, nav) every surface draws.
 //! - [`icons`], [`backdrop`], [`capture`], [`clipboard`], [`audio`]: system helpers.
 //! - [`crash`]: minidumps and reports when a program crashes.
 #![cfg(windows)]
@@ -11,6 +12,7 @@
 pub mod access;
 pub mod audio;
 pub mod backdrop;
+pub mod calm;
 pub mod capture;
 pub mod clipboard;
 pub mod crash;

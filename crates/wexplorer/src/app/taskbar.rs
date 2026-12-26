@@ -1854,7 +1854,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
             p.fill_circle(bx, by, 7.0, m.surface_container);
             p.fill_circle(bx, by, 6.0, t.accent);
             let st = TextStyle::new(family, 8.5).align(Align::Center).weight(Weight::Bold);
-            p.text(&g.windows.len().min(99).to_string(), Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, m.on_primary);
+            p.text(&g.windows.len().min(99).to_string(), Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, t.text_on_accent);
         }
         if !g.windows.is_empty() {
             // Running: a dot under it; the active app: a primary dash.
@@ -1893,13 +1893,8 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
                 Some((Some(bmp), _)) => p.icon(bmp, ir, 1.0),
                 Some((None, tip)) => {
                     let st = TextStyle::new(family, 10.0).align(Align::Center).weight(Weight::SemiBold);
-                    p.fill_round(ir, 5.0, m.secondary_container);
-                    p.text(
-                        &tip.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(),
-                        ir,
-                        &st,
-                        m.on_secondary_container,
-                    );
+                    p.fill_round(ir, 5.0, t.group_hover);
+                    p.text(&tip.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(), ir, &st, m.on_surface);
                 }
                 None => {}
             }

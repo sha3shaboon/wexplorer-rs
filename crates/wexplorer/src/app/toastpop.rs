@@ -733,9 +733,13 @@ impl Shell {
                 let first = parts.actions.first().map(|a| a.0) == Some(*k);
                 let style = toast.actions.get(*k).map(|a| a.style).unwrap_or_default();
                 let (bg, fg) = mat::button_colors(tk, style, first);
-                p.fill_round(*r, r.h / 2.0, bg);
+                let rr = wex_core::design::shape::CONTROL.min(r.h / 2.0);
+                p.fill_round(*r, rr, bg);
+                if bg == tk.control {
+                    p.stroke_round(r.inset(0.5, 0.5), rr - 0.5, tk.control_stroke, 1.0);
+                }
                 if hover == Some(TPart::Action(*k)) {
-                    p.fill_round(*r, r.h / 2.0, tk.subtle_hover);
+                    p.fill_round(*r, rr, tk.subtle_hover);
                 }
                 let label = toast.actions.get(*k).map(|a| a.content.as_str()).unwrap_or("");
                 p.text(label, *r, &mat::text(family, fs - 1.5, Weight::SemiBold).align(Align::Center), fg);
