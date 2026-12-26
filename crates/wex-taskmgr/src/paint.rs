@@ -956,7 +956,7 @@ fn paint_dialog(p: &mut Painter, app: &App, d: &mut Dialog, l: &Look) {
     let lay = dialog_layout(f, d);
     let r = lay.sheet;
     shadow(p, r, 28.0, l.dark, 2.5);
-    p.fill_round(r, 28.0, m.surface_container_high);
+    p.fill_round(r, 16.0, m.surface_container_high);
     p.text(&d.title, Rect::new(r.x + 24.0, r.y + 22.0, r.w - 48.0, 32.0), &l.t(22.0, Weight::Normal), m.on_surface);
     p.text(&d.body, Rect::new(r.x + 24.0, r.y + 60.0, r.w - 48.0, 48.0), &l.t(13.5, Weight::Normal).wrapped(), m.on_surface_variant);
     if let Some(field) = d.field.as_mut() {

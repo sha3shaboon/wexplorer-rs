@@ -266,7 +266,7 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     // The remote: what plays, where, and its controls.
     let pl = app.online.sp_player.clone();
     let card = Rect::new(x, y0 + 8.0, w, 152.0);
-    p.fill_round(card, 24.0, m.surface_container);
+    p.fill_round(card, 16.0, m.surface_container);
     let art = Rect::new(card.x + 12.0, card.y + 12.0, 128.0, 128.0);
     let (title, artist, art_url, dur) = match &pl.track {
         Some(t) => (t.name.clone(), t.artists.clone(), t.art.clone(), t.ms),

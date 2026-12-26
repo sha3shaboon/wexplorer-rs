@@ -440,7 +440,7 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         ];
         for (i, (icon, tool, label)) in tools.iter().enumerate() {
             let br = Rect::new(r.x + 24.0 + i as f32 * 56.0, y, 48.0, 48.0);
-            p.fill_round(br, 24.0, l.m.surface_container_highest);
+            p.fill_round(br, 16.0, l.m.surface_container_highest);
             icon_button(p, app, br, *icon, Hit::Tool(*tool), label, fg, false);
         }
         y += 72.0;
@@ -872,7 +872,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         let r = Rect::new(12.0, y, RAIL_W - 24.0, step - 4.0);
         let on = app.lib_view == *v && app.found.is_none();
         if on {
-            p.fill_round(r, 24.0, m.secondary_container);
+            p.fill_round(r, 16.0, m.secondary_container);
         }
         let c = if on { m.on_secondary_container } else { m.on_surface_variant };
         state(p, app, r, 24.0, Hit::Nav(i as u8), c);
@@ -903,7 +903,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     reg(app, Rect::new(24.0, foot, RAIL_W - 48.0, 24.0), Hit::None, &status, Role::StatusBar);
     // The panel.
     let panel = Rect::new(RAIL_W, 8.0, w - RAIL_W - 8.0, h - 16.0 - if bar { BAR_H - 8.0 } else { 0.0 });
-    p.fill_round(panel, 24.0, if l.dark { m.surface } else { m.surface_container_lowest });
+    p.fill_round(panel, 16.0, if l.dark { m.surface } else { m.surface_container_lowest });
     // The top: search, window buttons.
     let right = caption(p, app, w, 0.0, m.on_surface);
     let sw = (right - panel.x - 48.0).min(480.0);
@@ -1582,7 +1582,7 @@ fn draw_dialog(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let m = l.m;
     p.fill_rect(Rect::new(0.0, 0.0, w, h), m.scrim.with_alpha(0.32));
     let r = Rect::new((w - 400.0) / 2.0, (h - 210.0) / 2.0, 400.0, 210.0);
-    p.fill_round(r, 28.0, m.surface_container_high);
+    p.fill_round(r, 16.0, m.surface_container_high);
     p.text(&d.title, Rect::new(r.x + 24.0, r.y + 24.0, r.w - 48.0, 32.0), &l.t(22.0, Weight::Normal), m.on_surface);
     let fr = Rect::new(r.x + 24.0, r.y + 72.0, r.w - 48.0, 48.0);
     p.stroke_round(fr, 6.0, m.primary, 2.0);

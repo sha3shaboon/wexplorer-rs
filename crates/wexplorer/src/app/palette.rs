@@ -464,10 +464,10 @@ impl Shell {
         let search = &mut p.search;
         let result = p.surface.draw(|pt| {
             let bounds = Rect::new(0.0, 0.0, w, h);
-            pt.glass(bounds, theme.corner_radius + 10.0, theme.menu_background, t.rim, theme.menu_border, t.sheen);
-            // The box: a big pill with a search symbol.
+            pt.glass(bounds, wex_core::design::shape::SURFACE, theme.menu_background, t.rim, theme.menu_border, t.sheen);
+            // The box: a field with the mode's symbol, a hairline under it.
             let b = box_rect();
-            pt.fill_round(b, b.h / 2.0, m.surface_container_highest.with_alpha(0.9));
+            pt.line(PAD, b.bottom() + 5.5, w - PAD, b.bottom() + 5.5, t.divider, 1.0);
             let glyph = match mode {
                 Mode::Run => symbols::TERMINAL,
                 Mode::Calc => symbols::CALCULATE,
@@ -476,7 +476,7 @@ impl Shell {
                 Mode::Files => symbols::FOLDER,
                 Mode::All => symbols::SEARCH,
             };
-            pt.text(&glyph.to_string(), Rect::new(b.x + 10.0, b.y, 40.0, b.h), &mat::sym(24.0), m.primary);
+            pt.text(&glyph.to_string(), Rect::new(b.x + 10.0, b.y, 40.0, b.h), &mat::sym(22.0), t.text_accent);
             let field = Rect::new(b.x + 56.0, b.y + 10.0, b.w - 72.0, b.h - 20.0);
             search.paint_text(pt, field, &theme, true, caret_on);
             // The rows.
@@ -484,34 +484,35 @@ impl Shell {
                 let it = &items[i];
                 let r = row_rect(v);
                 let selected = i == sel;
+                let rr = wex_core::design::shape::CONTROL + 2.0;
                 if selected {
-                    pt.fill_round(r, 14.0, m.secondary_container);
+                    pt.fill_round(r, rr, t.group_hover);
+                    pt.stroke_round(r.inset(0.5, 0.5), rr - 0.5, t.stroke, 1.0);
                 } else if hover == Some(i) {
-                    pt.fill_round(r, 14.0, t.subtle_hover);
+                    pt.fill_round(r, rr, t.subtle_hover);
                 }
-                let fg = if selected { m.on_secondary_container } else { theme.foreground };
+                let fg = theme.foreground;
                 let icon = Rect::new(r.x + 12.0, r.y + 10.0, 32.0, 32.0);
                 match icons.get(&i) {
                     Some(bmp) => pt.bitmap(bmp, icon.inset(2.0, 2.0), 1.0),
                     None => {
-                        let bg = match it.kind {
-                            Kind::Answer => m.primary_container,
-                            Kind::Command => m.tertiary_container,
-                            Kind::Setting => m.secondary_container,
-                            _ => m.surface_container_high,
+                        let (bg, fg) = match it.kind {
+                            Kind::Answer => (m.primary_container, m.on_primary_container),
+                            Kind::Command => (t.tints[4].container, t.tints[4].on_container),
+                            Kind::Setting => (t.tints[1].container, t.tints[1].on_container),
+                            _ => (t.group_hover, m.on_surface),
                         };
-                        pt.fill_round(icon, 10.0, bg);
-                        pt.text(&it.symbol.to_string(), icon, &mat::sym(20.0), m.on_surface);
+                        pt.fill_round(icon, wex_core::design::shape::SMALL + 1.0, bg);
+                        pt.text(&it.symbol.to_string(), icon, &mat::sym(19.0), fg);
                     }
                 }
                 let tx = icon.right() + 14.0;
                 let kind_w = 72.0;
                 let tw = r.right() - tx - kind_w - 12.0;
                 pt.text(&it.title, Rect::new(tx, r.y + 7.0, tw, 22.0), if selected { &sel_title } else { &title }, fg);
-                pt.text(&it.subtitle, Rect::new(tx, r.y + 28.0, tw, 18.0), &small, fg.with_alpha(0.7));
+                pt.text(&it.subtitle, Rect::new(tx, r.y + 28.0, tw, 18.0), &small, m.on_surface_variant);
                 let k = Rect::new(r.right() - kind_w - 8.0, r.y + 14.0, kind_w, 24.0);
-                pt.fill_round(k, 12.0, fg.with_alpha(0.08));
-                pt.text(it.kind.label(), k, &chip, fg.with_alpha(0.8));
+                pt.text(it.kind.label(), k, &chip, m.on_surface_variant.with_alpha(if selected { 1.0 } else { 0.8 }));
             }
             // The hint, and where the list is.
             let f = Rect::new(PAD + 12.0, h - FOOT_H - 2.0, w - 2.0 * PAD - 24.0, FOOT_H);

@@ -731,7 +731,7 @@ impl Shell {
                 if pressed == Some(h) {
                     Some(t.subtle_pressed)
                 } else if on {
-                    Some(t.m.secondary_container)
+                    Some(t.group_hover)
                 } else if hover == Some(h) {
                     Some(t.subtle_hover)
                 } else {
@@ -745,7 +745,7 @@ impl Shell {
                 if let Some(f) = fill_for(Hit::Tab(*tb), on) {
                     p.fill_round(r, r.h / 2.0, f);
                 }
-                let fg = if on { t.m.on_secondary_container } else { theme.foreground };
+                let fg = if on { t.text_accent } else { t.m.on_surface_variant };
                 match tb {
                     Tab::Emoji => p.text(&symbols::MOOD.to_string(), r, &mat::sym(20.0), fg),
                     Tab::Kaomoji => p.text(";-)", r, &title, fg),
