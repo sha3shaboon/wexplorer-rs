@@ -49,6 +49,37 @@ accents in both modes.
 One elevation per surface: glass gets the shadow and rim, everything on
 it is flat.
 
+### One control set
+
+Every window draws its controls with `wex_win::calm` (the shell, Task
+Manager and Media alike), so a button looks the same everywhere:
+
+- **Buttons**: `Kind::Primary` is the accent fill, one per view (Save,
+  Close, Rename, Connect); `Secondary` is `control` with a hairline;
+  `Quiet` shows only on hover; `Danger` is the critical colour. All
+  `shape::CONTROL` corners, 36 DIPs high.
+- **Chosen things** are the accent veil (`accent_veil`, accent at 20% in
+  dark, 13% in light) with `text_accent` ink: a selected row, a toggle
+  that is on, the current tab inside a segment. A selected card adds a
+  1.5-DIP accent ring.
+- **Navigation** (`nav_back`): a `chosen_veil` with a 3-DIP accent bar
+  at the start edge; the icon turns filled and accent.
+- **Chips and options**: `chip` is the one pill (filters, attributes);
+  `option` is a `CONTROL`-cornered choice with a check when on.
+- **Fields** (`field`): `control` with a hairline, the accent at 1.5 DIPs
+  when focused. The search field is a pill; others use `CONTROL`.
+- **Switch**: a 40×20 track, `control` to accent, the knob to
+  `text_on_accent`.
+- **Floating** pieces (menus, snackbars, dialogs, op cards) use
+  `floating`: one shadow, the flyout fill and the rim. Hints over the
+  screen (the snipping tool's) use `hint`, dark glass with white text.
+- **Squares for symbols** (`symbol_tile`) stand in for missing covers and
+  thumbnails: a group veil with a line symbol, never a tonal blob.
+
+The Material role names in `Tokens::m` remain for colour, but tonal
+containers (`primary_container`, `secondary_container` and the like) are
+no longer used as fills.
+
 ## Widgets
 
 Widgets are glass surfaces on a 110-DIP grid with 12-DIP gaps: small is
