@@ -15,6 +15,7 @@ use super::island_paint::{Part, Ring};
 use super::osd::OsdKind;
 use super::selftest::{SelfTest, AFTER, M19};
 use super::shell::Shell;
+use wex_core::settings::Value;
 
 const DONE: u32 = 90;
 
@@ -33,6 +34,15 @@ fn parts(sh: &Shell) -> Vec<Part> {
 
 fn visible(sh: &Shell) -> bool {
     sh.island.win.as_ref().is_some_and(|w| w.shown && unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(w.hwnd) }.as_bool())
+}
+
+/// Save `[island] key` to the config file, as Settings does. Dropping
+/// the island saves its placement the same way, which reloads the file,
+/// so what the stage relies on has to be in the file too.
+fn save(sh: &mut Shell, key: &str, v: Value) {
+    if let Some(s) = wex_core::settings::find(&format!("island.{key}")) {
+        sh.set_setting(s, v);
+    }
 }
 
 fn set(sh: &mut Shell, f: impl FnOnce(&mut wex_core::config::IslandConfig)) {
@@ -76,6 +86,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.island.clocks.timers.clear();
             sh.island.clocks.stopwatch.reset();
             sh.focus_timer.ends = None;
+            save(sh, "enabled", Value::Bool(true));
+            save(sh, "idle", Value::Str("pill".into()));
+            save(sh, "placement", Value::Str("top".into()));
             set(sh, |c| {
                 c.enabled = true;
                 c.placement = Placement::Top;
@@ -369,6 +382,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.island.clocks.stopwatch.reset();
             sh.island_save_clocks();
             if let Some(c) = BEFORE.with(|b| b.take()) {
+                save(sh, "enabled", Value::Bool(c.enabled));
+                save(sh, "idle", Value::Str(c.idle.name().into()));
+                save(sh, "placement", Value::Str(c.placement.name().into()));
                 set(sh, |i| *i = c);
             }
             sh.island_sync();

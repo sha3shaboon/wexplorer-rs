@@ -237,6 +237,15 @@ impl Idle {
             Idle::Pill => true,
         }
     }
+
+    /// Its name in the config file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Idle::Auto => "auto",
+            Idle::Hide => "hide",
+            Idle::Pill => "pill",
+        }
+    }
 }
 
 /// The edge the island hangs from: it grows away from it.

@@ -1242,16 +1242,50 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
 pub fn test_config() -> String {
     // The folder tests were written for the details view; the Material
     // checks switch to cards themselves.
-    DEFAULT_CONFIG_TOML
+    let cfg = DEFAULT_CONFIG_TOML
         .replace("animations = \"auto\"", "animations = \"off\"")
         .replace("city = \"\"", "city = \"Lisbon, Portugal\"")
-        .replace("view = \"cards\"", "view = \"details\"")
-        // Earlier stages check the volume pop-up and corner toasts; the
-        // island's own stage turns it on.
-        .replace("[island]                     # a pill that shows what is happening and grows to show more (click it; drag it to move it)\nenabled = true", "[island]\nenabled = false")
+        .replace("view = \"cards\"", "view = \"details\"");
+    island_off(&cfg)
+}
+
+/// `cfg` with `[island] enabled` off: earlier stages check the volume
+/// pop-up and corner toasts, and the island's own stage turns it on.
+/// Line by line, as a Windows checkout may end the file's lines in CRLF.
+fn island_off(cfg: &str) -> String {
+    let mut section = "";
+    cfg.split_inclusive('\n')
+        .map(|line| {
+            let t = line.trim();
+            if t.starts_with('[') {
+                section = t.split(']').next().unwrap_or("");
+            }
+            if section == "[island" && t.starts_with("enabled") && t.contains("true") {
+                line.replacen("true", "false", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect()
 }
 
 /// Frames drawn so far, per surface.
 fn frame_counts() -> Vec<(String, u64)> {
     wex_win::gfx::perf().frames.iter().map(|(k, v)| (k.clone(), v.total.count() + u64::from(v.first.is_some()))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn island_off_with_either_line_ending() {
+        for nl in ["\n", "\r\n"] {
+            let cfg = super::DEFAULT_CONFIG_TOML.replace("\r\n", "\n").replace('\n', nl);
+            let off = super::island_off(&cfg);
+            let island = off.split("\n[").find(|s| s.starts_with("island]")).expect("an [island] section");
+            assert!(island.lines().any(|l| l.trim().starts_with("enabled = false")), "with {nl:?}");
+            // Only that one word changes.
+            assert_eq!(off.len(), cfg.len() + 1);
+            assert_eq!(off.matches("= false").count(), cfg.matches("= false").count() + 1);
+        }
+    }
 }
