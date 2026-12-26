@@ -484,6 +484,11 @@ impl Shell {
             // Not followed while off, so not to be trusted when it is back on.
             self.island.full_screen = false;
         }
+        if !self.cfg.island.enabled || !self.cfg.island.activities {
+            // Dropping the watcher ends its thread.
+            self.island.watcher = None;
+            self.island.privacy = Default::default();
+        }
         if !self.cfg.island.enabled {
             self.island_close();
             return;
