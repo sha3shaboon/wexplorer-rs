@@ -198,6 +198,122 @@ impl Scheme {
     }
 }
 
+impl Scheme {
+    /// The calm scheme: near-neutral surfaces with a trace of `source`'s
+    /// hue, one accent of moderate colour, and quiet containers. Every
+    /// surface's colours come from here (the Material roles are kept as
+    /// names; `style` only changes how colourful the accent is).
+    pub fn calm(source: Color, dark: bool, style: SchemeStyle) -> Scheme {
+        let src = Hct::new(to_rgb(source));
+        let hue = src.get_hue();
+        let (accent_chroma, neutral_chroma) = match style {
+            SchemeStyle::Neutral => (6.0, 0.0),
+            SchemeStyle::TonalSpot => (src.get_chroma().clamp(34.0, 52.0), 3.0),
+            SchemeStyle::Vibrant | SchemeStyle::Expressive => (src.get_chroma().clamp(52.0, 76.0), 5.0),
+            SchemeStyle::Fidelity => (src.get_chroma().max(24.0), 3.0),
+        };
+        let accent = TonalPalette::from_hue_and_chroma(hue, accent_chroma);
+        let soft = TonalPalette::from_hue_and_chroma(hue, (accent_chroma * 0.42).min(20.0));
+        let neutral = TonalPalette::from_hue_and_chroma(hue, neutral_chroma);
+        let neutral_v = TonalPalette::from_hue_and_chroma(hue, neutral_chroma * 2.0);
+        let third = TonalPalette::from_hue_and_chroma((hue + 50.0) % 360.0, (accent_chroma * 0.8).max(6.0));
+        let red = TonalPalette::from_hue_and_chroma(25.0, 64.0);
+        let t = |p: &TonalPalette, tone: i32| from_rgb(p.tone(tone));
+        if dark {
+            Scheme {
+                dark,
+                primary: t(&accent, 72),
+                on_primary: t(&accent, 10),
+                primary_container: t(&soft, 30),
+                on_primary_container: t(&soft, 92),
+                secondary: t(&soft, 76),
+                on_secondary: t(&soft, 12),
+                secondary_container: t(&soft, 24),
+                on_secondary_container: t(&soft, 92),
+                tertiary: t(&third, 76),
+                on_tertiary: t(&third, 12),
+                tertiary_container: t(&third, 28),
+                on_tertiary_container: t(&third, 92),
+                error: t(&red, 72),
+                on_error: t(&red, 12),
+                error_container: t(&red, 28),
+                on_error_container: t(&red, 92),
+                surface: t(&neutral, 9),
+                surface_dim: t(&neutral, 7),
+                surface_bright: t(&neutral, 22),
+                surface_container_lowest: t(&neutral, 6),
+                surface_container_low: t(&neutral, 11),
+                surface_container: t(&neutral, 13),
+                surface_container_high: t(&neutral, 17),
+                surface_container_highest: t(&neutral, 21),
+                on_surface: t(&neutral, 95),
+                on_surface_variant: t(&neutral_v, 72),
+                outline: t(&neutral_v, 46),
+                outline_variant: t(&neutral_v, 26),
+                inverse_surface: t(&neutral, 92),
+                inverse_on_surface: t(&neutral, 16),
+                inverse_primary: t(&accent, 42),
+                scrim: Color::BLACK,
+                shadow: Color::BLACK,
+            }
+        } else {
+            Scheme {
+                dark,
+                primary: t(&accent, 44),
+                on_primary: t(&accent, 100),
+                primary_container: t(&soft, 90),
+                on_primary_container: t(&soft, 18),
+                secondary: t(&soft, 42),
+                on_secondary: t(&soft, 100),
+                secondary_container: t(&soft, 91),
+                on_secondary_container: t(&soft, 16),
+                tertiary: t(&third, 42),
+                on_tertiary: t(&third, 100),
+                tertiary_container: t(&third, 91),
+                on_tertiary_container: t(&third, 16),
+                error: t(&red, 44),
+                on_error: t(&red, 100),
+                error_container: t(&red, 92),
+                on_error_container: t(&red, 18),
+                surface: t(&neutral, 98),
+                surface_dim: t(&neutral, 91),
+                surface_bright: t(&neutral, 99),
+                surface_container_lowest: t(&neutral, 100),
+                surface_container_low: t(&neutral, 97),
+                surface_container: t(&neutral, 95),
+                surface_container_high: t(&neutral, 93),
+                surface_container_highest: t(&neutral, 90),
+                on_surface: t(&neutral, 10),
+                on_surface_variant: t(&neutral_v, 38),
+                outline: t(&neutral_v, 62),
+                outline_variant: t(&neutral_v, 87),
+                inverse_surface: t(&neutral, 18),
+                inverse_on_surface: t(&neutral, 95),
+                inverse_primary: t(&accent, 78),
+                scrim: Color::BLACK,
+                shadow: Color::BLACK,
+            }
+        }
+    }
+
+    /// The tint families, muted: they tell kinds apart without shouting.
+    pub fn calm_tints(source: Color, dark: bool) -> [Tint; 6] {
+        let src = Hct::new(to_rgb(source));
+        TINT_HUES.map(|hue| {
+            let diff = ((src.get_hue() - hue + 540.0) % 360.0) - 180.0;
+            let h = (hue + diff.clamp(-15.0, 15.0) * 0.5 + 360.0) % 360.0;
+            let strong = TonalPalette::from_hue_and_chroma(h, 40.0);
+            let quiet = TonalPalette::from_hue_and_chroma(h, 18.0);
+            let t = |p: &TonalPalette, tone: i32| from_rgb(p.tone(tone));
+            if dark {
+                Tint { fill: t(&strong, 74), on_fill: t(&strong, 12), container: t(&quiet, 26), on_container: t(&quiet, 88) }
+            } else {
+                Tint { fill: t(&strong, 46), on_fill: t(&strong, 100), container: t(&quiet, 92), on_container: t(&quiet, 22) }
+            }
+        })
+    }
+}
+
 /// The colour a wallpaper's scheme should be made from: Material's pick of
 /// the most suitable colour of the picture (premultiplied BGRA, `stride`
 /// bytes per row). None for an empty or fully transparent picture.

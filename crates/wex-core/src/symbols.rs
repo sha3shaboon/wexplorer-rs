@@ -1,13 +1,15 @@
-//! Material Symbols (Rounded), the icon font wexplorer embeds, by name.
+//! wexplorer Symbols, the icon font wexplorer embeds, by name: thin line
+//! icons (Google's Material Symbols Outlined, instanced at weight 300 and
+//! optical size 20; Apache 2.0) with a filled twin for active states.
 //!
-//! Generated from `assets/fonts/MaterialSymbolsRounded.codepoints` for the
+//! Generated from `assets/fonts/WexplorerSymbols.codepoints` for the
 //! symbols wexplorer uses; [`from_fluent`] maps the Segoe Fluent Icons codes
-//! older surfaces still name to their Material counterparts.
+//! older surfaces still name to their counterparts here.
 
-/// The outlined icon font (embedded).
-pub const FONT: &str = "Material Symbols Rounded";
-/// The filled icon font (embedded).
-pub const FONT_FILLED: &str = "Material Symbols Rounded Filled";
+/// The line icon font (embedded).
+pub const FONT: &str = "wexplorer Symbols";
+/// The filled icon font (embedded), for things that are on or chosen.
+pub const FONT_FILLED: &str = "wexplorer Symbols Filled";
 
 pub const MENU: char = '\u{E5D2}';
 pub const WIFI: char = '\u{E63E}';

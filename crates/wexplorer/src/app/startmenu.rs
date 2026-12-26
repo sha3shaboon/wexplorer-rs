@@ -37,7 +37,6 @@ use super::popup::{AnchorKind, Purpose};
 use super::shell::{self, Shell, CLASS_START, TIMER_CARET};
 use super::sysactions::Power;
 use wex_core::motion::{stagger, Easing, Tween, Tweens};
-use wex_core::shape::Shape;
 use wex_core::symbols;
 
 /// Hides Start once its exit animation has played.
@@ -960,7 +959,7 @@ impl Shell {
         let body = mat::text(family, fs, Weight::Normal);
         let small = mat::text(family, fs - 1.5, Weight::Normal);
         let label = mat::text(family, fs - 1.5, Weight::Normal).align(Align::Center);
-        let section = mat::text(family, fs + 1.0, Weight::Medium);
+        let section = mat::text(family, fs, Weight::SemiBold);
         let get = |k: u32, d: f32| tweens.get(k, now, d);
         let lift = |t: Target| t.key().map_or(if hover == Some(t) { 1.0 } else { 0.0 }, |k| get(LIFT + k, 0.0)).clamp(0.0, 1.3);
         let squeeze = |t: Target| t.key().map_or(0.0, |k| get(PRESS + k, 0.0)).clamp(0.0, 1.0);
@@ -969,6 +968,11 @@ impl Shell {
         let view_in = get(VIEW, 1.0);
         let spin = get(SPIN, 0.0);
         let s = |c: char| c.to_string();
+        // A line icon on a quiet rounded square in its kind's colour.
+        let tile = |p: &mut wex_win::gfx::Painter, r: Rect, icon: char, tint: wex_core::material::Tint| {
+            p.fill_round(r, wex_core::design::shape::SMALL, tint.container);
+            p.text(&icon.to_string(), r, &mat::sym((r.h * 0.6).round()), tint.on_container);
+        };
 
         let result = st.surface.draw(|p| {
             // The surface: tonal over glass, big rounded corners.
@@ -978,10 +982,10 @@ impl Shell {
             let tint = if p.backdrop(bounds, big) { t.flyout } else { t.solid(t.flyout) };
             p.fill_round(bounds, big, tint);
             if !l.full {
-                p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
+                p.stroke_round_gradient(bounds.inset(0.5, 0.5), big - 0.5, t.rim, t.stroke, 1.0);
             }
             if l.side.w > 0.0 {
-                p.fill_round(l.side, 22.0, m.surface_container_high.with_alpha(if t.dark { 0.6 } else { 0.7 }));
+                mat::group(p, l.side, wex_core::design::shape::CARD + 2.0, t, 0.0);
             }
 
             // "Good morning," and the name, gliding in.
@@ -989,38 +993,46 @@ impl Shell {
             let g = Rect::new(l.greeting.x, l.greeting.y + dy, l.greeting.w, l.greeting.h);
             p.text(hello, g, &mat::text(family, fs, Weight::Normal), m.on_surface_variant.with_alpha(head));
             let n = Rect::new(l.name.x, l.name.y + dy * 1.4, l.name.w, l.name.h);
-            p.text(&name, n, &mat::text(family, 30.0, Weight::Medium), m.on_surface.with_alpha(head));
+            p.text(&name, n, &mat::text(family, 26.0, Weight::SemiBold), m.on_surface.with_alpha(head));
 
             // The sparkle: a soft burst that turns on hover and spins on a click.
             let sp = mat::scaled(l.sparkle, 1.0 + 0.06 * lift(Target::Sparkle) - 0.1 * squeeze(Target::Sparkle));
-            p.fill_shape(sp, Shape::SoftBurst, m.primary_container, lift(Target::Sparkle) * 30.0 + spin * 180.0);
-            p.text(&s(symbols::AUTO_AWESOME), sp, &mat::sym_filled(22.0), m.on_primary_container);
+            p.fill_circle(sp.x + sp.w / 2.0, sp.y + sp.h / 2.0, sp.w / 2.0, t.group);
+            if lift(Target::Sparkle) > 0.0 {
+                p.fill_circle(
+                    sp.x + sp.w / 2.0,
+                    sp.y + sp.h / 2.0,
+                    sp.w / 2.0,
+                    t.subtle_hover.with_alpha(t.subtle_hover.a * lift(Target::Sparkle)),
+                );
+            }
+            let glyph = if spin > 0.0 && spin < 1.0 { mat::sym_filled(20.0) } else { mat::sym(20.0) };
+            p.text(&s(symbols::AUTO_AWESOME), sp, &glyph, t.text_accent);
 
             // Search: a pill.
             let sr = l.search;
-            p.fill_round(sr, sr.h / 2.0, m.surface_container_highest);
+            let field = wex_core::design::shape::CONTROL + 2.0;
+            p.fill_round(sr, field, if focused { t.control_hover } else { t.control });
             if lift(Target::Search) > 0.0 {
-                p.fill_round(sr, sr.h / 2.0, m.on_surface.with_alpha(0.05 * lift(Target::Search)));
+                p.fill_round(sr, field, t.subtle_hover.with_alpha(t.subtle_hover.a * lift(Target::Search)));
             }
-            p.text(&s(symbols::SEARCH), Rect::new(sr.x + 8.0, sr.y, 36.0, sr.h), &mat::sym(22.0), m.on_surface_variant);
+            p.stroke_round(sr.inset(0.5, 0.5), field - 0.5, if focused { t.accent.with_alpha(0.8) } else { t.control_stroke }, 1.0);
+            p.text(&s(symbols::SEARCH), Rect::new(sr.x + 8.0, sr.y, 36.0, sr.h), &mat::sym(20.0), m.on_surface_variant);
             tb.paint_text(p, Rect::new(sr.x + 38.0, sr.y, sr.w - 52.0, sr.h), theme, focused, caret_on);
 
             // A chip at a header's right: "All apps >" or "< Back".
             let chip = |p: &mut wex_win::gfx::Painter, r: Rect, text: &str, icon: char, leading: bool| {
                 let lf = lift(Target::HeaderButton);
                 let r = mat::scaled(r, 1.0 - 0.05 * squeeze(Target::HeaderButton));
-                p.fill_round(r, r.h / 2.0, m.secondary_container);
-                if lf > 0.0 {
-                    p.fill_round(r, r.h / 2.0, m.on_secondary_container.with_alpha(0.08 * lf));
-                }
-                let st = mat::text(family, fs - 1.5, Weight::Medium);
+                mat::group(p, r, r.h / 2.0, t, lf.min(1.0));
+                let st = mat::text(family, fs - 1.5, Weight::Normal);
                 let (ir, tr) = if leading {
                     (Rect::new(r.x + 6.0 - 2.0 * lf, r.y, 20.0, r.h), Rect::new(r.x + 28.0, r.y, r.w - 34.0, r.h))
                 } else {
                     (Rect::new(r.right() - 26.0 + 2.0 * lf, r.y, 20.0, r.h), Rect::new(r.x + 14.0, r.y, r.w - 38.0, r.h))
                 };
-                p.text(text, tr, &st, m.on_secondary_container);
-                p.text(&s(icon), ir, &mat::sym(18.0), m.on_secondary_container);
+                p.text(text, tr, &st, m.on_surface);
+                p.text(&s(icon), ir, &mat::sym(16.0), m.on_surface_variant);
             };
 
             // The main column slides in when it changes.
@@ -1044,10 +1056,10 @@ impl Shell {
                         let is_sel = keyboard && sel == Some(k);
                         if lf > 0.01 || is_sel {
                             let bg = r.inset(4.0, 2.0);
-                            let a = 0.07 * lf.min(1.0) + if is_sel { 0.06 } else { 0.0 };
-                            p.fill_round(bg, 18.0, m.on_surface.with_alpha(a));
+                            let a = t.subtle_hover.a * (lf.min(1.0) + if is_sel { 0.8 } else { 0.0 });
+                            p.fill_round(bg, wex_core::design::shape::CARD, t.subtle_hover.with_alpha(a));
                             if is_sel {
-                                p.stroke_round(bg.inset(1.0, 1.0), 17.0, m.primary, 2.0);
+                                p.stroke_round(bg.inset(1.0, 1.0), wex_core::design::shape::CARD - 1.0, t.focus, 2.0);
                             }
                         }
                         let size = 48.0;
@@ -1077,7 +1089,7 @@ impl Shell {
                         match row {
                             Row::Header(text) => {
                                 let (st, color) = if view == View::AllApps {
-                                    (section.clone(), m.primary)
+                                    (section.clone(), t.text_accent)
                                 } else {
                                     (mat::text(family, fs - 1.5, Weight::Medium), m.on_surface_variant)
                                 };
@@ -1085,10 +1097,11 @@ impl Shell {
                             }
                             Row::Item(found) => {
                                 let is_sel = keyboard && sel == Some(i);
+                                let rr = wex_core::design::shape::CONTROL;
                                 if is_sel {
-                                    p.fill_round(r.inset(2.0, 1.0), 14.0, m.secondary_container);
+                                    p.fill_round(r.inset(2.0, 1.0), rr, m.secondary_container);
                                 } else if hover == Some(Target::Row(i)) {
-                                    p.fill_round(r.inset(2.0, 1.0), 14.0, m.on_surface.with_alpha(0.07));
+                                    p.fill_round(r.inset(2.0, 1.0), rr, t.subtle_hover);
                                 }
                                 let ir = Rect::new(r.x + 10.0, r.y + (r.h - 30.0) / 2.0, 30.0, 30.0);
                                 let (name, kind) = match found {
@@ -1099,21 +1112,23 @@ impl Shell {
                                         (apps.get(*a).map(|x| x.name.clone()).unwrap_or_default(), "App")
                                     }
                                     Found::Setting(k) => {
-                                        p.fill_shape(ir, Shape::Cookie9, t.tints[1].container, 0.0);
-                                        p.text(&s(symbols::SETTINGS), ir, &mat::sym_filled(17.0), t.tints[1].on_container);
+                                        tile(p, ir, symbols::SETTINGS, t.tints[1]);
                                         (SETTINGS_PAGES[*k].name.to_owned(), "Settings")
                                     }
                                     Found::Run(q) => {
-                                        p.fill_shape(ir, Shape::Squircle, m.tertiary_container, 0.0);
-                                        p.text(&s(symbols::TERMINAL), ir, &mat::sym_filled(17.0), m.on_tertiary_container);
+                                        tile(p, ir, symbols::TERMINAL, t.tints[4]);
                                         (format!("Run \u{201C}{q}\u{201D}"), "Command")
                                     }
                                     Found::File(k) => {
                                         let hit = file_hits.get(*k);
                                         let dir = hit.is_some_and(|h| h.dir);
                                         let icon = if dir { symbols::FOLDER } else { file_symbol(hit.map(|h| h.name()).unwrap_or("")) };
-                                        p.fill_shape(ir, Shape::Squircle, t.tints[2].container, 0.0);
-                                        p.text(&s(icon), ir, &mat::sym_filled(17.0), t.tints[2].on_container);
+                                        tile(
+                                            p,
+                                            ir,
+                                            icon,
+                                            mat::tint_of(t, if dir { "folder" } else { hit.map(|h| h.name()).unwrap_or("") }),
+                                        );
                                         (hit.map(|h| h.name().to_owned()).unwrap_or_default(), if dir { "Folder" } else { "File" })
                                     }
                                 };
@@ -1141,50 +1156,63 @@ impl Shell {
                 }
             }
 
-            // A round button: a folder, File Explorer, Settings.
+            // A quiet round button: a folder, File Explorer, Settings.
             let round = |p: &mut wex_win::gfx::Painter, tg: Target, r: Rect, icon: char| {
                 let (lf, sq) = (lift(tg), squeeze(tg));
-                let r = mat::scaled(r, 1.0 + 0.06 * lf - 0.1 * sq);
-                p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, m.secondary_container);
+                let r = mat::scaled(r, 1.0 - 0.08 * sq);
                 if lf > 0.0 {
-                    p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, m.on_secondary_container.with_alpha(0.08 * lf.min(1.0)));
+                    p.fill_circle(
+                        r.x + r.w / 2.0,
+                        r.y + r.h / 2.0,
+                        r.w / 2.0,
+                        t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4 * lf.min(1.0)),
+                    );
                 }
-                p.text(&s(icon), r, &mat::sym(20.0), m.on_secondary_container);
+                p.text(&s(icon), r, &mat::sym(19.0), if lf > 0.0 { m.on_surface } else { m.on_surface_variant });
             };
 
             // The side panel: today, then the files opened last.
             if l.side.w > 0.0 {
                 let cdy = (1.0 - card_in) * 16.0;
                 let c = Rect::new(l.card.x, l.card.y + cdy, l.card.w, l.card.h);
-                p.fill_round(c, 20.0, m.primary_container.with_alpha(card_in));
-                let on = m.on_primary_container.with_alpha(card_in);
+                p.fill_round(c, wex_core::design::shape::CARD, t.group.with_alpha(t.group.a * card_in));
+                p.stroke_round(c.inset(0.5, 0.5), wex_core::design::shape::CARD - 0.5, t.stroke.with_alpha(t.stroke.a * card_in), 1.0);
+                let on = m.on_surface.with_alpha(card_in);
                 p.text(&date, Rect::new(c.x + 16.0, c.y + 14.0, c.w - 92.0, 20.0), &mat::text(family, fs, Weight::Medium), on);
                 // The weather's symbol in a sunny burst at the top right.
-                let burst = Rect::new(c.right() - 16.0 - 56.0, c.y + 14.0, 56.0, 56.0);
-                let sun = t.tints[0];
-                p.fill_shape(burst, Shape::SoftBurst, sun.container.with_alpha(card_in), 12.0 + (1.0 - card_in) * 60.0);
+                let burst = Rect::new(c.right() - 16.0 - 48.0, c.y + 14.0, 48.0, 48.0);
                 let icon = weather.as_ref().map_or(symbols::CALENDAR_TODAY, |w| w.2);
-                p.text(&s(icon), burst, &mat::sym_filled(28.0), sun.on_container.with_alpha(card_in));
+                p.text(&s(icon), burst, &mat::sym_filled(34.0), t.tints[0].fill.with_alpha(card_in));
                 match &weather {
                     Some((now_line, outlook, _)) => {
-                        p.text(now_line, Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0), &mat::text(family, 22.0, Weight::Medium), on);
-                        p.text(outlook, Rect::new(c.x + 16.0, c.y + 70.0, c.w - 92.0, 18.0), &small, on.with_alpha(0.8 * card_in));
+                        p.text(
+                            now_line,
+                            Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0),
+                            &mat::text(family, 22.0, Weight::SemiBold),
+                            on,
+                        );
+                        p.text(
+                            outlook,
+                            Rect::new(c.x + 16.0, c.y + 70.0, c.w - 92.0, 18.0),
+                            &small,
+                            m.on_surface_variant.with_alpha(card_in),
+                        );
                     }
                     None => {
                         let line = if focus_running { "Focusing" } else { "Have a good day" };
-                        p.text(line, Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0), &mat::text(family, 20.0, Weight::Medium), on);
+                        p.text(line, Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0), &mat::text(family, 20.0, Weight::SemiBold), on);
                     }
                 }
                 // The focus chip.
                 let f = Rect::new(l.focus_chip.x, l.focus_chip.y + cdy, l.focus_chip.w, l.focus_chip.h);
                 let f = mat::scaled(f, 1.0 + 0.03 * lift(Target::Focus) - 0.06 * squeeze(Target::Focus));
-                let (bg, fg) = if focus_running { (m.tertiary, m.on_tertiary) } else { (m.primary, m.on_primary) };
+                let (bg, fg) = if focus_running { (t.group_hover, m.on_surface) } else { (t.accent, t.text_on_accent) };
                 p.fill_round(f, f.h / 2.0, bg.with_alpha(card_in));
                 if lift(Target::Focus) > 0.0 {
                     p.fill_round(f, f.h / 2.0, fg.with_alpha(0.1 * lift(Target::Focus).min(1.0)));
                 }
                 let icon = if focus_running { symbols::HOURGLASS_TOP } else { symbols::TIMER };
-                p.text(&s(icon), Rect::new(f.x + 8.0, f.y, 24.0, f.h), &mat::sym_filled(18.0), fg.with_alpha(card_in));
+                p.text(&s(icon), Rect::new(f.x + 8.0, f.y, 24.0, f.h), &mat::sym(17.0), fg.with_alpha(card_in));
                 let fl = Rect::new(f.x + 34.0, f.y, f.w - 42.0, f.h);
                 p.text(&focus_label, fl, &mat::text(family, fs - 1.5, Weight::Medium), fg.with_alpha(card_in));
 
@@ -1205,14 +1233,14 @@ impl Shell {
                     if lf > 0.01 || is_sel {
                         p.fill_round(
                             r.inset(0.0, 2.0),
-                            14.0,
-                            if is_sel { m.secondary_container } else { m.on_surface.with_alpha(0.07 * lf) },
+                            wex_core::design::shape::CONTROL,
+                            if is_sel { m.secondary_container } else { t.subtle_hover.with_alpha(t.subtle_hover.a * lf) },
                         );
                     }
                     let ir = Rect::new(r.x + 8.0 + 2.0 * lf, r.y + (r.h - 34.0) / 2.0, 34.0, 34.0);
                     let tint = mat::tint_of(t, &f.ext().to_lowercase());
-                    p.fill_round(ir, 11.0, tint.container.with_alpha(a));
-                    p.text(&s(symbols::for_file(f.ext())), ir, &mat::sym_filled(18.0), tint.on_container.with_alpha(a));
+                    p.fill_round(ir, wex_core::design::shape::SMALL + 1.0, tint.container.with_alpha(tint.container.a * a));
+                    p.text(&s(symbols::for_file(f.ext())), ir, &mat::sym(19.0), tint.on_container.with_alpha(a));
                     let tx = ir.right() + 12.0;
                     let tw = (r.right() - tx - 6.0).max(0.0);
                     p.text(&f.name, Rect::new(tx, r.y + 5.0, tw, 20.0), &body, m.on_surface.with_alpha(a));
@@ -1229,7 +1257,7 @@ impl Shell {
             // The user.
             let ul = lift(Target::User).min(1.0);
             if ul > 0.0 {
-                p.fill_round(l.user, l.user.h / 2.0, m.on_surface.with_alpha(0.07 * ul));
+                p.fill_round(l.user, l.user.h / 2.0, t.subtle_hover.with_alpha(t.subtle_hover.a * ul));
             }
             let d = 36.0;
             let (cx, cy) = (l.user.x + 8.0 + d / 2.0, l.user.y + l.user.h / 2.0);
@@ -1237,9 +1265,9 @@ impl Shell {
             match &picture {
                 Some(b) => p.bitmap(b, pic, 1.0),
                 None => {
-                    p.fill_circle(cx, cy, d / 2.0, m.tertiary_container);
-                    let ini = mat::text(family, 14.0, Weight::Medium).align(Align::Center);
-                    p.text(&initials(&user), pic, &ini, m.on_tertiary_container);
+                    p.fill_circle(cx, cy, d / 2.0, m.primary_container);
+                    let ini = mat::text(family, 14.0, Weight::SemiBold).align(Align::Center);
+                    p.text(&initials(&user), pic, &ini, m.on_primary_container);
                 }
             }
             let tx = pic.right() + 12.0;
@@ -1257,21 +1285,21 @@ impl Shell {
                 }
             }
 
-            // Lock | restart | power: segments whose corners round fully on hover.
+            // Lock | restart | power: quiet buttons, lit on hover.
             let seg = |p: &mut wex_win::gfx::Painter, tg: Target, r: Rect, icon: char, bg: Color, fg: Color| {
                 let (lf, sq) = (lift(tg).min(1.0), squeeze(tg));
                 let r = Rect::new(r.x + r.w * 0.04 * sq, r.y, r.w * (1.0 - 0.08 * sq), r.h);
-                let radius = mat::lerp(10.0, r.h / 2.0, lf.max(sq));
+                let radius = wex_core::design::shape::CONTROL;
                 p.fill_round(r, radius, bg);
                 if lf > 0.0 {
-                    p.fill_round(r, radius, fg.with_alpha(0.08 * lf));
+                    p.fill_round(r, radius, t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4 * lf));
                 }
-                p.text(&s(icon), r, &mat::sym(20.0), fg);
+                p.text(&s(icon), r, &mat::sym(19.0), fg);
             };
-            seg(p, Target::Lock, l.lock, symbols::LOCK, m.surface_container_highest, m.on_surface);
-            let (rb, rf) = if confirm { (m.error, m.on_error) } else { (m.surface_container_highest, m.on_surface) };
+            seg(p, Target::Lock, l.lock, symbols::LOCK, Color::TRANSPARENT, m.on_surface);
+            let (rb, rf) = if confirm { (m.error, m.on_error) } else { (Color::TRANSPARENT, m.on_surface) };
             seg(p, Target::Restart, l.restart, symbols::RESTART_ALT, rb, rf);
-            seg(p, Target::Power, l.power, symbols::POWER_SETTINGS_NEW, m.primary, m.on_primary);
+            seg(p, Target::Power, l.power, symbols::POWER_SETTINGS_NEW, t.group, m.on_surface);
         });
         let moving = st.tweens.running(now);
         let hwnd = st.hwnd;

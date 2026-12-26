@@ -9,12 +9,12 @@
 
 [theme]
 mode = "auto"                # "auto" (follow Windows), "light" or "dark"
-font_family = "Google Sans Flex" # built into wexplorer; any installed font works too
+font_family = "Segoe UI Variable" # picks its optical size; "Google Sans Flex" is built in; any installed font works too
 font_size = 13.0
 corner_radius = 12.0
-color_source = "wallpaper"   # Material You: colours from the wallpaper; "accent": from Windows' accent colour
-scheme = "tonal_spot"        # how colourful: "tonal_spot", "vibrant", "expressive", "fidelity" or "neutral"
-app_icons = "symbols"        # well-known apps as symbols in tonal shapes; "pictures": every app's own icon
+color_source = "wallpaper"   # the accent comes from the wallpaper; "accent": Windows' accent colour
+scheme = "tonal_spot"        # how colourful the accent is: "tonal_spot", "vibrant", "expressive", "fidelity" or "neutral"
+app_icons = "pictures"       # every app's own icon; "symbols": well-known apps as line symbols
 glass = 0.75                 # how see-through surfaces are over their blur: 0 solid, 1 the most
 transparency = "on"          # "on" (glass even with Windows' Transparency effects off), "auto" (follow it), "off"
 glass_source = "wallpaper"   # "wallpaper": glass over a blurred copy of the wallpaper, drawn by wexplorer (works

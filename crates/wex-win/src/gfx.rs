@@ -62,6 +62,8 @@ pub struct Gfx {
     /// Still backgrounds drawn once into pictures ([`Painter::cached_layer`]).
     layers: RefCell<Vec<(String, ID2D1Bitmap1)>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
+    /// Whether each font family named so far is installed.
+    families: RefCell<HashMap<String, bool>>,
     /// Material shapes as outlines of radius [`SHAPE_UNIT`] around 0,0.
     shapes: RefCell<HashMap<Shape, ID2D1PathGeometry1>>,
     /// Round caps and joins, for lines that bend.
@@ -128,8 +130,8 @@ static EMBEDDED_FONTS: [&[u8]; 6] = [
     include_bytes!("../../../assets/fonts/GoogleSansFlex-Medium.ttf"),
     include_bytes!("../../../assets/fonts/GoogleSansFlex-SemiBold.ttf"),
     include_bytes!("../../../assets/fonts/GoogleSansFlex-Bold.ttf"),
-    include_bytes!("../../../assets/fonts/MaterialSymbolsRounded.ttf"),
-    include_bytes!("../../../assets/fonts/MaterialSymbolsRoundedFilled.ttf"),
+    include_bytes!("../../../assets/fonts/WexplorerSymbols.ttf"),
+    include_bytes!("../../../assets/fonts/WexplorerSymbolsFilled.ttf"),
 ];
 
 /// A collection of the built-in fonts, served from memory.
@@ -226,6 +228,7 @@ impl Gfx {
                 res_ctx,
                 software,
                 formats: RefCell::new(HashMap::new()),
+                families: RefCell::new(HashMap::new()),
                 shapes: RefCell::new(HashMap::new()),
                 round: RefCell::new(None),
                 embedded: std::cell::OnceCell::new(),
@@ -309,7 +312,7 @@ impl Gfx {
                 Weight::SemiBold => DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 Weight::Bold => DWRITE_FONT_WEIGHT_BOLD,
             };
-            let family = wide(&style.family);
+            let family = wide(&self.resolve_family(&style.family, style.size));
             let locale = wide("");
             let embedded =
                 if EMBEDDED_FAMILIES.iter().any(|f| f.eq_ignore_ascii_case(&style.family)) { self.embedded_fonts() } else { None };
@@ -370,7 +373,7 @@ impl Gfx {
             .unwrap_or((max_w, style.size * 1.33))
     }
 
-    /// The fonts built into wexplorer (Google Sans Flex, Material Symbols),
+    /// The fonts built into wexplorer (Google Sans Flex and the line icons, wexplorer Symbols),
     /// loaded on first use. None if this Windows cannot load them.
     fn embedded_fonts(&self) -> Option<IDWriteFontCollection> {
         self.embedded
@@ -383,6 +386,36 @@ impl Gfx {
             })
             .as_ref()
             .map(|(c, _)| c.clone())
+    }
+
+    /// The family text is really drawn in: "Segoe UI Variable" picks its
+    /// optical size for `size` (Small, Text or Display), and a family this
+    /// Windows lacks falls back to Segoe UI (Windows Server has no Segoe UI
+    /// Variable, for one).
+    fn resolve_family(&self, family: &str, size: f32) -> String {
+        let wanted = if family.eq_ignore_ascii_case("Segoe UI Variable") {
+            let cut = if size < 11.5 {
+                "Small"
+            } else if size < 19.5 {
+                "Text"
+            } else {
+                "Display"
+            };
+            format!("Segoe UI Variable {cut}")
+        } else {
+            family.to_owned()
+        };
+        let known = self.families.borrow().get(&wanted).copied();
+        let exists = known.unwrap_or_else(|| {
+            let e = self.font_exists(&wanted);
+            self.families.borrow_mut().insert(wanted.clone(), e);
+            e
+        });
+        if exists {
+            wanted
+        } else {
+            "Segoe UI".to_owned()
+        }
     }
 
     /// Whether a font family is installed (icon fonts differ between Windows versions).

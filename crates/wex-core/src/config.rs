@@ -227,7 +227,7 @@ impl Default for Theme {
     fn default() -> Self {
         Self {
             mode: ThemeMode::Auto,
-            font_family: "Google Sans Flex".into(),
+            font_family: "Segoe UI Variable".into(),
             font_size: 13.0,
             foreground: Color::parse("#F3F3F3").unwrap(),
             foreground_dim: Color::parse("#F3F3F3A0").unwrap(),
@@ -237,7 +237,7 @@ impl Default for Theme {
             transparency: Follow::On,
             glass_source: GlassSource::Wallpaper,
             color_source: ColorSource::Wallpaper,
-            app_icons: AppIcons::Symbols,
+            app_icons: AppIcons::Pictures,
             scheme: Default::default(),
             menu_background: Color::parse("#2C2C2CF8").unwrap(),
             menu_border: Color::parse("#FFFFFF24").unwrap(),
@@ -302,11 +302,11 @@ pub fn display_key(device: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum AppIcons {
-    /// Material symbols in tonal shapes (the app's own picture when there
-    /// is no symbol for it).
-    #[default]
+    /// Line symbols on quiet squares (the app's own picture when there is
+    /// no symbol for it).
     Symbols,
     /// Each app's own picture.
+    #[default]
     Pictures,
 }
 

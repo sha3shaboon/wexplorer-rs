@@ -128,6 +128,12 @@ pub struct Tokens {
     /// How strongly light catches a glass surface's top (white, 0 to 1).
     pub sheen: f32,
 
+    /// A group of controls on glass (a soft veil over the surface), and its
+    /// hover and pressed states.
+    pub group: Color,
+    pub group_hover: Color,
+    pub group_pressed: Color,
+
     // States.
     pub critical: Color,
     pub caution: Color,
@@ -145,14 +151,17 @@ impl Default for Tokens {
     }
 }
 
-/// Corner radii (DIPs), after Material's shape scale.
+/// Corner radii (DIPs): one per level, each nested one smaller than the
+/// one around it.
 pub mod shape {
     /// Large surfaces: Start, quick settings, windows.
-    pub const SURFACE: f32 = 28.0;
-    /// Cards and tiles inside a surface.
-    pub const CARD: f32 = 20.0;
+    pub const SURFACE: f32 = 22.0;
+    /// Groups and cards inside a surface.
+    pub const CARD: f32 = 14.0;
+    /// Controls: buttons, fields, tiles.
+    pub const CONTROL: f32 = 10.0;
     /// Small containers: icon squares, chips' inner parts.
-    pub const SMALL: f32 = 12.0;
+    pub const SMALL: f32 = 8.0;
     /// Fully round ends (pills, buttons): half the height.
     pub fn pill(h: f32) -> f32 {
         h / 2.0
@@ -166,44 +175,48 @@ impl Tokens {
         Tokens::material(dark, accent.unwrap_or(palette.base), SchemeStyle::TonalSpot)
     }
 
-    /// Material You tokens: a whole scheme made from `source`.
+    /// The tokens: a calm scheme made from `source` (see [`Scheme::calm`]).
     pub fn material(dark: bool, source: Color, style: SchemeStyle) -> Tokens {
-        let m = Scheme::new(source, dark, style);
-        let tints = Scheme::tints(source, dark);
+        let m = Scheme::calm(source, dark, style);
+        let tints = Scheme::calm_tints(source, dark);
+        let ink = if dark { Color::WHITE } else { Color::BLACK };
         let state = |c: Color, a: f32| c.mix(m.on_surface, a);
         Tokens {
             dark,
             high_contrast: false,
             text: m.on_surface,
             text_secondary: m.on_surface_variant,
-            text_tertiary: m.on_surface_variant.with_alpha(0.78),
-            text_disabled: m.on_surface.with_alpha(0.38),
-            text_accent: m.primary,
+            text_tertiary: m.on_surface_variant.with_alpha(0.72),
+            text_disabled: m.on_surface.with_alpha(0.36),
+            text_accent: if dark { m.primary.mix(Color::WHITE, 0.12) } else { m.primary.mix(Color::BLACK, 0.08) },
             text_on_accent: m.on_primary,
             accent: m.primary,
             accent_hover: m.primary.mix(m.on_primary, 0.08),
-            accent_pressed: m.primary.mix(m.on_primary, 0.12),
+            accent_pressed: m.primary.mix(m.on_primary, 0.14),
             base: m.surface_container,
             flyout: m.surface_container,
             content: m.surface,
             chrome: m.surface_container,
-            toolbar: m.surface_container_high,
+            toolbar: m.surface_container_low,
             pane: m.surface_container,
             card: m.surface_container_high,
-            card_hover: state(m.surface_container_high, 0.08),
-            smoke: m.scrim.with_alpha(0.32),
-            subtle_hover: m.on_surface.with_alpha(0.08),
-            subtle_pressed: m.on_surface.with_alpha(0.12),
+            card_hover: state(m.surface_container_high, 0.06),
+            smoke: Color::BLACK.with_alpha(if dark { 0.40 } else { 0.22 }),
+            subtle_hover: ink.with_alpha(if dark { 0.07 } else { 0.05 }),
+            subtle_pressed: ink.with_alpha(if dark { 0.04 } else { 0.08 }),
             subtle_selected: m.secondary_container,
-            control: m.surface_container_highest,
-            control_hover: state(m.surface_container_highest, 0.08),
-            control_stroke: m.outline,
-            stroke: m.outline_variant,
-            divider: m.outline_variant.with_alpha(0.7),
+            control: if dark { Color::WHITE.with_alpha(0.07) } else { Color::WHITE.with_alpha(0.75) },
+            control_hover: if dark { Color::WHITE.with_alpha(0.10) } else { Color::WHITE.with_alpha(0.9) },
+            control_stroke: ink.with_alpha(if dark { 0.12 } else { 0.10 }),
+            stroke: ink.with_alpha(if dark { 0.10 } else { 0.07 }),
+            divider: ink.with_alpha(if dark { 0.08 } else { 0.07 }),
             focus: m.on_surface,
-            shadow: m.shadow.with_alpha(if dark { 0.35 } else { 0.16 }),
-            rim: m.outline_variant.with_alpha(0.5),
+            shadow: Color::BLACK.with_alpha(if dark { 0.36 } else { 0.12 }),
+            rim: Color::WHITE.with_alpha(if dark { 0.12 } else { 0.65 }),
             sheen: 0.0,
+            group: if dark { Color::WHITE.with_alpha(0.055) } else { Color::WHITE.with_alpha(0.55) },
+            group_hover: if dark { Color::WHITE.with_alpha(0.085) } else { Color::WHITE.with_alpha(0.75) },
+            group_pressed: if dark { Color::WHITE.with_alpha(0.04) } else { Color::WHITE.with_alpha(0.40) },
             critical: m.error,
             caution: tints[0].fill,
             success: tints[3].fill,
@@ -247,6 +260,9 @@ impl Tokens {
             shadow: Color::TRANSPARENT,
             rim: p.window_text,
             sheen: 0.0,
+            group: p.button_face,
+            group_hover: p.highlight,
+            group_pressed: p.highlight,
             critical: p.hotlight,
             caution: p.hotlight,
             success: p.highlight,

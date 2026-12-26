@@ -1,13 +1,13 @@
-//! Drawing helpers for the Material look every surface shares: islands
-//! over glass, apps as symbols in tonal shapes, symbol text, and the clock
-//! painted tweens run on.
+//! Drawing helpers every surface shares: islands of glass with one soft
+//! shadow and a lit rim, apps as their own pictures, line icons, and the
+//! clock painted tweens run on.
 
 use std::cell::Cell;
 use std::time::Instant;
 
 use wex_core::design::Tokens;
 use wex_core::material::Tint;
-use wex_core::shape::{self, Shape};
+use wex_core::shape;
 use wex_core::{symbols, Color, Rect};
 use wex_win::gfx::{Align, Painter, TextStyle, Weight};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -28,12 +28,12 @@ pub fn now() -> f64 {
     })
 }
 
-/// Material symbols at `size` DIPs, centred.
+/// Line icons at `size` DIPs, centred.
 pub fn sym(size: f32) -> TextStyle {
     TextStyle::new(symbols::FONT, size).align(Align::Center)
 }
 
-/// Filled Material symbols at `size` DIPs, centred.
+/// Filled icons at `size` DIPs, centred: for what is on or chosen.
 pub fn sym_filled(size: f32) -> TextStyle {
     TextStyle::new(symbols::FONT_FILLED, size).align(Align::Center)
 }
@@ -42,23 +42,32 @@ pub fn text(family: &str, size: f32, weight: Weight) -> TextStyle {
     TextStyle::new(family, size).weight(weight)
 }
 
-/// A soft shadow under a rounded shape: a few faint, growing layers.
+/// One soft shadow under a rounded shape: a few faint layers, each wider
+/// and lower than the last, so it reads as a single blur below the shape.
 pub fn shadow(p: &mut Painter, r: Rect, radius: f32, dark: bool, strength: f32) {
-    let a = if dark { 0.10 } else { 0.05 } * strength;
-    for i in 1..=4 {
-        let g = i as f32 * 1.5;
-        let rr = Rect::new(r.x - g * 0.5, r.y - g * 0.2 + g * 0.6, r.w + g, r.h + g * 0.6);
-        p.fill_round(rr, radius + g * 0.5, Color::BLACK.with_alpha(a / i as f32));
+    let total = if dark { 0.30 } else { 0.10 } * strength;
+    const LAYERS: [(f32, f32, f32); 4] = [(2.0, 1.0, 0.34), (6.0, 3.0, 0.28), (12.0, 7.0, 0.22), (20.0, 12.0, 0.16)];
+    for (spread, drop, share) in LAYERS {
+        let rr = Rect::new(r.x - spread * 0.5, r.y + drop - spread * 0.25, r.w + spread, r.h + spread * 0.75);
+        p.fill_round(rr, radius + spread * 0.5, Color::BLACK.with_alpha(total * share));
     }
 }
 
-/// An island: glass (the blurred wallpaper) under a tonal tint, a soft
-/// shadow and a hairline edge.
+/// An island: glass (the blurred wallpaper) under a quiet tint, one soft
+/// shadow and a hairline rim, lit at the top.
 pub fn island(p: &mut Painter, r: Rect, radius: f32, tint: Color, t: &Tokens) {
-    shadow(p, r, radius, t.dark, 1.0);
-    p.backdrop(r, radius);
-    p.fill_round(r, radius, tint);
-    p.stroke_round(r, radius, t.m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
+    if !t.high_contrast {
+        shadow(p, r, radius, t.dark, 1.0);
+    }
+    p.glass(r, radius, tint, t.rim, t.stroke, 0.0);
+}
+
+/// A group of controls on glass: a soft veil, lighter on hover.
+pub fn group(p: &mut Painter, r: Rect, radius: f32, t: &Tokens, hover: f32) {
+    p.fill_round(r, radius, t.group);
+    if hover > 0.0 {
+        p.fill_round(r, radius, t.group_hover.with_alpha((t.group_hover.a - t.group.a).max(0.0) * hover));
+    }
 }
 
 /// What stands for an app: a symbol, or its own picture.
@@ -104,41 +113,35 @@ pub fn button_colors(t: &Tokens, style: wex_core::toast::ButtonStyle, first: boo
     }
 }
 
-/// How big an app's own picture is drawn inside a 48-DIP shape.
-pub const PICTURE_IN_48: f32 = 30.0;
+/// How big an app's own picture is drawn inside a 48-DIP cell.
+pub const PICTURE_IN_48: f32 = 32.0;
 
-/// An app in its tonal shape, filling the square `r`. `lift` (0..1) is
-/// hover: a state layer; `dim` fades minimized apps.
+/// An app filling the square `r`: its own picture as it is, or a line
+/// symbol or its first letter on a quiet rounded square. `lift` (0..1) is
+/// hover; `dim` fades minimized apps.
 #[allow(clippy::too_many_arguments)]
 pub fn app(p: &mut Painter, r: Rect, key: &str, m: &Mark, t: &Tokens, family: &str, lift: f32, dim: bool) {
     let tint = tint_of(t, key);
-    let sh = Shape::for_key(key);
-    let alpha = if dim { 0.7 } else { 1.0 };
+    let alpha = if dim { 0.62 } else { 1.0 };
+    let radius = (r.h * 0.28).round();
+    if lift > 0.0 {
+        p.fill_round(r, radius, t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4 * lift));
+    }
+    let square = scaled(r, 0.72);
     match m {
         Mark::Symbol(c) => {
-            p.fill_shape(r, sh, tint.container.with_alpha(tint.container.a * alpha), 0.0);
-            if lift > 0.0 {
-                p.fill_shape(r, sh, tint.on_container.with_alpha(0.08 * lift), 0.0);
-            }
-            p.text(&c.to_string(), r, &sym_filled((r.h * 0.5).round()), tint.on_container.with_alpha(alpha));
+            p.fill_round(square, (square.h * 0.3).round(), tint.container.with_alpha(tint.container.a * alpha));
+            p.text(&c.to_string(), square, &sym((square.h * 0.6).round()), tint.on_container.with_alpha(alpha));
         }
         Mark::Picture(b) => {
-            // Its own colours on a neutral shape.
-            p.fill_shape(r, sh, t.m.surface_container_highest.with_alpha(0.9 * alpha), 0.0);
-            if lift > 0.0 {
-                p.fill_shape(r, sh, t.m.on_surface.with_alpha(0.08 * lift), 0.0);
-            }
             let s = (r.h * PICTURE_IN_48 / 48.0).round();
             let ir = Rect::new((r.x + (r.w - s) / 2.0).round(), (r.y + (r.h - s) / 2.0).round(), s, s);
             p.icon(b, ir, alpha);
         }
         Mark::Letter(l) => {
-            p.fill_shape(r, sh, tint.container.with_alpha(tint.container.a * alpha), 0.0);
-            if lift > 0.0 {
-                p.fill_shape(r, sh, tint.on_container.with_alpha(0.08 * lift), 0.0);
-            }
-            let st = TextStyle::new(family, (r.h * 0.42).round()).align(Align::Center).weight(Weight::SemiBold);
-            p.text(l, r, &st, tint.on_container.with_alpha(alpha));
+            p.fill_round(square, (square.h * 0.3).round(), tint.container.with_alpha(tint.container.a * alpha));
+            let st = TextStyle::new(family, (square.h * 0.48).round()).align(Align::Center).weight(Weight::SemiBold);
+            p.text(l, square, &st, tint.on_container.with_alpha(alpha));
         }
     }
 }

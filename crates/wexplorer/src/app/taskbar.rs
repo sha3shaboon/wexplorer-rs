@@ -1775,9 +1775,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         layer(p, r, round(r), Hit::Weather, ink);
         let s = r.w - 2.0 * taskbar::ISLAND_PAD;
         let icon = Rect::new(r.x + taskbar::ISLAND_PAD, r.y + taskbar::ISLAND_PAD, s, s);
-        let sun = t.tints[0];
-        p.fill_shape(mat::scaled(icon, grow(Hit::Weather)), wex_core::shape::Shape::SoftBurst, sun.container, 0.0);
-        p.text(&glyph.to_string(), icon, &mat::sym_filled((s * 0.56).round()), sun.on_container);
+        p.text(&glyph.to_string(), mat::scaled(icon, grow(Hit::Weather)), &mat::sym_filled((s * 0.62).round()), t.tints[0].fill);
         let temp = top.split_whitespace().next().unwrap_or_default();
         p.text(
             temp,
@@ -1789,32 +1787,34 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         layer(p, r, r.h / 2.0, Hit::Weather, ink);
         let s = r.h - 2.0 * taskbar::ISLAND_PAD;
         let icon = Rect::new(r.x + taskbar::ISLAND_PAD, r.y + taskbar::ISLAND_PAD, s, s);
-        let sun = t.tints[0];
-        p.fill_shape(mat::scaled(icon, grow(Hit::Weather)), wex_core::shape::Shape::SoftBurst, sun.container, 0.0);
-        p.text(&glyph.to_string(), icon, &mat::sym_filled((s * 0.56).round()), sun.on_container);
-        let tx = icon.right() + 8.0;
+        p.text(&glyph.to_string(), mat::scaled(icon, grow(Hit::Weather)), &mat::sym_filled((s * 0.62).round()), t.tints[0].fill);
+        let tx = icon.right() + 6.0;
         let tw = r.right() - tx - taskbar::ISLAND_PAD;
         let mid = r.y + r.h / 2.0;
-        p.text(top, Rect::new(tx, mid - 17.0, tw, 18.0), &mat::text(family, 13.0, Weight::Medium), ink);
+        p.text(top, Rect::new(tx, mid - 16.0, tw, 17.0), &mat::text(family, 12.5, Weight::SemiBold), ink);
         p.text(bottom, Rect::new(tx, mid + 0.5, tw, 15.0), &mat::text(family, 11.0, Weight::Normal), ink2);
     }
 
-    // Start: a primary square that turns round while Start is open.
+    // Start: the four squares in the accent colour, on a veil while Start is open.
     let lr = mat::scaled(l.launcher, grow(Hit::Launcher));
-    let radius = mat::lerp(10.0, lr.h / 2.0, v.start_open.clamp(0.0, 1.2));
-    p.fill_round(lr, radius, m.primary);
-    layer(p, lr, radius, Hit::Launcher, m.on_primary);
-    mat::start_glyph(p, lr, m.on_primary);
+    let radius = (lr.h * 0.3).round();
+    let open = v.start_open.clamp(0.0, 1.0);
+    if open > 0.0 {
+        p.fill_round(lr, radius, t.group_hover.with_alpha(t.group_hover.a * open));
+    }
+    layer(p, lr, radius, Hit::Launcher, ink);
+    mat::start_glyph(p, mat::scaled(lr, 0.9), t.text_accent);
 
     if let (true, Some(sr)) = (vertical, l.search) {
         // A round search button: no room for the word.
         let sr2 = mat::scaled(sr, grow(Hit::Search));
-        p.fill_round(sr2, sr2.h / 2.0, m.surface_container_highest.with_alpha(0.85));
+        p.fill_round(sr2, sr2.h / 2.0, t.group);
         layer(p, sr2, sr2.h / 2.0, Hit::Search, ink);
         p.text(&wex_core::symbols::SEARCH.to_string(), sr2, &mat::sym(18.0).align(Align::Center), ink2);
     } else if let Some(sr) = l.search {
         let sr2 = mat::scaled(sr, 1.0 + 0.02 * (v.lift)(Hit::Search) - 0.03 * (v.squeeze)(Hit::Search));
-        p.fill_round(sr2, sr2.h / 2.0, m.surface_container_highest.with_alpha(0.85));
+        p.fill_round(sr2, sr2.h / 2.0, t.group);
+        p.stroke_round(sr2.inset(0.5, 0.5), sr2.h / 2.0 - 0.5, t.stroke, 1.0);
         layer(p, sr2, sr2.h / 2.0, Hit::Search, ink);
         let icon = Rect::new(sr2.x + 6.0, sr2.y, sr2.h - 4.0, sr2.h);
         p.text(&wex_core::symbols::SEARCH.to_string(), icon, &mat::sym(18.0), ink2);
@@ -1840,14 +1840,14 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         if g.windows.len() > 1 {
             let (bx, by) = (rr.right() - 2.0, rr.y + 3.0);
             p.fill_circle(bx, by, 7.0, m.surface_container);
-            p.fill_circle(bx, by, 6.0, m.primary);
+            p.fill_circle(bx, by, 6.0, t.accent);
             let st = TextStyle::new(family, 8.5).align(Align::Center).weight(Weight::Bold);
             p.text(&g.windows.len().min(99).to_string(), Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, m.on_primary);
         }
         if !g.windows.is_empty() {
             // Running: a dot under it; the active app: a primary dash.
             let active = g.is_active(v.model);
-            let (w, c) = if active { (14.0, m.primary) } else { (4.0, ink2.with_alpha(0.8)) };
+            let (w, c) = if active { (12.0, t.accent) } else { (4.0, ink2.with_alpha(0.7)) };
             let d = dock.unwrap_or(r.inset(-4.0, -4.0));
             // Along the dock's side that faces the screen edge.
             let mark = match v.edge {
@@ -1861,14 +1861,14 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
     }
     if let Some(o) = l.overflow {
         let oo = mat::scaled(o, grow(Hit::Overflow));
-        p.fill_round(oo, oo.h / 2.0, m.surface_container_highest);
+        p.fill_round(oo, oo.h / 2.0, t.group);
         layer(p, oo, oo.h / 2.0, Hit::Overflow, ink);
         p.text(&format!("+{}", v.overflow_count), oo, &TextStyle::new(family, 12.0).align(Align::Center).weight(Weight::SemiBold), ink);
     }
 
     // Status: tray icons and indicators in one pill.
     if let Some(sr) = l.status {
-        p.fill_round(sr, round(sr), m.surface_container_highest.with_alpha(0.85));
+        p.fill_round(sr, round(sr), t.group);
         layer(p, sr, round(sr), Hit::Status, ink);
         if let Some(c) = l.tray_chevron {
             layer(p, c.inset(1.0, 3.0), 10.0, Hit::TrayChevron, ink);
@@ -1881,7 +1881,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
                 Some((Some(bmp), _)) => p.icon(bmp, ir, 1.0),
                 Some((None, tip)) => {
                     let st = TextStyle::new(family, 10.0).align(Align::Center).weight(Weight::SemiBold);
-                    p.fill_circle(ir.x + 8.0, ir.y + 8.0, 8.0, m.secondary_container);
+                    p.fill_round(ir, 5.0, m.secondary_container);
                     p.text(
                         &tip.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(),
                         ir,
@@ -1925,16 +1925,18 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
     } else if v.clock.1.is_empty() {
         p.text(&v.clock.0, c, &mat::text(family, 13.0, Weight::SemiBold).align(Align::Center), ink);
     } else {
-        p.text(&v.clock.0, Rect::new(c.x, mid - 17.0, c.w, 18.0), &mat::text(family, 13.0, Weight::SemiBold).align(Align::Center), ink);
+        p.text(&v.clock.0, Rect::new(c.x, mid - 16.0, c.w, 17.0), &mat::text(family, 12.5, Weight::SemiBold).align(Align::Center), ink);
         p.text(&v.clock.1, Rect::new(c.x, mid + 0.5, c.w, 15.0), &mat::text(family, 11.0, Weight::Normal).align(Align::Center), ink2);
     }
 
-    // Notifications: a round primary button with the count.
+    // Notifications: a bell, on a veil while the center is open, with the count.
     if let Some(b) = l.bell {
         let bb = mat::scaled(b, grow(Hit::Bell));
-        let (fill, on) = if v.center_open { (m.primary, m.on_primary) } else { (m.primary_container, m.on_primary_container) };
-        p.fill_circle(bb.x + bb.w / 2.0, bb.y + bb.h / 2.0, bb.w / 2.0, fill);
-        layer(p, bb, bb.h / 2.0, Hit::Bell, on);
+        let on = if v.center_open || v.unread > 0 { t.text_accent } else { ink };
+        if v.center_open {
+            p.fill_circle(bb.x + bb.w / 2.0, bb.y + bb.h / 2.0, bb.w / 2.0, t.group_hover);
+        }
+        layer(p, bb, bb.h / 2.0, Hit::Bell, ink);
         let glyph = if v.focus {
             wex_core::symbols::DO_NOT_DISTURB_ON
         } else if v.unread > 0 {
@@ -1942,14 +1944,15 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         } else {
             wex_core::symbols::NOTIFICATIONS
         };
-        p.text(&glyph.to_string(), bb, &mat::sym_filled(18.0), on);
+        let st = if v.center_open { mat::sym_filled(18.0) } else { mat::sym(19.0) };
+        p.text(&glyph.to_string(), bb, &st, on);
         if v.unread > 0 && !v.focus {
             let label = if v.unread > 9 { "9+".to_owned() } else { v.unread.to_string() };
             let w = if v.unread > 9 { 18.0 } else { 14.0 };
             let br = Rect::new(bb.right() - w + 4.0, bb.y - 3.0, w, 14.0);
             p.fill_round(br.inset(-1.5, -1.5), 8.5, t.base.with_alpha(1.0));
-            p.fill_round(br, 7.0, m.error);
-            p.text(&label, br, &TextStyle::new(family, 9.0).align(Align::Center).weight(Weight::Bold), m.on_error);
+            p.fill_round(br, 7.0, t.accent);
+            p.text(&label, br, &TextStyle::new(family, 9.0).align(Align::Center).weight(Weight::Bold), t.text_on_accent);
         }
     }
 }

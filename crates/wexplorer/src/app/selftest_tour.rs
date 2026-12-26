@@ -167,6 +167,10 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             return;
         }
         close_all(sh);
+        if dark {
+            // Other programs' windows (the runner's console) out of the way.
+            sh.toggle_show_desktop();
+        }
         make_samples(st);
         set_look(sh, dark, "cards");
         st.next();
