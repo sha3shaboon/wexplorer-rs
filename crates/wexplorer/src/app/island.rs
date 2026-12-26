@@ -480,6 +480,10 @@ impl Shell {
 
     pub fn island_config_changed(&mut self) {
         self.island_load_alarms();
+        if !self.cfg.island.hide_full_screen {
+            // Not followed while off, so not to be trusted when it is back on.
+            self.island.full_screen = false;
+        }
         if !self.cfg.island.enabled {
             self.island_close();
             return;

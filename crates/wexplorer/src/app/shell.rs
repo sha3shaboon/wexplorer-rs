@@ -1361,8 +1361,12 @@ impl Shell {
             self.refresh_window(hwnd);
             self.model.set_active(Some(id));
         }
-        let island_full = !hwnd.is_invalid() && self.is_fullscreen_app(hwnd);
-        self.island_full_screen(island_full);
+        // Asked only when the taskbar or the island will act on it.
+        let island_hides = self.cfg.island.enabled && self.cfg.island.hide_full_screen;
+        let island_full = (self.mode == Mode::Shell || island_hides) && !hwnd.is_invalid() && self.is_fullscreen_app(hwnd);
+        if island_hides {
+            self.island_full_screen(island_full);
+        }
         if self.mode == Mode::Shell {
             let fullscreen = island_full;
             let fs_mon = if fullscreen { Shell::monitor_bounds_of(hwnd) } else { None };
