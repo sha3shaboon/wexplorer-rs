@@ -40,53 +40,53 @@ STUDIO = {
         # High in the sky only: the glass reflects them, but the surface,
         # seen at a glancing angle, does not.
         panels=[
-            (-150, 55, 60, 20, "#FF5A0A", 6.0),  # Orange, behind left.
-            (-95, 62, 30, 12, "#FF8A3C", 5.0),  # Amber, left.
-            (-30, 70, 40, 12, "#FF3D7A", 5.0),  # Rose, overhead.
-            (40, 58, 50, 22, "#B83DFF", 11.0),  # Magenta-violet, right.
-            (110, 60, 46, 18, "#6A3DFF", 12.0),  # Purple, right.
-            (160, 52, 16, 10, "#3D7BFF", 1.5),  # A touch of cool blue, behind.
+            (-150, 55, 64, 22, "#FF5A0A", 9.0),  # Orange, behind left.
+            (-95, 62, 34, 14, "#FF8A3C", 7.0),  # Amber, left.
+            (-30, 70, 40, 12, "#FF4D5A", 5.0),  # Coral, overhead.
+            (40, 58, 50, 22, "#B83DFF", 8.0),  # Magenta-violet, right.
+            (110, 60, 46, 18, "#6A3DFF", 9.0),  # Purple, right.
+            (160, 52, 16, 10, "#3D7BFF", 1.2),  # A touch of cool blue, behind.
             (-60, 78, 10, 6, "#FFFFFF", 25.0),  # White key, small and high.
         ],
         env_gain=1.0,
         floor=("#6A6274", 0.07),  # Colour, gloss roughness.
+        floor_gain=0.55,  # The surface's light, kept under the glass's.
         ambient=("#3A2E55", 0.02),  # The sky's soft light on the surface.
         lights=[  # Area lights: (position, colour, strength, size).
-            ((-10.0, 2.5, 0.6), "#FF6A00", 45.0, 1.7),  # Orange pool, low left, out of frame.
-            ((13.0, 4.0, 0.6), "#7A2DFF", 55.0, 1.8),  # Purple pool, low right, out of frame.
+            ((-10.0, 2.5, 0.6), "#FF6A00", 80.0, 1.7),  # Orange pool, low left, out of frame.
+            ((13.0, 4.0, 0.6), "#7A2DFF", 40.0, 1.8),  # Purple pool, low right, out of frame.
             # Spotlights through the glass, throwing its shadow and caustics
             # onto open surface beside it: (position, colour, intensity,
             # cut-off and full-beam angles).
-            ("spot", (-6.0, 4.5, 6.2), "#FF8A2A", 260.0, 24.0, 10.0),  # Amber, high left.
-            ("spot", (8.0, 5.5, 6.2), "#9A4DFF", 520.0, 24.0, 10.0),  # Violet, high right.
+            ("spot", (-6.0, 4.5, 6.2), "#FF8A2A", 480.0, 24.0, 10.0),  # Amber, high left.
+            ("spot", (8.0, 5.5, 6.2), "#9A4DFF", 380.0, 24.0, 10.0),  # Violet, high right.
         ],
         exposure=1.5,
     ),
     "light": dict(
         base=("#E9E4F0", "#3E3550"),  # Pale where it shows; dark where the glass reflects.
         panels=[
-            (-150, 55, 60, 20, "#FF6A1A", 6.0),
-            (-95, 62, 30, 12, "#FF8A3C", 4.5),
-            (-30, 70, 40, 12, "#FF3D7A", 5.0),
-            (40, 58, 50, 22, "#A83DFF", 10.0),
-            (110, 60, 46, 18, "#6A3DFF", 11.0),
-            (160, 52, 16, 10, "#6FA0FF", 1.2),
+            (-150, 55, 64, 22, "#FF6A1A", 9.0),
+            (-95, 62, 34, 14, "#FF8A3C", 6.5),
+            (-30, 70, 40, 12, "#FF4D5A", 5.0),
+            (40, 58, 50, 22, "#A83DFF", 8.0),
+            (110, 60, 46, 18, "#6A3DFF", 9.0),
+            (160, 52, 16, 10, "#6FA0FF", 1.0),
             (-60, 78, 10, 6, "#FFFFFF", 18.0),
         ],
         env_gain=1.0,
         floor=("#D9D2E2", 0.1),
-        ambient=("#F4F0FA", 0.9),
+        floor_gain=0.75,
+        ambient=("#F4ECEA", 0.8),
         lights=[
-            ((-10.0, 2.5, 0.6), "#FF6A1A", 20.0, 1.7),
-            ((0.8, 7.0, 1.6), "#FF3D7A", 5.0, 1.8),
-            ((13.0, 4.0, 0.6), "#7A3DFF", 30.0, 1.8),
-            ("spot", (-6.0, 4.5, 6.2), "#FF8A2A", 200.0, 24.0, 10.0),
-            ("spot", (8.0, 5.5, 6.2), "#9A4DFF", 260.0, 24.0, 10.0),
+            ((-10.0, 2.5, 0.6), "#FF6A1A", 36.0, 1.7),
+            ((13.0, 4.0, 0.6), "#7A3DFF", 22.0, 1.8),
+            ("spot", (-6.0, 4.5, 6.2), "#FF8A2A", 340.0, 24.0, 10.0),
+            ("spot", (8.0, 5.5, 6.2), "#9A4DFF", 200.0, 24.0, 10.0),
         ],
         exposure=0.62,
     ),
 }
-
 
 def hexrgb(h):
     h = h.lstrip("#")
@@ -106,7 +106,7 @@ def band_fields(X, Y):
     )
     c = 0.95 * np.sin(0.5 * X + 0.6) + 0.35 * X  # The band's spine, y over x.
     across = Y - c
-    lobes = 0.30 * np.sin(3.1 * X + 4.0 * np.sign(Y - c) + 0.5) + 0.16 * np.sin(5.3 * X - 1.7) + 0.08 * np.sin(8.9 * X + 2.2)
+    lobes = 0.30 * np.sin(3.1 * X + 4.0 * np.tanh((Y - c) / 0.5) + 0.5) + 0.16 * np.sin(5.3 * X - 1.7) + 0.08 * np.sin(8.9 * X + 2.2)
     hw = (1.35 + 0.45 * np.sin(0.8 * X + 1.0) + 0.25 * np.sin(1.7 * X - 0.4) + lobes) * np.clip((X + 2.6) / 2.2, 0, 1)
     inside = hw - np.abs(across) / np.sqrt(1 + (0.475 * np.cos(0.5 * X + 0.6) + 0.35) ** 2)
     v = across / np.maximum(hw, 0.3)
@@ -148,6 +148,34 @@ def smax(a, b, k):
     return np.maximum(a, b) + h * h * k * 0.25
 
 
+def taubin(verts, faces, rounds=12, lam=0.5, mu=-0.53):
+    """Smooth the mesh without shrinking it: marching cubes leaves the
+    triangles slightly off the true surface, and where light is close to
+    reflecting totally inside the glass, that showed as saw teeth."""
+    e = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    i, j = np.concatenate([e[:, 0], e[:, 1]]), np.concatenate([e[:, 1], e[:, 0]])
+    n = len(verts)
+    deg = np.bincount(i, minlength=n).astype(np.float64)
+    deg[deg == 0] = 1
+    for _ in range(rounds):
+        for f in (lam, mu):
+            avg = np.stack([np.bincount(i, weights=verts[j, k], minlength=n) for k in range(3)], 1) / deg[:, None]
+            verts = verts + f * (avg - verts)
+    return verts
+
+
+def vertex_normals(verts, faces):
+    """Area-weighted normals of the faces round each vertex, so the shading
+    agrees with the triangles themselves."""
+    a, b, c = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
+    fn = np.cross(b - a, c - a)
+    n = np.zeros_like(verts)
+    for k in range(3):
+        for col in range(3):
+            n[:, col] += np.bincount(faces[:, k], weights=fn[:, col], minlength=len(verts))
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
 def blur3(g, r):
     """A box blur of width 2r+1 along each axis, three times: near a
     Gaussian, rounding every edge of the glass."""
@@ -163,6 +191,12 @@ def blur3(g, r):
 def glass_mesh(path, res=0.025):
     lo = np.array([-4.2, -5.6, -2.4])
     hi = np.array([7.6, 7.0, 2.4])
+    # Only what the camera sees (at the top and bottom of the glass's
+    # depth), so the grid can be fine enough that no step shows.
+    a0, a1, b0, b1 = floor_region(16, 9, hi[2], 0.6)
+    c0, c1, d0, d1 = floor_region(16, 9, lo[2], 0.6)
+    lo[:2] = np.maximum(lo[:2], [min(a0, c0), min(b0, d0)])
+    hi[:2] = np.minimum(hi[:2], [max(a1, c1), max(b1, d1)])
     n = np.ceil((hi - lo) / res).astype(int) + 1
     xs, ys, zs = (np.linspace(lo[i], hi[i], n[i], dtype=np.float32) for i in range(3))
     X, Y = np.meshgrid(xs, ys, indexing="ij")
@@ -171,9 +205,14 @@ def glass_mesh(path, res=0.025):
     # quarter ellipse, so the edge is a bullnose, not a knife.
     u = np.clip(inside / RIM, -1, 1)
     half = np.where(u > 0, half * np.sqrt(np.clip(1 - (1 - u) ** 2, 0, 1)), -0.05 + 0.3 * u)
+    # Distance from the middle surface measured square to it, not straight
+    # up: on steep folds the vertical gap overstates it, and the surface
+    # came out stepped.
+    gx, gy = np.gradient(mid, res)
+    slope = np.sqrt(1 + gx * gx + gy * gy).astype(np.float32)
     g = np.empty((n[0], n[1], n[2]), dtype=np.float32)
     for k, z in enumerate(zs):
-        g[:, :, k] = half - np.abs(z - mid)
+        g[:, :, k] = half - np.abs(z - mid) / slope
     for (cx, cy, cz), ax, rot in droplets():
         reach = ax.max() + 0.3
         i0, i1 = (np.searchsorted(xs, [cx - reach, cx + reach]))
@@ -185,15 +224,17 @@ def glass_mesh(path, res=0.025):
         q = np.sqrt(u * u + w * w + (pz / ax[2]) ** 2)
         blob = (1 - q) * ax.min()  # Roughly the distance inside it.
         g[i0:i1, j0:j1, k0:k1] = smax(g[i0:i1, j0:j1, k0:k1], blob, 0.25)
-    g = blur3(g, 1)
+    g = blur3(g, max(1, round(0.06 / res)))
     g[0], g[-1], g[:, 0], g[:, -1] = -1, -1, -1, -1
     verts, faces, normals, _ = marching_cubes(g, 0.0, spacing=(res, res, res))
-    verts = verts + lo
+    verts = (verts + lo).astype(np.float64)
     # skimage's normals point down the field's slope, outwards here; the
     # winding is turned to match them.
     a, b, c = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
     if np.mean(np.sum(np.cross(b - a, c - a) * normals[faces[:, 0]], axis=1)) < 0:
         faces = faces[:, [0, 2, 1]]
+    verts = taubin(verts, faces)
+    normals = vertex_normals(verts, faces)
     with open(path, "wb") as fh:
         fh.write(
             (
@@ -502,8 +543,10 @@ def render(look, w, h, spp, mesh, floor_z, photons):
     if GRAIN is None:
         GRAIN = grain_normals()
     region = floor_region(w, h, floor_z)
-    E = bake(look, mesh, floor_z, region, 1280 if photons >= 8_000_000 else 640, photons)
-    radiance = E * hexrgb(STUDIO[look]["floor"][0]) / np.pi
+    # The light map's width: finer as more rays are traced, so each texel
+    # still gathers enough of them.
+    E = bake(look, mesh, floor_z, region, 2048 if photons >= 20_000_000 else 1280 if photons >= 8_000_000 else 640, photons)
+    radiance = E * hexrgb(STUDIO[look]["floor"][0]) / np.pi * STUDIO[look]["floor_gain"]
     # Rows run with v; the bitmap's first row is v = 0.
     lit = mi.Bitmap(np.ascontiguousarray(radiance.astype(np.float32)))
     img = np.empty((h, w, 3), np.float32)
