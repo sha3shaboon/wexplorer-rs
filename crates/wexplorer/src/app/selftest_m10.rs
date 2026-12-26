@@ -49,7 +49,7 @@ fn cards_dir() -> std::path::PathBuf {
 }
 
 /// A small picture (a diagonal blend) as a 24-bit BMP, for a thumbnail.
-fn gradient_bmp(w: u32, h: u32) -> Vec<u8> {
+pub(super) fn gradient_bmp(w: u32, h: u32) -> Vec<u8> {
     let row = (w * 3).div_ceil(4) * 4;
     let size = 54 + row * h;
     let mut b = Vec::with_capacity(size as usize);

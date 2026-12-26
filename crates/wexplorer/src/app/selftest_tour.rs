@@ -1,0 +1,197 @@
+//! The design tour (`--selftest DIR --tour`): every surface, opened one
+//! after another in dark and then light mode over a wallpaper made for it,
+//! each saved as a screenshot (`tour-dark-start.png` and so on). It checks
+//! nothing; it is for looking at the design.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_RBUTTONUP};
+
+use wex_core::config::ThemeMode;
+use wex_core::keys::Command;
+use wex_core::settings::PageId;
+
+use super::flyout::Page;
+use super::log;
+use super::selftest::SelfTest;
+use super::shell::Shell;
+
+/// The surfaces, in the order they are shown.
+const SCENES: &[&str] = &[
+    "desktop",
+    "start",
+    "search",
+    "quick-settings",
+    "calendar",
+    "notifications",
+    "toast",
+    "palette",
+    "clipboard",
+    "menu",
+    "files-cards",
+    "files-details",
+    "settings",
+    "task-view",
+];
+
+#[derive(Default)]
+struct Ctx {
+    /// Task View waits for the windows it shows: opened on the second look.
+    task_view_open: bool,
+}
+
+thread_local! {
+    static CTX: RefCell<Ctx> = RefCell::new(Ctx::default());
+}
+
+/// The folder the Files scenes show.
+fn sample_dir(st: &SelfTest) -> PathBuf {
+    st.dir.join("Tour").join("Projects")
+}
+
+fn make_samples(st: &SelfTest) {
+    let dir = sample_dir(st);
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in ["Design", "Photos", "Invoices", "Music"] {
+        let _ = std::fs::create_dir_all(dir.join(d));
+    }
+    let _ = std::fs::write(dir.join("Hero shot.bmp"), super::selftest_m10::gradient_bmp(320, 200));
+    let _ = std::fs::write(dir.join("Roadmap.txt"), "Ship the new look.\r\n");
+    let _ = std::fs::write(dir.join("Budget.csv"), "item,cost\r\nfonts,0\r\n");
+    let _ = std::fs::write(dir.join("Notes.md"), "# Notes\r\n");
+    let _ = std::fs::write(dir.join("Launch film.mp4"), [0u8; 4096]);
+}
+
+/// The wallpaper made for the tour, from `WEX_TOUR_WALLPAPERS` (a folder
+/// with `wallpaper-dark.jpg` and `wallpaper-light.jpg`).
+fn wallpaper(dark: bool) -> Option<String> {
+    let dir = std::env::var("WEX_TOUR_WALLPAPERS").ok()?;
+    let p = PathBuf::from(dir).join(if dark { "wallpaper-dark.jpg" } else { "wallpaper-light.jpg" });
+    p.exists().then(|| p.display().to_string())
+}
+
+fn set_look(sh: &mut Shell, dark: bool, view: &str) {
+    let mut raw = sh.cfg_raw.clone();
+    raw.theme.mode = if dark { ThemeMode::Dark } else { ThemeMode::Light };
+    if let Some(w) = wallpaper(dark) {
+        raw.desktop.wallpaper = w;
+    }
+    raw.desktop.widgets = true;
+    raw.files.view = view.to_owned();
+    sh.set_config(raw);
+}
+
+fn close_all(sh: &mut Shell) {
+    sh.hide_start();
+    sh.close_flyout();
+    sh.close_center();
+    sh.close_palette();
+    sh.close_clip();
+    sh.close_all_toasts();
+    sh.close_menu();
+    sh.close_task_view();
+    let windows: Vec<_> = sh.folders.iter().map(|f| f.hwnd).chain(sh.settings.iter().map(|s| s.hwnd)).collect();
+    for h in windows {
+        unsafe {
+            let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
+    let samples = sample_dir(st).display().to_string();
+    match scene {
+        "desktop" => {}
+        "start" => sh.show_start(false),
+        "search" => sh.show_start(true),
+        "quick-settings" => sh.open_quick_settings(None, Page::Main),
+        "calendar" => sh.key_command(Command::Calendar),
+        "notifications" => sh.open_center(),
+        "toast" => sh.show_local_toast(
+            "Screenshot saved",
+            "Copied to the clipboard and saved in Pictures\\Screenshots.",
+            None,
+            "tour",
+            &[("Open", "tour:open".to_owned()), ("Share", "tour:share".to_owned())],
+        ),
+        "palette" => sh.open_palette("not"),
+        "clipboard" => {
+            for text in ["https://example.com/roadmap", "Meet at the north entrance, 13:00", "#7C6CF2"] {
+                wex_win::clipboard::set_text(sh.controller, text);
+            }
+            sh.key_command(Command::Clipboard);
+        }
+        "menu" => {
+            if let Some(d) = &sh.desktop {
+                let (x, y) = (520i32, 360i32);
+                unsafe {
+                    let _ = PostMessageW(Some(d.hwnd), WM_RBUTTONUP, WPARAM(0), LPARAM(((y << 16) | (x & 0xFFFF)) as isize));
+                }
+            }
+        }
+        "files-cards" => {
+            set_look(sh, dark, "cards");
+            sh.open_folder_window(&samples);
+        }
+        "files-details" => {
+            set_look(sh, dark, "details");
+            sh.open_folder_window(&samples);
+        }
+        "settings" => {
+            sh.open_settings(Some(PageId::Personalization));
+        }
+        "task-view" => {
+            set_look(sh, dark, "cards");
+            sh.open_folder_window(&samples);
+            sh.open_settings(None);
+            CTX.with(|c| c.borrow_mut().task_view_open = false);
+        }
+        _ => {}
+    }
+}
+
+pub fn step(sh: &mut Shell, st: &mut SelfTest) {
+    let per = SCENES.len() as u32 + 1;
+    let (look, i) = (st.step / per, st.step % per);
+    if look >= 2 {
+        close_all(sh);
+        log::info(&format!("tour finished: {} screenshots", st.screenshots.len()));
+        sh.quit(0);
+        return;
+    }
+    let dark = look == 0;
+    if i == 0 {
+        if !st.waited(1500) {
+            return;
+        }
+        close_all(sh);
+        make_samples(st);
+        set_look(sh, dark, "cards");
+        st.next();
+        return;
+    }
+    let scene = SCENES[i as usize - 1];
+    // The first scene waits for the wallpaper; windows take longer to settle.
+    let settle = match scene {
+        "desktop" => 4000,
+        "files-cards" | "files-details" | "settings" => 2500,
+        _ => 1400,
+    };
+    if st.step_just_started() {
+        open(sh, st, scene, dark);
+    }
+    if !st.waited(settle) {
+        return;
+    }
+    if scene == "task-view" && !CTX.with(|c| c.borrow().task_view_open) {
+        CTX.with(|c| c.borrow_mut().task_view_open = true);
+        sh.open_task_view();
+        st.restart();
+        return;
+    }
+    st.shot(sh, &format!("tour-{}-{scene}", if dark { "dark" } else { "light" }));
+    close_all(sh);
+    st.next();
+}

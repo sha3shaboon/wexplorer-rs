@@ -12,6 +12,9 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
                             soak test: the same actions over and over, with
                             Task Manager and Media, watching for leaks;
                             writes DIR\\soak.csv, soak.txt and report.json
+  wexplorer --selftest DIR --tour
+                            design tour: every surface in dark and light,
+                            saved as DIR\\tour-*.png
   wexplorer --config FILE   use FILE instead of %APPDATA%\\wexplorer\\config.toml
   wexplorer --test-client tray|appbar|uia DIR
                             stand-in app the self-test uses
@@ -40,6 +43,8 @@ pub struct Options {
     pub selftest: Option<PathBuf>,
     /// With `selftest`: a soak test of this many minutes instead.
     pub soak: Option<f64>,
+    /// With `selftest`: the design tour instead (screenshots only).
+    pub tour: bool,
     pub config: Option<PathBuf>,
     /// Run a self-test stand-in app: (kind, output directory).
     pub test_client: Option<(String, PathBuf)>,
@@ -104,6 +109,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 let m = it.next().ok_or("--soak needs a number of minutes")?;
                 o.soak = Some(m.parse::<f64>().ok().filter(|m| *m > 0.0).ok_or("--soak needs a number of minutes")?);
             }
+            "--tour" => o.tour = true,
             "--config" => o.config = Some(PathBuf::from(it.next().ok_or("--config needs a file")?)),
             "--test-client" => {
                 let kind = it.next().ok_or("--test-client needs a kind")?;

@@ -80,6 +80,8 @@ pub struct SelfTest {
     wallpaper_late: bool,
     /// The soak test's state (`--soak`).
     pub(super) soak: Option<Box<super::selftest_soak::Run>>,
+    /// The current step has started its work ([`SelfTest::step_just_started`]).
+    entered: bool,
 }
 
 fn cpu_time_100ns() -> u64 {
@@ -153,6 +155,7 @@ impl SelfTest {
             cell_before: None,
             wallpaper_late: false,
             soak: None,
+            entered: false,
         }
     }
 
@@ -172,6 +175,7 @@ impl SelfTest {
         log::info(&format!("selftest step {} -> {}", self.step, self.step + 1));
         self.step += 1;
         self.step_started = Instant::now();
+        self.entered = false;
         wex_win::gfx::set_frame_note(&format!("step {}", self.step));
     }
 
@@ -179,6 +183,7 @@ impl SelfTest {
         log::info(&format!("selftest step {} -> {step}", self.step));
         self.step = step;
         self.step_started = Instant::now();
+        self.entered = false;
         wex_win::gfx::set_frame_note(&format!("step {step}"));
     }
 
@@ -190,6 +195,11 @@ impl SelfTest {
     /// Milliseconds since the current step started.
     pub(super) fn step_ms(&self) -> u128 {
         self.step_started.elapsed().as_millis()
+    }
+
+    /// True the first time it is asked in each step.
+    pub(super) fn step_just_started(&mut self) -> bool {
+        !std::mem::replace(&mut self.entered, true)
     }
 
     pub(super) fn waited(&self, ms: u64) -> bool {
@@ -545,6 +555,9 @@ pub fn tick(sh: &mut Shell) {
 fn run_step(sh: &mut Shell, st: &mut SelfTest) {
     if let Some(minutes) = sh.opts.soak {
         return super::selftest_soak::step(sh, st, minutes);
+    }
+    if sh.opts.tour {
+        return super::selftest_tour::step(sh, st);
     }
     match st.step {
         START if st.waited(1500) => {

@@ -1,0 +1,58 @@
+name: Design tour
+
+# Every surface in dark and light, as screenshots, in a few minutes: the
+# quick look at the design (the full self-test runs in CI).
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  tour:
+    name: Screenshots of every surface (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p wexplorer
+      - name: A bigger screen, if this machine lets it change
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop; "1920x1080" }
+          catch { "kept the screen as it is: $($_.Exception.Message)" }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      - name: Stop explorer.exe
+        shell: pwsh
+        run: |
+          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -Type DWord
+          Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+      - name: Tour
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'tour'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $env:WEX_TOUR_WALLPAPERS = (Resolve-Path ci\tour).Path
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"",'--tour' -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(480000)) {
+            "tour still running after 8 minutes; stopping it"
+            Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+            Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          Get-ChildItem $out -Filter 'tour-*.png' | Format-Table Name, Length
+          "exit code: $($p.ExitCode)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-tour
+          path: |
+            tour/*.png
+            tour/wexplorer.log
