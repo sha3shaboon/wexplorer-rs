@@ -29,6 +29,7 @@ pub struct Config {
     pub tools: ToolsConfig,
     pub update: UpdateConfig,
     pub weather: crate::weather::WeatherConfig,
+    pub widgets: WidgetsConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
     #[serde(skip)]
@@ -626,8 +627,64 @@ pub struct DesktopConfig {
     pub mode: WallpaperMode,
     /// Shown behind the image, or alone when there is none.
     pub background: Color,
-    /// A big clock, the date, chips and widgets (today, battery, focus timer).
+    /// A big clock, the date, chips and the widgets board.
     pub widgets: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetsConfig {
+    /// Win+W opens the widgets panel.
+    pub panel: bool,
+    /// Columns of widgets on the desktop (2 to 4); the icons get the rest.
+    pub desktop_columns: u32,
+    /// World clocks: cities separated by semicolons; an entry may name its
+    /// Windows time zone ("Home = Pacific Standard Time").
+    pub clocks: String,
+    /// Calendar links (.ics addresses, webcal:// too), separated by spaces
+    /// or semicolons: Google's "secret address in iCal format", Outlook's
+    /// published ICS link, iCloud's public calendar link.
+    pub calendars: String,
+    /// Read Windows' own calendars too (when Windows lets wexplorer).
+    pub windows_calendar: bool,
+    /// The photo frame's folder; empty: your Pictures folder.
+    pub photos: String,
+    /// Minutes between fetching calendar links.
+    pub calendar_refresh_minutes: u32,
+}
+
+impl Default for WidgetsConfig {
+    fn default() -> Self {
+        Self {
+            panel: true,
+            desktop_columns: 2,
+            clocks: crate::worldclock::DEFAULT.into(),
+            calendars: String::new(),
+            windows_calendar: true,
+            photos: String::new(),
+            calendar_refresh_minutes: 30,
+        }
+    }
+}
+
+impl WidgetsConfig {
+    pub fn desktop_cols(&self) -> u16 {
+        self.desktop_columns.clamp(2, 4) as u16
+    }
+
+    /// The calendar links, `webcal://` read as `https://`.
+    pub fn calendar_links(&self) -> Vec<String> {
+        self.calendars
+            .split(|c: char| c.is_whitespace() || c == ';' || c == ',')
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| match l.strip_prefix("webcal://") {
+                Some(rest) => format!("https://{rest}"),
+                None => l.to_string(),
+            })
+            .filter(|l| l.starts_with("https://") || l.starts_with("http://"))
+            .collect()
+    }
 }
 
 impl Default for DesktopConfig {

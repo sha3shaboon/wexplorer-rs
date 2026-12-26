@@ -524,6 +524,10 @@ pub const DOCUMENT_SCANNER: char = '\u{E5FA}';
 pub const COLORIZE: char = '\u{E3B8}';
 pub const SELECT_WINDOW: char = '\u{E6FA}';
 pub const TRAVEL_EXPLORE: char = '\u{E2DB}';
+pub const CHECKLIST: char = '\u{E6B1}';
+pub const DRAG_INDICATOR: char = '\u{E945}';
+pub const NIGHTLIGHT: char = '\u{F03D}';
+pub const TASK_ALT: char = '\u{E2E6}';
 
 #[cfg(test)]
 mod tests {

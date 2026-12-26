@@ -50,6 +50,7 @@ pub enum PageId {
     Personalization,
     Taskbar,
     Start,
+    Widgets,
     Files,
     Multitasking,
     Surface,
@@ -61,11 +62,12 @@ pub enum PageId {
 }
 
 impl PageId {
-    pub const ALL: [PageId; 12] = [
+    pub const ALL: [PageId; 13] = [
         PageId::Home,
         PageId::Personalization,
         PageId::Taskbar,
         PageId::Start,
+        PageId::Widgets,
         PageId::Files,
         PageId::Multitasking,
         PageId::Surface,
@@ -83,6 +85,7 @@ impl PageId {
             PageId::Personalization => "personalization",
             PageId::Taskbar => "taskbar",
             PageId::Start => "start",
+            PageId::Widgets => "widgets",
             PageId::Files => "files",
             PageId::Multitasking => "multitasking",
             PageId::Surface => "surface",
@@ -497,6 +500,53 @@ const NOTIFICATIONS: &[Group] = &[
     },
 ];
 
+const WIDGETS: &[Group] = &[
+    Group {
+        title: "Where",
+        settings: &[
+            Setting {
+                section: "widgets",
+                key: "desktop_columns",
+                title: "Desktop columns",
+                help: "How wide the desktop's widgets are; the icons get the rest",
+                control: Control::Slider { min: 2.0, max: 4.0, step: 1.0, int: true },
+                keywords: "width board size",
+            },
+            toggle("widgets", "panel", "Widgets panel", "Win+W opens a panel of widgets over your windows", "board win+w panel"),
+        ],
+    },
+    Group {
+        title: "What they show",
+        settings: &[
+            Setting {
+                section: "widgets",
+                key: "clocks",
+                title: "World clocks",
+                help: "Cities, separated by semicolons",
+                control: Control::Text { placeholder: "e.g. London; New York; Tokyo" },
+                keywords: "time zone city clocks",
+            },
+            Setting {
+                section: "widgets",
+                key: "calendars",
+                title: "Calendar links",
+                help: "Your calendars' .ics addresses, for the agenda",
+                control: Control::Text { placeholder: "https://calendar.google.com/calendar/ical/…/basic.ics" },
+                keywords: "agenda events ics ical google outlook icloud",
+            },
+            toggle("widgets", "windows_calendar", "Windows calendars", "Also the calendars of Windows' own accounts, when Windows allows", "agenda events outlook"),
+            Setting {
+                section: "widgets",
+                key: "photos",
+                title: "Photo frame folder",
+                help: "Empty: your Pictures folder",
+                control: Control::Text { placeholder: "e.g. C:\\Users\\you\\Pictures\\Holidays" },
+                keywords: "pictures images slideshow",
+            },
+        ],
+    },
+];
+
 const WEATHER: &[Group] = &[Group {
     title: "Weather",
     settings: &[
@@ -609,6 +659,14 @@ pub const PAGES: &[Page] = &[
         icon: symbols::APPS,
         tint: tint::ORANGE,
         groups: START,
+    },
+    Page {
+        id: PageId::Widgets,
+        title: "Widgets",
+        subtitle: "The desktop's widgets and the Win+W panel",
+        icon: symbols::WIDGETS,
+        tint: tint::TEAL,
+        groups: WIDGETS,
     },
     Page { id: PageId::Files, title: "Files", subtitle: "How folders open", icon: symbols::FOLDER, tint: tint::YELLOW, groups: FILES },
     Page {

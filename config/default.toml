@@ -171,6 +171,15 @@ city = ""                    # e.g. "Lisbon" or "Paris, France"; empty: Windows'
 units = "celsius"            # or "fahrenheit"
 refresh_minutes = 30
 
+[widgets]                    # the desktop's widgets and the Win+W panel (edit them right there: right-click > Edit widgets)
+panel = true                 # Win+W opens the widgets panel
+desktop_columns = 2          # 2 to 4 columns of widgets on the desktop
+clocks = "London; New York; Tokyo"  # world clocks; "Home = Pacific Standard Time" names a zone itself
+calendars = ""               # .ics calendar links for the agenda (Google: "Secret address in iCal format"), space separated
+windows_calendar = true      # also read Windows' own calendars, when Windows lets wexplorer
+photos = ""                  # the photo frame's folder; empty: your Pictures folder
+calendar_refresh_minutes = 30
+
 [accessibility]              # "auto" follows Windows; "on" / "off" force it (directions: "auto", "ltr", "rtl")
 high_contrast = "auto"       # draw with the system's high contrast colors (Settings > Accessibility > Contrast themes)
 animations = "auto"          # open animations in the compositor; off with Settings > Accessibility > Animation effects
