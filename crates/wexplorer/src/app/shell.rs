@@ -847,7 +847,9 @@ impl Shell {
         self.on_foreground(fg);
         self.schedule_clock();
         if self.selftest.is_some() {
-            unsafe { SetTimer(Some(self.controller), TIMER_SELFTEST, 250, None) };
+            // The clips time their scenes (and type) more finely.
+            let every = if self.opts.clips { 40 } else { 250 };
+            unsafe { SetTimer(Some(self.controller), TIMER_SELFTEST, every, None) };
         }
         log::info(&format!(
             "ready in {:.1} ms; {} windows tracked; shell claimed: {}",

@@ -53,11 +53,11 @@ thread_local! {
 }
 
 /// The folder the Files scenes show.
-fn sample_dir(st: &SelfTest) -> PathBuf {
+pub(super) fn sample_dir(st: &SelfTest) -> PathBuf {
     st.dir.join("Tour").join("Projects")
 }
 
-fn make_samples(st: &SelfTest) {
+pub(super) fn make_samples(st: &SelfTest) {
     let dir = sample_dir(st);
     let _ = std::fs::remove_dir_all(&dir);
     for d in ["Design", "Photos", "Invoices", "Music"] {
@@ -78,7 +78,7 @@ fn wallpaper(dark: bool) -> Option<String> {
     p.exists().then(|| p.display().to_string())
 }
 
-fn set_look(sh: &mut Shell, dark: bool, view: &str) {
+pub(super) fn set_look(sh: &mut Shell, dark: bool, view: &str) {
     let mut raw = sh.cfg_raw.clone();
     raw.theme.mode = if dark { ThemeMode::Dark } else { ThemeMode::Light };
     raw.desktop.wallpaper = wallpaper(dark).unwrap_or_else(|| super::desktop::OWN_WALLPAPER.to_owned());
@@ -89,7 +89,7 @@ fn set_look(sh: &mut Shell, dark: bool, view: &str) {
     sh.set_config(raw);
 }
 
-fn close_all(sh: &mut Shell) {
+pub(super) fn close_all(sh: &mut Shell) {
     sh.hide_start();
     sh.close_flyout();
     sh.close_center();

@@ -1,7 +1,9 @@
 name: Design tour
 
 # Every surface in dark and light, as screenshots, in a few minutes: the
-# quick look at the design (the full self-test runs in CI).
+# quick look at the design (the full self-test runs in CI). Then short
+# recordings of the features with animations on, as MP4 and GIF, for the
+# README.
 on:
   push:
   workflow_dispatch:
@@ -13,12 +15,23 @@ jobs:
   tour:
     name: Screenshots of every surface (Windows)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p wexplorer
+      - name: FFmpeg download from an earlier run
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-dl/ffmpeg.zip
+          key: ffmpeg-7.1-win64-lgpl-shared-v1
+      - name: FFmpeg (the screen recorder uses it for the clips)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ci\ffmpeg.ps1 -Samples "$env:RUNNER_TEMP\media-samples"
       - name: A bigger screen, if this machine lets it change
         shell: pwsh
         run: |
@@ -48,6 +61,40 @@ jobs:
           }
           Get-ChildItem $out -Filter 'tour-*.png' | Format-Table Name, Length
           "exit code: $($p.ExitCode)"
+      - name: Clips
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'clips'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"",'--clips' -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(540000)) {
+            "clips still running after 9 minutes; stopping them"
+            Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+            Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          Get-Content "$out\clips.txt" -ErrorAction SilentlyContinue
+          # GIFs for the README: 20 frames a second, at most 960 wide, one
+          # palette per clip.
+          $ff = 'target\release\ffmpeg\ffmpeg.exe'
+          $vf = "fps=20,scale='min(960,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+          Get-ChildItem $out -Filter 'clip-*.mp4' | ForEach-Object {
+            $gif = [IO.Path]::ChangeExtension($_.FullName, '.gif')
+            & $ff -hide_banner -loglevel error -y -i $_.FullName -vf $vf -loop 0 $gif
+          }
+          Get-ChildItem $out -Include 'clip-*.mp4','clip-*.gif' -Recurse | Format-Table Name, Length
+          "exit code: $($p.ExitCode)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-clips
+          path: |
+            clips/clip-*.mp4
+            clips/clip-*.gif
+            clips/clips.txt
+            clips/wexplorer.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

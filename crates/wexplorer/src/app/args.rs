@@ -15,6 +15,9 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
   wexplorer --selftest DIR --tour
                             design tour: every surface in dark and light,
                             saved as DIR\\tour-*.png
+  wexplorer --selftest DIR --clips
+                            short recordings of the features for the
+                            README, saved as DIR\\clip-*.mp4 (needs FFmpeg)
   wexplorer --config FILE   use FILE instead of %APPDATA%\\wexplorer\\config.toml
   wexplorer --test-client tray|appbar|uia DIR
                             stand-in app the self-test uses
@@ -45,6 +48,8 @@ pub struct Options {
     pub soak: Option<f64>,
     /// With `selftest`: the design tour instead (screenshots only).
     pub tour: bool,
+    /// With `selftest`: record the README clips instead.
+    pub clips: bool,
     pub config: Option<PathBuf>,
     /// Run a self-test stand-in app: (kind, output directory).
     pub test_client: Option<(String, PathBuf)>,
@@ -110,6 +115,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 o.soak = Some(m.parse::<f64>().ok().filter(|m| *m > 0.0).ok_or("--soak needs a number of minutes")?);
             }
             "--tour" => o.tour = true,
+            "--clips" => o.clips = true,
             "--config" => o.config = Some(PathBuf::from(it.next().ok_or("--config needs a file")?)),
             "--test-client" => {
                 let kind = it.next().ok_or("--test-client needs a kind")?;

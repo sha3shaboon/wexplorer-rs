@@ -892,7 +892,7 @@ impl Shell {
         {
             let (stop, path) = (stop.clone(), path.clone());
             let spawned = std::thread::Builder::new().name("screen recording".into()).spawn(move || {
-                let done = record(&ffmpeg, r, fps, &path, &stop);
+                let done = record(&ffmpeg, r, fps, &path, &stop, true);
                 let raw = Box::into_raw(Box::new(done));
                 unsafe {
                     if PostMessageW(Some(HWND(notify as *mut _)), WM_WEX_RECORDED, WPARAM(0), LPARAM(raw as isize)).is_err() {
@@ -1133,7 +1133,23 @@ fn encoder(exe: &Path) -> Result<&'static str, String> {
 }
 
 /// The recording thread: copies of `r` into FFmpeg until `stop`.
-fn record(exe: &Path, r: PxRect, fps: u32, out: &Path, stop: &AtomicBool) -> Recorded {
+/// A recording for the README clips (`--clips`): `r` at `fps` into `out`
+/// on a thread, with no control and nothing shown in the island. Set the
+/// flag to stop it; the thread returns once FFmpeg has written the file.
+pub(super) fn record_clip(r: PxRect, fps: u32, out: PathBuf) -> Result<(Arc<AtomicBool>, std::thread::JoinHandle<Recorded>), String> {
+    let exe = ffmpeg_exe().ok_or("ffmpeg.exe isn't beside wexplorer.exe")?;
+    // The encoder wants even sizes.
+    let r = PxRect::new(r.left, r.top, r.left + (r.width() & !1), r.top + (r.height() & !1));
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let handle = std::thread::Builder::new()
+        .name("clip recording".into())
+        .spawn(move || record(&exe, r, fps, &out, &flag, false))
+        .map_err(|e| format!("recording thread: {e}"))?;
+    Ok((stop, handle))
+}
+
+fn record(exe: &Path, r: PxRect, fps: u32, out: &Path, stop: &AtomicBool, cursor: bool) -> Recorded {
     let t0 = Instant::now();
     let mut frames = 0u64;
     let result = (|| -> Result<String, String> {
@@ -1155,7 +1171,7 @@ fn record(exe: &Path, r: PxRect, fps: u32, out: &Path, stop: &AtomicBool) -> Rec
         let mut next = Instant::now();
         let mut write_err = None;
         while !stop.load(Ordering::Relaxed) {
-            if grab.grab(r.left, r.top, true).is_ok() {
+            if grab.grab(r.left, r.top, cursor).is_ok() {
                 if let Err(e) = stdin.write_all(grab.pixels()) {
                     write_err = Some(e);
                     break;

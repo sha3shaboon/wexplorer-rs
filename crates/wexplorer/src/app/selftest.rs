@@ -563,6 +563,9 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
     if sh.opts.tour {
         return super::selftest_tour::step(sh, st);
     }
+    if sh.opts.clips {
+        return super::selftest_clips::step(sh, st);
+    }
     match st.step {
         START if st.waited(1500) => {
             st.saved_start_state = Some(sh.start_state.to_text());
