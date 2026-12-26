@@ -1,7 +1,7 @@
 //! Reading the system, and acting on it. A sampling thread reads every
 //! process and device each tick and hands the window a [`Tick`].
 
-pub mod perf;
+pub use wex_win::perf;
 pub mod procs;
 pub mod services;
 pub mod startup;
@@ -57,17 +57,6 @@ fn reg_raw(root: HKEY, path: &str, name: &str, flags: REG_ROUTINE_FLAGS) -> Opti
         buf.truncate(len as usize);
         Some((ty, buf))
     }
-}
-
-pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> {
-    let (_, b) = reg_raw(root, path, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND)?;
-    let w: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-    Some(from_wide(&w))
-}
-
-pub fn reg_u32(root: HKEY, path: &str, name: &str) -> Option<u32> {
-    let (_, b) = reg_raw(root, path, name, RRF_RT_REG_DWORD)?;
-    (b.len() >= 4).then(|| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 pub fn reg_binary(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>> {

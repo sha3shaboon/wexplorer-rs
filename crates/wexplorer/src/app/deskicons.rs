@@ -1050,15 +1050,14 @@ impl Shell {
 
     pub fn desktop_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
         use wex_core::a11y::{id, Node, Role, Tree};
-        let d = self.desktop.as_ref()?;
-        let (scale, origin) = (d.scale(), d.origin());
+        let (scale, origin) = self.desktop.as_ref().map(|d| (d.scale(), d.origin()))?;
         let mut t = Tree::new(Role::List, "Desktop", origin);
         self.widget_a11y(&mut t, origin, scale);
         let Some(desk) = self.desk.as_ref() else { return Some(t) };
         if !desk.view.show_icons {
             return Some(t);
         }
-        let has_focus = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == d.hwnd;
+        let has_focus = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == self.desktop.as_ref()?.hwnd;
         for (i, item) in desk.items.iter().enumerate() {
             let r = super::a11y::to_px(origin, scale, desk.item_rect(i));
             let focused = has_focus && desk.focus == Some(i);
@@ -1311,6 +1310,7 @@ impl Shell {
                 MenuItem::Separator,
                 MenuItem::action(DISPLAY, "Displa&y settings"),
                 MenuItem::action(ids::PERSONALIZE, "Personali&ze"),
+                self.desk_widget_menu(),
                 MenuItem::Separator,
                 MenuItem::submenu("&wexplorer", more),
             ];

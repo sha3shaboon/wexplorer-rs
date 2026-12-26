@@ -18,6 +18,8 @@ pub mod gfx;
 pub mod hang;
 pub mod icons;
 pub mod menu;
+pub mod notebox;
+pub mod perf;
 pub mod search;
 pub mod service;
 pub mod textbox;

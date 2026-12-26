@@ -534,7 +534,13 @@ const WIDGETS: &[Group] = &[
                 control: Control::Text { placeholder: "https://calendar.google.com/calendar/ical/…/basic.ics" },
                 keywords: "agenda events ics ical google outlook icloud",
             },
-            toggle("widgets", "windows_calendar", "Windows calendars", "Also the calendars of Windows' own accounts, when Windows allows", "agenda events outlook"),
+            toggle(
+                "widgets",
+                "windows_calendar",
+                "Windows calendars",
+                "Also the calendars of Windows' own accounts, when Windows allows",
+                "agenda events outlook",
+            ),
             Setting {
                 section: "widgets",
                 key: "photos",

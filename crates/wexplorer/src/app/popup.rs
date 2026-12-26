@@ -75,6 +75,8 @@ pub mod ids {
     pub const WINLIST_BASE: u32 = 3000;
     pub const TRAY_BASE: u32 = 4000;
     pub const LANG_BASE: u32 = 5000;
+    /// Widget menus (see `boardshell`).
+    pub const WIDGET_BASE: u32 = 6000;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +109,10 @@ pub enum Purpose {
     FolderItems(isize, Vec<String>),
     /// A folder window's background or command-bar menu: (window, location).
     FolderBackground(isize, String),
+    /// A widget's right-click menu: (board, widget id).
+    Widget(wex_core::board::Where, u32),
+    /// A widget board's own menu (Add widget).
+    WidgetBoard(wex_core::board::Where),
 }
 
 impl Purpose {
@@ -486,11 +492,13 @@ impl Shell {
         }
     }
 
-    fn menu_command(&mut self, purpose: Purpose, id: u32) {
+    pub(super) fn menu_command(&mut self, purpose: Purpose, id: u32) {
         use ids::*;
         log::info(&format!("menu {purpose:?} -> {id}"));
         match &purpose {
             Purpose::TaskViewWindow(h) => return self.task_view_menu_command(*h, id),
+            Purpose::Widget(place, w) => return self.widget_menu_command(*place, Some(*w), id),
+            Purpose::WidgetBoard(place) => return self.widget_menu_command(*place, None, id),
             Purpose::Group(g) => {
                 match (id, g.windows.as_slice()) {
                     (GROUP_NEW, _) => self.launch_new_instance(g),
@@ -628,6 +636,7 @@ impl Shell {
             SHUTDOWN => self.power(Power::Shutdown),
             SHOW_DESKTOP => self.toggle_show_desktop(),
             n if (PINNED_BASE..OVERFLOW_BASE).contains(&n) => self.launch_pinned((n - PINNED_BASE) as usize),
+            n if (WIDGET_BASE..WIDGET_BASE + 1000).contains(&n) => self.widget_menu_command(wex_core::board::Where::Desktop, None, n),
             _ => {}
         }
     }

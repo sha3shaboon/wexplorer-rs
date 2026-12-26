@@ -10,6 +10,8 @@ mod archives;
 mod args;
 mod bars;
 mod bluetooth;
+mod board;
+mod boardshell;
 mod brightness;
 mod bubble;
 mod catalog;
@@ -97,11 +99,13 @@ mod uiaclient;
 mod update;
 mod vdesk;
 mod watch;
+mod wdata;
 mod weather;
 mod widgets;
 mod winkey;
 mod wintools;
 mod wlan;
+mod wpanel;
 
 pub use args::Options;
 

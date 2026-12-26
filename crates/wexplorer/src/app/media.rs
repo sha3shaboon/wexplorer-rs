@@ -29,6 +29,8 @@ pub struct MediaSnapshot {
     pub can_prev: bool,
     pub can_next: bool,
     pub can_toggle: bool,
+    /// The album art (encoded, as the app gave it), for the now playing widget.
+    pub art: Option<Arc<Vec<u8>>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +68,24 @@ fn read(s: &Session) -> Option<MediaSnapshot> {
         can_prev: flag(|c| c.IsPreviousEnabled()),
         can_next: flag(|c| c.IsNextEnabled()),
         can_toggle: flag(|c| c.IsPlayPauseToggleEnabled()),
+        art: None,
     })
+}
+
+/// The session's album art, read whole (at most 4 MB).
+fn read_art(s: &Session) -> Option<Arc<Vec<u8>>> {
+    use windows::Storage::Streams::DataReader;
+    let props = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()).ok()?;
+    let stream = props.Thumbnail().ok()?.OpenReadAsync().and_then(|op| op.join()).ok()?;
+    let size = stream.Size().ok()?;
+    if size == 0 || size > 4 << 20 {
+        return None;
+    }
+    let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
+    let got = reader.LoadAsync(size as u32).and_then(|op| op.join()).ok()?;
+    let mut buf = vec![0u8; got as usize];
+    reader.ReadBytes(&mut buf).ok()?;
+    Some(Arc::new(buf))
 }
 
 impl Media {
@@ -96,6 +115,8 @@ impl Media {
             let mut session: Option<Session> = None;
             let mut tokens: Option<(i64, i64)> = None;
             let mut cmd = Cmd::SessionChanged;
+            let mut art_key: Option<(String, String, String)> = None;
+            let mut art: Option<Arc<Vec<u8>>> = None;
             loop {
                 match cmd {
                     Cmd::SessionChanged => {
@@ -133,7 +154,16 @@ impl Media {
                         }
                     }
                 }
-                let snap = session.as_ref().and_then(read);
+                let mut snap = session.as_ref().and_then(read);
+                // The art, read again only when the track changes.
+                if let (Some(sn), Some(sess)) = (&mut snap, &session) {
+                    let key = (sn.app.clone(), sn.title.clone(), sn.artist.clone());
+                    if art_key.as_ref() != Some(&key) {
+                        art = read_art(sess);
+                        art_key = Some(key);
+                    }
+                    sn.art = art.clone();
+                }
                 let changed = {
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     std::mem::replace(&mut *s, snap.clone()) != snap

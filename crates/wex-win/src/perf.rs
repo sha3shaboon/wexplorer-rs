@@ -1,5 +1,6 @@
-//! The performance page's numbers: processor, memory, disks, network and
-//! GPUs. Disks and GPUs come from performance counters (PDH), the rest from
+//! The system's performance numbers (Task Manager's performance page, the
+//! system monitor widget): processor, memory, disks, network and GPUs.
+//! Disks and GPUs come from performance counters (PDH), the rest from
 //! direct calls.
 
 use std::collections::HashMap;
@@ -17,7 +18,46 @@ use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFO
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::IO::DeviceIoControl;
 
-use super::{reg_string, reg_u32, wide};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY, RRF_NOEXPAND, RRF_RT_REG_DWORD, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn from_wide(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+fn reg_bytes(root: HKEY, path: &str, name: &str, flags: windows::Win32::System::Registry::REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+    let (p, n) = (wide(path), wide(name));
+    unsafe {
+        let mut len = 0u32;
+        RegGetValueW(root, PCWSTR(p.as_ptr()), PCWSTR(n.as_ptr()), flags, None, None, Some(&mut len)).ok().ok()?;
+        let mut buf = vec![0u8; len as usize + 2];
+        len = buf.len() as u32;
+        RegGetValueW(root, PCWSTR(p.as_ptr()), PCWSTR(n.as_ptr()), flags, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len))
+            .ok()
+            .ok()?;
+        buf.truncate(len as usize);
+        Some(buf)
+    }
+}
+
+fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> {
+    let b = reg_bytes(root, path, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND)?;
+    let w: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    Some(from_wide(&w))
+}
+
+fn reg_u32(root: HKEY, path: &str, name: &str) -> Option<u32> {
+    let b = reg_bytes(root, path, name, RRF_RT_REG_DWORD)?;
+    (b.len() >= 4).then(|| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+pub fn logical_processors() -> usize {
+    (unsafe { windows::Win32::System::Threading::GetActiveProcessorCount(0xFFFF) } as usize).max(1)
+}
 
 /// What does not change while it runs.
 #[derive(Debug, Clone, Default)]
@@ -37,7 +77,7 @@ pub fn cpu_info() -> CpuInfo {
             .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
             .unwrap_or_default(),
         base_mhz: reg_u32(HKEY_LOCAL_MACHINE, key, "~MHz").unwrap_or(0),
-        logical: super::logical_processors(),
+        logical: logical_processors(),
         ..Default::default()
     };
     unsafe {
@@ -176,6 +216,12 @@ pub struct Counters {
 // PDH handles are used from the sampling thread only.
 unsafe impl Send for Counters {}
 
+impl Default for Counters {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Counters {
     pub fn new() -> Counters {
         let mut query = PDH_HQUERY::default();
@@ -312,8 +358,8 @@ impl Counters {
                 if flags & 1 == 0 || flags & 2 != 0 || r.OperStatus.0 != 1 {
                     continue;
                 }
-                let alias = super::from_wide(&r.Alias);
-                let description = super::from_wide(&r.Description);
+                let alias = from_wide(&r.Alias);
+                let description = from_wide(&r.Description);
                 // Filter drivers show the same adapter again ("...-WFP Native MAC Layer...").
                 if description.contains("-WFP") || description.contains("-QoS") || description.contains("Filter-") {
                     continue;
@@ -463,7 +509,7 @@ fn adapters() -> Vec<GpuInfo> {
                 continue;
             }
             out.push(GpuInfo {
-                name: super::from_wide(&d.Description),
+                name: from_wide(&d.Description),
                 luid,
                 dedicated_total: d.DedicatedVideoMemory as u64,
                 shared_total: d.SharedSystemMemory as u64,

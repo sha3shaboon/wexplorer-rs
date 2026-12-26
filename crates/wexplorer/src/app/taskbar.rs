@@ -1127,6 +1127,7 @@ impl Shell {
                 if let Some(h) = self.desktop.as_ref().map(|d| d.hwnd).filter(|_| self.widget_layout().is_some()) {
                     self.widgets_invalidate(h);
                 }
+                self.widgets_minute();
                 // A newer wexplorer, once a day.
                 self.check_for_updates(false);
                 self.schedule_clock();

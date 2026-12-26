@@ -29,6 +29,7 @@ pub const VK_N: u32 = 0x4E;
 pub const VK_R: u32 = 0x52;
 pub const VK_S: u32 = 0x53;
 pub const VK_V: u32 = 0x56;
+pub const VK_W: u32 = 0x57;
 pub const VK_Z: u32 = 0x5A;
 pub const VK_LWIN: u32 = 0x5B;
 pub const VK_RWIN: u32 = 0x5C;
@@ -126,6 +127,8 @@ pub enum Command {
     ColorPicker,
     /// Win+Shift+T: copy the text in a part of the screen.
     TextFromScreen,
+    /// Win+W: the widgets panel.
+    Widgets,
 }
 
 impl Command {
@@ -156,6 +159,7 @@ impl Command {
             Command::OnTop => 111,
             Command::ColorPicker => 112,
             Command::TextFromScreen => 113,
+            Command::Widgets => 114,
         }
     }
 
@@ -186,6 +190,7 @@ impl Command {
             111 => Command::OnTop,
             112 => Command::ColorPicker,
             113 => Command::TextFromScreen,
+            114 => Command::Widgets,
             _ => return None,
         })
     }
@@ -341,6 +346,7 @@ impl Router {
                 _ if self.alt => None,
                 (VK_A, false, false) if f.flyouts => Some(Command::QuickSettings),
                 (VK_N, false, false) if f.flyouts => Some(Command::Calendar),
+                (VK_W, false, false) if f.flyouts => Some(Command::Widgets),
                 (VK_TAB, false, _) if f.task_view => Some(Command::TaskView),
                 (VK_LEFT, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::Left)),
                 (VK_RIGHT, true, false) if f.desktops => Some(Command::Desktop(DesktopKey::Right)),
@@ -575,6 +581,7 @@ mod tests {
             Command::OnTop,
             Command::ColorPicker,
             Command::TextFromScreen,
+            Command::Widgets,
         ];
         for c in all {
             assert_eq!(Command::from_code(c.code()), Some(c));
@@ -592,6 +599,8 @@ mod tests {
         assert_eq!(out[3], (Verdict::ReplayMasked, None));
         let out = run(&mut r, &[(VK_LWIN, D), (VK_N, D), (VK_N, U), (VK_LWIN, U)]);
         assert_eq!(out[1].1, Some(Command::Calendar));
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_W, D), (VK_W, U), (VK_LWIN, U)]);
+        assert_eq!(out[1], (Verdict::Swallow, Some(Command::Widgets)));
         // Win+Alt+D masks both releases.
         let out = run(&mut r, &[(VK_LWIN, D), (VK_LMENU, D), (VK_D, D), (VK_D, U), (VK_LMENU, U), (VK_LWIN, U)]);
         assert_eq!(out[2], (Verdict::Swallow, Some(Command::Calendar)));

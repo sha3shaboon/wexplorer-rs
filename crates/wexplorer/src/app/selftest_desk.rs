@@ -233,8 +233,8 @@ fn ms_since(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
-/// The clock, chips and cards sit on the desktop, the icons keep clear of
-/// them, and the focus circle starts and stops the timer.
+/// The clock, chips and widget board sit on the desktop, the icons keep
+/// clear of them, and the focus chip starts and stops the timer.
 fn desktop_widgets(sh: &mut Shell, st: &mut SelfTest) {
     let Some(w) = sh.widget_layout() else {
         st.check("desktop_widgets", false, "no widget layout (screen narrower than 800 DIPs?)");
@@ -242,13 +242,13 @@ fn desktop_widgets(sh: &mut Shell, st: &mut SelfTest) {
     };
     let clear = sh.desk.as_ref().is_some_and(|d| {
         let g = &d.grid;
-        let beside = !w.column || g.origin.x + g.cols as f32 * g.cell_w <= w.today.x + 0.5;
+        let beside = w.board.is_none_or(|b| g.origin.x + g.cols as f32 * g.cell_w <= b.grid.x + 0.5);
         g.origin.y >= w.chips.bottom() && beside && g.capacity() >= d.items.len()
     });
     let was = sh.focus_timer.running();
-    sh.widget_click(WPart::Focus);
+    sh.widget_click(WPart::FocusChip);
     let started = sh.focus_timer.running() != was;
-    sh.widget_click(WPart::Focus);
+    sh.widget_click(WPart::FocusChip);
     let stopped = sh.focus_timer.running() == was;
     let painted = sh.widget_view().is_some();
     let names: Vec<String> = sh
@@ -260,8 +260,9 @@ fn desktop_widgets(sh: &mut Shell, st: &mut SelfTest) {
         "desktop_widgets",
         clear && started && stopped && painted && readable,
         format!(
-            "icons clear {clear}, focus toggles {started}/{stopped}, view {painted}, UIA {names:?}; clock {:?} today {:?}",
-            w.clock, w.today
+            "icons clear {clear}, focus toggles {started}/{stopped}, view {painted}, UIA {names:?}; clock {:?} board {:?}",
+            w.clock,
+            w.board.map(|b| b.rect())
         ),
     );
     st.shot(sh, "10b-desktop-widgets");
@@ -667,7 +668,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 let mut cells = d.cells.clone();
                 cells.sort_unstable();
                 cells.dedup();
-                let column = sh.widget_layout().map(|w| w.column);
+                let column = sh.widget_layout().map(|w| w.column());
                 st.check(
                     "desktop_large_icons_one_per_cell",
                     cells.len() == d.items.len(),

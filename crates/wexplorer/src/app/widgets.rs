@@ -1,8 +1,8 @@
-//! The desktop's Material layer, over the wallpaper and under the icons:
-//! a big clock, the date, weather and focus chips, and a column of widgets
-//! (today with the weather, the battery, the focus timer). The clock moves
-//! on the taskbar's minute tick; the focus timer ticks every second while it
-//! runs. On start everything fades and rises in, one after another.
+//! The desktop's layer over the wallpaper and under the icons: a big
+//! clock, the date, and the weather and focus chips. The widget board
+//! beside them is [`super::board`]. The clock moves on the taskbar's minute
+//! tick; the focus timer ticks every second while it runs. On start
+//! everything fades and rises in, one after another.
 
 use std::time::{Duration, Instant};
 
@@ -16,9 +16,8 @@ use wex_core::geom::PxRect;
 use wex_core::motion::{stagger, Easing, Tween, Tweens};
 use wex_core::widgets::WidgetLayout;
 use wex_core::{symbols, Color, Point, Rect};
-use wex_win::gfx::{Align, Painter, Weight};
+use wex_win::gfx::{Painter, Weight};
 
-use super::indicators::BatteryState;
 use super::mat;
 use super::shell::{self, Shell};
 
@@ -29,13 +28,10 @@ pub const TIMER_FOCUS: usize = 31;
 pub enum WPart {
     WeatherChip,
     FocusChip,
-    Today,
-    Battery,
-    Focus,
 }
 
 impl WPart {
-    const ALL: [WPart; 5] = [WPart::WeatherChip, WPart::FocusChip, WPart::Today, WPart::Battery, WPart::Focus];
+    const ALL: [WPart; 2] = [WPart::WeatherChip, WPart::FocusChip];
 
     fn key(self) -> u32 {
         100 + WPart::ALL.iter().position(|p| *p == self).unwrap_or(0) as u32
@@ -59,19 +55,9 @@ pub struct WidgetView {
     pub layout: WidgetLayout,
     pub time: String,
     pub date: String,
-    pub day: String,
-    pub weekday: String,
-    pub month: String,
     pub weather: Option<(String, String, char, String)>,
-    /// The weather is on, though perhaps not fetched yet.
-    pub weather_on: bool,
-    pub battery: Option<BatteryState>,
     pub focus_running: bool,
-    pub focus_clock: String,
     pub focus_label: String,
-    /// 0..1 of the focus session gone.
-    pub focus_progress: f32,
-    pub focus_done: bool,
     pub animations: bool,
 }
 
@@ -171,94 +157,15 @@ impl Widgets {
         p.text(&s(symbols::TIMER), Rect::new(r.x + 8.0, r.y, 26.0, r.h), &mat::sym(18.0), ic.with_alpha(e));
         p.text(&v.focus_label, Rect::new(r.x + 36.0, r.y, r.w - 44.0, r.h), &st, m.on_surface.with_alpha(e));
         self.chips[1] = r;
-        if !l.column {
-            return;
-        }
+    }
 
-        // Today: the day, then the weather through it.
-        let e = get(3);
-        let r = mat::scaled(rise(l.today, e), 1.0 + 0.02 * lift(WPart::Today));
-        glass(p, r, wex_core::design::shape::SURFACE, e);
-        let on = m.on_surface.with_alpha(e);
-        let dim = m.on_surface_variant.with_alpha(e);
-        p.text(&v.day, Rect::new(r.x + 18.0, r.y + 12.0, 70.0, 56.0), &mat::text(family, 44.0, Weight::Light), on);
-        let dw = p.gfx.measure(&v.day, &mat::text(family, 44.0, Weight::Light)).0;
-        let tx = r.x + 18.0 + dw + 10.0;
-        p.text(&v.weekday, Rect::new(tx, r.y + 22.0, r.right() - tx - 50.0, 20.0), &mat::text(family, 15.0, Weight::SemiBold), on);
-        p.text(&v.month, Rect::new(tx, r.y + 42.0, r.right() - tx - 50.0, 18.0), &mat::text(family, 12.5, Weight::Normal), dim);
-        let cal = Rect::new(r.right() - 14.0 - 36.0, r.y + 18.0, 36.0, 36.0);
-        p.text(&s(symbols::CALENDAR_TODAY), cal, &mat::sym(20.0), t.text_accent.with_alpha(e));
-        p.line(r.x + 18.0, r.y + 72.5, r.right() - 18.0, r.y + 72.5, t.divider.with_alpha(t.divider.a * e), 1.0);
-        match &v.weather {
-            Some((now_line, outlook, icon, range)) => {
-                let y = r.y + 80.0;
-                p.text(&s(*icon), Rect::new(r.x + 16.0, y, 28.0, 28.0), &mat::sym_filled(20.0), t.warm.with_alpha(e));
-                p.text(now_line, Rect::new(r.x + 48.0, y + 2.0, r.w - 64.0, 22.0), &mat::text(family, 14.0, Weight::SemiBold), on);
-                // With no hourly forecast the outlook is the range itself.
-                let lines: &[&String] = if outlook == range { &[range] } else { &[outlook, range] };
-                for (i, line) in lines.iter().enumerate() {
-                    let ly = y + 28.0 + 16.0 * i as f32;
-                    p.text(line, Rect::new(r.x + 18.0, ly, r.w - 34.0, 18.0), &mat::text(family, 12.5, Weight::Normal), dim);
-                }
-            }
-            None => {
-                p.text("A fresh day", Rect::new(r.x + 18.0, r.y + 84.0, r.w - 34.0, 22.0), &mat::text(family, 14.0, Weight::SemiBold), on);
-                p.text(
-                    if v.weather_on { "Getting the weather…" } else { "Weather is off" },
-                    Rect::new(r.x + 18.0, r.y + 104.0, r.w - 34.0, 18.0),
-                    &mat::text(family, 12.5, Weight::Normal),
-                    dim,
-                );
-            }
-        }
+    /// The focus timer ended a little while ago (its widget says Done).
+    pub fn focus_done(&self) -> bool {
+        self.done_until.is_some_and(|t| t > Instant::now())
+    }
 
-        // The battery, on glass.
-        if let (Some(br), Some(b)) = (l.battery, v.battery) {
-            let e = get(4);
-            let r = mat::scaled(rise(br, e), 1.0 + 0.03 * lift(WPart::Battery));
-            let g = t.tints[3];
-            glass(p, r, wex_core::design::shape::SURFACE, e);
-            let icon = if b.plugged_in { symbols::BATTERY_CHARGING_FULL } else { symbols::BATTERY_FULL };
-            p.text(&s(icon), Rect::new(r.x + 14.0, r.y + 12.0, 24.0, 24.0), &mat::sym(20.0), g.fill.with_alpha(e));
-            let pct = b.percent.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into());
-            p.text(
-                &pct,
-                Rect::new(r.x + 14.0, r.y + 44.0, r.w - 20.0, 34.0),
-                &mat::text(family, 28.0, Weight::Light),
-                m.on_surface.with_alpha(e),
-            );
-            let sub = if b.plugged_in { "Plugged in" } else { "On battery" };
-            p.text(
-                sub,
-                Rect::new(r.x + 14.0, r.y + 78.0, r.w - 20.0, 18.0),
-                &mat::text(family, 12.0, Weight::Normal),
-                m.on_surface_variant.with_alpha(e),
-            );
-        }
-
-        // The focus timer: a circle with its progress around it.
-        let e = get(5);
-        let r = mat::scaled(rise(l.focus, e), (1.0 + 0.04 * lift(WPart::Focus)) * mat::lerp(0.8, 1.0, e));
-        let (cx, cy, rad) = (r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0);
-        let fg = m.on_surface;
-        glass(p, r, rad, e);
-        if v.focus_running {
-            p.arc(cx, cy, rad - 6.0, 0.0, 360.0, t.divider.with_alpha(t.divider.a * 1.6 * e), 3.0);
-            let sweep = 360.0 * (1.0 - v.focus_progress).max(0.002);
-            p.arc(cx, cy, rad - 6.0, 0.0, sweep, t.accent.with_alpha(e), 3.0);
-        }
-        let icon = if v.focus_done { symbols::CHECK_CIRCLE } else { symbols::TIMER };
-        let ic = if v.focus_done { t.success } else { m.on_surface_variant };
-        p.text(&s(icon), Rect::new(cx - 12.0, r.y + 16.0, 24.0, 22.0), &mat::sym(20.0), ic.with_alpha(e));
-        let clock = if v.focus_done { "Done" } else { v.focus_clock.as_str() };
-        p.text(clock, Rect::new(r.x, cy - 16.0, r.w, 34.0), &mat::text(family, 26.0, Weight::Light).align(Align::Center), fg.with_alpha(e));
-        let sub = if v.focus_running { "Tap to stop" } else { "Focus" };
-        p.text(
-            sub,
-            Rect::new(r.x, cy + 18.0, r.w, 18.0),
-            &mat::text(family, 12.0, Weight::Normal).align(Align::Center),
-            m.on_surface_variant.with_alpha(e),
-        );
+    pub fn clear_done(&mut self) {
+        self.done_until = None;
     }
 
     pub fn moving(&self) -> bool {
@@ -270,20 +177,8 @@ impl Widgets {
         if self.chips[0].contains(pt) {
             return Some(WPart::WeatherChip);
         }
-        if self.chips[1].contains(pt) {
-            return Some(WPart::FocusChip);
-        }
-        if !l.column {
-            return None;
-        }
-        if l.today.contains(pt) {
-            return Some(WPart::Today);
-        }
-        if l.battery.is_some_and(|b| b.contains(pt)) {
-            return Some(WPart::Battery);
-        }
-        let (cx, cy) = (l.focus.x + l.focus.w / 2.0, l.focus.y + l.focus.h / 2.0);
-        ((pt.x - cx).powi(2) + (pt.y - cy).powi(2) <= (l.focus.w / 2.0).powi(2)).then_some(WPart::Focus)
+        let _ = l;
+        self.chips[1].contains(pt).then_some(WPart::FocusChip)
     }
 }
 
@@ -292,16 +187,18 @@ pub const A11Y: u32 = 2;
 
 impl Shell {
     /// The widgets as UI Automation elements: a group in the desktop's
-    /// tree, with the clock as text and the chips and cards as buttons.
-    pub fn widget_a11y(&self, t: &mut Tree, origin: PxRect, scale: f32) {
+    /// tree, with the clock as text, the chips as buttons, and each widget
+    /// on the board as a button named for what it shows.
+    pub fn widget_a11y(&mut self, t: &mut Tree, origin: PxRect, scale: f32) {
         let Some(v) = self.widget_view() else { return };
         let l = &v.layout;
         let px = |r: Rect| super::a11y::to_px(origin, scale, r);
-        let all = if l.column {
-            Rect::new(l.clock.x, l.clock.y, l.today.right() - l.clock.x, l.focus.bottom().max(l.chips.bottom()) - l.clock.y)
-        } else {
-            Rect::new(l.clock.x, l.clock.y, l.clock.w, l.chips.bottom() - l.clock.y)
-        };
+        let mut all = Rect::new(l.clock.x, l.clock.y, l.clock.w, l.chips.bottom() - l.clock.y);
+        if let Some(b) = l.board {
+            let r = b.rect();
+            let (x, y) = (all.x.min(r.x), all.y.min(r.y));
+            all = Rect::new(x, y, all.right().max(r.right()) - x, all.bottom().max(r.bottom()) - y);
+        }
         let g = t.add(0, Node::item(id(A11Y, 0), Role::Group, "Desktop widgets", px(all)));
         t.add(
             g,
@@ -329,39 +226,48 @@ impl Shell {
                     .with_help("Opens the week's forecast"),
             );
         }
-        let focus = if v.focus_running { format!("Focus: {} left", v.focus_clock) } else { "Start a focus session".to_string() };
-        t.add(g, Node::item(id(A11Y, 3), Role::ToggleButton, focus.clone(), px(self.widgets.chips[1])).with_toggle(v.focus_running));
-        if !l.column {
-            return;
+        let focus = if v.focus_running { format!("Focus: {} left", self.focus_timer.clock()) } else { "Start a focus session".to_string() };
+        t.add(g, Node::item(id(A11Y, 3), Role::ToggleButton, focus, px(self.widgets.chips[1])).with_toggle(v.focus_running));
+        let Some(b) = l.board else { return };
+        let bv = self.board_view();
+        let grid = b.grid;
+        for it in self.wdesk.shown() {
+            let name = super::board::describe(it, &bv, &self.wdesk);
+            let node =
+                Node::item(id(A11Y, 100 + it.id as usize), Role::Button, name, px(grid.rect(it))).with_help("Right-click for options");
+            t.add(g, node);
         }
-        let today = format!("Today, {}{}", v.date, weather.map(|w| format!(". {w}")).unwrap_or_default());
-        t.add(g, Node::item(id(A11Y, 4), Role::Button, today, px(l.today)).with_help("Opens notifications and the calendar"));
-        if let (Some(b), Some(r)) = (v.battery, l.battery) {
-            let pct = b.percent.map(|p| format!("{p}%")).unwrap_or_else(|| "unknown".into());
-            let name = format!("Battery {pct}{}", if b.plugged_in { ", plugged in" } else { "" });
-            t.add(g, Node::item(id(A11Y, 5), Role::Button, name, px(r)).with_help("Opens battery settings"));
-        }
-        t.add(
-            g,
-            Node::item(id(A11Y, 6), Role::ToggleButton, format!("{focus} ({} minutes)", super::focus::MINUTES), px(l.focus))
-                .with_toggle(v.focus_running),
-        );
     }
 
     pub fn widget_a11y_act(&mut self, i: usize, action: Action) {
-        let part = match i {
-            2 => WPart::WeatherChip,
-            3 => WPart::FocusChip,
-            4 => WPart::Today,
-            5 => WPart::Battery,
-            6 => WPart::Focus,
-            _ => return,
-        };
-        if matches!(action, Action::Invoke | Action::Toggle) {
-            self.widget_click(part);
-            if let Some(h) = self.desktop.as_ref().map(|d| d.hwnd) {
-                shell::invalidate(h);
+        if !matches!(action, Action::Invoke | Action::Toggle) {
+            return;
+        }
+        match i {
+            2 => {
+                self.widget_click(WPart::WeatherChip);
             }
+            3 => {
+                self.widget_click(WPart::FocusChip);
+            }
+            n if n >= 100 => {
+                // A widget: as a click on its card.
+                let id = (n - 100) as u32;
+                if let (Some(r), Some(h)) = (self.wdesk.rect_of(id), self.desktop.as_ref().map(|d| d.hwnd)) {
+                    let scale = self.desktop.as_ref().map(|d| d.scale()).unwrap_or(1.0);
+                    let lp = windows::Win32::Foundation::LPARAM(
+                        ((((r.y + 20.0) * scale) as isize) << 16) | (((r.x + 20.0) * scale) as isize & 0xFFFF),
+                    );
+                    let pt = Point::new(r.x + 20.0, r.y + 20.0);
+                    use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP};
+                    self.board_input(wex_core::board::Where::Desktop, h, WM_LBUTTONDOWN, Default::default(), lp, pt);
+                    self.board_input(wex_core::board::Where::Desktop, h, WM_LBUTTONUP, Default::default(), lp, pt);
+                }
+            }
+            _ => return,
+        }
+        if let Some(h) = self.desktop.as_ref().map(|d| d.hwnd) {
+            shell::invalidate(h);
         }
     }
 
@@ -380,66 +286,56 @@ impl Shell {
             work.width() as f32 / scale,
             work.height() as f32 / scale,
         );
-        let battery = self.indicators.as_ref().and_then(|i| i.battery).is_some();
-        // Every icon needs a cell: the widgets give way when they would not.
+        // Every icon needs a cell: the board narrows, then goes, when they would not.
         let (count, size) = self.desk.as_ref().map(|d| (d.items.len(), d.view.size)).unwrap_or((0, Default::default()));
-        wex_core::widgets::fitted(r, battery, |a| wex_core::desktop::Grid::new(a, size).capacity() >= count)
+        let cols = self.wdesk.board.cols.max(self.cfg.widgets.desktop_cols());
+        let mut l = wex_core::widgets::fitted(r, cols, |a| wex_core::desktop::Grid::new(a, size).capacity() >= count)?;
+        // An empty board takes no room unless it is being edited.
+        if self.wdesk.board.items.is_empty() && !self.wdesk.edit && l.board.is_some() {
+            l.board = None;
+            l.icons = Rect::new(r.x, l.icons.y, r.w, l.icons.h);
+        }
+        Some(l)
     }
 
     pub fn widget_view(&self) -> Option<WidgetView> {
         let layout = self.widget_layout()?;
         let f = &self.focus_timer;
-        let total = super::focus::MINUTES as f32 * 60.0;
-        let done = self.widgets.done_until.is_some_and(|t| t > Instant::now());
         Some(WidgetView {
             layout,
             time: super::taskbar::time_text(windows::Win32::Globalization::TIME_NOSECONDS),
             date: mat::date_as("dddd, d MMMM"),
-            day: mat::date_as("d"),
-            weekday: mat::date_as("dddd"),
-            month: mat::date_as("MMMM"),
             weather: self
                 .weather
                 .forecast
                 .as_ref()
                 .filter(|_| self.cfg.weather.enabled)
                 .map(|w| (format!("{} {}", w.degrees(), w.word()), w.outlook(), w.symbol(), w.range())),
-            weather_on: self.cfg.weather.enabled,
-            battery: self.indicators.as_ref().and_then(|i| i.battery),
             focus_running: f.running(),
-            focus_clock: f.clock(),
             focus_label: f.label(),
-            focus_progress: if f.running() { 1.0 - f.left().as_secs_f32() / total } else { 0.0 },
-            focus_done: done,
             animations: self.animations,
         })
     }
 
-    /// A click on a widget. True when it took the click.
+    /// A click on a chip. True when it took the click.
     pub fn widget_click(&mut self, part: WPart) -> bool {
         match part {
-            WPart::WeatherChip | WPart::Today => {
-                let at = self.widget_layout().and_then(|l| {
-                    let d = self.desktop.as_ref()?;
+            WPart::WeatherChip => {
+                let at = self.desktop.as_ref().map(|d| {
                     let s = d.scale();
-                    let r = if part == WPart::Today { l.today } else { self.widgets.chips[0] };
-                    Some((d.origin().left + (r.x * s) as i32, d.origin().top + (r.bottom() * s) as i32))
+                    let r = self.widgets.chips[0];
+                    (d.origin().left + (r.x * s) as i32, d.origin().top + (r.bottom() * s) as i32)
                 });
-                if part == WPart::WeatherChip {
-                    if let Some(at) = at {
-                        self.open_weather_menu_at(at);
-                    }
-                } else {
-                    self.open_center();
+                if let Some(at) = at {
+                    self.open_weather_menu_at(at);
                 }
             }
-            WPart::FocusChip | WPart::Focus => {
+            WPart::FocusChip => {
                 self.focus_timer.toggle();
                 self.widgets.done_until = None;
                 super::log::info(&format!("focus timer: {}", if self.focus_timer.running() { "started" } else { "stopped" }));
                 self.focus_changed();
             }
-            WPart::Battery => self.launch_simple("ms-settings:batterysaver", "", super::launch::Origin::Menu),
         }
         true
     }
@@ -459,6 +355,7 @@ impl Shell {
             }
             shell::invalidate(h);
         }
+        self.board_invalidate(wex_core::board::Where::Panel);
     }
 
     /// A second of focus went by.
@@ -480,6 +377,7 @@ impl Shell {
             }
         }
         self.widgets_invalidate(hwnd);
+        self.board_invalidate(wex_core::board::Where::Panel);
     }
 
     fn desk_hwnd_any(&self) -> Option<HWND> {
@@ -497,17 +395,34 @@ impl Shell {
         lp: windows::Win32::Foundation::LPARAM,
     ) -> Option<windows::Win32::Foundation::LRESULT> {
         use windows::Win32::Foundation::LRESULT;
-        use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_TIMER};
+        use windows::Win32::UI::WindowsAndMessaging::*;
         if msg == WM_TIMER && wp.0 == TIMER_FOCUS {
             self.focus_tick(hwnd);
             return Some(LRESULT(0));
         }
-        if msg != WM_MOUSEMOVE && msg != WM_LBUTTONDOWN {
+        let typing = self.wdesk.typing.is_some() || self.wdesk.edit;
+        let mouse = matches!(msg, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP | WM_RBUTTONUP);
+        let keys = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN | WM_CHAR) && typing;
+        if !mouse && !keys && msg != WM_MOUSEWHEEL {
             return None;
         }
         let l = self.widget_layout()?;
         let scale = self.desktop.as_ref()?.scale();
-        let pt = Point::new(wex_win::util::x_of(lp) as f32 / scale, wex_win::util::y_of(lp) as f32 / scale);
+        let pt = if msg == WM_MOUSEWHEEL {
+            // Wheel points are on screen.
+            let o = self.desktop.as_ref()?.origin();
+            Point::new((wex_win::util::x_of(lp) - o.left) as f32 / scale, (wex_win::util::y_of(lp) - o.top) as f32 / scale)
+        } else {
+            Point::new(wex_win::util::x_of(lp) as f32 / scale, wex_win::util::y_of(lp) as f32 / scale)
+        };
+        if l.board.is_some() {
+            if let Some(r) = self.board_input(wex_core::board::Where::Desktop, hwnd, msg, wp, lp, pt) {
+                return Some(r);
+            }
+        }
+        if keys || msg == WM_MOUSEWHEEL || msg == WM_RBUTTONUP || msg == WM_LBUTTONUP || msg == WM_LBUTTONDBLCLK {
+            return None;
+        }
         let part = self.widgets.hit(&l, pt);
         if msg == WM_MOUSEMOVE {
             if part != self.widgets.hover {

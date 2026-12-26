@@ -232,6 +232,7 @@ impl Shell {
             }
             Command::ColorPicker => self.start_color_picker(),
             Command::TextFromScreen => self.start_text_capture(),
+            Command::Widgets => self.toggle_widget_panel(),
         }
     }
 

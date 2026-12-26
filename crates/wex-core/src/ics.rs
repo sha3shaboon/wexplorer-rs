@@ -757,7 +757,8 @@ mod tests {
 
     #[test]
     fn grouped_by_day() {
-        let e = |s: &str, start: i64, end: i64, all_day| Event { summary: s.into(), location: String::new(), start, end, all_day, calendar: 0 };
+        let e =
+            |s: &str, start: i64, end: i64, all_day| Event { summary: s.into(), location: String::new(), start, end, all_day, calendar: 0 };
         let d0 = days_from_civil(2026, 12, 26);
         let events = vec![
             e("Late", at(2026, 12, 26, 22, 0), at(2026, 12, 26, 23, 0), false),

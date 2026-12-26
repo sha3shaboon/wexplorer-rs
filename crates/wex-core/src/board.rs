@@ -39,8 +39,18 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 10] =
-        [Kind::Today, Kind::System, Kind::Agenda, Kind::Clocks, Kind::Notes, Kind::Todo, Kind::NowPlaying, Kind::Photos, Kind::Focus, Kind::Battery];
+    pub const ALL: [Kind; 10] = [
+        Kind::Today,
+        Kind::System,
+        Kind::Agenda,
+        Kind::Clocks,
+        Kind::Notes,
+        Kind::Todo,
+        Kind::NowPlaying,
+        Kind::Photos,
+        Kind::Focus,
+        Kind::Battery,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {

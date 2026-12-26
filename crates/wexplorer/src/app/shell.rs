@@ -102,6 +102,7 @@ pub enum Kind {
     Conflict,
     Assist,
     Palette,
+    WidgetPanel,
 }
 
 #[derive(Debug, Default)]
@@ -250,6 +251,12 @@ pub struct Shell {
     pub focus_timer: super::focus::FocusTimer,
     /// The desktop's clock and widgets.
     pub widgets: super::widgets::Widgets,
+    /// The desktop's widget board.
+    pub wdesk: super::board::BoardHost,
+    /// The Win+W panel and its board.
+    pub wpanel: super::wpanel::PanelState,
+    /// What the widgets show: meters, agenda, photos.
+    pub wdata: super::wdata::WidgetData,
     pub stats: Stats,
     pub exit_code: Option<u32>,
     _hooks: Hooks,
@@ -378,6 +385,7 @@ wndproc!(props_proc, Kind::Props);
 wndproc!(conflict_proc, Kind::Conflict);
 wndproc!(assist_proc, Kind::Assist);
 wndproc!(palette_proc, Kind::Palette);
+wndproc!(wpanel_proc, Kind::WidgetPanel);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -422,9 +430,10 @@ pub const CLASS_PROPS: &str = "WexProperties";
 pub const CLASS_CONFLICT: &str = "WexConflict";
 pub const CLASS_ASSIST: &str = "WexSnapAssist";
 pub const CLASS_PALETTE: &str = "WexPalette";
+pub const CLASS_WPANEL: &str = "WexWidgets";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 27] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 28] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -452,6 +461,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_CONFLICT, Some(conflict_proc), CS_DROPSHADOW),
         (CLASS_ASSIST, Some(assist_proc), WNDCLASS_STYLES(0)),
         (CLASS_PALETTE, Some(palette_proc), CS_DROPSHADOW),
+        (CLASS_WPANEL, Some(wpanel_proc), CS_DBLCLKS),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -689,6 +699,9 @@ pub fn run(opts: Options) -> u32 {
         weather: Default::default(),
         focus_timer: Default::default(),
         widgets: Default::default(),
+        wdesk: super::board::BoardHost::new(wex_core::board::Where::Desktop, super::boardshell::has_battery()),
+        wpanel: Default::default(),
+        wdata: Default::default(),
         stats: Stats::default(),
         exit_code: None,
         _hooks: hooks,
@@ -812,6 +825,7 @@ impl Shell {
         }
         self.reload_glass();
         self.weather_config_changed();
+        self.widgets_config_changed();
         step("desktop");
         self.position_taskbar();
         self.sync_bars();
@@ -880,6 +894,7 @@ impl Shell {
             Kind::Conflict => self.conflict_message(hwnd, msg, wp, lp),
             Kind::Assist => self.assist_message(hwnd, msg, wp, lp),
             Kind::Palette => self.palette_message(hwnd, msg, wp, lp),
+            Kind::WidgetPanel => self.widget_panel_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -1015,6 +1030,10 @@ impl Shell {
             super::cliphistory::WM_WEX_CLIPS => {
                 let reply = unsafe { Box::from_raw(lp.0 as *mut super::cliphistory::Reply) };
                 self.clips_reply(*reply);
+                Some(LRESULT(0))
+            }
+            super::wdata::WM_WEX_WIDGETS => {
+                self.widgets_data(wp.0);
                 Some(LRESULT(0))
             }
             super::weather::WM_WEX_WEATHER => {
@@ -1507,6 +1526,7 @@ impl Shell {
         }
         self.reload_glass();
         self.weather_config_changed();
+        self.widgets_config_changed();
         let (kind, dark) = (super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
         let rtl = self.cfg.theme.rtl;
         for f in &mut self.folders {
