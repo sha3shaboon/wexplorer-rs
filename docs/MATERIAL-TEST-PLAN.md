@@ -7,7 +7,7 @@ automates the starred (★) items; its screenshots are in the
 to M10 plans still apply.
 
 ## Colour, type and motion
-- [ ] Text is in Google Sans Flex and icons are Material Symbols, on a Windows with neither font installed.
+- [ ] Text is in Segoe UI Variable (Segoe UI where it is missing) and icons are thin wexplorer Symbols, on a Windows with neither icon font installed.
 - [ ] A new wallpaper changes the shell's colours at once: the Start button, toggles, sliders and cards take a colour from the picture.
 - [ ] ★ The sparkle button in Start cycles the colour style (tonal spot, vibrant, expressive, fidelity, neutral) and writes `theme.scheme` to the config, keeping its comment.
 - [ ] Dark and light still follow Windows; quick settings' *Dark mode* tile switches the shell at once.

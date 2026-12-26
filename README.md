@@ -37,7 +37,10 @@ and screen recording, archives as folders, Properties and paste conflicts;
 the last shell gaps (M16): per-monitor taskbars, grouped and live
 notifications, snap assist and snap groups, Bluetooth and Cast; and
 power tools (M17): an Alt+Space command palette, text from the screen,
-a colour picker, keep on top, and updates from GitHub Releases.
+a colour picker, keep on top, and updates from GitHub Releases. Then
+a new look replaced Material: calm glass, one accent, thin line icons,
+Segoe UI Variable and every app's own icon (see
+[docs/DESIGN.md](docs/DESIGN.md)).
 
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -70,14 +73,16 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   thumbnails, and every file operation. Win+E, desktop folders and
   `explorer.exe PATH` open here; `wexplorer --register-folders` makes
   other apps' *Show in folder* open here too.
-- **Material look.** Colours from your wallpaper (five colour styles),
-  Google Sans Flex and Material Symbols built in, tonal surfaces over
-  glass and spring animations. The taskbar floats as islands (weather,
-  apps, status), Start greets you with a today card and recent files,
-  quick settings has pill tiles and a media card, notifications slide in
-  as cards, and the desktop shows a big clock with weather, battery and a
-  focus timer. Folder windows have a navigation rail with a storage card,
-  filter chips and a Cards view with picture previews.
+- **Calm glass look.** Near-neutral glass over the blurred wallpaper
+  with a trace of its colour, one accent, one soft shadow and a lit rim;
+  thin line icons (wexplorer Symbols, built in), Segoe UI Variable, and
+  every app's own icon. The taskbar floats as islands (weather, apps,
+  status), Start greets you with a today card and recent files, quick
+  settings has quiet tiles that light up with the accent, notifications
+  slide in as hairline cards, and the desktop shows a big light clock
+  with glass widgets. Light and dark follow Windows. Folder windows have
+  a navigation rail with a storage card, filter chips and a Cards view
+  with picture previews.
 - **Settings app.** Start's Settings button (and the gears in quick
   settings and folder windows) open wexplorer's own Settings: a home page
   with your PC, light/dark, colour seeds, Wi-Fi and tiles for the display,

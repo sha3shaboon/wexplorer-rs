@@ -1029,6 +1029,19 @@ PC with a graphics card does better.
 - **Smoother desktop:** surfaces can redraw only the parts that change;
   the desktop's widget animations no longer redraw the whole screen.
 
+## The new look (0.23)
+
+- **Calm glass replaces Material:** near-neutral surfaces with a trace
+  of the wallpaper's hue, one accent, muted kind colours, one soft
+  shadow and a lit rim; groups on glass are a veil. No blobs.
+- **Thin line icons:** wexplorer Symbols (Material Symbols Outlined at
+  weight 300), filled only for what is on.
+- **Segoe UI Variable** at its optical sizes; Segoe UI where missing.
+- **Every app's own icon** by default, with nothing behind it.
+- **Radii by level:** 22, 14, 10, 8.
+- **A design tour:** `--selftest DIR --tour` and its own quick workflow
+  screenshot every surface in dark and light.
+
 ## Beyond Explorer: other replaceable UI
 
 | Surface | Owner today | Feasibility |
