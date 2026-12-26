@@ -10,7 +10,7 @@ use std::cell::Cell;
 use wex_core::island::{Form, Kind, Placement};
 use wex_core::toast::{Action, Notification, Toast};
 
-use super::island::MENU_BASE;
+use super::island::{Fly, MENU_BASE};
 use super::island_paint::{Part, Ring};
 use super::osd::OsdKind;
 use super::selftest::{SelfTest, AFTER, M19};
@@ -325,6 +325,37 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 "island_menu",
                 menu && timer == Some(60) && f == Form::Compact && k == Some(Kind::Timer),
                 format!("menu {menu}, timer {timer:?}, {f:?} {k:?}"),
+            );
+            sh.island.clocks.timers.clear();
+            sh.island_sync();
+            st.next();
+        }
+        // Quick settings and the calendar open out of the island, under it.
+        15 if st.waited(700) => {
+            paint(sh);
+            let island = sh.island_now().map(|n| n.1);
+            sh.island_flyout(Fly::Quick(super::flyout::Page::Main));
+            let quick = sh.flyout.as_ref().map(|f| wex_win::window::window_rect(f.hwnd));
+            st.shot(sh, "m19-10-quick-settings");
+            sh.island_flyout(Fly::Quick(super::flyout::Page::Main));
+            let closed = sh.flyout.is_none();
+            sh.island_flyout(Fly::Center);
+            let center = sh.quick.center.as_ref().map(|c| wex_win::window::window_rect(c.hwnd));
+            st.shot(sh, "m19-11-center");
+            sh.close_center();
+            // Under the island's window (which reaches below the pill), and
+            // centred on it unless held in by the screen's edge.
+            let under = |r: Option<wex_core::geom::PxRect>| match (r, island) {
+                (Some(r), Some(i)) => {
+                    let mid = (r.left + r.right) / 2 - (i.left + i.right) / 2;
+                    r.top >= i.top && r.top <= i.bottom && mid.abs() <= 4
+                }
+                _ => false,
+            };
+            st.check(
+                "island_flyouts_morph",
+                under(quick) && closed && under(center),
+                format!("island window {island:?}; quick settings {quick:?} (closed again {closed}); center {center:?}"),
             );
             st.goto(M19 + DONE);
         }

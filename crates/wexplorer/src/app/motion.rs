@@ -34,6 +34,9 @@ pub enum OpenMotion {
     Slide,
     /// Fade only (task view, the OSD).
     Fade,
+    /// Out of the island: from its rect (x, y, w, h in the surface's
+    /// pixels, usually just outside it), growing to full size.
+    Morph { x: f32, y: f32, w: f32, h: f32 },
 }
 
 /// What an animation needs from the shell, copied so the surface can stay borrowed.
@@ -133,6 +136,13 @@ impl Motion {
                 (pose, (w / 2.0, h / 2.0), 0.0, Easing::SPRING)
             }
             OpenMotion::Fade => (Pose::hidden(), (w / 2.0, h / 2.0), 0.18, Easing::Standard),
+            OpenMotion::Morph { x, y, w: iw, h: ih } => {
+                // Scaled about the island's middle, the surface starts as
+                // wide as the island, where the island is.
+                let scale = (iw / w.max(1.0)).clamp(0.15, 1.0);
+                let pose = Pose { dx: 0.0, dy: 0.0, scale: if closing { scale.max(0.5) } else { scale }, opacity: 0.0 };
+                (pose, (x + iw / 2.0, y + ih / 2.0), open_secs, Easing::Spring { damping: 0.78, stiffness: 340.0 })
+            }
         }
     }
 

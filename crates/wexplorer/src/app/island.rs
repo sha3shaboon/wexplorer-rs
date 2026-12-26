@@ -67,6 +67,8 @@ pub const MENU_BASE: u32 = 7000;
 const M_STOPWATCH: u32 = MENU_BASE + 1;
 const M_FOCUS: u32 = MENU_BASE + 2;
 const M_SETTINGS: u32 = MENU_BASE + 3;
+const M_QUICK: u32 = MENU_BASE + 4;
+const M_CENTER: u32 = MENU_BASE + 5;
 const M_TIMER: u32 = MENU_BASE + 10;
 const M_PLACE: u32 = MENU_BASE + 30;
 const TIMER_MINUTES: [u32; 7] = [1, 3, 5, 10, 15, 25, 60];
@@ -136,6 +138,13 @@ pub struct IslandState {
     /// Seconds left of beeping for the ringing alarm.
     beeps: u32,
     pub stats: IslandStats,
+}
+
+/// A flyout that opens out of the island.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fly {
+    Quick(super::flyout::Page),
+    Center,
 }
 
 fn same(a: &Shape, b: &Shape) -> bool {
@@ -974,6 +983,14 @@ impl Shell {
                 }
             }
             WM_RBUTTONUP => self.island_menu(Some(pt)),
+            WM_MOUSEWHEEL => {
+                // The wheel over the island turns the volume.
+                let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16;
+                self.volume_step(if delta > 0 { 0.02 } else { -0.02 });
+                if let Some(v) = self.indicators.as_ref().and_then(|i| i.volume) {
+                    self.show_osd(OsdKind::Volume { level: v.level, muted: v.muted });
+                }
+            }
             WM_TIMER => {
                 match wp.0 {
                     TIMER_TICK => self.island_tick(),
@@ -1097,7 +1114,7 @@ impl Shell {
     }
 
     /// A part was pressed (or invoked through UI Automation).
-    pub fn island_click(&mut self, part: Part, at: Option<Point>) {
+    pub fn island_click(&mut self, part: Part, _at: Option<Point>) {
         self.island.stats.clicks += 1;
         let now = mat::now();
         let ms = now_ms();
@@ -1112,7 +1129,8 @@ impl Shell {
         let mut clocks_changed = false;
         match part {
             Part::Body => match (shape.form, shape.primary) {
-                (Form::Pill, _) | (Form::Hidden, _) => self.island_menu(at),
+                (Form::Pill, _) | (Form::Hidden, _) => self.island_flyout(Fly::Quick(super::flyout::Page::Main)),
+                (Form::Expanded, Some(Kind::Osd)) => self.island_flyout(Fly::Quick(super::flyout::Page::Sound)),
                 (Form::Compact | Form::Split, Some(k)) => self.island.model.open(Some(k)),
                 (Form::Expanded, Some(Kind::Notification)) => self.island_note_open(None),
                 (Form::Expanded, Some(Kind::Alarm)) => {}
@@ -1197,6 +1215,38 @@ impl Shell {
         }
     }
 
+    /// Open a flyout out of the island (or close it if it is open).
+    pub fn island_flyout(&mut self, what: Fly) {
+        let open = match what {
+            Fly::Quick(_) => self.flyout.is_some(),
+            Fly::Center => self.center_is_open(),
+        };
+        if open {
+            self.close_flyout();
+            self.close_center();
+            return;
+        }
+        let Some(w) = &self.island.win else { return };
+        let (main, bubble) = model::frame(&w.shape, w.dock);
+        let r = bubble.map(|b| main.union(b)).unwrap_or(main);
+        let s = w.scale;
+        let px = PxRect::new(
+            w.win.left + (r.x * s).round() as i32,
+            w.win.top + (r.y * s).round() as i32,
+            w.win.left + (r.right() * s).round() as i32,
+            w.win.top + (r.bottom() * s).round() as i32,
+        );
+        log::info(&format!("island: {what:?} out of the island at {px:?}"));
+        self.island.model.open(None);
+        self.island_morph(mat::now());
+        self.from_island = Some(px);
+        match what {
+            Fly::Quick(page) => self.open_quick_settings(None, page),
+            Fly::Center => self.open_center(),
+        }
+        self.from_island = None;
+    }
+
     fn island_dismiss(&mut self) {
         self.island.ring = None;
         self.island.beeps = 0;
@@ -1234,6 +1284,9 @@ impl Shell {
             .map(|(i, (p, label))| MenuItem::action(M_PLACE + i as u32, *label).checked(self.cfg.island.placement == *p))
             .collect();
         let items = vec![
+            MenuItem::action(M_QUICK, "Quick settings"),
+            MenuItem::action(M_CENTER, "Notifications and calendar"),
+            MenuItem::Separator,
             MenuItem::submenu("Timer", timers),
             MenuItem::action(M_STOPWATCH, if sw.running() { "Stop the stopwatch" } else { "Start the stopwatch" }),
             MenuItem::action(M_FOCUS, if self.focus_timer.running() { "End focus" } else { "Focus for 25 minutes" }),
@@ -1256,6 +1309,8 @@ impl Shell {
                 log::info(&format!("focus timer: {}", if self.focus_timer.running() { "started" } else { "stopped" }));
                 self.focus_changed();
             }
+            M_QUICK => self.island_flyout(Fly::Quick(super::flyout::Page::Main)),
+            M_CENTER => self.island_flyout(Fly::Center),
             M_SETTINGS => {
                 self.open_settings(Some(wex_core::settings::PageId::Island));
             }

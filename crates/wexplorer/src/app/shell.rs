@@ -258,6 +258,8 @@ pub struct Shell {
     pub wpanel: super::wpanel::PanelState,
     /// The island at the top (or bottom, or in the taskbar).
     pub island: super::island::IslandState,
+    /// The next flyout opens out of the island, at this rect (screen pixels).
+    pub from_island: Option<wex_core::geom::PxRect>,
     /// What the widgets show: meters, agenda, photos.
     pub wdata: super::wdata::WidgetData,
     pub stats: Stats,
@@ -708,6 +710,7 @@ pub fn run(opts: Options) -> u32 {
         wdesk: super::board::BoardHost::new(wex_core::board::Where::Desktop, super::boardshell::has_battery()),
         wpanel: Default::default(),
         island: Default::default(),
+        from_island: None,
         wdata: Default::default(),
         stats: Stats::default(),
         exit_code: None,

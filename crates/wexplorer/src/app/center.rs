@@ -82,6 +82,8 @@ struct ListLayout {
 
 pub struct Center {
     pub hwnd: HWND,
+    /// How it opened (and so how it closes).
+    motion: OpenMotion,
     surface: Surface,
     hover: Option<CPart>,
     tracking: bool,
@@ -292,7 +294,16 @@ impl Shell {
         } else {
             Along::End(mon.bounds.right.min(tb.right) - gap)
         };
-        let (x, y) = wex_core::taskbar::clamp_into(wex_core::taskbar::beside(edge, tb, w, h, gap, along), w, h, mon.work);
+        let island = self.from_island.take();
+        let (x, y) = match island {
+            // Out of the island: centred under it (or over it, at the bottom).
+            Some(r) => {
+                let below = (r.top + r.bottom) / 2 < (mon.work.top + mon.work.bottom) / 2;
+                let y = if below { r.bottom + gap } else { r.top - gap - h };
+                wex_core::taskbar::clamp_into(((r.left + r.right) / 2 - w / 2, y), w, h, mon.work)
+            }
+            None => wex_core::taskbar::clamp_into(wex_core::taskbar::beside(edge, tb, w, h, gap, along), w, h, mon.work),
+        };
         let rect = PxRect::new(x, y, x + w, y + h);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_CENTER,
@@ -341,6 +352,7 @@ impl Shell {
             fresh: self.quick.unread,
             tweens: Tweens::default(),
             swipe: None,
+            motion: OpenMotion::Rise { x: 1.0 },
         });
         if self.animations {
             let now = mat::now();
@@ -355,8 +367,12 @@ impl Shell {
         self.close_all_toasts();
         self.taskbar.invalidate();
         self.paint_center();
+        if let (Some(c), Some(r)) = (&mut self.quick.center, island) {
+            let (x, y) = ((r.left - rect.left) as f32, (r.top - rect.top) as f32);
+            c.motion = OpenMotion::Morph { x, y, w: r.width() as f32, h: r.height() as f32 };
+        }
         if let Some(c) = &self.quick.center {
-            self.motion().open(&c.surface, OpenMotion::Rise { x: 1.0 });
+            self.motion().open(&c.surface, c.motion);
         }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
@@ -397,7 +413,7 @@ impl Shell {
     pub fn close_center(&mut self) -> bool {
         match self.quick.center.take() {
             Some(c) => {
-                self.retire(c.hwnd, c.surface, OpenMotion::Rise { x: 1.0 });
+                self.retire(c.hwnd, c.surface, c.motion);
                 true
             }
             None => false,

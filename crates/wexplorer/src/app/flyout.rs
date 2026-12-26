@@ -112,6 +112,8 @@ struct SysState {
 
 pub struct Flyout {
     pub hwnd: HWND,
+    /// How it opened (and so how it closes).
+    motion: OpenMotion,
     surface: Surface,
     pub page: Page,
     drag: Option<Drag>,
@@ -318,7 +320,8 @@ impl Shell {
             m.refresh();
         }
         let tb = self.taskbar.rect;
-        let anchor = anchor.unwrap_or(PxRect::new(tb.right - 1, tb.top, tb.right, tb.bottom));
+        let island = self.from_island.take();
+        let anchor = anchor.or(island).unwrap_or(PxRect::new(tb.right - 1, tb.top, tb.right, tb.bottom));
         let center = ((anchor.left + anchor.right) / 2, (tb.top + tb.bottom) / 2);
         let Some(mon) = window::monitor_info(unsafe { MonitorFromPoint(POINT { x: center.0, y: center.1 }, MONITOR_DEFAULTTONEAREST) })
         else {
@@ -334,6 +337,15 @@ impl Shell {
             // Beside a side taskbar, growing up from the bottom of the screen.
             Edge::Left => (tb.right + gap + w, mon.work.bottom - gap),
             Edge::Right => (tb.left - gap, mon.work.bottom - gap),
+        };
+        // Out of the island: centred under it (or over it, at the bottom).
+        let (right, edge_y) = match island {
+            Some(r) => {
+                let right = ((r.left + r.right) / 2 + w / 2).clamp(mon.work.left + w + gap, mon.work.right - gap);
+                let below = (r.top + r.bottom) / 2 < (mon.work.top + mon.work.bottom) / 2;
+                (right, if below { r.bottom + gap } else { r.top - gap })
+            }
+            None => (right, edge_y),
         };
         let rect = PxRect::new(right - w, edge_y - 10, right, edge_y);
         let hwnd = match window::create_window(&CreateSpec {
@@ -387,6 +399,7 @@ impl Shell {
             shown_hover: None,
             tiles_on: Vec::new(),
             playing: None,
+            motion: OpenMotion::Rise { x: 1.0 },
         });
         if self.animations {
             // The header fades in, the tiles pop in one after another, the
@@ -406,8 +419,13 @@ impl Shell {
         }
         self.refresh_sys_state();
         self.quick_page(page);
+        if let (Some(f), Some(r)) = (&mut self.flyout, island) {
+            let at = window::window_rect(f.hwnd);
+            let (x, y) = ((r.left - at.left) as f32, (r.top - at.top) as f32);
+            f.motion = OpenMotion::Morph { x, y, w: r.width() as f32, h: r.height() as f32 };
+        }
         if let Some(f) = &self.flyout {
-            self.motion().open(&f.surface, OpenMotion::Rise { x: 1.0 });
+            self.motion().open(&f.surface, f.motion);
         }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
@@ -441,7 +459,7 @@ impl Shell {
                 unsafe {
                     let _ = KillTimer(Some(f.hwnd), TIMER_CARET);
                 }
-                self.retire(f.hwnd, f.surface, OpenMotion::Rise { x: 1.0 });
+                self.retire(f.hwnd, f.surface, f.motion);
                 true
             }
             None => false,
