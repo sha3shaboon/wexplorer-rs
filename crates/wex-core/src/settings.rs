@@ -241,9 +241,9 @@ const PERSONALIZATION: &[Group] = &[
                 "desktop",
                 "wallpaper",
                 "Wallpaper",
-                "Folds, wexplorer's own (light or dark with the shell), or the one Windows is set to",
-                &[("wexplorer", "Folds"), ("", "Windows' wallpaper")],
-                "background wallpaper picture folds",
+                "Liquid, wexplorer's own (light or dark with the shell), or the one Windows is set to",
+                &[("wexplorer", "Liquid"), ("", "Windows' wallpaper")],
+                "background wallpaper picture liquid glass",
             ),
             choice(
                 "desktop",

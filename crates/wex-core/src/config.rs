@@ -620,7 +620,7 @@ pub enum WallpaperMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesktopConfig {
-    /// Image path; "wexplorer" is our own picture (Folds, light or dark with
+    /// Image path; "wexplorer" is our own picture (Liquid, light or dark with
     /// the shell); empty means "use the Windows wallpaper setting".
     pub wallpaper: String,
     pub mode: WallpaperMode,

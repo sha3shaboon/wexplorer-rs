@@ -96,24 +96,39 @@ Opacity and position only, eased out; surfaces open with one movement
 and their parts follow in a short stagger. Reduced motion (Windows'
 setting or `accessibility.animations = false`) turns it off.
 
-## The wallpaper: Folds
+## The wallpaper: Liquid
 
 wexplorer's own wallpaper is the default (`desktop.wallpaper =
-"wexplorer"`; `""` goes back to the one Windows is set to). Layers of cut
-paper rise to the right and a low sun sits behind the farthest ridge,
-lighting the layers' edges as they near it. The left stays open sky,
-where the clock and the icons are. Dusk in dark mode, dawn in light; the
-shell swaps them as the mode changes, and the colour scheme follows the
-picture like any other.
+"wexplorer"`; `""` goes back to the one Windows is set to). A splash of
+thick molten glass pours across the screen, folding over itself, with
+lobes and tendrils at its edges and droplets flung off round it. It
+hovers over a satin surface with a fine grain and long, shallow ripples,
+in a dark studio lit from orange round to purple. The glass is the same
+idea as the shell's own glass surfaces: clear, shiny, and coloured only
+by the light it bends. A dark picture for dark mode and a light one for
+light; the shell swaps them as the mode changes, and the colour scheme
+follows the picture like any other.
 
-`tools/wallpaper/folds.py` draws both from code (numpy and Pillow): the
-ridges are sums of slow sines, each layer casts a soft shadow on the one
-behind and carries a thin rim of light, and a fine grain keeps the sky
-free of bands under glass and JPEG. `assets/wallpapers/` holds the 4K
-pictures it made; the shell carries them and writes them to
-`%LOCALAPPDATA%\wexplorer\wallpapers` on first use.
+`tools/wallpaper/liquid.py` renders both with Mitsuba 3, physically:
 
-On a bright wallpaper (the light Folds, say) the clock and the desktop's
+- The glass is a signed distance field (a warped, folding sheet with
+  rounded rims, joined smoothly to ellipsoid droplets), meshed with
+  marching cubes, Taubin smoothed so no facet shows where light nearly
+  reflects totally inside it, and path traced as dielectric glass with
+  red, green and blue each bent by their own index, so hard folds and
+  caustics are rainbow edged.
+- Its colour comes from high studio panels the glass reflects, and from
+  two spotlights shining through it.
+- The light reaching the surface (straight from the lights, or bent and
+  reflected through the glass) is light traced first and baked onto the
+  surface, so the glass's shadows and caustics land on it cleanly; low
+  lights out of frame pool orange on one side and purple on the other.
+
+`assets/wallpapers/` holds the 4K pictures it made; the shell carries
+them and writes them to `%LOCALAPPDATA%\wexplorer\wallpapers` on first
+use.
+
+On a bright wallpaper (the light Liquid, say) the clock and the desktop's
 names turn to dark ink: the shell measures the left of the picture when
 it loads it.
 
@@ -122,5 +137,5 @@ it loads it.
 `wexplorer --selftest DIR --tour` opens every surface in dark and then
 light mode and saves a screenshot of each (`tour-dark-start.png` and so
 on). The *Design tour* workflow runs it on every push in a few minutes,
-over Folds, and uploads the pictures as the
+over Liquid, and uploads the pictures as the
 `design-tour` artifact.

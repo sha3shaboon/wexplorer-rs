@@ -59,16 +59,16 @@ fn system_wallpaper() -> String {
     from_wide(&buf)
 }
 
-/// `desktop.wallpaper = "wexplorer"`: our own picture, Folds, in the
+/// `desktop.wallpaper = "wexplorer"`: our own picture, Liquid, in the
 /// shell's light or dark mode.
 pub const OWN_WALLPAPER: &str = "wexplorer";
-static FOLDS_DARK: &[u8] = include_bytes!("../../../../assets/wallpapers/folds-dark.jpg");
-static FOLDS_LIGHT: &[u8] = include_bytes!("../../../../assets/wallpapers/folds-light.jpg");
+static LIQUID_DARK: &[u8] = include_bytes!("../../../../assets/wallpapers/liquid-dark.jpg");
+static LIQUID_LIGHT: &[u8] = include_bytes!("../../../../assets/wallpapers/liquid-light.jpg");
 
-/// Folds, written out next to the log the first time (and again when this
+/// Liquid, written out next to the log the first time (and again when this
 /// build carries a different picture), so it decodes like any other file.
 fn own_wallpaper(dark: bool) -> String {
-    let (name, bytes) = if dark { ("folds-dark.jpg", FOLDS_DARK) } else { ("folds-light.jpg", FOLDS_LIGHT) };
+    let (name, bytes) = if dark { ("liquid-dark.jpg", LIQUID_DARK) } else { ("liquid-light.jpg", LIQUID_LIGHT) };
     let dir = super::paths::state_dir().join("wallpapers");
     let path = dir.join(name);
     let current = std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes.len() as u64);

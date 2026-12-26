@@ -65,7 +65,7 @@ fn make_samples(st: &SelfTest) {
 }
 
 /// A wallpaper for the tour from `WEX_TOUR_WALLPAPERS` (a folder with
-/// `wallpaper-dark.jpg` and `wallpaper-light.jpg`); else our own, Folds.
+/// `wallpaper-dark.jpg` and `wallpaper-light.jpg`); else our own, Liquid.
 fn wallpaper(dark: bool) -> Option<String> {
     let dir = std::env::var("WEX_TOUR_WALLPAPERS").ok()?;
     let p = PathBuf::from(dir).join(if dark { "wallpaper-dark.jpg" } else { "wallpaper-light.jpg" });

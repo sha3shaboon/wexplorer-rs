@@ -728,7 +728,7 @@ fitted growth is above the larger of a fixed allowance and a share of its
 starting value.
 
 `--selftest DIR --tour` is the design tour: it checks nothing, but opens
-each surface in dark and then light mode, over Folds (or the pictures in
+each surface in dark and then light mode, over Liquid (or the pictures in
 the folder `WEX_TOUR_WALLPAPERS` names), and saves a screenshot of each. Its own workflow builds and runs it in a few minutes, for a quick
 look at the design (see [DESIGN.md](DESIGN.md)).
 

@@ -24,6 +24,7 @@ import mitsuba as mi
 import numpy as np
 from PIL import Image
 from skimage.measure import marching_cubes
+from skimage.restoration import denoise_nl_means
 
 mi.set_variant("llvm_ad_rgb")
 from mitsuba import ScalarTransform4f as T  # noqa: E402
@@ -584,7 +585,12 @@ def finish(img, exposure):
     x = (img + np.stack(glow, 2) * 0.1) * exposure
     x = np.clip(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0, 1)
     s = np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - 0.055)
-    s = s + np.random.default_rng(5).normal(0, 1.0 / 255, (h, w, 1))
+    # The path tracer's last grain, which shows in the dark glass at full
+    # size, is smoothed away without softening the edges; then a trace of
+    # fine noise keeps the near-black floor free of bands.
+    sig = 7.0 / 255
+    s = denoise_nl_means(s.astype(np.float32), h=0.8 * sig, sigma=sig, patch_size=5, patch_distance=6, fast_mode=True, channel_axis=-1)
+    s = s + np.random.default_rng(5).normal(0, 0.6 / 255, (h, w, 1))
     return Image.fromarray((np.clip(s, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
 
 
