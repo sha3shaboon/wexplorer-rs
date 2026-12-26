@@ -298,7 +298,7 @@ impl Shell {
         if tb.w - x > best.1 - best.0 {
             best = (x, tb.w);
         }
-        (best.1 - best.0 >= model::PILL_W + 32.0).then(|| tb.x + (best.0 + best.1) / 2.0)
+        (best.1 - best.0 >= model::PILL_W + 32.0).then_some(tb.x + (best.0 + best.1) / 2.0)
     }
 
     /// The placement asked for, unless it can't be had (no top or bottom

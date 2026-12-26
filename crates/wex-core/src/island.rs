@@ -119,7 +119,8 @@ impl Kind {
         match self {
             Kind::Media => 176.0,
             Kind::Notification => 124.0,
-            Kind::Timer | Kind::Alarm => 132.0,
+            Kind::Alarm => 132.0,
+            Kind::Timer => 100.0,
             Kind::Stopwatch => 140.0,
             Kind::Focus => 120.0,
             Kind::Transfer => 116.0,
