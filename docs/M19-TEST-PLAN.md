@@ -48,6 +48,9 @@ pop-ups. The design tour adds `tour-*-island`, `tour-*-island-open`,
   buttons (`island_notification`); a click on it opens it, the cross
   dismisses it. Ones with a text box, calls and alarms still come in the
   corner. Notifications off sends them all to the corner.
+- [ ] A notification that comes while the volume shows opens once the
+  volume is done, for its full time; turning the volume while a
+  notification shows brings the notification back after.
 - [ ] A long copy shows its progress and a Cancel button.
 - [ ] Screen recording shows a red dot and the time, with Stop.
 - [ ] An app using the microphone or the camera shows a green or orange

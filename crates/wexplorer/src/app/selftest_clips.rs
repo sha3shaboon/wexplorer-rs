@@ -141,8 +141,9 @@ fn top(m: PxRect, w: i32, h: i32) -> PxRect {
 fn clips() -> Vec<Clip> {
     let mut v = Vec::new();
 
-    // The island: a timer, the stopwatch beside it, opened and closed,
-    // the volume, a notification, then quick settings out of the pill.
+    // The island: a timer, the stopwatch beside it, opened and closed, a
+    // notification, the volume, then quick settings out of the pill. (A
+    // notification that comes during the volume's banner waits for it.)
     let mut beats = vec![
         beat(600, |sh| sh.island_start_timer(25 * 60, "Deep work")),
         beat(2200, |sh| {
@@ -151,14 +152,14 @@ fn clips() -> Vec<Clip> {
         }),
         beat(3800, |sh| sh.island_click(Part::Body, None)),
         beat(6800, |sh| sh.island_click(Part::Body, None)),
-        beat(10600, |sh| sh.island_note(super::selftest_m19::sample_note())),
-        beat(13600, |sh| sh.island_click(Part::NoteClose, None)),
+        beat(8000, |sh| sh.island_note(super::selftest_m19::sample_note())),
+        beat(10800, |sh| sh.island_click(Part::NoteClose, None)),
         beat(14600, island_quiet),
         beat(15600, |sh| sh.island_flyout(Fly::Quick(Page::Main))),
         beat(18200, |sh| sh.island_flyout(Fly::Quick(Page::Main))),
     ];
     for (i, level) in [0.30f32, 0.38, 0.46, 0.54, 0.62].into_iter().enumerate() {
-        beats.push(beat(8000 + i as u64 * 220, move |sh| sh.show_osd(OsdKind::Volume { level, muted: false })));
+        beats.push(beat(11800 + i as u64 * 220, move |sh| sh.show_osd(OsdKind::Volume { level, muted: false })));
     }
     v.push(Clip {
         name: "island",

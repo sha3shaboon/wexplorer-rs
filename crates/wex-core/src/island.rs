@@ -350,6 +350,8 @@ pub struct Island {
     open: Option<Kind>,
     /// Opened by itself as it started: until this time.
     banner: Option<(Kind, f64)>,
+    /// Banners that came while a higher one showed, to show after it.
+    waiting: Vec<Kind>,
 }
 
 impl Island {
@@ -379,9 +381,16 @@ impl Island {
         };
         if kind.banner() && self.open.is_none() {
             let secs = kind.lasts().unwrap_or(6.0);
-            // A lower banner doesn't push away a higher one still showing.
+            // A lower banner doesn't push away a higher one still showing:
+            // it waits for it.
             if self.banner.is_none_or(|(b, t)| t <= now || kind <= b) {
+                if let Some((b, _)) = self.banner.filter(|&(b, t)| t > now && b != kind) {
+                    self.wait(b);
+                }
+                self.waiting.retain(|&k| k != kind);
                 self.banner = Some((kind, now + secs));
+            } else {
+                self.wait(kind);
             }
         }
         new
@@ -397,7 +406,31 @@ impl Island {
         if self.banner.is_some_and(|(b, _)| b == kind) {
             self.banner = None;
         }
+        self.waiting.retain(|&k| k != kind);
         self.acts.len() != before
+    }
+
+    fn wait(&mut self, kind: Kind) {
+        if !self.waiting.contains(&kind) {
+            self.waiting.push(kind);
+        }
+    }
+
+    /// The highest banner that waited and is still live gets its turn,
+    /// for its whole time.
+    fn next_banner(&mut self, now: f64) {
+        if self.banner.is_some() || self.open.is_some() {
+            return;
+        }
+        let acts = &self.acts;
+        self.waiting.retain(|k| acts.iter().any(|a| a.kind == *k));
+        let Some(&kind) = self.waiting.iter().min() else { return };
+        self.waiting.retain(|&k| k != kind);
+        let secs = kind.lasts().unwrap_or(6.0);
+        if let Some(a) = self.acts.iter_mut().find(|a| a.kind == kind) {
+            a.until = a.until.map(|u| u.max(now + secs));
+        }
+        self.banner = Some((kind, now + secs));
     }
 
     /// Drop what has had its time. Returns true when anything changed.
@@ -410,6 +443,7 @@ impl Island {
         if self.banner.is_some_and(|(_, t)| t <= now) {
             self.banner = None;
         }
+        self.next_banner(now);
         before != (self.acts.len(), self.banner)
     }
 
@@ -423,6 +457,7 @@ impl Island {
         self.open = kind.filter(|k| self.has(*k));
         if self.open.is_some() {
             self.banner = None;
+            self.waiting.clear();
         }
     }
 
@@ -515,6 +550,36 @@ mod tests {
         assert_eq!(i.opened(1.0), Some(Kind::Notification));
         i.start(Kind::Osd, 2.0);
         assert_eq!(i.opened(2.0), Some(Kind::Osd));
+    }
+
+    #[test]
+    fn waiting_banner_shows_after() {
+        // A notification while the volume shows: it opens once the volume
+        // is done, for its whole time.
+        let mut i = Island::default();
+        i.start(Kind::Osd, 0.0);
+        i.start(Kind::Notification, 1.0);
+        assert_eq!(i.opened(1.0), Some(Kind::Osd));
+        assert!(i.tick(1.9));
+        assert_eq!(i.opened(1.9), Some(Kind::Notification));
+        assert!(!i.tick(7.5), "it keeps its six seconds");
+        assert_eq!(i.opened(7.5), Some(Kind::Notification));
+        assert!(i.tick(8.0));
+        assert_eq!(i.opened(8.0), None);
+        // The notification pushed away by the volume shows again after it.
+        let mut i = Island::default();
+        i.start(Kind::Notification, 0.0);
+        i.start(Kind::Osd, 1.0);
+        assert_eq!(i.opened(1.0), Some(Kind::Osd));
+        i.tick(2.8);
+        assert_eq!(i.opened(2.8), Some(Kind::Notification));
+        // One gone before its turn doesn't show.
+        let mut i = Island::default();
+        i.start(Kind::Osd, 0.0);
+        i.start(Kind::Device, 0.5);
+        i.end(Kind::Device);
+        i.tick(1.8);
+        assert_eq!(i.opened(1.8), None);
     }
 
     #[test]
