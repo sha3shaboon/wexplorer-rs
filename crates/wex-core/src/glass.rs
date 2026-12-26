@@ -62,6 +62,42 @@ fn box_line(src: &[u8], dst: &mut [u8], bpp: usize, n: usize, r: usize) {
 
 /// Push colours away from grey by `amount` (premultiplied BGRA, in place;
 /// channels stay within alpha).
+/// How bright the picture is behind text drawn on the desktop: the mean
+/// relative luminance (0..1) of its left `share` (BGRA pixels), where the
+/// clock and the icons sit.
+pub fn left_luminance(px: &[u8], w: usize, h: usize, stride: usize, share: f32) -> f32 {
+    let cols = ((w as f32 * share.clamp(0.0, 1.0)).ceil() as usize).clamp(1, w.max(1));
+    if w == 0 || h == 0 {
+        return 0.0;
+    }
+    let lin = |v: u8| {
+        let c = v as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    // Every fourth pixel each way is plenty for a mean.
+    let (mut sum, mut n) = (0.0f64, 0u32);
+    for y in (0..h).step_by(4) {
+        let row = &px[y * stride..];
+        for x in (0..cols).step_by(4) {
+            let p = &row[x * 4..x * 4 + 3];
+            sum += (0.0722 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.2126 * lin(p[2])) as f64;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        0.0
+    } else {
+        (sum / n as f64) as f32
+    }
+}
+
+/// Text straight on a picture this bright reads better dark than white.
+pub const LIGHT_PICTURE: f32 = 0.42;
+
 pub fn saturate(px: &mut [u8], w: usize, h: usize, stride: usize, amount: f32) {
     for y in 0..h {
         for p in px[y * stride..y * stride + w * 4].chunks_exact_mut(4) {
@@ -110,6 +146,23 @@ pub fn decode_size(monitors: &[PxRect], screen: PxRect, mode: WallpaperMode) -> 
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn left_luminance_tells_light_from_dark() {
+        let (w, h) = (16usize, 8usize);
+        // Left half white, right half black.
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w / 2 {
+                px[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        assert!(left_luminance(&px, w, h, w * 4, 0.5) > 0.99);
+        assert!(left_luminance(&px, w, h, w * 4, 1.0) < 0.6);
+        assert!(left_luminance(&px, w, h, w * 4, 0.5) > LIGHT_PICTURE);
+        assert_eq!(left_luminance(&[], 0, 0, 0, 0.5), 0.0);
+    }
+
     use super::*;
 
     fn img(w: usize, h: usize, f: impl Fn(usize, usize) -> [u8; 4]) -> Vec<u8> {

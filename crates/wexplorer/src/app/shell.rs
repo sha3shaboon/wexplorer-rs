@@ -1418,6 +1418,7 @@ impl Shell {
     pub fn access_changed(&mut self) {
         let mut now = wex_win::access::system();
         now.look.wallpaper_color = self.access.look.wallpaper_color;
+        now.look.wallpaper_light = self.access.look.wallpaper_light;
         if now == self.access {
             return;
         }

@@ -215,6 +215,10 @@ pub struct Theme {
     /// Surfaces draw the blurred wallpaper behind their glass (worked out).
     #[serde(skip)]
     pub wallpaper_glass: bool,
+    /// The wallpaper is bright where the clock and desktop names sit, so
+    /// text drawn straight on it is dark (worked out from the picture).
+    #[serde(skip)]
+    pub light_wallpaper: bool,
     /// The shell's colors by role (worked out from the mode and the accent).
     #[serde(skip)]
     pub tokens: crate::design::Tokens,
@@ -250,6 +254,7 @@ impl Default for Theme {
             high_contrast: false,
             solid: false,
             wallpaper_glass: false,
+            light_wallpaper: false,
             tokens: Default::default(),
             files: Default::default(),
         }

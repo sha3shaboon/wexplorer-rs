@@ -121,6 +121,7 @@ pub fn look() -> SystemLook {
         no_transparency: hkcu_dword(PERSONALIZE, "EnableTransparency").unwrap_or(1) == 0,
         // The shell reads the wallpaper itself (see its glass picture).
         wallpaper_color: None,
+        wallpaper_light: false,
     }
 }
 

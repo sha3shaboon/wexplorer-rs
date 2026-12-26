@@ -560,6 +560,13 @@ impl Shell {
         let symbols_on = theme.app_icons == wex_core::config::AppIcons::Symbols;
         let shadow = Color::BLACK.with_alpha(0.62);
         let white = Color::parse("#FFFFFF").unwrap();
+        // Names: white with a soft shadow, or on a bright wallpaper dark ink
+        // with a soft light glow.
+        let (ink, halo) = if theme.light_wallpaper && !theme.high_contrast {
+            (Color::parse("#1A1B20").unwrap(), Color::WHITE.with_alpha(0.7))
+        } else {
+            (white, shadow)
+        };
         let size = desk.view.size;
         let gfx = p.gfx;
         let line = gfx.measure("Ag", &style).1;
@@ -620,16 +627,16 @@ impl Shell {
                     }
                     if m.height > line * 2.0 + 1.0 {
                         let bg = Rect::new(x + (w - m.width) / 2.0 - 3.0, label.y - 1.0, m.width + 6.0, m.height + 2.0);
-                        p.fill_round(bg, 6.0, Color::BLACK.with_alpha(0.45));
+                        p.fill_round(bg, 6.0, if ink == white { Color::BLACK.with_alpha(0.45) } else { Color::WHITE.with_alpha(0.6) });
                     }
                 } else {
                     p.push_clip(Rect::new(x - 2.0, label.y - 2.0, w + 4.0, max_h + 4.0));
                 }
-                // A soft shadow under white text keeps names readable on any wallpaper.
-                p.text_layout(&layout, x, label.y + 1.0, shadow);
-                p.text_layout(&layout, x + 0.6, label.y + 1.4, shadow.with_alpha(0.35));
-                p.text_layout(&layout, x - 0.6, label.y + 1.4, shadow.with_alpha(0.35));
-                p.text_layout(&layout, x, label.y, if faded { white.with_alpha(0.6) } else { white });
+                // A soft halo under the text keeps names readable on any wallpaper.
+                p.text_layout(&layout, x, label.y + 1.0, halo);
+                p.text_layout(&layout, x + 0.6, label.y + 1.4, halo.with_alpha(halo.a * 0.55));
+                p.text_layout(&layout, x - 0.6, label.y + 1.4, halo.with_alpha(halo.a * 0.55));
+                p.text_layout(&layout, x, label.y, if faded { ink.with_alpha(0.6) } else { ink });
                 if !full {
                     p.pop_clip();
                 }

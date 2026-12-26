@@ -108,11 +108,16 @@ impl Widgets {
         let l = &v.layout;
         let s = |c: char| c.to_string();
         let rise = |r: Rect, e: f32| Rect::new(r.x, r.y + (1.0 - e) * 20.0, r.w, r.h);
-        let white = Color::WHITE;
-        let shade = Color::BLACK.with_alpha(0.22);
+        // Straight on the wallpaper: white with a faint shadow, or dark ink
+        // with a faint light glow when the wallpaper is bright there.
+        let (white, shade, drop) = if theme.light_wallpaper && !theme.high_contrast {
+            (Color::parse("#1A1B20").unwrap().with_alpha(0.92), Color::WHITE.with_alpha(0.45), 1.0)
+        } else {
+            (Color::WHITE, Color::BLACK.with_alpha(0.22), 2.0)
+        };
         let shadowed = |p: &mut Painter, text: &str, r: Rect, st: &wex_win::gfx::TextStyle, a: f32| {
-            p.big_text(text, Rect::new(r.x + 1.0, r.y + 2.0, r.w, r.h), st, shade.with_alpha(shade.a * a));
-            p.big_text(text, r, st, white.with_alpha(a));
+            p.big_text(text, Rect::new(r.x + drop * 0.5, r.y + drop, r.w, r.h), st, shade.with_alpha(shade.a * a));
+            p.big_text(text, r, st, white.with_alpha(white.a * a));
         };
 
         // The clock: big, the AM/PM (if any) small beside it.

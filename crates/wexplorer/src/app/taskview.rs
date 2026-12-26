@@ -343,7 +343,15 @@ impl Shell {
         let has_thumb: Vec<bool> = tv.thumbs.iter().map(|t| t.is_some()).collect();
         let r = tv.surface.draw(|p| {
             p.clear(Color::TRANSPARENT);
-            p.fill_rect(Rect::new(0.0, 0.0, w, h), theme.tokens.smoke);
+            // Frosted: the blurred wallpaper under a tint, so the windows
+            // behind step back and only the thumbnails speak.
+            let all = Rect::new(0.0, 0.0, w, h);
+            let t = &theme.tokens;
+            if !theme.high_contrast && p.backdrop(all, 0.0) {
+                p.fill_rect(all, t.flyout.with_alpha(0.55));
+            } else {
+                p.fill_rect(all, t.smoke.with_alpha((t.smoke.a + 0.3).min(0.85)));
+            }
             if cards.is_empty() {
                 p.text("No open windows on this desktop", Rect::new(0.0, MARGIN, w, h / 2.0), &empty, theme.foreground_dim);
             }

@@ -27,6 +27,8 @@ pub struct Made {
     generation: u64,
     /// The colour Material picks from the wallpaper (for the colour scheme).
     color: Option<Color>,
+    /// The left of the picture is bright: text on the desktop goes dark.
+    light: bool,
     image: DecodedImage,
     background: Color,
     pieces: Vec<Piece>,
@@ -47,33 +49,43 @@ fn make(
     monitors: &[PxRect],
     screen: PxRect,
     mode: WallpaperMode,
-) -> (DecodedImage, Vec<Piece>, String, Option<Color>) {
+) -> (DecodedImage, Vec<Piece>, String, Option<Color>, bool) {
     let t0 = Instant::now();
+    let plain_light = background.luminance() > core_glass::LIGHT_PICTURE;
     if path.is_empty() {
-        return (flat(background), core_glass::pieces(monitors, screen, mode, (1, 1)), "no wallpaper".into(), Some(background));
+        return (
+            flat(background),
+            core_glass::pieces(monitors, screen, mode, (1, 1)),
+            "no wallpaper".into(),
+            Some(background),
+            plain_light,
+        );
     }
     let (w, h) = core_glass::decode_size(monitors, screen, mode);
     match decode_image(path, DecodeFit::Cover(w, h)) {
         Ok(mut img) => {
             let (iw, ih, stride) = (img.width as usize, img.height as usize, img.stride as usize);
             let color = wex_core::material::source_color(&img.pixels, iw, ih, stride);
+            let luma = core_glass::left_luminance(&img.pixels, iw, ih, stride, 0.35);
             core_glass::blur(&mut img.pixels, iw, ih, stride, core_glass::RADIUS, core_glass::PASSES);
             core_glass::saturate(&mut img.pixels, iw, ih, stride, core_glass::SATURATION);
             let pieces = core_glass::pieces(monitors, screen, mode, img.source_size);
             let note = format!(
-                "{}x{} in {:.1} ms, colour {:?}",
+                "{}x{} in {:.1} ms, colour {:?}, left brightness {:.2}",
                 img.width,
                 img.height,
                 t0.elapsed().as_secs_f64() * 1000.0,
-                color.map(|c| c.to_hex())
+                color.map(|c| c.to_hex()),
+                luma
             );
-            (img, pieces, note, color)
+            (img, pieces, note, color, luma > core_glass::LIGHT_PICTURE)
         }
         Err(e) => (
             flat(background),
             core_glass::pieces(monitors, screen, mode, (1, 1)),
             format!("wallpaper failed to load: {e}"),
             Some(background),
+            plain_light,
         ),
     }
 }
@@ -117,9 +129,9 @@ impl Shell {
         let generation = self.glass_generation;
         let to = self.controller.0 as isize;
         std::thread::spawn(move || {
-            let (image, pieces, note, color) = make(&path, background, &monitors, screen, mode);
+            let (image, pieces, note, color, light) = make(&path, background, &monitors, screen, mode);
             log::info(&format!("glass picture {generation} made: {note}"));
-            let msg = Box::into_raw(Box::new(Made { generation, color, image, background, pieces, note }));
+            let msg = Box::into_raw(Box::new(Made { generation, color, light, image, background, pieces, note }));
             unsafe {
                 if PostMessageW(Some(HWND(to as *mut _)), WM_WEX_GLASS, WPARAM(0), LPARAM(msg as isize)).is_err() {
                     drop(Box::from_raw(msg));
@@ -135,23 +147,25 @@ impl Shell {
             return;
         }
         if !self.cfg.theme.wallpaper_glass {
-            self.wallpaper_color_found(made.color);
+            self.wallpaper_color_found(made.color, made.light);
             return;
         }
         log::info(&format!("glass picture {} in use ({})", made.generation, made.note));
         self.set_glass(made.image, made.background, made.pieces);
         self.glass_ready = true;
-        self.wallpaper_color_found(made.color);
+        self.wallpaper_color_found(made.color, made.light);
     }
 
     /// The wallpaper's colour is known: with Material You on, the whole
     /// colour scheme follows it.
-    pub fn wallpaper_color_found(&mut self, color: Option<Color>) {
-        if color.is_none() || color == self.access.look.wallpaper_color {
+    pub fn wallpaper_color_found(&mut self, color: Option<Color>, light: bool) {
+        let color = color.or(self.access.look.wallpaper_color);
+        if color == self.access.look.wallpaper_color && light == self.access.look.wallpaper_light {
             return;
         }
-        log::info(&format!("wallpaper colour {:?}", color.map(|c| c.to_hex())));
+        log::info(&format!("wallpaper colour {:?}, light behind the desktop's text: {light}", color.map(|c| c.to_hex())));
         self.access.look.wallpaper_color = color;
+        self.access.look.wallpaper_light = light;
         // Task Manager (its own process) takes its colours from the same source.
         if let (Some(c), Some((k, _))) =
             (color, super::reg::create(windows::Win32::System::Registry::HKEY_CURRENT_USER, r"Software\wexplorer", false))

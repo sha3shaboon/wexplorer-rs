@@ -64,6 +64,9 @@ pub struct SystemLook {
     pub no_transparency: bool,
     /// The colour Material picks from the wallpaper (None until it is read).
     pub wallpaper_color: Option<crate::Color>,
+    /// The wallpaper is bright on the left, where the clock and the
+    /// desktop's names are (false until it is read).
+    pub wallpaper_light: bool,
 }
 
 /// The configuration to draw with: `raw` as loaded, with the system's (or
@@ -127,6 +130,7 @@ pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
     };
     let tokens = make(shell_dark);
     cfg.theme.solid = solid;
+    cfg.theme.light_wallpaper = look.wallpaper_light;
     cfg.theme.tokens = tokens;
     cfg.theme.files = make(apps_dark);
 
