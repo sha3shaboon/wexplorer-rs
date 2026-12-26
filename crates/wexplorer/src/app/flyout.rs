@@ -40,10 +40,9 @@ use super::shell::{self, Shell, CLASS_FLYOUT, TIMER_CARET};
 use super::sysset::{self, Topology};
 use super::wlan::WlanSnapshot;
 use wex_core::a11y::id;
-use wex_core::material::Scheme;
+use wex_core::design::Tokens;
 use wex_core::motion::{stagger, Easing, Tween, Tweens};
 use wex_core::quick::SliderRow;
-use wex_core::shape::Shape;
 use wex_core::symbols;
 
 const STEP: f32 = 0.02;
@@ -173,28 +172,30 @@ fn battery_rect(q: &QuickLayout) -> Rect {
     q.battery
 }
 
-/// An expressive slider: the filled part (with the symbol), a gap, a thin
-/// thumb, a gap, the rest with a stop dot.
-#[allow(clippy::too_many_arguments)]
-fn expressive(p: &mut Painter, row: SliderRow, level: f32, active: bool, icon: char, m: &Scheme, lift: f32) {
-    let t = row.track;
-    let tx = row.thumb_x(level);
-    let cy = t.y + t.h / 2.0;
-    let rest = Rect::new(tx + 6.0, t.y + 4.0, t.right() - tx - 6.0, t.h - 8.0);
-    if rest.w > 1.0 {
-        p.fill_round(rest, 10.0, m.secondary_container);
-        p.fill_circle(t.right() - 12.0, cy, 2.5, m.on_secondary_container);
+/// A slider: a soft pill filled with the accent up to the level, the
+/// symbol riding inside at the start.
+fn slider(p: &mut Painter, row: SliderRow, level: f32, active: bool, icon: char, t: &Tokens, lift: f32) {
+    let m = &t.m;
+    let tr = row.track;
+    let radius = tr.h / 2.0;
+    p.fill_round(tr, radius, t.control);
+    if lift > 0.0 {
+        p.fill_round(tr, radius, t.subtle_hover.with_alpha(t.subtle_hover.a * lift.min(1.0)));
     }
-    let fill = if active { m.primary } else { m.on_surface_variant.with_alpha(0.5) };
-    let done = Rect::new(t.x, t.y, (tx - 6.0 - t.x).max(0.0), t.h);
-    if done.w > 0.5 {
-        p.fill_round(done, 14.0_f32.min(done.w / 2.0), fill);
-    }
-    let thumb_w = 4.0 - 1.5 * lift.min(1.0);
-    p.fill_round(Rect::new(tx - thumb_w / 2.0, t.y - 4.0, thumb_w, t.h + 8.0), thumb_w / 2.0, fill);
-    let on_fill = if active { m.on_primary } else { m.surface };
-    let over = done.w >= row.icon.w - 4.0;
-    p.text(&icon.to_string(), row.icon, &mat::sym_filled(20.0), if over { on_fill } else { m.on_surface_variant });
+    let tx = row.thumb_x(level).clamp(tr.x, tr.right());
+    let fill = if active { t.accent } else { m.on_surface_variant.with_alpha(0.45) };
+    let done = Rect::new(tr.x, tr.y, (tx - tr.x).max(tr.h).min(tr.w), tr.h);
+    p.fill_round(done, radius, fill);
+    // The knob: a small round mark at the end of the fill.
+    let knob = (tr.h * 0.36).round();
+    p.fill_circle(
+        done.right() - tr.h / 2.0,
+        tr.y + tr.h / 2.0,
+        knob / 2.0 + 1.0 * lift.min(1.0),
+        t.text_on_accent.with_alpha(if active { 0.9 } else { 0.6 }),
+    );
+    let over = done.w >= row.icon.right() - tr.x;
+    p.text(&icon.to_string(), row.icon, &mat::sym(19.0), if over && active { t.text_on_accent } else { m.on_surface_variant });
 }
 
 /// A row of a list page, with the parts an open row adds.
@@ -634,18 +635,21 @@ impl Shell {
                     p.text(
                         "Quick settings",
                         Rect::new(q.title.x, q.title.y + hy, q.title.w, q.title.h),
-                        &mat::text(family, 20.0, Weight::Medium),
+                        &mat::text(family, 16.0, Weight::SemiBold),
                         m.on_surface.with_alpha(head),
                     );
                     p.text(&today, Rect::new(q.date.x, q.date.y + hy, q.date.w, q.date.h), &small, m.on_surface_variant.with_alpha(head));
                     for (part, r, icon) in [(Part::Edit, q.edit, symbols::EDIT), (Part::Settings, q.settings, symbols::SETTINGS)] {
                         let lf = lift(part);
-                        let r = mat::scaled(r, 1.0 + 0.06 * lf);
-                        p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, m.surface_container_highest.with_alpha(head));
                         if lf > 0.0 {
-                            p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, m.on_surface.with_alpha(0.08 * lf));
+                            p.fill_circle(
+                                r.x + r.w / 2.0,
+                                r.y + r.h / 2.0,
+                                r.w / 2.0,
+                                t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4 * lf.min(1.0)),
+                            );
                         }
-                        p.text(&s(icon), r, &mat::sym(20.0), m.on_surface.with_alpha(head));
+                        p.text(&s(icon), r, &mat::sym(18.0), m.on_surface_variant.mix(m.on_surface, lf.min(1.0)).with_alpha(head));
                     }
 
                     // Tiles: pills that pop in, turn colour and square their corners when on.
@@ -656,22 +660,25 @@ impl Shell {
                         }
                         let on = get(id(ON, i), if tile.on { 1.0 } else { 0.0 }).clamp(0.0, 1.0);
                         let on = if tile.available { on } else { 0.0 };
-                        let (on_bg, on_fg) = if tile.kind.tertiary() { (m.tertiary, m.on_tertiary) } else { (m.primary, m.on_primary) };
                         let alpha = if tile.available { 1.0 } else { 0.45 };
-                        let bg = m.surface_container_highest.mix(on_bg, on);
-                        let fg = m.on_surface.mix(on_fg, on).with_alpha(alpha * enter.min(1.0));
-                        let k = mat::lerp(0.86, 1.0, enter);
+                        let bg = t.group.mix(t.accent, on);
+                        let fg = m.on_surface.mix(t.text_on_accent, on).with_alpha(alpha * enter.min(1.0));
+                        let k = mat::lerp(0.92, 1.0, enter);
                         let b = mat::scaled(r.button, k);
-                        let radius = mat::lerp(b.h / 2.0, 18.0, on);
+                        let radius = wex_core::design::shape::CONTROL + 2.0;
                         p.fill_round(b, radius, bg.with_alpha(bg.a * enter.min(1.0)));
+                        if on < 0.5 {
+                            p.stroke_round(b.inset(0.5, 0.5), radius - 0.5, t.stroke.with_alpha(t.stroke.a * (1.0 - on * 2.0)), 1.0);
+                        }
                         let lf = lift(Part::Tile(i)).max(lift(Part::TileChevron(i)));
                         if lf > 0.0 {
-                            p.fill_round(b, radius, fg.with_alpha(0.08 * lf));
+                            p.fill_round(b, radius, t.subtle_hover.with_alpha(t.subtle_hover.a * 1.2 * lf.min(1.0)));
                         }
-                        p.text(&s(tile.kind.symbol()), r.icon, &mat::sym_filled(22.0), fg);
+                        let glyph = if on > 0.5 { mat::sym_filled(20.0) } else { mat::sym(20.0) };
+                        p.text(&s(tile.kind.symbol()), r.icon, &glyph, fg);
                         let detail =
                             tile.detail.clone().or_else(|| tile.kind.is_toggle().then(|| if tile.on { "On" } else { "Off" }.to_owned()));
-                        let name_st = mat::text(family, fs - 0.5, Weight::Medium);
+                        let name_st = mat::text(family, fs - 0.5, Weight::SemiBold);
                         match detail {
                             Some(d) => {
                                 p.text(tile.kind.label(), Rect::new(r.label.x, r.label.y, r.label.w, 20.0), &name_st, fg);
@@ -693,7 +700,7 @@ impl Shell {
                     // Sliders: thick bars that fill up to a thumb, growing in on open.
                     let grow = get(ENTER_SLIDERS, 1.0);
                     if let (Some(row), Some(level)) = (q.brightness, view.brightness) {
-                        expressive(p, row, level * grow, true, symbols::BRIGHTNESS_6, m, lift(Part::BrightnessTrack));
+                        slider(p, row, level * grow, true, symbols::BRIGHTNESS_6, t, lift(Part::BrightnessTrack));
                     }
                     if let Some(row) = q.volume {
                         match view.volume {
@@ -705,10 +712,10 @@ impl Shell {
                                 } else {
                                     symbols::VOLUME_UP
                                 };
-                                expressive(p, row, v.level * grow, !v.muted, icon, m, lift(Part::VolumeTrack));
+                                slider(p, row, v.level * grow, !v.muted, icon, t, lift(Part::VolumeTrack));
                             }
                             None => {
-                                p.fill_round(row.track, 14.0, m.secondary_container);
+                                p.fill_round(row.track, row.track.h / 2.0, t.control);
                                 p.text(&s(symbols::VOLUME_OFF), row.icon, &mat::sym(20.0), m.on_surface_variant);
                                 let tr = Rect::new(row.icon.right(), row.track.y, row.track.w - row.icon.w, row.track.h);
                                 p.text("No audio output device", tr, &small, m.on_surface_variant);
@@ -716,9 +723,11 @@ impl Shell {
                         }
                         if let Some(c) = row.chevron {
                             let lf = lift(Part::VolumeChevron);
-                            let c = mat::scaled(c, 1.0 + 0.05 * lf);
-                            p.fill_round(c, mat::lerp(14.0, c.h / 2.0, lf), m.secondary_container);
-                            p.text(&s(symbols::SPEAKER), c, &mat::sym(20.0), m.on_secondary_container);
+                            p.fill_round(c, c.h / 2.0, t.control);
+                            if lf > 0.0 {
+                                p.fill_round(c, c.h / 2.0, t.subtle_hover.with_alpha(t.subtle_hover.a * lf.min(1.0)));
+                            }
+                            p.text(&s(symbols::SPEAKER), c, &mat::sym(19.0), m.on_surface);
                         }
                     }
 
@@ -727,31 +736,37 @@ impl Shell {
                         let e = get(ENTER_MEDIA, 1.0);
                         let c = Rect::new(card.x, card.y + (1.0 - e) * 18.0, card.w, card.h);
                         let a = e.clamp(0.0, 1.0);
-                        p.fill_round(c, 24.0, m.tertiary_container.with_alpha(a));
-                        let on = m.on_tertiary_container.with_alpha(a);
+                        let card_r = wex_core::design::shape::CARD;
+                        p.fill_round(c, card_r, t.group.with_alpha(t.group.a * a));
+                        p.stroke_round(c.inset(0.5, 0.5), card_r - 0.5, t.stroke.with_alpha(t.stroke.a * a), 1.0);
+                        let on = m.on_surface.with_alpha(a);
                         let art = Rect::new(c.x + 16.0, c.y + 16.0, 52.0, 52.0);
-                        let turn = if md.playing { (now * 24.0 % 360.0) as f32 } else { 0.0 };
-                        p.fill_shape(art, Shape::Cookie9, m.tertiary.with_alpha(a), turn);
-                        p.text(&s(symbols::MUSIC_NOTE), art, &mat::sym_filled(24.0), m.on_tertiary.with_alpha(a));
+                        p.fill_round(art, wex_core::design::shape::CONTROL, m.primary_container.with_alpha(a));
+                        p.text(&s(symbols::MUSIC_NOTE), art, &mat::sym(24.0), m.on_primary_container.with_alpha(a));
                         let chip_st = mat::text(family, fs - 2.0, Weight::Medium);
                         let app = if view.media_app.is_empty() { "Media" } else { view.media_app.as_str() };
                         let cw = (p.gfx.measure(app, &chip_st).0 + 22.0).min(120.0);
                         let chip = Rect::new(c.right() - 16.0 - cw, c.y + 18.0, cw, 26.0);
-                        p.stroke_round(chip.inset(0.5, 0.5), 13.0, on.with_alpha(0.5 * a), 1.0);
-                        p.text(app, chip.inset(11.0, 0.0), &chip_st, on);
+                        p.stroke_round(chip.inset(0.5, 0.5), 13.0, t.control_stroke.with_alpha(t.control_stroke.a * a), 1.0);
+                        p.text(app, chip.inset(11.0, 0.0), &chip_st, m.on_surface_variant.with_alpha(a));
                         let tx = art.right() + 12.0;
                         let tw = (chip.x - 8.0 - tx).max(0.0);
                         let title = if md.title.is_empty() { "Unknown title" } else { md.title.as_str() };
-                        p.text(title, Rect::new(tx, c.y + 20.0, tw, 22.0), &mat::text(family, fs + 1.0, Weight::Medium), on);
+                        p.text(title, Rect::new(tx, c.y + 20.0, tw, 22.0), &mat::text(family, fs + 0.5, Weight::SemiBold), on);
                         if !md.artist.is_empty() {
-                            p.text(&md.artist, Rect::new(tx, c.y + 42.0, c.right() - 16.0 - tx, 18.0), &small, on.with_alpha(0.8 * a));
+                            p.text(
+                                &md.artist,
+                                Rect::new(tx, c.y + 42.0, c.right() - 16.0 - tx, 18.0),
+                                &small,
+                                m.on_surface_variant.with_alpha(a),
+                            );
                         }
                         let wy = c.y + 84.0;
                         if md.playing {
                             let pts = quick::wave(c.x + 20.0, c.right() - 20.0, wy, 3.0, 20.0, -(now * 5.0) as f32);
-                            p.polyline(&pts, on, 3.0);
+                            p.polyline(&pts, t.accent.with_alpha(a), 2.0);
                         } else {
-                            p.line(c.x + 20.0, wy, c.right() - 20.0, wy, on.with_alpha(0.5 * a), 3.0);
+                            p.line(c.x + 20.0, wy, c.right() - 20.0, wy, t.divider.with_alpha(t.divider.a * 2.0 * a), 2.0);
                         }
                         let bts = media_buttons(c);
                         for (r, icon, enabled, part) in [
@@ -762,14 +777,13 @@ impl Shell {
                             if lf > 0.0 {
                                 p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.h / 2.0, on.with_alpha(0.1 * lf));
                             }
-                            p.text(&s(icon), r, &mat::sym_filled(26.0), if enabled { on } else { on.with_alpha(0.38 * a) });
+                            p.text(&s(icon), r, &mat::sym(24.0), if enabled { on } else { on.with_alpha(0.38 * a) });
                         }
-                        // Play/pause: round when paused, a rounded square while playing.
-                        let shape = get(id(ON, 999), if md.playing { 1.0 } else { 0.0 });
+                        // Play/pause: the one accent button.
                         let tr = mat::scaled(bts[1], 1.0 + 0.05 * lift(Part::MediaToggle));
-                        p.fill_round(tr, mat::lerp(tr.h / 2.0, 14.0, shape), m.tertiary.with_alpha(a));
+                        p.fill_round(tr, tr.h / 2.0, t.accent.with_alpha(a));
                         let icon = if md.playing { symbols::PAUSE } else { symbols::PLAY_ARROW };
-                        p.text(&s(icon), tr, &mat::sym_filled(28.0), m.on_tertiary.with_alpha(if md.can_toggle { a } else { 0.38 * a }));
+                        p.text(&s(icon), tr, &mat::sym_filled(24.0), t.text_on_accent.with_alpha(if md.can_toggle { a } else { 0.38 * a }));
                     }
 
                     // Footer: the battery pill, project and power.
@@ -778,33 +792,27 @@ impl Shell {
                         let green = theme.tokens.tints[3];
                         let pct = bat.percent.map(|v| format!("{v}%")).unwrap_or_else(|| "Battery".into());
                         let text = if bat.plugged_in { format!("{pct} \u{00B7} plugged in") } else { pct };
-                        let st = mat::text(family, fs - 1.0, Weight::Medium);
+                        let st = mat::text(family, fs - 1.0, Weight::Normal);
                         let bw = (p.gfx.measure(&text, &st).0 + 52.0).min(q.battery.w);
                         let br = Rect::new(q.battery.x, q.battery.y, bw, q.battery.h);
-                        p.fill_round(br, br.h / 2.0, green.container.with_alpha(fe));
                         if lift(Part::Battery) > 0.0 {
-                            p.fill_round(br, br.h / 2.0, green.on_container.with_alpha(0.08 * lift(Part::Battery)));
+                            p.fill_round(br, br.h / 2.0, t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4 * lift(Part::Battery).min(1.0)));
                         }
-                        p.text(
-                            &glyph(battery_glyph(bat)),
-                            Rect::new(br.x + 10.0, br.y, 24.0, br.h),
-                            &g(15.0),
-                            green.on_container.with_alpha(fe),
-                        );
-                        p.text(&text, Rect::new(br.x + 38.0, br.y, br.w - 46.0, br.h), &st, green.on_container.with_alpha(fe));
+                        let bc = if bat.plugged_in { green.fill } else { m.on_surface };
+                        p.text(&glyph(battery_glyph(bat)), Rect::new(br.x + 10.0, br.y, 24.0, br.h), &g(15.0), bc.with_alpha(fe));
+                        p.text(&text, Rect::new(br.x + 38.0, br.y, br.w - 46.0, br.h), &st, m.on_surface_variant.with_alpha(fe));
                     }
                     for (part, r, icon, bg, fg) in [
-                        (Part::Cast, q.cast, symbols::CAST, m.surface_container_highest, m.on_surface),
-                        (Part::Power, q.power, symbols::POWER_SETTINGS_NEW, m.primary, m.on_primary),
+                        (Part::Cast, q.cast, symbols::CAST, Color::TRANSPARENT, m.on_surface),
+                        (Part::Power, q.power, symbols::POWER_SETTINGS_NEW, t.group, m.on_surface),
                     ] {
                         let lf = lift(part);
-                        let r = mat::scaled(r, 1.0 + 0.05 * lf);
-                        let radius = mat::lerp(16.0, r.h / 2.0, lf.min(1.0));
+                        let radius = r.h / 2.0;
                         p.fill_round(r, radius, bg.with_alpha(bg.a * fe));
                         if lf > 0.0 {
-                            p.fill_round(r, radius, fg.with_alpha(0.08 * lf));
+                            p.fill_round(r, radius, t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4 * lf.min(1.0)));
                         }
-                        p.text(&s(icon), r, &mat::sym(22.0), fg.with_alpha(fe));
+                        p.text(&s(icon), r, &mat::sym(19.0), fg.with_alpha(fe));
                     }
                 }
                 _ => {
@@ -1023,7 +1031,7 @@ impl Shell {
                     p.text(more, mr, &text, c);
                 }
             }
-            p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
+            p.stroke_round_gradient(bounds.inset(0.5, 0.5), big - 0.5, t.rim, t.stroke, 1.0);
         });
         let moving = f.tweens.running(now) || playing;
         let hwnd = f.hwnd;

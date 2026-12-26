@@ -609,11 +609,11 @@ impl Shell {
             let family = theme.font_family.as_str();
             let fs = theme.font_size;
             let bounds = Rect::new(0.0, 0.0, w, h);
-            let big = 24.0;
+            let big = wex_core::design::shape::SURFACE - 4.0;
             let tint = if p.backdrop(bounds, big) { tk.flyout } else { tk.solid(tk.flyout) };
             p.fill_round(bounds, big, tint);
             if hover == Some(TPart::Body) {
-                p.fill_round(bounds, big, m.on_surface.with_alpha(0.03));
+                p.fill_round(bounds, big, tk.subtle_hover.with_alpha(tk.subtle_hover.a * 0.5));
             }
             if let (Some(r), Some(b)) = (parts.hero, &pics.hero) {
                 // Rounded at the top with the pop-up, square below.
@@ -624,17 +624,17 @@ impl Shell {
                     p.pop_layer();
                 }
             }
-            // The app: its symbol in a small tonal square, then its name.
+            // The app: its symbol on a small quiet square, then its name.
             let at = mat::tint_of(tk, &app.to_lowercase());
-            p.fill_round(parts.icon, 7.0, at.container);
+            p.fill_round(parts.icon, 6.0, at.container);
             let sym = symbols::for_app(&app, &aumid).unwrap_or(symbols::NOTIFICATIONS);
-            p.text(&sym.to_string(), parts.icon, &mat::sym_filled(14.0), at.on_container);
+            p.text(&sym.to_string(), parts.icon, &mat::sym(14.0), at.on_container);
             let small = mat::text(family, fs - 1.5, Weight::Normal);
             p.text(&app, parts.app, &small, m.on_surface_variant);
             let cr = parts.close;
             if hover.is_some() {
                 if hover == Some(TPart::Close) {
-                    p.fill_circle(cr.x + cr.w / 2.0, cr.y + cr.h / 2.0, cr.w / 2.0, m.on_surface.with_alpha(0.08));
+                    p.fill_circle(cr.x + cr.w / 2.0, cr.y + cr.h / 2.0, cr.w / 2.0, tk.subtle_hover.with_alpha(tk.subtle_hover.a * 1.4));
                 }
                 p.text(&symbols::CLOSE.to_string(), cr, &mat::sym(16.0), m.on_surface_variant);
             }
@@ -645,13 +645,13 @@ impl Shell {
                     p.pop_layer();
                 }
             }
-            p.text(&title, parts.title, &mat::text(family, fs + 1.0, Weight::Medium), m.on_surface);
+            p.text(&title, parts.title, &mat::text(family, fs + 0.5, Weight::SemiBold), m.on_surface);
             if parts.body.h > 0.0 {
                 let br = Rect::new(parts.body.x, parts.body.y, parts.body.w, parts.body.h + 2.0);
                 p.text(&body, br, &TextStyle::new(family, fs).wrapped(), m.on_surface_variant);
             }
             if let (Some(r), Some((b, _))) = (parts.image, &pics.image) {
-                if p.push_round_clip(r, 16.0, 1.0) {
+                if p.push_round_clip(r, wex_core::design::shape::CARD, 1.0) {
                     p.bitmap_cover(b, r, 1.0);
                     p.pop_layer();
                 }
@@ -660,11 +660,11 @@ impl Shell {
                 if let (Some(tr), Some(t)) = (tr, &pr.title) {
                     p.text(t, tr, &mat::text(family, fs - 0.5, Weight::Medium), m.on_surface);
                 }
-                p.fill_round(bar, bar.h / 2.0, m.secondary_container);
+                p.fill_round(bar, bar.h / 2.0, tk.control);
                 match pr.value {
                     Some(v) => {
                         let done = Rect::new(bar.x, bar.y, (bar.w * v).max(bar.h), bar.h);
-                        p.fill_round(done, bar.h / 2.0, m.primary);
+                        p.fill_round(done, bar.h / 2.0, tk.accent);
                     }
                     None => {
                         // Not known: a moving third of the bar.
@@ -672,7 +672,7 @@ impl Shell {
                         let x = bar.x + (bar.w * 1.33) * phase - bar.w * 0.33;
                         let seg = Rect::new(x.max(bar.x), bar.y, (x + bar.w / 3.0).min(bar.right()) - x.max(bar.x), bar.h);
                         if seg.w > 0.0 {
-                            p.fill_round(seg, bar.h / 2.0, m.primary);
+                            p.fill_round(seg, bar.h / 2.0, tk.accent);
                         }
                     }
                 }
@@ -688,19 +688,25 @@ impl Shell {
                 match boxes.get_mut(j).and_then(|b| b.as_mut()) {
                     Some(b) => {
                         let on = focused && focus == Some(j);
-                        p.fill_round(*box_r, box_r.h / 2.0, m.surface_container_highest);
-                        if on {
-                            p.stroke_round(box_r.inset(0.5, 0.5), box_r.h / 2.0 - 0.5, m.primary, 2.0);
+                        let fr = wex_core::design::shape::CONTROL;
+                        p.fill_round(*box_r, fr, if on { tk.control_hover } else { tk.control });
+                        let edge = if on {
+                            tk.accent
                         } else if hover == Some(TPart::Input(j)) {
-                            p.stroke_round(box_r.inset(0.5, 0.5), box_r.h / 2.0 - 0.5, m.outline, 1.0);
-                        }
+                            m.outline
+                        } else {
+                            tk.control_stroke
+                        };
+                        p.stroke_round(box_r.inset(0.5, 0.5), fr - 0.5, edge, 1.0);
                         let inner = Rect::new(box_r.x + 6.0, box_r.y, box_r.w - 12.0, box_r.h);
                         b.paint_text(p, inner, &theme, on, caret_on);
                     }
                     None => {
-                        p.fill_round(*box_r, box_r.h / 2.0, m.surface_container_highest);
+                        let fr = wex_core::design::shape::CONTROL;
+                        p.fill_round(*box_r, fr, tk.control);
+                        p.stroke_round(box_r.inset(0.5, 0.5), fr - 0.5, tk.control_stroke, 1.0);
                         if hover == Some(TPart::Input(j)) {
-                            p.fill_round(*box_r, box_r.h / 2.0, m.on_surface.with_alpha(0.06));
+                            p.fill_round(*box_r, fr, tk.subtle_hover);
                         }
                         let shown = input.choices.get(choice.get(j).copied().unwrap_or(0)).map(|c| c.1.as_str()).unwrap_or("");
                         let tr = Rect::new(box_r.x + 16.0, box_r.y, box_r.w - 48.0, box_r.h);
@@ -711,12 +717,12 @@ impl Shell {
                 }
                 if let Some(sr) = send_r {
                     let has_text = boxes.get(j).and_then(|b| b.as_ref()).is_some_and(|b| !b.edit.text().trim().is_empty());
-                    let (bg, fg) = if has_text { (m.primary, m.on_primary) } else { (m.surface_container_highest, m.on_surface_variant) };
+                    let (bg, fg) = if has_text { (tk.accent, tk.text_on_accent) } else { (tk.control, m.on_surface_variant) };
                     p.fill_circle(sr.x + sr.w / 2.0, sr.y + sr.h / 2.0, sr.w / 2.0, bg);
                     if hover == Some(TPart::Send(j)) {
-                        p.fill_circle(sr.x + sr.w / 2.0, sr.y + sr.h / 2.0, sr.w / 2.0, fg.with_alpha(0.08));
+                        p.fill_circle(sr.x + sr.w / 2.0, sr.y + sr.h / 2.0, sr.w / 2.0, tk.subtle_hover);
                     }
-                    p.text(&symbols::SEND.to_string(), *sr, &mat::sym_filled(18.0), fg);
+                    p.text(&symbols::SEND.to_string(), *sr, &mat::sym(18.0), fg);
                 }
             }
             for (k, r) in &parts.actions {
@@ -725,12 +731,12 @@ impl Shell {
                 let (bg, fg) = mat::button_colors(tk, style, first);
                 p.fill_round(*r, r.h / 2.0, bg);
                 if hover == Some(TPart::Action(*k)) {
-                    p.fill_round(*r, r.h / 2.0, fg.with_alpha(0.08));
+                    p.fill_round(*r, r.h / 2.0, tk.subtle_hover);
                 }
                 let label = toast.actions.get(*k).map(|a| a.content.as_str()).unwrap_or("");
-                p.text(label, *r, &mat::text(family, fs - 1.5, Weight::Medium).align(Align::Center), fg);
+                p.text(label, *r, &mat::text(family, fs - 1.5, Weight::SemiBold).align(Align::Center), fg);
             }
-            p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if tk.dark { 0.35 } else { 0.5 }), 1.0);
+            p.stroke_round_gradient(bounds.inset(0.5, 0.5), big - 0.5, tk.rim, tk.stroke, 1.0);
         });
         let spinning = toast.progress.as_ref().is_some_and(|p| p.value.is_none());
         if let Err(e) = r {

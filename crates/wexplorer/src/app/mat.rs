@@ -98,7 +98,7 @@ pub fn tint_of(t: &Tokens, key: &str) -> Tint {
 }
 
 /// A notification button's fill and text: the first is filled with the
-/// accent, the others tonal; `hint-buttonStyle` makes one green or red.
+/// accent, the others quiet; `hint-buttonStyle` makes one green or red.
 pub fn button_colors(t: &Tokens, style: wex_core::toast::ButtonStyle, first: bool) -> (Color, Color) {
     use wex_core::toast::ButtonStyle;
     let m = &t.m;
@@ -108,8 +108,8 @@ pub fn button_colors(t: &Tokens, style: wex_core::toast::ButtonStyle, first: boo
             (g.fill, g.on_fill)
         }
         ButtonStyle::Critical => (m.error, m.on_error),
-        ButtonStyle::Default if first => (m.primary, m.on_primary),
-        ButtonStyle::Default => (m.secondary_container, m.on_secondary_container),
+        ButtonStyle::Default if first => (t.accent, t.text_on_accent),
+        ButtonStyle::Default => (t.control, m.on_surface),
     }
 }
 

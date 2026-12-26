@@ -149,36 +149,35 @@ pub struct DeskStats {
     pub last_fileop: Option<(String, bool, f64)>,
 }
 
-/// A desktop item as a symbol in a tonal shape: the symbol, the shape and
-/// its colours. None keeps its own picture (photos, unknown things).
-fn desk_symbol(it: &DeskItem, t: &wex_core::design::Tokens) -> Option<(char, wex_core::shape::Shape, Color, Color)> {
-    use wex_core::shape::Shape;
+/// A desktop item as a line symbol on a quiet rounded square: the symbol
+/// and its colours. None keeps its own picture (photos, unknown things).
+fn desk_symbol(it: &DeskItem, t: &wex_core::design::Tokens) -> Option<(char, Color, Color)> {
     use wex_core::symbols as s;
     let key = it.key.to_ascii_uppercase();
-    let tint = |k: usize, shape: Shape, sym: char| Some((sym, shape, t.tints[k].container, t.tints[k].on_container));
+    let tint = |k: usize, sym: char| Some((sym, t.tints[k].container, t.tints[k].on_container));
     if key.starts_with("::") {
         return if key.contains("20D04FE0-3AEA-1069-A2D8-08002B30309D") {
-            tint(1, Shape::Squircle, s::COMPUTER)
+            tint(1, s::COMPUTER)
         } else if key.contains("645FF040-5081-101B-9F08-00AA002F954E") {
-            Some((s::DELETE, Shape::Circle, t.m.surface_container_highest, t.m.on_surface))
+            Some((s::DELETE, t.group_hover, t.m.on_surface))
         } else if key.contains("F02C1A0D-BE21-4350-88B0-7367FC96EF3C") {
-            tint(4, Shape::Cookie6, s::LAN)
+            tint(4, s::LAN)
         } else if key.contains("59031A47-3F72-44A7-89C5-5595FE6B30EE") {
-            tint(2, Shape::Cookie4, s::PERSON)
+            tint(2, s::PERSON)
         } else if key.contains("5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0") || key.contains("21EC2020-3AEA-1069-A2DD-08002B30309D") {
-            tint(5, Shape::Cookie9, s::TUNE)
+            tint(5, s::TUNE)
         } else {
             None
         };
     }
     if it.folder {
-        return tint(0, Shape::Cookie9, s::FOLDER);
+        return tint(0, s::FOLDER);
     }
     let name = it.name.to_lowercase();
     if it.link || key.ends_with(".EXE") {
         let sym = s::for_app(&it.name, &it.key)?;
         let k = wex_core::shape::tint_for_key(&name);
-        return tint(k, Shape::for_key(&name), sym);
+        return tint(k, sym);
     }
     let ext = it.key.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let sym = s::for_file(&ext);
@@ -187,7 +186,7 @@ fn desk_symbol(it: &DeskItem, t: &wex_core::design::Tokens) -> Option<(char, wex
         return None;
     }
     let k = wex_core::shape::tint_for_key(&ext);
-    tint(k, Shape::Squircle, sym)
+    tint(k, sym)
 }
 
 fn label_style(theme: &Theme) -> TextStyle {
@@ -559,7 +558,7 @@ impl Shell {
         }
         let style = label_style(theme);
         let symbols_on = theme.app_icons == wex_core::config::AppIcons::Symbols;
-        let shadow = Color::parse("#000000C0").unwrap();
+        let shadow = Color::BLACK.with_alpha(0.62);
         let white = Color::parse("#FFFFFF").unwrap();
         let size = desk.view.size;
         let gfx = p.gfx;
@@ -569,27 +568,28 @@ impl Shell {
             let icon = desk.grid.icon_rect(desk.cells[i], size);
             let r = desk.item_rect(i);
             let selected = desk.selected.contains(&i);
+            let sel_r = wex_core::design::shape::CONTROL;
             if selected {
-                let a = if focused { 0.38 } else { 0.22 };
-                p.fill_round(r, 4.0, theme.accent.with_alpha(a));
-                p.stroke_round(r, 4.0, theme.accent.with_alpha(0.7), 1.0);
+                let a = if focused { 0.30 } else { 0.18 };
+                p.fill_round(r, sel_r, white.with_alpha(a * 0.8));
+                p.stroke_round(r.inset(0.5, 0.5), sel_r - 0.5, white.with_alpha(if focused { 0.45 } else { 0.25 }), 1.0);
             } else if desk.hover == Some(i) {
-                p.fill_round(r, 4.0, white.with_alpha(0.12));
-                p.stroke_round(r, 4.0, white.with_alpha(0.25), 1.0);
+                p.fill_round(r, sel_r, white.with_alpha(0.14));
             } else if desk.focus == Some(i) && focused {
-                p.stroke_round(r, 4.0, white.with_alpha(0.35), 1.0);
+                p.stroke_round(r.inset(0.5, 0.5), sel_r - 0.5, white.with_alpha(0.35), 1.0);
             }
             let faded = desk.cut.contains(&it.key.to_lowercase());
             let material = if symbols_on { desk_symbol(it, &theme.tokens) } else { None };
-            if let Some((sym, shape, bg, fg)) = material {
-                // A symbol in a tonal shape, like the rest of the shell.
+            if let Some((sym, bg, fg)) = material {
+                // A line symbol on a quiet rounded square, like the rest of the shell.
                 let a = if faded { 0.5 } else { 1.0 };
-                let r = super::mat::scaled(icon, 0.92);
-                p.fill_shape(r, shape, bg.with_alpha(bg.a * a), 0.0);
+                let r = super::mat::scaled(icon, 0.86);
+                let radius = (r.h * 0.28).round();
+                p.fill_round(r, radius, bg.with_alpha(bg.a * a));
                 if desk.hover == Some(i) {
-                    p.fill_shape(r, shape, fg.with_alpha(0.08), 0.0);
+                    p.fill_round(r, radius, fg.with_alpha(0.08));
                 }
-                p.text(&sym.to_string(), r, &super::mat::sym_filled((r.h * 0.48).round()), fg.with_alpha(a));
+                p.text(&sym.to_string(), r, &super::mat::sym((r.h * 0.52).round()), fg.with_alpha(a));
             } else {
                 match desk.bitmaps.get(&it.stamp) {
                     Some(b) => p.icon(b, icon, if faded { 0.5 } else { 1.0 }),
@@ -620,12 +620,15 @@ impl Shell {
                     }
                     if m.height > line * 2.0 + 1.0 {
                         let bg = Rect::new(x + (w - m.width) / 2.0 - 3.0, label.y - 1.0, m.width + 6.0, m.height + 2.0);
-                        p.fill_round(bg, 3.0, theme.accent.with_alpha(0.55));
+                        p.fill_round(bg, 6.0, Color::BLACK.with_alpha(0.45));
                     }
                 } else {
                     p.push_clip(Rect::new(x - 2.0, label.y - 2.0, w + 4.0, max_h + 4.0));
                 }
-                p.text_layout(&layout, x + 1.0, label.y + 1.0, shadow);
+                // A soft shadow under white text keeps names readable on any wallpaper.
+                p.text_layout(&layout, x, label.y + 1.0, shadow);
+                p.text_layout(&layout, x + 0.6, label.y + 1.4, shadow.with_alpha(0.35));
+                p.text_layout(&layout, x - 0.6, label.y + 1.4, shadow.with_alpha(0.35));
                 p.text_layout(&layout, x, label.y, if faded { white.with_alpha(0.6) } else { white });
                 if !full {
                     p.pop_clip();

@@ -14,7 +14,6 @@ use wex_core::a11y::{id, Action, Node, Role, Tree};
 use wex_core::config::Theme;
 use wex_core::geom::PxRect;
 use wex_core::motion::{stagger, Easing, Tween, Tweens};
-use wex_core::shape::Shape;
 use wex_core::widgets::WidgetLayout;
 use wex_core::{symbols, Color, Point, Rect};
 use wex_win::gfx::{Align, Painter, Weight};
@@ -119,7 +118,7 @@ impl Widgets {
         // The clock: big, the AM/PM (if any) small beside it.
         let e = get(0);
         let c = rise(l.clock, e);
-        let big = mat::text(family, 112.0, Weight::Normal);
+        let big = mat::text(family, 108.0, Weight::Light);
         let (hm, suffix) = match v.time.rsplit_once(' ') {
             Some((a, b)) if b.chars().all(|ch| ch.is_alphabetic() || ch == '.') => (a, b),
             _ => (v.time.as_str(), ""),
@@ -128,23 +127,33 @@ impl Widgets {
         if !suffix.is_empty() {
             let w = p.gfx.measure(hm, &big).0;
             let sr = Rect::new(c.x + w + 12.0, c.y + c.h * 0.52, 120.0, 40.0);
-            shadowed(p, suffix, sr, &mat::text(family, 28.0, Weight::Normal), e);
+            shadowed(p, suffix, sr, &mat::text(family, 26.0, Weight::Light), e);
         }
         let e = get(1);
-        shadowed(p, &v.date, rise(l.date, e), &mat::text(family, 24.0, Weight::Normal), e);
+        shadowed(p, &v.date, rise(l.date, e), &mat::text(family, 22.0, Weight::Normal), e);
 
-        // Chips: the weather (dark), the focus timer (tonal).
+        // Glass, faded in with its widget.
+        let glass = |p: &mut Painter, r: Rect, radius: f32, a: f32| {
+            if a >= 0.999 {
+                mat::island(p, r, radius, t.flyout, t);
+            } else if p.push_round_clip(r.inset(-24.0, -24.0), 0.0, a) {
+                mat::island(p, r, radius, t.flyout, t);
+                p.pop_layer();
+            }
+        };
+
+        // Chips: the weather and the focus timer, on glass.
         let e = get(2);
         let row = rise(l.chips, e);
-        let st = mat::text(family, theme.font_size, Weight::Medium);
+        let st = mat::text(family, theme.font_size, Weight::Normal);
         let mut x = row.x;
         if let Some((now_line, _, icon, _)) = &v.weather {
             let label = now_line.replacen(' ', " \u{00B7} ", 1);
             let w = p.gfx.measure(&label, &st).0 + 50.0;
             let r = mat::scaled(Rect::new(x, row.y, w, row.h), 1.0 + 0.04 * lift(WPart::WeatherChip));
-            p.fill_round(r, r.h / 2.0, m.inverse_surface.with_alpha(e));
+            glass(p, r, r.h / 2.0, e);
             p.text(&s(*icon), Rect::new(r.x + 8.0, r.y, 26.0, r.h), &mat::sym_filled(18.0), t.tints[0].fill.with_alpha(e));
-            p.text(&label, Rect::new(r.x + 36.0, r.y, r.w - 44.0, r.h), &st, m.inverse_on_surface.with_alpha(e));
+            p.text(&label, Rect::new(r.x + 36.0, r.y, r.w - 44.0, r.h), &st, m.on_surface.with_alpha(e));
             self.chips[0] = r;
             x = r.right() + 8.0;
         } else {
@@ -152,11 +161,10 @@ impl Widgets {
         }
         let w = p.gfx.measure(&v.focus_label, &st).0 + 50.0;
         let r = mat::scaled(Rect::new(x, row.y, w, row.h), 1.0 + 0.04 * lift(WPart::FocusChip));
-        let (bg, fg) =
-            if v.focus_running { (m.tertiary_container, m.on_tertiary_container) } else { (m.primary_container, m.on_primary_container) };
-        p.fill_round(r, r.h / 2.0, bg.with_alpha(e));
-        p.text(&s(symbols::TIMER), Rect::new(r.x + 8.0, r.y, 26.0, r.h), &mat::sym_filled(18.0), fg.with_alpha(e));
-        p.text(&v.focus_label, Rect::new(r.x + 36.0, r.y, r.w - 44.0, r.h), &st, fg.with_alpha(e));
+        glass(p, r, r.h / 2.0, e);
+        let ic = if v.focus_running { t.text_accent } else { m.on_surface_variant };
+        p.text(&s(symbols::TIMER), Rect::new(r.x + 8.0, r.y, 26.0, r.h), &mat::sym(18.0), ic.with_alpha(e));
+        p.text(&v.focus_label, Rect::new(r.x + 36.0, r.y, r.w - 44.0, r.h), &st, m.on_surface.with_alpha(e));
         self.chips[1] = r;
         if !l.column {
             return;
@@ -165,64 +173,61 @@ impl Widgets {
         // Today: the day, then the weather through it.
         let e = get(3);
         let r = mat::scaled(rise(l.today, e), 1.0 + 0.02 * lift(WPart::Today));
-        let card = if t.dark { m.surface_container_lowest } else { m.surface_container_low };
-        p.fill_round(r, 26.0, card.with_alpha(0.94 * e));
+        glass(p, r, wex_core::design::shape::SURFACE, e);
         let on = m.on_surface.with_alpha(e);
         let dim = m.on_surface_variant.with_alpha(e);
-        p.text(&v.day, Rect::new(r.x + 18.0, r.y + 12.0, 70.0, 56.0), &mat::text(family, 46.0, Weight::Normal), on);
-        let dw = p.gfx.measure(&v.day, &mat::text(family, 46.0, Weight::Normal)).0;
+        p.text(&v.day, Rect::new(r.x + 18.0, r.y + 12.0, 70.0, 56.0), &mat::text(family, 44.0, Weight::Light), on);
+        let dw = p.gfx.measure(&v.day, &mat::text(family, 44.0, Weight::Light)).0;
         let tx = r.x + 18.0 + dw + 10.0;
-        p.text(&v.weekday, Rect::new(tx, r.y + 22.0, r.right() - tx - 50.0, 20.0), &mat::text(family, 15.0, Weight::Medium), on);
+        p.text(&v.weekday, Rect::new(tx, r.y + 22.0, r.right() - tx - 50.0, 20.0), &mat::text(family, 15.0, Weight::SemiBold), on);
         p.text(&v.month, Rect::new(tx, r.y + 42.0, r.right() - tx - 50.0, 18.0), &mat::text(family, 12.5, Weight::Normal), dim);
-        let burst = Rect::new(r.right() - 16.0 - 36.0, r.y + 18.0, 36.0, 36.0);
-        p.fill_shape(burst, Shape::Cookie9, m.primary.with_alpha(e), 0.0);
-        p.text(&s(symbols::CALENDAR_TODAY), burst, &mat::sym_filled(18.0), m.on_primary.with_alpha(e));
+        let cal = Rect::new(r.right() - 14.0 - 36.0, r.y + 18.0, 36.0, 36.0);
+        p.text(&s(symbols::CALENDAR_TODAY), cal, &mat::sym(20.0), t.text_accent.with_alpha(e));
+        p.line(r.x + 18.0, r.y + 72.5, r.right() - 18.0, r.y + 72.5, t.divider.with_alpha(t.divider.a * e), 1.0);
         match &v.weather {
             Some((now_line, outlook, icon, range)) => {
                 let y = r.y + 80.0;
-                p.fill_round(Rect::new(r.x + 18.0, y, 3.0, 52.0), 1.5, m.primary.with_alpha(e));
-                p.text(&s(*icon), Rect::new(r.x + 28.0, y, 28.0, 28.0), &mat::sym_filled(20.0), t.tints[0].fill.with_alpha(e));
-                p.text(now_line, Rect::new(r.x + 58.0, y + 2.0, r.w - 74.0, 22.0), &mat::text(family, 14.0, Weight::Medium), on);
+                p.text(&s(*icon), Rect::new(r.x + 16.0, y, 28.0, 28.0), &mat::sym_filled(20.0), t.tints[0].fill.with_alpha(e));
+                p.text(now_line, Rect::new(r.x + 48.0, y + 2.0, r.w - 64.0, 22.0), &mat::text(family, 14.0, Weight::SemiBold), on);
                 // With no hourly forecast the outlook is the range itself.
                 let lines: &[&String] = if outlook == range { &[range] } else { &[outlook, range] };
                 for (i, line) in lines.iter().enumerate() {
                     let ly = y + 28.0 + 16.0 * i as f32;
-                    p.text(line, Rect::new(r.x + 30.0, ly, r.w - 46.0, 18.0), &mat::text(family, 12.5, Weight::Normal), dim);
+                    p.text(line, Rect::new(r.x + 18.0, ly, r.w - 34.0, 18.0), &mat::text(family, 12.5, Weight::Normal), dim);
                 }
             }
             None => {
-                p.fill_round(Rect::new(r.x + 18.0, r.y + 84.0, 3.0, 40.0), 1.5, m.tertiary.with_alpha(e));
-                p.text("A fresh day", Rect::new(r.x + 30.0, r.y + 84.0, r.w - 46.0, 22.0), &mat::text(family, 14.0, Weight::Medium), on);
+                p.text("A fresh day", Rect::new(r.x + 18.0, r.y + 84.0, r.w - 34.0, 22.0), &mat::text(family, 14.0, Weight::SemiBold), on);
                 p.text(
                     if v.weather_on { "Getting the weather…" } else { "Weather is off" },
-                    Rect::new(r.x + 30.0, r.y + 104.0, r.w - 46.0, 18.0),
+                    Rect::new(r.x + 18.0, r.y + 104.0, r.w - 34.0, 18.0),
                     &mat::text(family, 12.5, Weight::Normal),
                     dim,
                 );
             }
         }
 
-        // The battery: a green rounded square.
+        // The battery, on glass.
         if let (Some(br), Some(b)) = (l.battery, v.battery) {
             let e = get(4);
             let r = mat::scaled(rise(br, e), 1.0 + 0.03 * lift(WPart::Battery));
             let g = t.tints[3];
-            p.fill_round(r, 26.0, g.container.with_alpha(e));
+            glass(p, r, wex_core::design::shape::SURFACE, e);
             let icon = if b.plugged_in { symbols::BATTERY_CHARGING_FULL } else { symbols::BATTERY_FULL };
-            p.text(&s(icon), Rect::new(r.x + 14.0, r.y + 12.0, 24.0, 24.0), &mat::sym_filled(20.0), g.on_container.with_alpha(e));
+            p.text(&s(icon), Rect::new(r.x + 14.0, r.y + 12.0, 24.0, 24.0), &mat::sym(20.0), g.fill.with_alpha(e));
             let pct = b.percent.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into());
             p.text(
                 &pct,
                 Rect::new(r.x + 14.0, r.y + 44.0, r.w - 20.0, 34.0),
-                &mat::text(family, 28.0, Weight::Medium),
-                g.on_container.with_alpha(e),
+                &mat::text(family, 28.0, Weight::Light),
+                m.on_surface.with_alpha(e),
             );
             let sub = if b.plugged_in { "Plugged in" } else { "On battery" };
             p.text(
                 sub,
                 Rect::new(r.x + 14.0, r.y + 78.0, r.w - 20.0, 18.0),
                 &mat::text(family, 12.0, Weight::Normal),
-                g.on_container.with_alpha(0.8 * e),
+                m.on_surface_variant.with_alpha(e),
             );
         }
 
@@ -230,29 +235,24 @@ impl Widgets {
         let e = get(5);
         let r = mat::scaled(rise(l.focus, e), (1.0 + 0.04 * lift(WPart::Focus)) * mat::lerp(0.8, 1.0, e));
         let (cx, cy, rad) = (r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0);
-        let (bg, fg) =
-            if v.focus_done { (m.tertiary_container, m.on_tertiary_container) } else { (m.primary_container, m.on_primary_container) };
-        p.fill_circle(cx, cy, rad, bg.with_alpha(e));
+        let fg = m.on_surface;
+        glass(p, r, rad, e);
         if v.focus_running {
-            p.arc(cx, cy, rad - 5.0, 0.0, 360.0, fg.with_alpha(0.15 * e), 4.0);
+            p.arc(cx, cy, rad - 6.0, 0.0, 360.0, t.divider.with_alpha(t.divider.a * 1.6 * e), 3.0);
             let sweep = 360.0 * (1.0 - v.focus_progress).max(0.002);
-            p.arc(cx, cy, rad - 5.0, 0.0, sweep, m.primary.with_alpha(e), 4.0);
+            p.arc(cx, cy, rad - 6.0, 0.0, sweep, t.accent.with_alpha(e), 3.0);
         }
         let icon = if v.focus_done { symbols::CHECK_CIRCLE } else { symbols::TIMER };
-        p.text(&s(icon), Rect::new(cx - 12.0, r.y + 16.0, 24.0, 22.0), &mat::sym(20.0), fg.with_alpha(e));
+        let ic = if v.focus_done { t.success } else { m.on_surface_variant };
+        p.text(&s(icon), Rect::new(cx - 12.0, r.y + 16.0, 24.0, 22.0), &mat::sym(20.0), ic.with_alpha(e));
         let clock = if v.focus_done { "Done" } else { v.focus_clock.as_str() };
-        p.text(
-            clock,
-            Rect::new(r.x, cy - 16.0, r.w, 34.0),
-            &mat::text(family, 26.0, Weight::Medium).align(Align::Center),
-            fg.with_alpha(e),
-        );
+        p.text(clock, Rect::new(r.x, cy - 16.0, r.w, 34.0), &mat::text(family, 26.0, Weight::Light).align(Align::Center), fg.with_alpha(e));
         let sub = if v.focus_running { "Tap to stop" } else { "Focus" };
         p.text(
             sub,
             Rect::new(r.x, cy + 18.0, r.w, 18.0),
             &mat::text(family, 12.0, Weight::Normal).align(Align::Center),
-            fg.with_alpha(0.8 * e),
+            m.on_surface_variant.with_alpha(e),
         );
     }
 

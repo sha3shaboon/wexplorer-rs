@@ -81,7 +81,7 @@ impl MenuView {
                 }
                 MenuItem::Action { enabled, checked, hint, .. } => {
                     if self.hover == Some(i) && *enabled {
-                        p.fill_round(row.inset(0.0, 1.0), theme.corner_radius, theme.menu_hover);
+                        p.fill_round(row.inset(0.0, 1.0), (theme.corner_radius - 4.0).max(4.0), theme.menu_hover);
                     }
                     let fg = if *enabled { theme.foreground } else { theme.foreground_dim.with_alpha(theme.foreground_dim.a * 0.6) };
                     if *checked {
@@ -97,7 +97,7 @@ impl MenuView {
                 }
                 MenuItem::Submenu { .. } => {
                     if (self.hover == Some(i) || self.open_child == Some(i)) && item.is_selectable() {
-                        p.fill_round(row.inset(0.0, 1.0), theme.corner_radius, theme.menu_hover);
+                        p.fill_round(row.inset(0.0, 1.0), (theme.corner_radius - 4.0).max(4.0), theme.menu_hover);
                     }
                     let fg =
                         if item.is_selectable() { theme.foreground } else { theme.foreground_dim.with_alpha(theme.foreground_dim.a * 0.6) };

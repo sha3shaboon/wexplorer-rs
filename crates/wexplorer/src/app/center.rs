@@ -31,7 +31,6 @@ use super::motion::OpenMotion;
 use super::notify;
 use super::shell::{self, Shell, CLASS_CENTER};
 use wex_core::motion::{stagger, Easing, Tween, Tweens};
-use wex_core::shape::Shape;
 use wex_core::symbols;
 use wex_core::Color;
 
@@ -457,35 +456,36 @@ impl Shell {
             p.fill_round(bounds, big, tint);
             let text = mat::text(family, fs, Weight::Normal);
             let small = mat::text(family, fs - 1.5, Weight::Normal);
-            let medium = mat::text(family, fs, Weight::Medium);
+            let medium = mat::text(family, fs, Weight::SemiBold);
             let is_hover = |part: CPart| hover == Some(part);
-            let layer = |on: Color, part: CPart| if is_hover(part) { on.with_alpha(0.08) } else { Color::TRANSPARENT };
+            let hover_c = t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4);
+            let layer = |_on: Color, part: CPart| if is_hover(part) { hover_c } else { Color::TRANSPARENT };
             // Header: the title, an "n new" chip, clear all, do not disturb.
-            p.text("Notifications", Rect::new(PAD + 4.0, 8.0, 200.0, 32.0), &mat::text(family, 20.0, Weight::Medium), m.on_surface);
+            p.text("Notifications", Rect::new(PAD + 4.0, 8.0, 200.0, 32.0), &mat::text(family, 16.0, Weight::SemiBold), m.on_surface);
             let focus_r = Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0);
-            let (fb, ff) = if focus { (m.tertiary, m.on_tertiary) } else { (m.surface_container_highest, m.on_surface) };
+            let (fb, ff) = if focus { (t.accent, t.text_on_accent) } else { (Color::TRANSPARENT, m.on_surface_variant) };
             p.fill_circle(focus_r.x + 16.0, focus_r.y + 16.0, 16.0, fb);
             p.fill_circle(focus_r.x + 16.0, focus_r.y + 16.0, 16.0, layer(ff, CPart::Focus));
             let icon = if focus { symbols::DO_NOT_DISTURB_ON } else { symbols::NOTIFICATIONS };
-            p.text(&s(icon), focus_r, &mat::sym_filled(18.0), ff);
+            p.text(&s(icon), focus_r, &if focus { mat::sym_filled(18.0) } else { mat::sym(18.0) }, ff);
             if !empty {
                 let clear = Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 10.0, 76.0, 28.0);
-                p.fill_round(clear, 14.0, m.secondary_container);
-                p.fill_round(clear, 14.0, layer(m.on_secondary_container, CPart::ClearAll));
-                p.text("Clear all", clear, &mat::text(family, fs - 1.5, Weight::Medium).align(Align::Center), m.on_secondary_container);
+                p.fill_round(clear, 14.0, t.group);
+                p.fill_round(clear, 14.0, layer(m.on_surface, CPart::ClearAll));
+                p.text("Clear all", clear, &mat::text(family, fs - 1.5, Weight::Normal).align(Align::Center), m.on_surface);
                 if fresh > 0 {
                     let label = format!("{fresh} new");
                     let st = mat::text(family, fs - 2.0, Weight::Medium);
                     let cw = p.gfx.measure(&label, &st).0 + 34.0;
                     let chip = Rect::new(clear.x - 8.0 - cw, 12.0, cw, 24.0);
-                    p.fill_round(chip, 12.0, m.inverse_surface);
+                    p.fill_round(chip, 12.0, m.primary_container);
                     p.text(
                         &s(symbols::NOTIFICATIONS),
                         Rect::new(chip.x + 6.0, chip.y, 16.0, chip.h),
-                        &mat::sym_filled(14.0),
-                        m.inverse_on_surface,
+                        &mat::sym(14.0),
+                        m.on_primary_container,
                     );
-                    p.text(&label, Rect::new(chip.x + 24.0, chip.y, cw - 28.0, chip.h), &st, m.inverse_on_surface);
+                    p.text(&label, Rect::new(chip.x + 24.0, chip.y, cw - 28.0, chip.h), &st, m.on_primary_container);
                 }
             }
             p.push_clip(Rect::new(0.0, NOTIF_HEADER_H, w, cal_top - NOTIF_HEADER_H));
@@ -499,7 +499,7 @@ impl Shell {
                 p.text(
                     &grp.name,
                     Rect::new(hr.x + 6.0, hr.y, hr.w - 40.0, hr.h),
-                    &mat::text(family, fs - 1.5, Weight::Medium),
+                    &mat::text(family, fs - 1.5, Weight::SemiBold),
                     m.on_surface_variant,
                 );
                 let gx = Rect::new(hr.right() - 28.0, hr.y + 2.0, 28.0, 28.0);
@@ -520,25 +520,26 @@ impl Shell {
                     let hot = is_hover(CPart::Card(card.id))
                         || is_hover(CPart::CardClose(card.id))
                         || card.actions.iter().enumerate().any(|(k, _)| is_hover(CPart::Action(card.id, k)));
-                    p.fill_round(r, 22.0, m.surface_container_high.with_alpha(a));
+                    let card_r = wex_core::design::shape::CARD;
+                    p.fill_round(r, card_r, t.group.with_alpha(t.group.a * a));
+                    p.stroke_round(r.inset(0.5, 0.5), card_r - 0.5, t.stroke.with_alpha(t.stroke.a * a), 1.0);
                     if hot {
-                        p.fill_round(r, 22.0, m.on_surface.with_alpha(0.04));
+                        p.fill_round(r, card_r, t.subtle_hover.with_alpha(t.subtle_hover.a * 0.6));
                     }
-                    // The app: its symbol in a tonal square.
+                    // The app: its own picture, or a line symbol on a quiet square.
                     let ir = Rect::new(r.x + 12.0, r.y + 14.0, 36.0, 36.0);
                     let (mark, key) = marks.get(&card.id).cloned().unwrap_or((mat::Mark::Symbol(symbols::NOTIFICATIONS), String::new()));
                     let tint = mat::tint_of(t, &key);
                     match &mark {
                         mat::Mark::Picture(b) => {
-                            p.fill_round(ir, 11.0, m.surface_container_highest.with_alpha(a));
-                            p.icon(b, ir.inset(7.0, 7.0), a);
+                            p.icon(b, ir.inset(4.0, 4.0), a);
                         }
                         mat::Mark::Symbol(c) => {
-                            p.fill_round(ir, 11.0, tint.container.with_alpha(a));
-                            p.text(&s(*c), ir, &mat::sym_filled(20.0), tint.on_container.with_alpha(a));
+                            p.fill_round(ir, wex_core::design::shape::CONTROL, tint.container.with_alpha(a));
+                            p.text(&s(*c), ir, &mat::sym(20.0), tint.on_container.with_alpha(a));
                         }
                         mat::Mark::Letter(l) => {
-                            p.fill_round(ir, 11.0, tint.container.with_alpha(a));
+                            p.fill_round(ir, wex_core::design::shape::CONTROL, tint.container.with_alpha(a));
                             p.text(l, ir, &mat::text(family, 16.0, Weight::Medium).align(Align::Center), tint.on_container.with_alpha(a));
                         }
                     }
@@ -562,7 +563,7 @@ impl Shell {
                     }
                     if let Some((bar, value, line)) = &card.progress {
                         let bar = Rect::new(bar.x + dx, bar.y - scroll, bar.w, bar.h);
-                        p.fill_round(bar, bar.h / 2.0, m.secondary_container.with_alpha(a));
+                        p.fill_round(bar, bar.h / 2.0, t.control.with_alpha(t.control.a * a));
                         let done = match value {
                             Some(v) => Rect::new(bar.x, bar.y, (bar.w * v).max(bar.h), bar.h),
                             None => {
@@ -572,7 +573,7 @@ impl Shell {
                             }
                         };
                         if done.w > 0.0 {
-                            p.fill_round(done, bar.h / 2.0, m.primary.with_alpha(a));
+                            p.fill_round(done, bar.h / 2.0, t.accent.with_alpha(a));
                         }
                         p.text(line, Rect::new(bar.x, bar.bottom() + 4.0, bar.w, 18.0), &small, m.on_surface_variant.with_alpha(a));
                     }
@@ -581,14 +582,14 @@ impl Shell {
                         let (bg, fg) = mat::button_colors(t, *style, k == 0);
                         p.fill_round(ar, ar.h / 2.0, bg.with_alpha(a));
                         p.fill_round(ar, ar.h / 2.0, layer(fg, CPart::Action(card.id, k)));
-                        p.text(label, ar, &mat::text(family, fs - 1.5, Weight::Medium).align(Align::Center), fg.with_alpha(a));
+                        p.text(label, ar, &mat::text(family, fs - 1.5, Weight::SemiBold).align(Align::Center), fg.with_alpha(a));
                     }
                 }
             }
             p.pop_clip();
-            // The calendar, on its own tonal card.
+            // The calendar, on its own group.
             let cal = Rect::new(PAD - 4.0, cal_top + 4.0, w - 2.0 * PAD + 8.0, CAL_H - PAD);
-            p.fill_round(cal, 24.0, m.surface_container_high);
+            mat::group(p, cal, wex_core::design::shape::CARD + 2.0, t, 0.0);
             p.fill_round(date_header, 12.0, layer(m.on_surface, CPart::DateHeader));
             p.text(
                 &format_date(today, "dddd, MMMM d"),
@@ -624,18 +625,17 @@ impl Shell {
                 let center = (r.x + r.w / 2.0, r.y + r.h / 2.0);
                 let mut fg = if cell.in_month { m.on_surface } else { m.on_surface_variant.with_alpha(0.55) };
                 if cell.date == today {
-                    // Today in a soft cookie.
-                    p.fill_shape(Rect::new(center.0 - 18.0, center.1 - 18.0, 36.0, 36.0), Shape::Cookie9, m.primary, 0.0);
-                    fg = m.on_primary;
+                    // Today: the accent.
+                    p.fill_circle(center.0, center.1, 15.0, t.accent);
+                    fg = t.text_on_accent;
                 } else if Some(cell.date) == selected {
-                    p.fill_circle(center.0, center.1, 16.0, m.secondary_container);
-                    fg = m.on_secondary_container;
+                    p.stroke_round(Rect::new(center.0 - 15.0, center.1 - 15.0, 30.0, 30.0), 15.0, t.accent, 1.5);
                 } else if is_hover(CPart::Day(cell.date)) {
-                    p.fill_circle(center.0, center.1, 16.0, m.on_surface.with_alpha(0.08));
+                    p.fill_circle(center.0, center.1, 15.0, hover_c);
                 }
                 p.text(&cell.date.day.to_string(), *r, &text.clone().align(Align::Center), fg);
             }
-            p.stroke_round(bounds.inset(0.5, 0.5), big - 0.5, m.outline_variant.with_alpha(if t.dark { 0.35 } else { 0.5 }), 1.0);
+            p.stroke_round_gradient(bounds.inset(0.5, 0.5), big - 0.5, t.rim, t.stroke, 1.0);
         });
         let moving = c.tweens.running(now);
         let hwnd = c.hwnd;
