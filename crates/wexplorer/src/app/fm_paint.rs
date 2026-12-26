@@ -18,7 +18,6 @@ use wex_core::files::view::{HeaderHit, PAD};
 use wex_core::files::{Column, Entry, Kind, ViewMode};
 use wex_core::material::{Scheme, Tint};
 use wex_core::motion::{stagger, Easing};
-use wex_core::shape::Shape;
 use wex_core::{symbols, Color, Point, Rect};
 use wex_win::gfx::{Align, Gfx, Painter, TextStyle, Weight};
 
@@ -349,8 +348,8 @@ fn paint_new(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let k = if enabled { lift(fw, h, l.now) } else { 0.0 };
     let r2 = mat::scaled(r, 1.0 + 0.03 * k);
     mat::shadow(p, r2, 16.0, l.dark, 1.0 + k);
-    p.fill_round(r2, 16.0, m.primary_container);
-    state(p, r2, 16.0, m.on_primary_container, k, pressed(fw, h));
+    p.fill_round(r2, wex_core::design::shape::CONTROL + 2.0, m.primary_container);
+    state(p, r2, wex_core::design::shape::CONTROL + 2.0, m.on_primary_container, k, pressed(fw, h));
     let fg = if enabled { m.on_primary_container } else { m.on_primary_container.with_alpha(0.38) };
     p.text(&symbols::ADD.to_string(), Rect::new(r2.x + 14.0, r2.y, 26.0, r2.h), &mat::sym(24.0), fg);
     p.text("New", Rect::new(r2.x + 48.0, r2.y, r2.w - 54.0, r2.h), &l.st.t(15.0, Weight::Medium), fg);
@@ -534,7 +533,7 @@ fn paint_storage(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
     }
     let k = lift(fw, Hit::Storage, l.now);
     let r2 = mat::scaled(r, 1.0 + 0.02 * k);
-    p.fill_round(r2, 20.0, l.raised());
+    p.fill_round(r2, wex_core::design::shape::CARD, l.raised());
     state(p, r2, 20.0, m.on_surface, k, pressed(fw, Hit::Storage));
     let x = r2.x + 16.0;
     p.text(&symbols::COMPUTER.to_string(), Rect::new(x - 2.0, r2.y + 12.0, 22.0, 22.0), &mat::sym(18.0), m.on_surface_variant);
@@ -976,21 +975,20 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
             "This folder is empty.".to_owned()
         };
         let c = Rect::new(f.items.x + f.items.w / 2.0 - 40.0, f.items.y + 40.0, 80.0, 80.0);
-        p.fill_shape(c, Shape::Cookie9, m.secondary_container, 0.0);
         let s = if t.loading { symbols::HOURGLASS_TOP } else { symbols::FOLDER_OPEN };
-        p.text(&s.to_string(), c, &mat::sym_filled(34.0), m.on_secondary_container);
+        p.text(&s.to_string(), c, &mat::sym(48.0), m.on_surface_variant.with_alpha(0.7));
         p.text(
             &msg,
-            Rect::new(f.items.x, c.bottom() + 16.0, f.items.w, 28.0),
-            &st.t(15.0, Weight::Medium).align(Align::Center),
+            Rect::new(f.items.x, c.bottom() + 8.0, f.items.w, 28.0),
+            &st.t(14.0, Weight::Normal).align(Align::Center),
             m.on_surface_variant,
         );
     }
     if let Some(b) = fw.band {
         let lay = &t.layout;
         let r = Rect::new(f.items.x + b.x - lay.scroll_x, f.items.y + b.y - lay.scroll_y, b.w, b.h);
-        p.fill_round(r, 6.0, m.primary.with_alpha(0.16));
-        p.stroke_round(r, 6.0, m.primary.with_alpha(0.8), 1.0);
+        p.fill_round(r, 6.0, l.th.tokens.accent.with_alpha(0.14));
+        p.stroke_round(r, 6.0, l.th.tokens.accent.with_alpha(0.7), 1.0);
     }
     p.pop_clip();
 }
@@ -1011,98 +1009,92 @@ struct CardItem<'a> {
     renaming: bool,
 }
 
-/// A card: folders (and drives) tinted, with their mark; files with a
-/// preview over a footer that names them.
+/// A card: folders (and drives) with their mark and name; files with a
+/// preview over a footer that names them. All quiet, on one surface.
 fn paint_card(p: &mut Painter, fw: &FolderWindow, l: &Look, c: CardItem) {
     let m = l.m;
+    let tk = &l.th.tokens;
     let st = l.st;
     let e = c.e;
-    let r = mat::scaled(c.r.inset(6.0, 6.0), 1.0 + 0.015 * c.k);
-    let radius = 24.0;
+    let r = c.r.inset(6.0, 6.0);
+    let radius = wex_core::design::shape::CARD;
     let tint = l.tint(&e.name.to_lowercase());
     let a = c.opacity;
-    let name_style = st.t(14.5, Weight::Medium);
+    let name_style = st.t(13.5, Weight::SemiBold);
     let meta_style = st.t(12.0, Weight::Normal);
-    if c.k > 0.01 || c.selected {
-        mat::shadow(p, r, radius, l.dark, 0.6 + c.k);
+    if c.k > 0.01 {
+        mat::shadow(p, r, radius, l.dark, 0.5 * c.k.min(1.0));
     }
     let when = when(e.modified, fw.utc_offset_min);
     if e.folder || c.drive.is_some() {
-        p.fill_round(r, radius, tint.container.with_alpha(a));
-        state(p, r, radius, tint.on_container, c.k, false);
-        let mark = Rect::new(r.x + 16.0, r.y + 16.0, 40.0, 40.0);
-        p.fill_shape(mark, Shape::Cookie9, tint.on_container.with_alpha(a), 0.0);
-        let sym = if c.drive.is_some() || e.key.len() <= 3 { symbols::HARD_DRIVE } else { symbols::FOLDER };
-        p.text(&sym.to_string(), mark, &mat::sym_filled(20.0), tint.container.with_alpha(a));
+        p.fill_round(r, radius, l.raised().with_alpha(l.raised().a * a));
+        state(p, r, radius, m.on_surface, c.k, false);
+        let drive = c.drive.is_some() || e.key.len() <= 3;
+        let mark = Rect::new(r.x + 14.0, r.y + 14.0, 36.0, 36.0);
+        let (sym, col) = if drive { (symbols::HARD_DRIVE, m.on_surface_variant) } else { (symbols::FOLDER, tk.warm) };
+        p.text(&sym.to_string(), mark, &mat::sym_filled(30.0), col.with_alpha(a));
         if c.k > 0.05 {
-            let more = Rect::new(r.right() - 44.0, r.y + 14.0, 32.0, 32.0);
-            p.text(&symbols::MORE_VERT.to_string(), more, &mat::sym(20.0), tint.on_container.with_alpha(a * c.k.min(1.0)));
+            let more = Rect::new(r.right() - 40.0, r.y + 12.0, 28.0, 28.0);
+            p.text(&symbols::MORE_HORIZ.to_string(), more, &mat::sym(18.0), m.on_surface_variant.with_alpha(a * c.k.min(1.0)));
         }
-        let fg = tint.on_container.with_alpha(a);
+        let fg = m.on_surface.with_alpha(a);
         if !c.renaming {
-            p.text(&e.name, Rect::new(r.x + 16.0, r.bottom() - 52.0, r.w - 32.0, 22.0), &name_style, fg);
+            p.text(&e.name, Rect::new(r.x + 16.0, r.bottom() - 50.0, r.w - 32.0, 22.0), &name_style, fg);
         }
+        let dim = m.on_surface_variant.with_alpha(a);
         match c.drive {
             Some((free, total)) => {
                 let used = 1.0 - free as f32 / total.max(1) as f32;
-                let bar = Rect::new(r.x + 16.0, r.bottom() - 26.0, (r.w - 32.0) * 0.5, 6.0);
-                p.fill_round(bar, 3.0, tint.on_container.with_alpha(0.18 * a));
-                let col = if used >= 0.9 { m.error } else { tint.on_container };
-                p.fill_round(Rect::new(bar.x, bar.y, (bar.w * used).max(6.0), bar.h), 3.0, col.with_alpha(a));
+                let bar = Rect::new(r.x + 16.0, r.bottom() - 22.0, (r.w - 32.0) * 0.45, 4.0);
+                p.fill_round(bar, 2.0, tk.control.with_alpha(tk.control.a * a));
+                let col = if used >= 0.9 { m.error } else { tk.accent };
+                p.fill_round(Rect::new(bar.x, bar.y, (bar.w * used).max(4.0), bar.h), 2.0, col.with_alpha(a));
                 let label = format!("{} free of {}", size_short(free), size_short(total));
-                p.text(
-                    &label,
-                    Rect::new(bar.right() + 8.0, r.bottom() - 34.0, r.right() - bar.right() - 24.0, 22.0),
-                    &meta_style,
-                    fg.with_alpha(0.8 * a),
-                );
+                p.text(&label, Rect::new(bar.right() + 8.0, r.bottom() - 31.0, r.right() - bar.right() - 24.0, 22.0), &meta_style, dim);
             }
             None => {
                 let meta = if when.is_empty() { e.kind_or_ext().into_owned() } else { when };
-                p.text(&meta, Rect::new(r.x + 16.0, r.bottom() - 30.0, r.w - 32.0, 18.0), &meta_style, fg.with_alpha(0.8 * a));
+                p.text(&meta, Rect::new(r.x + 16.0, r.bottom() - 28.0, r.w - 32.0, 18.0), &meta_style, dim);
             }
         }
     } else {
-        // The preview: the picture itself, or shapes in the file's colours.
-        let foot_h = 56.0;
+        // The preview: the picture itself, or the file's symbol on a quiet field.
+        let foot_h = 54.0;
         let top = Rect::new(r.x, r.y, r.w, r.h - foot_h);
         let clipped = p.push_round_clip(r, radius, a);
         p.fill_rect(r, l.raised());
         match c.picture {
             Some(b) => p.bitmap_cover(b, top, 1.0),
             None => {
-                p.fill_rect(top, tint.container);
-                let seed = e.name.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
-                let shapes = [Shape::Cookie9, Shape::Flower, Shape::Cookie12, Shape::SoftBurst, Shape::Clover4];
-                let shape = shapes[(seed % shapes.len() as u32) as usize];
-                let big = top.h * 1.05;
-                let sx = if seed & 1 == 0 { top.right() - big * 0.75 } else { top.x + top.w * 0.45 };
-                p.fill_shape(Rect::new(sx, top.y + top.h * 0.25, big, big), shape, tint.fill.with_alpha(0.55), (seed % 40) as f32);
-                let pill = Rect::new(top.x - 20.0, top.y + top.h * 0.5, top.w * 0.55, top.h * 0.32);
-                p.fill_round(pill, pill.h / 2.0, Color::WHITE.with_alpha(if l.dark { 0.12 } else { 0.85 }));
+                p.fill_rect(top, tint.container.with_alpha(if l.dark { 0.55 } else { 0.7 }));
+                let g = Rect::new(top.x + (top.w - 56.0) / 2.0, top.y + (top.h - 56.0) / 2.0, 56.0, 56.0);
+                p.text(&symbols::for_file(&e.ext()).to_string(), g, &mat::sym(44.0), tint.on_container.with_alpha(0.75));
             }
         }
         let foot = Rect::new(r.x, top.bottom(), r.w, foot_h);
         p.fill_rect(foot, l.raised());
+        p.line(foot.x, foot.y + 0.5, foot.right(), foot.y + 0.5, tk.divider, 1.0);
         state(p, r, radius, m.on_surface, c.k, false);
         if clipped {
             p.pop_layer();
         }
-        let chip = Rect::new(foot.x + 12.0, foot.y + (foot_h - 32.0) / 2.0, 32.0, 32.0);
-        p.fill_round(chip, 10.0, tint.container.with_alpha(a));
-        p.text(&symbols::for_file(&e.ext()).to_string(), chip, &mat::sym_filled(18.0), tint.on_container.with_alpha(a));
+        let chip = Rect::new(foot.x + 12.0, foot.y + (foot_h - 30.0) / 2.0, 30.0, 30.0);
+        p.fill_round(chip, wex_core::design::shape::SMALL, tint.container.with_alpha(tint.container.a * a));
+        p.text(&symbols::for_file(&e.ext()).to_string(), chip, &mat::sym(17.0), tint.on_container.with_alpha(a));
         let tx = chip.right() + 10.0;
         let tw = (foot.right() - 12.0 - tx).max(0.0);
         if !c.renaming {
-            p.text(&e.name, Rect::new(tx, foot.y + 9.0, tw, 20.0), &st.t(13.5, Weight::Medium), m.on_surface.with_alpha(a));
+            p.text(&e.name, Rect::new(tx, foot.y + 8.0, tw, 20.0), &name_style, m.on_surface.with_alpha(a));
         }
         let meta = [size_short(e.size), when].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-        p.text(&meta, Rect::new(tx, foot.y + 28.0, tw, 18.0), &meta_style, m.on_surface_variant.with_alpha(a));
+        p.text(&meta, Rect::new(tx, foot.y + 27.0, tw, 18.0), &meta_style, m.on_surface_variant.with_alpha(a));
     }
+    p.stroke_round(r.inset(0.5, 0.5), radius - 0.5, tk.stroke.with_alpha(tk.stroke.a * a), 1.0);
     if c.selected {
-        p.stroke_round(r.inset(-2.0, -2.0), radius + 2.0, m.primary.with_alpha(a), 2.5);
+        p.fill_round(r, radius, tk.accent.with_alpha(0.08 * a));
+        p.stroke_round(r.inset(-1.5, -1.5), radius + 1.5, tk.accent.with_alpha(a), 2.0);
     } else if c.focus && fw.focused {
-        p.stroke_round(r.inset(-2.0, -2.0), radius + 2.0, m.primary.with_alpha(0.45 * a), 1.5);
+        p.stroke_round(r.inset(-1.5, -1.5), radius + 1.5, tk.focus.with_alpha(0.5 * a), 1.5);
     }
 }
 
@@ -1132,7 +1124,7 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let f = &fw.frame;
     let m = l.m;
     let st = l.st;
-    p.fill_round(f.preview, 24.0, l.raised());
+    p.fill_round(f.preview, wex_core::design::shape::CARD + 2.0, l.raised());
     let inner = f.preview.inset(18.0, 18.0);
     let t = fw.tab();
     let n = t.sel.count();
@@ -1180,13 +1172,13 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
                 p.icon(b, icon, 1.0);
             } else {
                 let tint = l.tint(&entry.map(|e| e.name.to_lowercase()).unwrap_or_default());
-                p.fill_shape(icon, Shape::Cookie9, tint.container, 0.0);
+                p.fill_round(icon, (icon.h * 0.28).round(), tint.container);
                 let sym = match entry {
                     Some(e) if e.folder => symbols::FOLDER,
                     Some(e) => symbols::for_file(&e.ext()),
                     None => symbols::DESCRIPTION,
                 };
-                p.text(&sym.to_string(), icon, &mat::sym_filled(44.0), tint.on_container);
+                p.text(&sym.to_string(), icon, &mat::sym(44.0), tint.on_container);
             }
             y = icon.bottom() + 24.0;
         }
@@ -1269,7 +1261,7 @@ fn paint_op_card(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         return;
     }
     mat::shadow(p, c, 24.0, l.dark, 2.0);
-    p.fill_round(c, 24.0, m.surface_container_high);
+    p.fill_round(c, wex_core::design::shape::CARD + 2.0, m.surface_container_high);
     let frac = op.progress.fraction();
     let pct = format!("{}", (frac * 100.0).floor() as u32);
     let big = st.t(38.0, Weight::Normal);

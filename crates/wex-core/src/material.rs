@@ -296,6 +296,12 @@ impl Scheme {
         }
     }
 
+    /// Sunshine amber for weather symbols.
+    pub fn warm(dark: bool) -> Color {
+        let p = TonalPalette::from_hue_and_chroma(78.0, 70.0);
+        from_rgb(p.tone(if dark { 82 } else { 72 }))
+    }
+
     /// The tint families, muted: they tell kinds apart without shouting.
     pub fn calm_tints(source: Color, dark: bool) -> [Tint; 6] {
         let src = Hct::new(to_rgb(source));

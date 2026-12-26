@@ -1182,7 +1182,7 @@ impl Shell {
                 // The weather's symbol in a sunny burst at the top right.
                 let burst = Rect::new(c.right() - 16.0 - 48.0, c.y + 14.0, 48.0, 48.0);
                 let icon = weather.as_ref().map_or(symbols::CALENDAR_TODAY, |w| w.2);
-                p.text(&s(icon), burst, &mat::sym_filled(34.0), t.tints[0].fill.with_alpha(card_in));
+                p.text(&s(icon), burst, &mat::sym_filled(34.0), t.warm.with_alpha(card_in));
                 match &weather {
                     Some((now_line, outlook, _)) => {
                         p.text(

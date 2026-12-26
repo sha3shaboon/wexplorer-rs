@@ -11,7 +11,6 @@ use wex_core::config::Theme;
 use wex_core::material::{Scheme, Tint};
 use wex_core::motion::{stagger, Easing};
 use wex_core::settings::{self as model, Control, PageId, Value, PAGES};
-use wex_core::shape::Shape;
 use wex_core::{symbols, Color, Rect};
 use wex_win::gfx::{Align, Painter, TextStyle, Weight};
 
@@ -432,10 +431,10 @@ fn paint_home(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
                 let t = l.tint(model::tint::GREEN);
                 let k = lift(sw, Hit::Update, l.now);
                 let r2 = mat::scaled(r, 1.0 + 0.015 * k);
-                p.fill_round(r2, 28.0, t.container);
-                state(p, r2, 28.0, t.on_container, k, pressed(sw, Hit::Update));
+                p.fill_round(r2, wex_core::design::shape::CARD + 2.0, t.container);
+                state(p, r2, wex_core::design::shape::CARD + 2.0, t.on_container, k, pressed(sw, Hit::Update));
                 let mark = Rect::new(r2.x + 20.0, r2.y + 20.0, 48.0, 48.0);
-                p.fill_shape(mark, Shape::Cookie9, t.fill, (l.now as f32 * 8.0 * k) % 360.0);
+                p.fill_round(mark, wex_core::design::shape::CONTROL + 2.0, t.fill);
                 p.text(&sym(symbols::SYNC), mark, &mat::sym(24.0), t.on_fill);
                 p.text(
                     "Windows Update",
@@ -459,7 +458,7 @@ fn paint_home(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
 
 fn paint_device(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect, info: &super::settings::DeviceInfo) {
     let m = l.m;
-    p.fill_round(r, 28.0, m.primary_container);
+    p.fill_round(r, wex_core::design::shape::CARD + 2.0, m.primary_container);
     let fg = m.on_primary_container;
     let x = r.x + 22.0;
     let text_w = if r.w > 460.0 { r.w * 0.55 } else { r.w - 44.0 };
@@ -490,12 +489,11 @@ fn paint_device(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect, info: &
         p.fill_round(screen, 12.0, m.primary);
         let sun = l.tint(model::tint::YELLOW);
         p.fill_circle(screen.right() - 26.0, screen.y + 24.0, 14.0, sun.fill);
-        p.fill_shape(
-            Rect::new(screen.x + screen.w * 0.3, screen.y + 12.0, screen.h * 0.75, screen.h * 0.75),
-            Shape::Cookie12,
-            m.primary_container.with_alpha(0.9),
-            0.0,
-        );
+        let hill = Rect::new(screen.x + screen.w * 0.25, screen.y + screen.h * 0.45, screen.w * 0.9, screen.h * 0.9);
+        if p.push_round_clip(screen, 12.0, 1.0) {
+            p.fill_circle(hill.x + hill.w / 2.0, hill.y + hill.h / 2.0, hill.w / 2.0, m.primary_container.with_alpha(0.9));
+            p.pop_layer();
+        }
         let pill = Rect::new(screen.x + 12.0, screen.bottom() - 34.0, screen.w * 0.45, 22.0);
         p.fill_round(pill, 11.0, l.tint(model::tint::RED).fill);
         p.fill_round(Rect::new(screen.x - 12.0, screen.bottom() + 8.0, screen.w + 24.0, 10.0), 5.0, m.on_primary_container);
@@ -513,8 +511,8 @@ fn paint_tile(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, r: Rect,
     if k > 0.01 {
         mat::shadow(p, r2, 28.0, l.dark, 0.5 * k.clamp(0.0, 1.0));
     }
-    p.fill_round(r2, 28.0, t.container);
-    state(p, r2, 28.0, t.on_container, k * 0.5, pressed(sw, h));
+    p.fill_round(r2, wex_core::design::shape::CARD + 2.0, t.container);
+    state(p, r2, wex_core::design::shape::CARD + 2.0, t.on_container, k * 0.5, pressed(sw, h));
     let c = Rect::new(r2.x + 16.0, r2.y + 16.0, 36.0, 36.0);
     p.fill_circle(c.x + 18.0, c.y + 18.0, 18.0, t.fill);
     p.text(&sym(icons[i]), c, &mat::sym_filled(18.0), t.on_fill);
@@ -539,7 +537,7 @@ fn paint_tile(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, r: Rect,
 
 fn paint_color(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
     let m = l.m;
-    p.fill_round(r, 28.0, l.card());
+    p.fill_round(r, wex_core::design::shape::CARD + 2.0, l.card());
     let sub = match l.seed {
         Some(0) => "Pulled from your wallpaper",
         Some(_) => "A colour of your choice",
@@ -583,7 +581,7 @@ fn luminance(c: Color) -> f32 {
 
 fn paint_wifi(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
     let m = l.m;
-    p.fill_round(r, 28.0, l.card());
+    p.fill_round(r, wex_core::design::shape::CARD + 2.0, l.card());
     let (on, net) = &l.wifi;
     let c = Rect::new(r.x + 16.0, r.y + (r.h - 40.0) / 2.0, 40.0, 40.0);
     p.fill_circle(c.x + 20.0, c.y + 20.0, 20.0, m.primary_container);
@@ -619,7 +617,7 @@ fn paint_groups(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         }
         let area = Rect::new(card.x - 8.0, card.y - 8.0, card.w + 16.0, card.h + 16.0);
         faded(p, area, e, |p| {
-            p.fill_round(card, 24.0, l.card());
+            p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
             let mut t = sw.place(gl.title);
             t.y += dy;
             p.text(&g.title, t, &l.t(14.0, Weight::Medium), m.primary);
@@ -706,11 +704,13 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
             let track = Rect::new(c.x + 4.0, c.y + c.h / 2.0 - 8.0, c.w - 8.0, 16.0);
             let tx = track.x + 6.0 + (track.w - 12.0) * u;
             let hk = lift(sw, h, l.now).clamp(0.0, 1.0);
-            p.fill_round(Rect::new(tx + 6.0, track.y, (track.right() - tx - 6.0).max(0.0), track.h), 8.0, m.secondary_container);
-            p.fill_circle(track.right() - 8.0, track.y + 8.0, 2.0, m.on_secondary_container);
-            p.fill_round(Rect::new(track.x, track.y, (tx - 6.0 - track.x).max(4.0), track.h), 8.0, m.primary);
-            let tw = if sw.drag.is_some_and(|d| d.0 == i) { 2.0 } else { 4.0 };
-            p.fill_round(Rect::new(tx - tw / 2.0, c.y + c.h / 2.0 - 20.0 - 2.0 * hk, tw, 40.0 + 4.0 * hk), tw / 2.0, m.primary);
+            let thin = Rect::new(track.x, track.y + 5.0, track.w, 6.0);
+            p.fill_round(thin, 3.0, l.th.tokens.control_stroke.with_alpha(0.6));
+            p.fill_round(Rect::new(thin.x, thin.y, (tx - thin.x).max(6.0), thin.h), 3.0, l.th.tokens.accent);
+            let kr = 9.0 + 1.5 * hk;
+            mat::shadow(p, Rect::new(tx - kr, c.y + c.h / 2.0 - kr, kr * 2.0, kr * 2.0), kr, l.dark, 0.6);
+            p.fill_circle(tx, c.y + c.h / 2.0, kr, Color::WHITE);
+            p.fill_circle(tx, c.y + c.h / 2.0, kr * 0.45, l.th.tokens.accent);
             if !beside || sw.drag.is_some_and(|d| d.0 == i) {
                 // The value over the thumb.
                 let bubble = Rect::new(tx - 24.0, c.y - 30.0, 48.0, 26.0);
@@ -776,12 +776,12 @@ fn paint_links(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         let area = Rect::new(r.x - 8.0, r.y - 8.0, r.w + 16.0, r.h + 16.0);
         faded(p, area, e, |p| {
             let r2 = mat::scaled(r, 1.0 + 0.02 * v.clamp(0.0, 1.0));
-            p.fill_round(r2, 24.0, l.card());
-            state(p, r2, 24.0, m.on_surface, v, pressed(sw, h));
+            p.fill_round(r2, wex_core::design::shape::CARD + 2.0, l.card());
+            state(p, r2, wex_core::design::shape::CARD + 2.0, m.on_surface, v, pressed(sw, h));
             let t = l.tint(link.tint);
             let c = Rect::new(r2.x + 18.0, r2.y + (r2.h - 44.0) / 2.0, 44.0, 44.0);
-            p.fill_shape(c, Shape::Cookie9, t.container, 0.0);
-            p.text(&sym(link.icon), c, &mat::sym_filled(20.0), t.on_container);
+            p.fill_round(c, wex_core::design::shape::CONTROL + 2.0, t.container);
+            p.text(&sym(link.icon), c, &mat::sym(20.0), t.on_container);
             let tx = c.right() + 14.0;
             let tw = (r2.right() - 44.0 - tx).max(0.0);
             p.text(link.title, Rect::new(tx, r2.y + r2.h / 2.0 - 22.0, tw, 22.0), &l.t(14.5, Weight::Medium), m.on_surface);
@@ -822,7 +822,7 @@ fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         return;
     }
     p.text("Crash reports", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.t(14.0, Weight::Medium), m.primary);
-    p.fill_round(card, 24.0, l.card());
+    p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
     let none = sw.crashes.is_empty();
     let (icon, tone) = if none { (symbols::CHECK_CIRCLE, m.primary) } else { (symbols::ERROR, m.error) };
     p.fill_round(Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), 20.0, tone.with_alpha(0.14));
@@ -873,7 +873,7 @@ fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         return;
     }
     p.text("Monitors", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.t(14.0, Weight::Medium), m.primary);
-    p.fill_round(card, 24.0, l.card());
+    p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
     let help = if sw.monitors.len() > 1 {
         "Each monitor's taskbar can have its own edge, style, clock and search"
     } else {

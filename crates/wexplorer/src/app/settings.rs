@@ -33,7 +33,7 @@ pub const RAIL_W: f32 = 280.0;
 /// The title bar's height.
 pub const TOP_H: f32 = 60.0;
 pub const PANEL_GAP: f32 = 10.0;
-pub const PANEL_R: f32 = 28.0;
+pub const PANEL_R: f32 = 20.0;
 /// The panel's inner margin.
 pub const PAD: f32 = 28.0;
 /// The page title's block, above the scrolling content.

@@ -1775,7 +1775,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         layer(p, r, round(r), Hit::Weather, ink);
         let s = r.w - 2.0 * taskbar::ISLAND_PAD;
         let icon = Rect::new(r.x + taskbar::ISLAND_PAD, r.y + taskbar::ISLAND_PAD, s, s);
-        p.text(&glyph.to_string(), mat::scaled(icon, grow(Hit::Weather)), &mat::sym_filled((s * 0.62).round()), t.tints[0].fill);
+        p.text(&glyph.to_string(), mat::scaled(icon, grow(Hit::Weather)), &mat::sym_filled((s * 0.62).round()), t.warm);
         let temp = top.split_whitespace().next().unwrap_or_default();
         p.text(
             temp,
@@ -1787,7 +1787,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         layer(p, r, r.h / 2.0, Hit::Weather, ink);
         let s = r.h - 2.0 * taskbar::ISLAND_PAD;
         let icon = Rect::new(r.x + taskbar::ISLAND_PAD, r.y + taskbar::ISLAND_PAD, s, s);
-        p.text(&glyph.to_string(), mat::scaled(icon, grow(Hit::Weather)), &mat::sym_filled((s * 0.62).round()), t.tints[0].fill);
+        p.text(&glyph.to_string(), mat::scaled(icon, grow(Hit::Weather)), &mat::sym_filled((s * 0.62).round()), t.warm);
         let tx = icon.right() + 6.0;
         let tw = r.right() - tx - taskbar::ISLAND_PAD;
         let mid = r.y + r.h / 2.0;

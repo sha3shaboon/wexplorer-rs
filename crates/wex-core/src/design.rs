@@ -134,6 +134,10 @@ pub struct Tokens {
     pub group_hover: Color,
     pub group_pressed: Color,
 
+    /// Sunshine: weather symbols and other warm marks (an amber that stays
+    /// bright in light mode, where the yellow family turns olive).
+    pub warm: Color,
+
     // States.
     pub critical: Color,
     pub caution: Color,
@@ -217,6 +221,7 @@ impl Tokens {
             group: if dark { Color::WHITE.with_alpha(0.055) } else { Color::WHITE.with_alpha(0.55) },
             group_hover: if dark { Color::WHITE.with_alpha(0.085) } else { Color::WHITE.with_alpha(0.75) },
             group_pressed: if dark { Color::WHITE.with_alpha(0.04) } else { Color::WHITE.with_alpha(0.40) },
+            warm: Scheme::warm(dark),
             critical: m.error,
             caution: tints[0].fill,
             success: tints[3].fill,
@@ -263,6 +268,7 @@ impl Tokens {
             group: p.button_face,
             group_hover: p.highlight,
             group_pressed: p.highlight,
+            warm: p.window_text,
             critical: p.hotlight,
             caution: p.hotlight,
             success: p.highlight,

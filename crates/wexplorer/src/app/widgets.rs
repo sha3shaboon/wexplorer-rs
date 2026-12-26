@@ -152,7 +152,7 @@ impl Widgets {
             let w = p.gfx.measure(&label, &st).0 + 50.0;
             let r = mat::scaled(Rect::new(x, row.y, w, row.h), 1.0 + 0.04 * lift(WPart::WeatherChip));
             glass(p, r, r.h / 2.0, e);
-            p.text(&s(*icon), Rect::new(r.x + 8.0, r.y, 26.0, r.h), &mat::sym_filled(18.0), t.tints[0].fill.with_alpha(e));
+            p.text(&s(*icon), Rect::new(r.x + 8.0, r.y, 26.0, r.h), &mat::sym_filled(18.0), t.warm.with_alpha(e));
             p.text(&label, Rect::new(r.x + 36.0, r.y, r.w - 44.0, r.h), &st, m.on_surface.with_alpha(e));
             self.chips[0] = r;
             x = r.right() + 8.0;
@@ -187,7 +187,7 @@ impl Widgets {
         match &v.weather {
             Some((now_line, outlook, icon, range)) => {
                 let y = r.y + 80.0;
-                p.text(&s(*icon), Rect::new(r.x + 16.0, y, 28.0, 28.0), &mat::sym_filled(20.0), t.tints[0].fill.with_alpha(e));
+                p.text(&s(*icon), Rect::new(r.x + 16.0, y, 28.0, 28.0), &mat::sym_filled(20.0), t.warm.with_alpha(e));
                 p.text(now_line, Rect::new(r.x + 48.0, y + 2.0, r.w - 64.0, 22.0), &mat::text(family, 14.0, Weight::SemiBold), on);
                 // With no hourly forecast the outlook is the range itself.
                 let lines: &[&String] = if outlook == range { &[range] } else { &[outlook, range] };
