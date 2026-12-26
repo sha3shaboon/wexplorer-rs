@@ -2,3 +2,4 @@
 *.pdb
 /selftest-out
 /dist
+__pycache__/
