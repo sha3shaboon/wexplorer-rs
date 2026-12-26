@@ -298,7 +298,7 @@ def add_light(d, i, light):
         d[f"light{i}"] = rect_light(*light)
 
 
-CAMERA = dict(origin=[-0.6, -9.6, 12.0], target=[1.2, 0.9, -0.8], fov=44.0)
+CAMERA = dict(origin=[-0.6, -9.6, 12.0], target=[1.2, 0.5, -0.2], fov=21.0)
 TILE = 5.7  # The surface's grain repeats every this many units.
 
 
@@ -486,8 +486,11 @@ def scene_dict(look, w, h, spp, mesh, floor_z, ior, region, lit):
         },
     }
     d["glass"] = {"type": "ply", "filename": mesh, "bsdf": {"type": "dielectric", "int_ior": ior, "ext_ior": 1.0}}
+    # Only the spotlights: what the broad lights give the surface is baked
+    # onto it, and seen through the glass they would only add sparkle.
     for i, light in enumerate(L["lights"]):
-        add_light(d, i, light)
+        if light[0] == "spot":
+            add_light(d, i, light)
     return d
 
 
@@ -547,6 +550,7 @@ def main():
     ap.add_argument("--width", type=int, default=3840)
     ap.add_argument("--height", type=int, default=2160)
     ap.add_argument("--spp", type=int, default=512)
+    ap.add_argument("--mesh-res", type=float, default=0.016, help="the glass's voxel size")
     ap.add_argument("--photons", type=int, default=16_000_000, help="light rays per light and colour")
     ap.add_argument("--look", choices=list(STUDIO), action="append")
     a = ap.parse_args()
@@ -554,7 +558,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         mesh = os.path.join(tmp, "glass.ply")
         # The glass hovers over the surface, so what it throws lands beside it.
-        floor_z = glass_mesh(mesh) - 1.6
+        floor_z = glass_mesh(mesh, a.mesh_res) - 1.6
         for look in a.look or STUDIO:
             p = os.path.join(a.out, f"liquid-{look}.jpg")
             render(look, a.width, a.height, a.spp, mesh, floor_z, a.photons).save(p, quality=93, subsampling=0, optimize=True)
