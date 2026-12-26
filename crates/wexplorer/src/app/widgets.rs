@@ -286,8 +286,10 @@ impl Shell {
             work.width() as f32 / scale,
             work.height() as f32 / scale,
         );
-        // Every icon needs a cell: the board narrows, then goes, when they would not.
-        let (count, size) = self.desk.as_ref().map(|d| (d.items.len(), d.view.size)).unwrap_or((0, Default::default()));
+        // Every icon needs a cell: the board narrows, then goes, when they
+        // would not. Hidden icons need none.
+        let (count, size) =
+            self.desk.as_ref().map(|d| (if d.view.show_icons { d.items.len() } else { 0 }, d.view.size)).unwrap_or((0, Default::default()));
         let cols = self.wdesk.board.cols.max(self.cfg.widgets.desktop_cols());
         let mut l = wex_core::widgets::fitted(r, cols, |a| wex_core::desktop::Grid::new(a, size).capacity() >= count)?;
         // An empty board takes no room unless it is being edited.

@@ -1,5 +1,5 @@
-//! Single-line text editing state for the shell's text boxes (Run box,
-//! later Start search and the address bar). Positions are byte offsets on
+//! Text editing state for the shell's text boxes (Run box, Start search,
+//! the address bar; multi-line for notes). Positions are byte offsets on
 //! `char` boundaries; DirectWrite wants UTF-16 offsets, so conversions are
 //! provided.
 
@@ -10,6 +10,8 @@ pub struct TextEdit {
     text: String,
     caret: usize,
     anchor: usize,
+    /// Line breaks are kept (as `\n`) rather than turned into spaces.
+    lines: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,11 @@ impl TextEdit {
         t
     }
 
+    /// An empty multi-line text: line breaks and tabs are kept.
+    pub fn multiline() -> Self {
+        Self { lines: true, ..Self::default() }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -51,7 +58,7 @@ impl TextEdit {
     /// Replace everything and put the caret at the end, with the text selected
     /// when `select` is set (so typing replaces it).
     pub fn set_text_selected(&mut self, text: &str, select: bool) {
-        self.text = sanitize(text);
+        self.text = sanitize(text, self.lines);
         self.caret = self.text.len();
         self.anchor = if select { 0 } else { self.caret };
     }
@@ -88,10 +95,11 @@ impl TextEdit {
         true
     }
 
-    /// Type or paste text. Line breaks become spaces; other control characters are dropped.
+    /// Type or paste text. Line breaks become spaces (unless multi-line);
+    /// other control characters are dropped.
     pub fn insert(&mut self, s: &str) {
         self.delete_selection();
-        let s = sanitize(s);
+        let s = sanitize(s, self.lines);
         self.text.insert_str(self.caret, &s);
         self.caret += s.len();
         self.anchor = self.caret;
@@ -237,10 +245,12 @@ impl TextEdit {
     }
 }
 
-fn sanitize(s: &str) -> String {
+fn sanitize(s: &str, lines: bool) -> String {
+    let s = if lines { s.replace("\r\n", "\n").replace('\r', "\n") } else { s.to_owned() };
     s.chars()
         .filter_map(|c| match c {
             '\r' => None,
+            '\n' | '\t' if lines => Some(c),
             '\n' | '\t' => Some(' '),
             c if c.is_control() => None,
             c => Some(c),
@@ -251,6 +261,18 @@ fn sanitize(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiline_keeps_breaks() {
+        let mut t = TextEdit::multiline();
+        t.set_text("one\r\ntwo\rthree");
+        assert_eq!(t.text(), "one\ntwo\nthree");
+        t.insert("\n\tfour");
+        assert_eq!(t.text(), "one\ntwo\nthree\n\tfour");
+        let mut s = TextEdit::default();
+        s.set_text("a\nb");
+        assert_eq!(s.text(), "a b");
+    }
 
     #[test]
     fn typing_and_backspace() {

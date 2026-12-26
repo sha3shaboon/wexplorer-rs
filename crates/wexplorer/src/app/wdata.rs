@@ -473,9 +473,16 @@ impl WidgetData {
                         sources += 1;
                         events.extend(v);
                     }
-                    // Only worth saying when there is nothing else.
-                    Err(e) if links.is_empty() => errors.push(e),
-                    Err(e) => log::info(&e),
+                    Err(e) => {
+                        log::info(&e);
+                        // Only worth saying when there is nothing else, and
+                        // then as what to do about it.
+                        if links.is_empty() {
+                            errors.push(
+                                "Windows' calendars can't be read here. Add a calendar link (.ics) in Settings › Widgets.".to_owned(),
+                            );
+                        }
+                    }
                 }
             }
             ics::sort_events(&mut events);

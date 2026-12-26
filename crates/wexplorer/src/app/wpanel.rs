@@ -179,6 +179,14 @@ impl Shell {
         let mut buttons = Vec::new();
         let result = w.surface.draw(|p| {
             p.clear(wex_core::Color::TRANSPARENT);
+            p.glass(
+                Rect::new(0.0, 0.0, pw, ph),
+                wex_core::design::shape::SURFACE,
+                theme.menu_background,
+                t.rim,
+                theme.menu_border,
+                t.sheen,
+            );
             // The board, clipped under the header.
             if let Some(g) = grid {
                 p.push_clip(Rect::new(0.0, HEADER - 48.0, pw, ph - HEADER + 48.0));

@@ -18,6 +18,11 @@ use super::shell::Shell;
 
 const DONE: u32 = 90;
 
+thread_local! {
+    /// Whether the desktop icons showed before the stage hid them.
+    static ICONS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 fn lp(sh: &Shell, place: Where, pt: Point) -> LPARAM {
     let scale = match place {
         Where::Desktop => sh.desktop.as_ref().map(|d| d.scale()).unwrap_or(1.0),
@@ -83,6 +88,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             raw.desktop.widgets = true;
             raw.widgets.desktop_columns = 2;
             sh.set_config(raw);
+            // Earlier stages leave many items on a small screen; the board
+            // makes way for icons, so hide them (in memory) for this stage.
+            if let Some(d) = sh.desk.as_mut() {
+                ICONS.with(|c| c.set(Some(d.view.show_icons)));
+                d.view.show_icons = false;
+            }
             sh.showcase_widgets();
             st.next();
         }
@@ -291,6 +302,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let battery = super::boardshell::has_battery();
             sh.wdesk = super::board::BoardHost::new(Where::Desktop, battery);
             sh.wpanel = Default::default();
+            if let (Some(d), Some(shown)) = (sh.desk.as_mut(), ICONS.with(|c| c.take())) {
+                d.view.show_icons = shown;
+            }
             sh.desk_layout();
             sh.desk_invalidate_all();
             sh.widgets_sync();

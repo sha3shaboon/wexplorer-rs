@@ -36,7 +36,7 @@ pub struct NoteBox {
 impl NoteBox {
     pub fn new(style: TextStyle) -> Self {
         NoteBox {
-            edit: TextEdit::default(),
+            edit: TextEdit::multiline(),
             style: style.wrapped(),
             placeholder: String::new(),
             scroll: 0.0,

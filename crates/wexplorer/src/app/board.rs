@@ -420,16 +420,7 @@ impl BoardHost {
     fn paint_note(&mut self, p: &mut Painter, it: &Item, r: Rect, c: &Ctx, theme: &Theme) {
         let typing = self.typing == Some(Typing::Note(it.id));
         let fam = c.family.to_string();
-        let title = {
-            let n = self.note(it.id, &fam);
-            let t = wex_core::notes::note_title(n.edit.text()).to_string();
-            if t.is_empty() {
-                "Note".to_string()
-            } else {
-                t
-            }
-        };
-        header(p, r, symbols::STICKY_NOTE_2, c.t.tints[0].fill, &title, c);
+        header(p, r, symbols::STICKY_NOTE_2, c.t.tints[0].fill, "Note", c);
         let body = Rect::new(r.x + 16.0, r.y + 40.0, r.w - 32.0, r.h - 52.0);
         let n = self.note(it.id, &fam);
         n.paint(p, body, theme, typing, typing);
