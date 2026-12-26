@@ -66,6 +66,7 @@ mod selftest_m13d;
 mod selftest_m15;
 mod selftest_m16;
 mod selftest_m17;
+mod selftest_m18;
 mod selftest_m8;
 mod selftest_quick;
 mod selftest_search;

@@ -642,7 +642,7 @@ dependencies = [
 
 [[package]]
 name = "wex-archive"
-version = "0.23.1"
+version = "0.24.0"
 dependencies = [
  "bzip2",
  "flate2",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "wex-core"
-version = "0.23.1"
+version = "0.24.0"
 dependencies = [
  "material-colors",
  "memchr",
@@ -665,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "wex-media"
-version = "0.23.1"
+version = "0.24.0"
 dependencies = [
  "serde_json",
  "wex-core",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "wex-search"
-version = "0.23.1"
+version = "0.24.0"
 dependencies = [
  "wex-core",
  "wex-win",
@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "wex-taskmgr"
-version = "0.23.1"
+version = "0.24.0"
 dependencies = [
  "wex-core",
  "wex-win",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "wex-win"
-version = "0.23.1"
+version = "0.24.0"
 dependencies = [
  "wex-core",
  "windows",
@@ -706,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "wexplorer"
-version = "0.23.1"
+version = "0.24.0"
 dependencies = [
  "crc32fast",
  "sha2",
@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "wexplorer-setup"
-version = "0.23.1"
+version = "0.24.0"
 dependencies = [
  "wex-core",
  "windows",

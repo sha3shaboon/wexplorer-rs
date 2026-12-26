@@ -17,7 +17,7 @@ use wex_core::tools;
 use wex_win::window;
 
 use super::launch::{self, Origin};
-use super::selftest::{key_event, send, SelfTest, AFTER, M17};
+use super::selftest::{key_event, send, SelfTest, M17, M18};
 use super::shell::Shell;
 use super::sysactions::bring_to_front;
 use super::tracker;
@@ -249,7 +249,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.close_all_toasts();
             st.next();
         }
-        91 if st.waited(600) => st.goto(AFTER),
+        91 if st.waited(600) => st.goto(M18),
         _ => {}
     }
 }

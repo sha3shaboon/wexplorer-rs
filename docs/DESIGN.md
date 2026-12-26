@@ -49,6 +49,15 @@ accents in both modes.
 One elevation per surface: glass gets the shadow and rim, everything on
 it is flat.
 
+## Widgets
+
+Widgets are glass surfaces on a 110-DIP grid with 12-DIP gaps: small is
+one cell, medium two across, large two by two. A widget's title is a
+quiet label in its top left with its icon; numbers are big and light.
+Meters are thin rings and sparklines in the accent, warm when near full.
+Edit mode outlines each widget with a dashed rim and a round remove
+button, and the cell a dragged widget will land in shows as a veil.
+
 ## Shape
 
 | Level | Radius (DIPs) |

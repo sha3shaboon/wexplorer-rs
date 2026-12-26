@@ -30,6 +30,8 @@ const SCENES: &[&str] = &[
     "palette",
     "clipboard",
     "menu",
+    "widgets",
+    "widgets-panel",
     "files-cards",
     "files-details",
     "settings",
@@ -87,6 +89,7 @@ fn close_all(sh: &mut Shell) {
     sh.close_center();
     sh.close_palette();
     sh.close_clip();
+    sh.close_widget_panel();
     sh.close_all_toasts();
     sh.close_menu();
     sh.close_task_view();
@@ -128,6 +131,11 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
                     let _ = PostMessageW(Some(d.hwnd), WM_RBUTTONUP, WPARAM(0), LPARAM(((y << 16) | (x & 0xFFFF)) as isize));
                 }
             }
+        }
+        "widgets" => sh.showcase_widgets(),
+        "widgets-panel" => {
+            sh.showcase_widgets();
+            sh.key_command(Command::Widgets);
         }
         "files-cards" => {
             set_look(sh, dark, "cards");
@@ -178,6 +186,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     // The first scene waits for the wallpaper; windows take longer to settle.
     let settle = match scene {
         "desktop" => 4000,
+        "widgets" | "widgets-panel" => 2500,
         "files-cards" | "files-details" | "settings" => 2500,
         _ => 1400,
     };

@@ -85,6 +85,16 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   purple, throwing its caustics onto the surface below. Folder windows have
   a navigation rail with a storage card, filter chips and a Cards view
   with picture previews.
+- **Widgets.** A board of glass widgets on the desktop, right of the
+  icons, and a second board in a panel that Win+W opens: today with the
+  weather, battery, focus timer, a system monitor (processor, memory,
+  GPU, disk and network, each with its last minute), notes and to-do
+  lists you type into in place (kept as Markdown in
+  `%APPDATA%\wexplorer\notes`), an agenda from your calendar links and
+  Windows' own calendars, world clocks, what's playing with its album
+  art, and a photo frame. Each comes in small, medium or large and has
+  its own options on right-click; Edit widgets adds, removes and drags
+  them on a snapping grid.
 - **Settings app.** Start's Settings button (and the gears in quick
   settings and folder windows) open wexplorer's own Settings: a home page
   with your PC, light/dark, colour seeds, Wi-Fi and tiles for the display,
@@ -151,7 +161,7 @@ Start opens in 3.6 ms; the shell's first frame comes 42 ms after start, with 0% 
   as administrator, paths with spaces work without quotes.
 - **Hotkeys** (when explorer isn't running): Win or Ctrl+Esc Start, Win+S
   search, Win+X power menu, Win+R run, Win+E files, Win+D show desktop,
-  Alt+Tab, Win+Tab, Win+Ctrl+arrows/D/F4, Win+arrows, Win+Z.
+  Alt+Tab, Win+Tab, Win+Ctrl+arrows/D/F4, Win+arrows, Win+Z, Win+W.
 - **Session:** lock, sign out, restart and shut down from Start or Win+X.
 - **Task Manager.** `wex-taskmgr.exe` replaces taskmgr.exe everywhere
   (Ctrl+Shift+Esc, Ctrl+Alt+Del, Run): processes grouped by app,

@@ -204,6 +204,32 @@ window, installs the Win key hook and starts the startup apps.
   entrances, and a UIA tree with every control. Another process opens it
   with `wexplorer --settings PAGE` (`WM_COPYDATA` to the controller).
 
+## Widgets
+
+- **The model** (`wex_core::board`): a `Board` of items (kind, size, cell,
+  options) on a grid of 110-DIP cells; `settle` moves items down out of
+  each other's way and up into gaps, so any add, resize or drop leaves no
+  overlaps. `Grid` maps cells to DIPs and back for snapping. Boards are
+  JSON in `%APPDATA%\wexplorer\widgets-desktop.json` and
+  `widgets-panel.json`; `wex_core::widgets::fitted` gives the desktop
+  board as many columns as leave the icons room.
+- **One host, two places** (`board::BoardHost`): the desktop window and
+  the Win+W panel (`wpanel.rs`, a tool window closed when something else
+  comes to the front) each own a host that paints the board, hit-tests,
+  drags, and keeps the text boxes of notes and to-do lists. What the
+  widgets show is one owned `BoardView` built per paint, so the hosts
+  borrow nothing from the shell.
+- **Data** (`wdata.rs`): a sampler thread reads the processor
+  (`GetSystemTimes`), memory and the PDH counters shared with Task Manager
+  (`wex_win::perf`) once a second, and runs only while a system monitor
+  shows. Calendar links are fetched with WinHTTP and parsed by
+  `wex_core::ics` (recurrence, exceptions, time zones); Windows' calendars
+  come from `AppointmentManager` when access is allowed. Photos are listed
+  and decoded on threads. Each posts `WM_WEX_WIDGETS` with what changed,
+  and only those widgets' rectangles are redrawn.
+- **Notes** are plain Markdown files in `%APPDATA%\wexplorer\notes`,
+  written on each change; to-do lists are `- [ ]` / `- [x]` lines.
+
 ## Task Manager
 
 - **Its own process** (`wex-taskmgr.exe`), so it opens when the shell is

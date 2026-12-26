@@ -1029,6 +1029,24 @@ PC with a graphics card does better.
 - **Smoother desktop:** surfaces can redraw only the parts that change;
   the desktop's widget animations no longer redraw the whole screen.
 
+## M18 — Widgets ✅
+
+- **Widget boards:** the desktop's fixed column becomes a grid of
+  widgets (two to four columns, narrowing when the icons need the room),
+  and Win+W opens a glass panel with a board of its own.
+- **Sizes and options:** small, medium or large where a kind allows,
+  per-widget options on right-click, and an edit mode with outlines,
+  remove buttons, Add and Done, and drag to a snapping cell.
+- **Ten widgets:** today, battery, focus, system monitor, notes, to-do,
+  agenda (iCalendar links and Windows' calendars), world clocks, now
+  playing with album art, and a photo frame.
+- **Shared counters:** Task Manager's performance counters move to
+  wex-win; the widgets sample them only while a system monitor shows.
+
+Next: M19 taskbar tools (live meters, folder stacks, timers and alarms in
+the clock flyout, taskbar groups), then M20 utilities (colour picker and
+ruler, workspaces, keep awake, batch rename and file tools).
+
 ## The new look (0.23)
 
 - **Calm glass replaces Material:** near-neutral surfaces with a trace
