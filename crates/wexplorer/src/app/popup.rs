@@ -113,6 +113,8 @@ pub enum Purpose {
     Widget(wex_core::board::Where, u32),
     /// A widget board's own menu (Add widget).
     WidgetBoard(wex_core::board::Where),
+    /// The island's menu (timers, position).
+    Island,
 }
 
 impl Purpose {
@@ -499,6 +501,7 @@ impl Shell {
             Purpose::TaskViewWindow(h) => return self.task_view_menu_command(*h, id),
             Purpose::Widget(place, w) => return self.widget_menu_command(*place, Some(*w), id),
             Purpose::WidgetBoard(place) => return self.widget_menu_command(*place, None, id),
+            Purpose::Island => return self.island_menu_command(id),
             Purpose::Group(g) => {
                 match (id, g.windows.as_slice()) {
                     (GROUP_NEW, _) => self.launch_new_instance(g),

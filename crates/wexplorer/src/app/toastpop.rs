@@ -303,7 +303,11 @@ impl Shell {
             if self.toasts_enabled() && !self.quick.focus {
                 // Oldest first, so the newest lands at the bottom.
                 for n in fresh.iter().take(MAX_ON_SCREEN).rev() {
-                    self.show_toast(n.clone());
+                    if self.island_takes(n) {
+                        self.island_note(n.clone());
+                    } else {
+                        self.show_toast(n.clone());
+                    }
                 }
             }
         }
@@ -1084,7 +1088,7 @@ impl Shell {
         self.toast_click(hwnd, Some(part));
     }
 
-    fn after_toast_opened(&mut self, n: &Notification) {
+    pub(super) fn after_toast_opened(&mut self, n: &Notification) {
         if let Some(store) = &mut self.quick.notifications {
             store.dismiss(std::slice::from_ref(n));
         }

@@ -112,6 +112,14 @@ impl Shell {
         if !self.cfg.quick.osd {
             return;
         }
+        if self.island_takes_osd() {
+            if let Some(o) = &self.quick.osd {
+                unsafe {
+                    let _ = ShowWindow(o.hwnd, SW_HIDE);
+                }
+            }
+            return self.island_osd(kind);
+        }
         if self.quick.osd.is_none() {
             self.create_osd();
         }

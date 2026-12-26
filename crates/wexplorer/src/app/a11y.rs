@@ -88,6 +88,7 @@ impl Shell {
             Kind::Assist => self.assist_a11y(),
             Kind::Palette => self.palette_a11y(),
             Kind::WidgetPanel => self.widget_panel_a11y(),
+            Kind::Island => self.island_a11y(),
             Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => None,
         }
     }
@@ -126,6 +127,7 @@ impl Shell {
             Kind::Assist => self.assist_a11y_act(id, action),
             Kind::Palette => self.palette_a11y_act(id, action),
             Kind::WidgetPanel => self.widget_panel_a11y_act(id, action),
+            Kind::Island => self.island_a11y_act(id, action),
             Kind::Osd | Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => {}
         }
     }

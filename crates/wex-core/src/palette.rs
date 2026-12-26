@@ -171,6 +171,12 @@ pub enum Action {
     Web(String),
     /// Put the text on the clipboard (a sum's result).
     Copy(String),
+    /// Start a countdown in the island: seconds, label.
+    Timer(u32, String),
+    /// Add an alarm, written as the config writes it ("7:30 weekdays Wake").
+    Alarm(String),
+    /// Start or stop the island's stopwatch.
+    Stopwatch,
 }
 
 /// What kind of result a row is (shown on its right).
@@ -442,7 +448,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
         }
         return out;
     }
-    let mut all: Vec<Item> = Vec::new();
+    let mut all: Vec<Item> = clock_items(q);
     if calc::looks_like_math(q) {
         all.extend(answer(q));
     }
@@ -479,6 +485,48 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
     });
     all.push(web(q));
     all
+}
+
+/// "timer 10m tea", "alarm 7:30 weekdays", "stopwatch": the island's clocks.
+fn clock_items(q: &str) -> Vec<Item> {
+    use crate::timers;
+    let lower = q.trim().to_lowercase();
+    let (word, rest) = q.trim().split_once(' ').map(|(w, r)| (w.to_lowercase(), r.trim())).unwrap_or((lower.clone(), ""));
+    let item = |title: String, subtitle: &str, symbol: char, action: Action| Item {
+        title,
+        subtitle: subtitle.into(),
+        symbol,
+        kind: Kind::Command,
+        action,
+        score: 2100,
+    };
+    let mut out = Vec::new();
+    if word == "timer" && !rest.is_empty() {
+        // The duration first, then a label: "10m tea", "1h 30m", "5".
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let found =
+            (1..=words.len()).rev().find_map(|n| timers::parse_duration(&words[..n].join(" ")).map(|secs| (secs, words[n..].join(" "))));
+        if let Some((secs, label)) = found {
+            let len = timers::clock(secs as i64 * 1000, false);
+            let title = if label.is_empty() { format!("Start a {len} timer") } else { format!("Start a {len} timer: {label}") };
+            out.push(item(title, "Counts down in the island", s::TIMER, Action::Timer(secs, label)));
+        }
+    }
+    if word == "alarm" && !rest.is_empty() {
+        if let Some((h, m, days, label)) = timers::parse_alarm(rest) {
+            let a = timers::Alarm { id: 0, hour: h, minute: m, days, label: label.clone(), enabled: true, snoozed: None };
+            out.push(item(
+                format!("Set an alarm for {}, {}", a.time_text(false), a.days_text().to_lowercase()),
+                "Rings in the island",
+                s::ALARM,
+                Action::Alarm(timers::alarm_text(h, m, days, &label)),
+            ));
+        }
+    }
+    if lower.len() >= 4 && "stopwatch".starts_with(&lower) {
+        out.push(item("Stopwatch".into(), "Start or stop it in the island", s::AVG_PACE, Action::Stopwatch));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -523,6 +571,13 @@ mod tests {
         let src = Sources { apps: &[], windows: &[], files: &[] };
         let r = results("2*21", &src);
         assert_eq!(r[0].action, Action::Copy("42".into()));
+        let r = results("timer 10m tea", &src);
+        assert_eq!(r[0].action, Action::Timer(600, "tea".into()));
+        let r = results("timer 1h 30m", &src);
+        assert_eq!(r[0].action, Action::Timer(5400, String::new()));
+        let r = results("alarm 6:45 weekdays Work", &src);
+        assert_eq!(r[0].action, Action::Alarm("6:45 weekdays Work".into()));
+        assert_eq!(results("stopw", &src)[0].action, Action::Stopwatch);
         let r = results("example.com/a", &src);
         assert_eq!(r[0].action, Action::Uri("https://example.com/a".into()));
         assert!(as_url("notes.txt").is_none() && as_url("two words.com").is_none());

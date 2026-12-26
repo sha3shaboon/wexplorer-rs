@@ -296,6 +296,17 @@ impl Shell {
                 let ok = wex_win::clipboard::set_text(self.controller, &text);
                 log::info(&format!("palette: copied {text} ({ok})"));
             }
+            Action::Timer(secs, label) => self.island_start_timer(secs, &label),
+            Action::Alarm(text) => {
+                let now = self.cfg.island.alarms.trim().to_string();
+                let all = if now.is_empty() { text } else { format!("{now}; {text}") };
+                self.island_set_alarms(&all);
+            }
+            Action::Stopwatch => {
+                self.island.clocks.stopwatch.toggle(super::island::now_ms());
+                self.island_save_clocks();
+                self.island_sync();
+            }
         }
     }
 

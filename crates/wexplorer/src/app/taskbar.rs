@@ -1128,6 +1128,7 @@ impl Shell {
                     self.widgets_invalidate(h);
                 }
                 self.widgets_minute();
+                self.island_minute();
                 // A newer wexplorer, once a day.
                 self.check_for_updates(false);
                 self.schedule_clock();

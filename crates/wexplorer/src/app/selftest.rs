@@ -545,6 +545,8 @@ pub(super) const M16: u32 = 1500;
 pub(super) const M17: u32 = 1600;
 /// The widget boards and the Win+W panel (M18).
 pub(super) const M18: u32 = 1700;
+/// The island (M19).
+pub(super) const M19: u32 = 1800;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1212,6 +1214,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= M19 => super::selftest_m19::step(sh, st),
         n if n >= M18 => super::selftest_m18::step(sh, st),
         n if n >= M17 => super::selftest_m17::step(sh, st),
         n if n >= M16 => super::selftest_m16::step(sh, st),
@@ -1243,6 +1246,9 @@ pub fn test_config() -> String {
         .replace("animations = \"auto\"", "animations = \"off\"")
         .replace("city = \"\"", "city = \"Lisbon, Portugal\"")
         .replace("view = \"cards\"", "view = \"details\"")
+        // Earlier stages check the volume pop-up and corner toasts; the
+        // island's own stage turns it on.
+        .replace("[island]                     # a pill that shows what is happening and grows to show more (click it; drag it to move it)\nenabled = true", "[island]\nenabled = false")
 }
 
 /// Frames drawn so far, per surface.

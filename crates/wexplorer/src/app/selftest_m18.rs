@@ -17,7 +17,7 @@ use wex_core::Point;
 
 use super::board::Typing;
 use super::popup::ids::WIDGET_BASE;
-use super::selftest::{key_event, send, SelfTest, AFTER, M18};
+use super::selftest::{key_event, send, SelfTest, M18, M19};
 use super::shell::Shell;
 
 const DONE: u32 = 90;
@@ -370,7 +370,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.widgets_sync();
             st.next();
         }
-        91 if st.waited(600) => st.goto(AFTER),
+        91 if st.waited(600) => st.goto(M19),
         _ => {}
     }
 }

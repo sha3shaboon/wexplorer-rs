@@ -103,6 +103,13 @@ pub struct Recording {
     pub stopping: bool,
 }
 
+impl Recording {
+    /// How long it has been recording.
+    pub fn elapsed(&self) -> std::time::Duration {
+        self.started.elapsed()
+    }
+}
+
 fn rgb8(r: u8, g: u8, b: u8) -> Color {
     Color::rgba(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0)
 }

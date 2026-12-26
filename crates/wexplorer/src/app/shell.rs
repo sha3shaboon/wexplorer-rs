@@ -103,6 +103,7 @@ pub enum Kind {
     Assist,
     Palette,
     WidgetPanel,
+    Island,
 }
 
 #[derive(Debug, Default)]
@@ -255,6 +256,8 @@ pub struct Shell {
     pub wdesk: super::board::BoardHost,
     /// The Win+W panel and its board.
     pub wpanel: super::wpanel::PanelState,
+    /// The island at the top (or bottom, or in the taskbar).
+    pub island: super::island::IslandState,
     /// What the widgets show: meters, agenda, photos.
     pub wdata: super::wdata::WidgetData,
     pub stats: Stats,
@@ -386,6 +389,7 @@ wndproc!(conflict_proc, Kind::Conflict);
 wndproc!(assist_proc, Kind::Assist);
 wndproc!(palette_proc, Kind::Palette);
 wndproc!(wpanel_proc, Kind::WidgetPanel);
+wndproc!(island_proc, Kind::Island);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
 unsafe extern "system" fn tray_notify_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -431,9 +435,10 @@ pub const CLASS_CONFLICT: &str = "WexConflict";
 pub const CLASS_ASSIST: &str = "WexSnapAssist";
 pub const CLASS_PALETTE: &str = "WexPalette";
 pub const CLASS_WPANEL: &str = "WexWidgets";
+pub const CLASS_ISLAND: &str = "WexIsland";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 28] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 29] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -462,6 +467,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_ASSIST, Some(assist_proc), WNDCLASS_STYLES(0)),
         (CLASS_PALETTE, Some(palette_proc), CS_DROPSHADOW),
         (CLASS_WPANEL, Some(wpanel_proc), CS_DBLCLKS),
+        (CLASS_ISLAND, Some(island_proc), WNDCLASS_STYLES(0)),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -701,6 +707,7 @@ pub fn run(opts: Options) -> u32 {
         widgets: Default::default(),
         wdesk: super::board::BoardHost::new(wex_core::board::Where::Desktop, super::boardshell::has_battery()),
         wpanel: Default::default(),
+        island: Default::default(),
         wdata: Default::default(),
         stats: Stats::default(),
         exit_code: None,
@@ -895,6 +902,7 @@ impl Shell {
             Kind::Assist => self.assist_message(hwnd, msg, wp, lp),
             Kind::Palette => self.palette_message(hwnd, msg, wp, lp),
             Kind::WidgetPanel => self.widget_panel_message(hwnd, msg, wp, lp),
+            Kind::Island => self.island_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -980,6 +988,7 @@ impl Shell {
         let state_dir = if self.selftest.is_some() { self.opts.selftest.clone() } else { Some(paths::state_dir()) };
         self.quick.start_notifications(self.controller, state_dir.as_deref());
         self.apply_leftovers();
+        self.island_init();
         let (setup, apps) = (self.cfg.shell.active_setup, self.cfg.shell.run_startup_apps);
         if self.mode == Mode::Shell && (setup || apps) && self.selftest.is_none() && startup::first_run_this_session() {
             startup::spawn(None, setup, apps);
@@ -1053,6 +1062,14 @@ impl Shell {
                 if wp.0 == super::quickhost::CHANGED_NOTIFY {
                     self.on_notifications_changed();
                 } else {
+                    if wp.0 == super::quickhost::CHANGED_MEDIA {
+                        self.island_sync();
+                        if let Some(w) = &self.island.win {
+                            invalidate(w.hwnd);
+                        }
+                    } else if wp.0 == super::quickhost::CHANGED_BLUETOOTH {
+                        self.island_bluetooth();
+                    }
                     self.refresh_flyout();
                     self.settings_invalidate();
                 }
@@ -1079,8 +1096,13 @@ impl Shell {
                 {
                     self.taskbar.invalidate();
                     self.settings_device_changed();
+                    self.island_power();
                 }
                 Some(LRESULT(1))
+            }
+            super::privacy::WM_WEX_PRIVACY => {
+                self.island_privacy();
+                Some(LRESULT(0))
             }
             WM_WEX_WINEVENT => {
                 self.on_win_event(wp.0 as u32, HWND(lp.0 as *mut _));
@@ -1336,8 +1358,10 @@ impl Shell {
             self.refresh_window(hwnd);
             self.model.set_active(Some(id));
         }
+        let island_full = !hwnd.is_invalid() && self.is_fullscreen_app(hwnd);
+        self.island_full_screen(island_full);
         if self.mode == Mode::Shell {
-            let fullscreen = !hwnd.is_invalid() && self.is_fullscreen_app(hwnd);
+            let fullscreen = island_full;
             let fs_mon = if fullscreen { Shell::monitor_bounds_of(hwnd) } else { None };
             let on_main = fs_mon.is_none_or(|b| window::primary_monitor().is_none_or(|p| p.bounds == b));
             let was_topmost = self.taskbar.is_topmost();
@@ -1527,6 +1551,7 @@ impl Shell {
         self.reload_glass();
         self.weather_config_changed();
         self.widgets_config_changed();
+        self.island_config_changed();
         let (kind, dark) = (super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
         let rtl = self.cfg.theme.rtl;
         for f in &mut self.folders {

@@ -164,6 +164,11 @@ impl Widgets {
         self.done_until.is_some_and(|t| t > Instant::now())
     }
 
+    /// The focus timer ended by itself (seen by the island first).
+    pub fn mark_focus_done(&mut self) {
+        self.done_until = Some(Instant::now() + Duration::from_secs(60));
+    }
+
     pub fn clear_done(&mut self) {
         self.done_until = None;
     }
