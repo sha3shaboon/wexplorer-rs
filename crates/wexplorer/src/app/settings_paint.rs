@@ -138,8 +138,7 @@ impl Shell {
         let now = mat::now();
         // Hover: the old target settles as the new one lifts.
         if sw.shown_hover != sw.hover {
-            let (secs, ease, out) =
-                if anim { (0.22, Easing::SPRING_FAST, Easing::Standard) } else { (0.0, Easing::Linear, Easing::Linear) };
+            let (secs, ease, out) = mat::hover_motion(anim);
             if let Some(k) = hit_key(sw.shown_hover) {
                 sw.tweens.toward(k, now, 1.0, 0.0, secs, out);
             }

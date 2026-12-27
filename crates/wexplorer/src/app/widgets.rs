@@ -75,8 +75,7 @@ impl Widgets {
                 }
             }
         }
-        let (secs, ease, out) =
-            if v.animations { (0.25, Easing::SPRING_FAST, Easing::Standard) } else { (0.0, Easing::Linear, Easing::Linear) };
+        let (secs, ease, out) = mat::hover_motion(v.animations);
         if self.shown_hover != self.hover {
             if let Some(h) = self.shown_hover {
                 self.tweens.toward(h.key(), now, 1.0, 0.0, secs, out);

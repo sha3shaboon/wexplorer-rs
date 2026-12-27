@@ -777,9 +777,9 @@ impl Shell {
         let result = if islands {
             let now = mat::now();
             // Hover lifts and presses squeeze, with springs.
-            let (secs, ease) = if animations { (0.2, Easing::SPRING_FAST) } else { (0.0, Easing::Linear) };
+            let (secs, ease, out) = mat::hover_motion(animations);
             if tb.shown_hover != hover {
-                tb.tweens.toward(hit_key(tb.shown_hover), now, 1.0, 0.0, secs, if animations { Easing::Standard } else { ease });
+                tb.tweens.toward(hit_key(tb.shown_hover), now, 1.0, 0.0, secs, out);
                 tb.tweens.toward(hit_key(hover), now, 0.0, 1.0, secs, ease);
                 tb.shown_hover = hover;
             }

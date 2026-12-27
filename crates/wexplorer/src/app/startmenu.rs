@@ -946,8 +946,7 @@ impl Shell {
 
         // Hover lifts and presses squeeze, with springs.
         let now = mat::now();
-        let (secs, ease, out) =
-            if animations { (0.22, Easing::SPRING_FAST, Easing::Standard) } else { (0.0, Easing::Linear, Easing::Linear) };
+        let (secs, ease, out) = mat::hover_motion(animations);
         if st.shown_hover != st.hover {
             if let Some(k) = st.shown_hover.and_then(Target::key) {
                 st.tweens.toward(LIFT + k, now, 1.0, 0.0, secs, out);

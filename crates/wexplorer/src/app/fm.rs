@@ -992,7 +992,16 @@ fn nav_entries() -> Vec<NavEntry> {
             5 => '\u{E958}',
             _ => '\u{EDA2}',
         };
-        out.push(NavEntry::new(root.trim_end_matches('\\'), root.clone(), glyph).in_group(GROUP_PC, false));
+        let letter = root.trim_end_matches('\\');
+        // Named as Explorer names them ("Temp (D:)", "Local Disk (C:)"); a
+        // network drive keeps its letter, as it can be slow to answer.
+        let name = match (kind, volume_label(&w)) {
+            (4, _) => letter.to_owned(),
+            (_, Some(l)) => format!("{l} ({letter})"),
+            (3, None) => format!("{} ({letter})", tr("Local Disk")),
+            _ => letter.to_owned(),
+        };
+        out.push(NavEntry::new(name, root.clone(), glyph).in_group(GROUP_PC, false));
     }
     // OneDrive, when it is set up.
     if let Some(od) = std::env::var_os("OneDrive").map(|v| v.to_string_lossy().into_owned()).filter(|p| std::path::Path::new(p).is_dir()) {
@@ -1000,6 +1009,25 @@ fn nav_entries() -> Vec<NavEntry> {
     }
     out.push(NavEntry::new(tr("Recycle Bin"), nav::RECYCLE_BIN, '\u{E74D}').gap());
     out
+}
+
+/// A local drive's volume label ("Temp"), when it has one. `root` is
+/// "D:\\" as a wide string.
+fn volume_label(root: &[u16]) -> Option<String> {
+    let mut label = [0u16; 64];
+    let ok = unsafe {
+        windows::Win32::Storage::FileSystem::GetVolumeInformationW(
+            windows::core::PCWSTR(root.as_ptr()),
+            Some(&mut label),
+            None,
+            None,
+            None,
+            None,
+        )
+    };
+    let end = label.iter().position(|&c| c == 0).unwrap_or(label.len());
+    let s = String::from_utf16_lossy(&label[..end]);
+    (ok.is_ok() && !s.trim().is_empty()).then_some(s)
 }
 
 /// A drive's label as Explorer shows it ("Local Disk (C:)"); asked once.

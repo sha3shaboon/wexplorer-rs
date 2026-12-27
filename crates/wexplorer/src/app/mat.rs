@@ -162,6 +162,21 @@ pub fn start_glyph(p: &mut Painter, r: Rect, c: Color) {
     }
 }
 
+/// How every surface answers the pointer: hover lifts and presses ease
+/// in on a quick spring and out on the standard curve, in the same time
+/// everywhere (instantly with animations off).
+pub fn hover_motion(animations: bool) -> (f32, wex_core::motion::Easing, wex_core::motion::Easing) {
+    use wex_core::motion::Easing;
+    if animations {
+        (HOVER_SECS, Easing::SPRING_FAST, Easing::Standard)
+    } else {
+        (0.0, Easing::Linear, Easing::Linear)
+    }
+}
+
+/// The time a hover lift takes, everywhere.
+pub const HOVER_SECS: f32 = 0.22;
+
 /// Today's date in the user's language with a picture like
 /// "dddd, d MMMM" ("Monday, 16 November").
 pub fn date_as(picture: &str) -> String {

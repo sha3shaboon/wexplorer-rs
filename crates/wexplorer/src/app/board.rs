@@ -310,8 +310,7 @@ impl BoardHost {
         }
         let hover_id = self.hover.map(|h| h.0).filter(|_| !self.edit);
         if self.shown_hover != hover_id {
-            let (secs, ease, out) =
-                if v.animations { (0.25, Easing::SPRING_FAST, Easing::Standard) } else { (0.0, Easing::Linear, Easing::Linear) };
+            let (secs, ease, out) = mat::hover_motion(v.animations);
             if let Some(h) = self.shown_hover {
                 self.tweens.toward(h * 4 + 1, now, 1.0, 0.0, secs, out);
             }

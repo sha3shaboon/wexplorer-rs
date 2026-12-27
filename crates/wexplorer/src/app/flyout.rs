@@ -613,8 +613,7 @@ impl Shell {
         shell::validate_paint(f.hwnd);
         // Hover lifts, tiles turning on and off, play and pause: springs.
         let now = mat::now();
-        let (secs, ease, out) =
-            if animations { (0.25, Easing::SPRING_FAST, Easing::Standard) } else { (0.0, Easing::Linear, Easing::Linear) };
+        let (secs, ease, out) = mat::hover_motion(animations);
         if f.shown_hover != f.hover {
             if let Some(h) = f.shown_hover {
                 f.tweens.toward(part_node(h), now, 1.0, 0.0, secs, out);
