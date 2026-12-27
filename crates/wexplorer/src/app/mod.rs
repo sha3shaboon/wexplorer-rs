@@ -96,6 +96,7 @@ mod sysactions;
 mod sysset;
 mod taskbar;
 mod taskview;
+mod tbmeters;
 mod testclient;
 mod toastpop;
 mod touch;

@@ -434,7 +434,7 @@ impl Shell {
             top: edge.near(),
             vertical: edge.vertical(),
             clock_height: self.taskbar.clock_h,
-            meters_len: 0.0,
+            meters_len: wex_core::tbtools::capsule_len(self.taskbar_meter_kinds().len(), edge.vertical()),
         }
     }
 
@@ -685,6 +685,8 @@ impl Shell {
         let weather = if islands && self.taskbar.monitor.is_none() { self.weather_lines() } else { None };
         let center_open = self.center_is_open();
         let animations = self.animations;
+        let meter_kinds = self.taskbar_meter_kinds();
+        let meters = &self.wdata.meters;
 
         let cfg = &self.cfg;
         let model = &self.model;
@@ -756,6 +758,8 @@ impl Shell {
                 overflow_count,
                 lift: &lift,
                 squeeze: &squeeze,
+                meter_kinds: &meter_kinds,
+                meters,
             };
             let r = tb.surface.draw(|p| paint_islands(p, &view));
             moving = tb.tweens.running(now);
@@ -933,6 +937,11 @@ impl Shell {
                         let st = TextStyle::new(&theme.font_family, 9.0).align(Align::Center);
                         p.text(&label, Rect::new(bx - rw / 2.0, by - 7.0, rw, 14.0), &st, super::flyout::on_color(theme.accent));
                     }
+                }
+
+                if let Some(mr) = layout.meters {
+                    let hovered = if hover == Hit::Meters { 1.0 } else { 0.0 };
+                    super::tbmeters::paint(p, mr, &meter_kinds, meters, t, &theme.font_family, edge.vertical(), true, hovered);
                 }
 
                 let sd = layout.show_desktop;
@@ -1211,7 +1220,7 @@ impl Shell {
             Hit::Weather => (self.weather_tip(), layout.weather.map(rect_of)),
             Hit::Bell => ("Notifications".into(), layout.bell.map(rect_of)),
             Hit::Status => ("Quick settings".into(), layout.status.map(rect_of)),
-            Hit::Meters => ("Live meters".into(), layout.meters.map(rect_of)),
+            Hit::Meters => (self.meters_text(), layout.meters.map(rect_of)),
             Hit::Empty => return,
         };
         if let Some(a) = anchor {
@@ -1262,6 +1271,7 @@ impl Shell {
                 self.open_quick_settings(anchor, super::flyout::Page::Main);
             }
             (Hit::Weather, BTN_LEFT) => self.open_weather_menu(),
+            (Hit::Meters, BTN_LEFT) => self.open_meters(),
             (Hit::Indicator(i), BTN_LEFT) => self.click_indicator(i),
             (Hit::Indicator(i), BTN_RIGHT) if self.indicator_kind(i) == Some(Indicator::Volume) => self.open_volume_menu(screen),
             (Hit::Overflow, BTN_LEFT) => self.open_overflow_menu(),
@@ -1575,6 +1585,7 @@ mod ax {
     pub const SHOW_DESKTOP: u32 = 8;
     pub const SECTION: u32 = 9;
     pub const SEARCH: u32 = 10;
+    pub const METERS: u32 = 11;
 }
 
 impl Shell {
@@ -1637,6 +1648,9 @@ impl Shell {
             let node = if v.kind == Indicator::Language { node } else { node.with_expanded(flyout).with_shortcut("Win+A") };
             t.add(0, node);
         }
+        if let Some(r) = layout.meters {
+            t.add(0, Node::button(id(ax::METERS, 0), "Live meters", px(r)).with_help(self.meters_text()));
+        }
         if !layout.clock.is_empty() && !self.taskbar.clock.0.is_empty() {
             let (time, date) = self.taskbar.clock.clone();
             t.add(
@@ -1671,6 +1685,7 @@ impl Shell {
             ax::INDICATOR => Hit::Indicator(i),
             ax::CLOCK => Hit::Clock,
             ax::SHOW_DESKTOP => Hit::ShowDesktop,
+            ax::METERS => Hit::Meters,
             _ => return,
         };
         let open = match hit {
@@ -1759,6 +1774,8 @@ struct Islands<'a> {
     overflow_count: usize,
     lift: &'a dyn Fn(Hit) -> f32,
     squeeze: &'a dyn Fn(Hit) -> f32,
+    meter_kinds: &'a [wex_core::tbtools::MeterKind],
+    meters: &'a wex_core::meters::Meters,
 }
 
 /// The islands taskbar: weather, the dock and the status island, each a
@@ -1917,6 +1934,11 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
                 }
             }
         }
+    }
+
+    // The live meters, on their own island.
+    if let Some(mr) = l.meters {
+        super::tbmeters::paint(p, mr, v.meter_kinds, v.meters, t, family, vertical, false, (v.lift)(Hit::Meters));
     }
 
     // The clock: the time over the date.

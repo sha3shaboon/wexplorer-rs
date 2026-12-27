@@ -326,6 +326,23 @@ const TASKBAR: &[Group] = &[
         ],
     },
     Group {
+        title: "Live meters",
+        settings: &[
+            toggle(
+                "taskbar.meters",
+                "show",
+                "Live meters",
+                "Tiny graphs beside the tray; click one for the system monitor",
+                "meters cpu memory ram network graph monitor",
+            ),
+            toggle("taskbar.meters", "cpu", "Processor", "How busy the CPU is", "cpu processor meter"),
+            toggle("taskbar.meters", "memory", "Memory", "How much RAM is in use", "ram memory meter"),
+            toggle("taskbar.meters", "network", "Network", "Download speed", "network download upload speed meter"),
+            toggle("taskbar.meters", "gpu", "GPU", "How busy the graphics card is", "gpu graphics meter"),
+            toggle("taskbar.meters", "disk", "Disk", "How busy the busiest drive is", "disk drive meter"),
+        ],
+    },
+    Group {
         title: "Monitors",
         settings: &[
             toggle("taskbar", "all_monitors", "Every monitor", "A taskbar on each screen", "multiple monitors screens displays"),
@@ -977,7 +994,12 @@ pub fn table(cfg: &Config) -> toml::Table {
 
 /// The value of `s` in `t` (from [`table`]).
 pub fn value(t: &toml::Table, s: &Setting) -> Option<Value> {
-    let v = t.get(s.section)?.get(s.key)?;
+    // A dotted section ("taskbar.meters") is a table inside a table.
+    let mut table = t;
+    for part in s.section.split('.') {
+        table = table.get(part)?.as_table()?;
+    }
+    let v = table.get(s.key)?;
     Some(match v {
         toml::Value::Boolean(b) => Value::Bool(*b),
         toml::Value::String(x) => Value::Str(x.clone()),

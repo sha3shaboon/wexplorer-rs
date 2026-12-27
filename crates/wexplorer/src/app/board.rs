@@ -810,7 +810,7 @@ fn meter_list<'a>(m: &'a Meters, flags: u8, t: &Tokens) -> Vec<Meter<'a>> {
     out
 }
 
-fn spark(p: &mut Painter, r: Rect, series: &Series, full: f32, tint: Color, e: f32) {
+pub(super) fn spark(p: &mut Painter, r: Rect, series: &Series, full: f32, tint: Color, e: f32) {
     let pts: Vec<(f32, f32)> = series.points(r.w, r.h, full).into_iter().map(|(x, y)| (r.x + x, r.y + y)).collect();
     if pts.len() < 2 {
         p.line(r.x, r.bottom() - 0.5, r.right(), r.bottom() - 0.5, tint.with_alpha(0.4 * e), 1.0);

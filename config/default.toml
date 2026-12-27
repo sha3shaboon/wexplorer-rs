@@ -75,10 +75,40 @@ indicators = ["language", "network", "volume", "battery"]
 # show = true
 # (Older configs: [taskbar.edges] DISPLAY2 = "left" still works.)
 
+# Live meters: a capsule beside the tray with a tiny graph and the reading
+# of each meter shown. A click opens the system monitor widget (or Task
+# Manager's Performance page). They are sampled only while shown.
+[taskbar.meters]
+show = false
+cpu = true
+memory = true
+network = true
+gpu = false
+disk = false
+
 # Pinned apps, first on the taskbar. `command` can be a program, a file, a
 # URL or a shell: URI. `args`, `icon` and `app_id` are optional. Running
 # windows of a pinned app share its button; `app_id` (an AppUserModelID)
 # matches windows that do not come from `command` itself.
+#
+# A folder stack: a pinned folder with `stack = true` pops up its newest
+# files (drag them out, or open the folder in Files):
+# [[taskbar.pinned]]
+# name = "Downloads"
+# command = "C:\\Users\\you\\Downloads"
+# stack = true
+#
+# A taskbar group: one button for several apps, holding their windows.
+# Drop one pinned app onto another to make one.
+# [[taskbar.pinned]]
+# name = "Office"
+# command = ""
+#   [[taskbar.pinned.group]]
+#   name = "Word"
+#   command = "winword.exe"
+#   [[taskbar.pinned.group]]
+#   name = "Excel"
+#   command = "excel.exe"
 [[taskbar.pinned]]
 name = "Terminal"
 command = "cmd.exe"

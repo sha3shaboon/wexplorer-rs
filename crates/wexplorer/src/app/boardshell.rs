@@ -186,7 +186,7 @@ impl Shell {
         let desk = self.widget_layout().is_some_and(|l| l.board.is_some());
         let panel = self.wpanel.win.is_some();
         let shows = |sh: &Shell, k: Kind| (desk && sh.wdesk.has(k)) || (panel && sh.wpanel.host.has(k));
-        let meters = shows(self, Kind::System);
+        let meters = shows(self, Kind::System) || self.taskbar_wants_meters();
         self.wdata.want_meters(meters, self.controller);
         let agenda = shows(self, Kind::Agenda)
             || [&self.wdesk, &self.wpanel.host].iter().any(|h| h.shown().any(|i| i.kind == Kind::Today && i.size == Size::Large));
@@ -208,6 +208,7 @@ impl Shell {
             wdata::CHANGED_METERS => {
                 if self.wdata.meters_arrived() {
                     self.board_invalidate_kind(Kind::System);
+                    self.taskbar_meters_arrived();
                 }
             }
             wdata::CHANGED_AGENDA => {
