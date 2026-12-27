@@ -2,12 +2,11 @@
 
 # wexplorer
 
-**A fast, native replacement for the whole Windows 11 shell, written in Rust.**
+**Windows 11's desktop, rebuilt from scratch to be instant.**
 
-The taskbar, desktop, Start, the file manager, quick settings, notifications,
-Alt-Tab, Task Manager and the media app. Each one is drawn by our own
-renderer on Direct2D, DirectWrite and DirectComposition, with no web view,
-no XAML and no UI framework.
+Start, the taskbar, your files, notifications, Alt+Tab and the lock screen,
+plus a lot of things Windows never had.
+All of it opens before you finish blinking.
 
 [![CI](https://github.com/sha3shaboon/wexplorer-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/sha3shaboon/wexplorer-rs/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/sha3shaboon/wexplorer-rs)](https://github.com/sha3shaboon/wexplorer-rs/releases/latest)
@@ -20,12 +19,231 @@ no XAML and no UI framework.
 
 </div>
 
-> **Status: 1.0.** Every milestone on the
-> [road to 1.0](docs/ROADMAP.md#the-road-to-10) is done: everyday apps,
-> sleep, monitor and theme changes, its own lock screen, and eight
-> languages, each checked in CI on a fresh Windows VM with explorer.exe
-> gone. New here? Read the [user guide](docs/USER-GUIDE.md). Explorer stays
-> one click away.
+> **Status: 1.1** · free and open source · Windows 11 22H2 or later ·
+> eight languages · Explorer is always one click away.
+> 1.1 brings a [tiling window manager](#tiling-for-keyboard-lovers).
+> New here? Read the [user guide](docs/USER-GUIDE.md).
+
+## Try it in one minute
+
+Press **Win+X**, choose **Terminal**, and paste one line:
+
+```powershell
+# Try it now, just for this session (sign out and Explorer is back)
+irm https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/try.ps1 | iex
+
+# Or keep it: it starts every time you sign in, and uninstalls from Settings > Apps
+irm https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/install.ps1 | iex
+```
+
+Nothing is changed for good when you try it, and the download is checked
+before it runs. Prefer clicking? Grab the zip from the
+[latest release](https://github.com/sha3shaboon/wexplorer-rs/releases/latest).
+More ways are [below](#quick-start).
+
+## What you get
+
+### Faster than you can blink
+
+A blink takes about 100 milliseconds. Start opens in **5**. Quick settings
+opens in **4**, Alt+Tab in **5**, and a folder of **100,000 files** lists
+in about a tenth of a second. When you aren't touching it, wexplorer uses
+**0% of your processor**, so your battery lasts and your fans stay quiet.
+These numbers aren't marketing: a fresh Windows machine measures them on
+every change, and the build fails if one gets slower
+([see all of them](#speed)).
+
+### A desktop that looks the part
+
+Frosted glass everywhere, a single accent colour, soft shadows and smooth
+motion. Light and dark follow Windows and switch live, and so does the
+built-in *Liquid* wallpaper.
+
+<p align="center"><img src="docs/img/readme/clip-light-and-dark.webp" width="860" alt="Switching between dark and light mode: every surface and the wallpaper follow"></p>
+
+| Light | Dark |
+|---|---|
+| ![The desktop in light mode, with its clock and widgets](docs/img/readme/widgets-light.jpg) | ![The desktop in dark mode](docs/img/readme/widgets-dark.jpg) |
+
+### Start and search that keep up with your typing
+
+Press Win and start typing. Apps, settings and every file on your PC turn
+up as fast as you type, with your pinned apps and recent files a glance
+away.
+
+<p align="center"><img src="docs/img/readme/clip-start.webp" width="760" alt="Start opening and searching"></p>
+
+### A taskbar that does more
+
+Float it as islands or a dock, or keep a classic bar on any edge of any
+screen. Drop one app onto another to make a **group**. Pin a folder as a
+**stack** of its newest files. Turn on **live meters** to watch your
+processor, memory and network.
+
+| Groups | Folder stacks |
+|---|---|
+| ![A taskbar group of four apps, its pop-up open](docs/img/readme/group-pop-up-dark.jpg) | ![A folder stack's grid of newest files](docs/img/readme/stack-dark.jpg) |
+
+### The island: what's happening, at a glance
+
+A little capsule at the top of the screen shows what's playing, your
+timers, the volume, a download or a call, then springs open when you want
+more. Notifications drop into it, and quick settings grows out of it.
+
+<p align="center"><img src="docs/img/readme/clip-island.webp" width="760" alt="The island: a timer, a stopwatch, the volume, a notification, and quick settings growing out of it"></p>
+
+### Quick settings, notifications and your calendar
+
+Wi-Fi, Bluetooth, sound, brightness and night light in one tap. Reply to a
+message right from its notification. The calendar sits beside them.
+
+| Quick settings | Notifications and the calendar | Reply in place |
+|---|---|---|
+| ![Quick settings](docs/img/readme/quick-settings-dark.jpg) | ![The notification centre and the calendar](docs/img/readme/notifications-dark.jpg) | ![A notification with a reply box](docs/img/readme/toast-reply.jpg) |
+
+### Widgets on your desktop
+
+Weather, a focus timer, your processor and memory, notes and to-do lists,
+your agenda, world clocks, what's playing and a photo frame. Drag them
+where you like, and press **Win+W** for a second board.
+
+<p align="center"><img src="docs/img/readme/clip-widgets.webp" width="860" alt="The desktop's widgets, then the widget panel sliding in"></p>
+
+### One box for everything
+
+Press **Alt+Space** and type. Open an app or a file, jump to a window or a
+setting, do sums (`2+3*4`), search the web, or say `timer 10m tea`.
+
+<p align="center"><img src="docs/img/readme/clip-palette.webp" width="760" alt="Typing 'timer 5m tea' into the palette starts a timer in the island"></p>
+
+### Files, the way it should feel
+
+Tabs, big picture previews, and a peek at any file with the **Space** bar.
+Zip and 7z archives open like folders. Rename a hundred files in one go,
+find duplicate files, and see what's keeping a file locked. Huge folders
+and slow network drives never freeze the window.
+
+| Cards with previews | Rename many files at once |
+|---|---|
+| ![Files in the Cards view, with previews](docs/img/readme/files-cards-dark.jpg) | ![Batch rename, previewing every new name](docs/img/readme/show-rename.jpg) |
+
+| A copy, with its speed | Clear choices when names clash | Properties |
+|---|---|---|
+| ![The copy progress card with its speed graph](docs/img/readme/copy-progress.jpg) | ![The name conflict dialog](docs/img/readme/conflict.jpg) | ![The Properties sheet](docs/img/readme/properties.jpg) |
+
+### Windows where you want them
+
+Alt+Tab shows live previews. Task View shows every window and desktop.
+Snap layouts arrange two, three or four windows with one move.
+
+| Alt+Tab | Task View | Snap layouts |
+|---|---|---|
+| ![Alt+Tab with live previews](docs/img/readme/alt-tab.jpg) | ![Task View with the desktop strip](docs/img/readme/task-view-dark.jpg) | ![The snap layouts flyout](docs/img/readme/snap-layouts.jpg) |
+
+### Tiling, for keyboard lovers
+
+**New in 1.1.** Press **Win+Shift+E** and every window tiles itself. No
+overlaps, no dragging, neat gaps, and an outline round the one you're in.
+Pick from four layouts: splits you arrange yourself (with tabs), scrolling
+columns, a main window with a stack beside it, or a spiral. Move around
+with the keys from i3, the favourite of Linux tilers. Your virtual
+desktops are your workspaces. Drag a window onto another to swap them,
+and press Win+Shift+E again to put every window back where it was.
+
+![Files and Settings tiled side by side, with an outline round the focused window](docs/img/readme/show-tiling.jpg)
+
+### Little helpers, built in
+
+| Drop shelf | Sticky notes on anything | Downloads, fast |
+|---|---|---|
+| ![The drop shelf holding files, text and a link](docs/img/readme/show-shelf.jpg) | ![A note stuck to a folder in Files](docs/img/readme/show-notes.jpg) | ![A download in the island, at 38 MB/s](docs/img/readme/show-downloads.jpg) |
+
+| Emoji and symbols | Screenshots and recording | Colour picker |
+|---|---|---|
+| ![The emoji panel](docs/img/readme/emoji.jpg) | ![The screenshot bar](docs/img/readme/screenshot.jpg) | ![The colour picker's magnifier](docs/img/readme/color-picker.jpg) |
+
+- **Clipboard history** (Win+V) keeps everything you copied, pictures too.
+- **Screenshots** (Win+Shift+S) and **screen recording** (Win+Shift+R).
+- **Copy text from anything on screen** (Win+Shift+T), even from a picture.
+- **Colour picker** (Win+Shift+C) and a **screen ruler** (Win+Shift+M).
+- **Drop shelf**: shake the pointer while dragging to park things for a moment.
+- **Sticky notes** that stay with the document, folder, app or website they're about (Win+Shift+N).
+- **Workspaces**: save your open windows and bring them all back later.
+- **Keep awake** stops the PC sleeping for as long as you say.
+- **Keep on top** (Win+Ctrl+T) pins a window above the rest.
+- **Downloads** fetches files over many connections at once, survives
+  restarts, and takes over your browser's downloads with a small extension.
+
+### Apps that come with it
+
+| Settings | Task Manager | Media: music, video and photos |
+|---|---|---|
+| ![wexplorer's Settings](docs/img/readme/settings-dark.jpg) | ![Task Manager's Processes page](docs/img/readme/taskmgr-processes.jpg) | ![The music library](docs/img/readme/media-albums.jpg) |
+
+**Settings** changes everything here, live. **Task Manager** opens with
+Ctrl+Shift+Esc as usual. **Media** plays your music, videos and photos,
+edits pictures, and brings in YouTube and Spotify.
+
+### Its own lock screen
+
+Your notifications and music controls at a glance, then your password or
+PIN. It's off until you turn it on.
+
+![The lock screen: the time, notifications and music controls, then the password box](docs/img/readme/show-lock.jpg)
+
+### Your language, everyone's desktop
+
+| In Arabic, mirrored right to left | Touch first on tablets | High contrast |
+|---|---|---|
+| ![Start in Arabic, laid out right to left](docs/img/readme/show-languages.jpg) | ![Surface mode: Start full screen](docs/img/readme/surface.jpg) | ![High contrast everywhere](docs/img/readme/high-contrast.jpg) |
+
+- **Eight languages**: English, العربية, Español, Français, Deutsch,
+  简体中文, 日本語 and Português, switched live.
+- **Tablets and 2-in-1s** get big targets, swipes from the edges and
+  pinch to zoom.
+- **Screen readers** (Narrator and NVDA), voice access, high contrast and
+  reduced motion all work.
+- **Every monitor** gets its own taskbar.
+
+### Safe to try, easy to leave
+
+- Your apps, Store apps, tray icons and right-click menus keep working.
+- If something crashes, it restarts by itself in a moment. If it keeps
+  crashing, Windows' own Explorer takes over.
+- Right-click the taskbar and choose *Switch to Windows Explorer* at any
+  time. Signing out always brings Explorer back.
+- It updates itself from GitHub when you say so.
+
+## Everything, at a glance
+
+| | |
+|---|---|
+| 🖥️ **Desktop** | Glass look, light and dark, live wallpaper, icons, a big clock, weather, widgets |
+| 📌 **Taskbar** | Islands, dock or classic, any edge, groups, folder stacks, live meters, tray icons, one per monitor |
+| 🏝️ **Island** | Now playing, timers, alarms, volume, downloads, recording, notifications |
+| 🔍 **Start and search** | Instant search for apps, settings and every file on your PC, pinned apps, recent files |
+| ⚡ **Quick settings** | Wi-Fi, Bluetooth, sound, brightness, night light, focus, keep awake, cast |
+| 🔔 **Notifications** | Every app's notifications, with pictures, progress bars, buttons and reply boxes, beside a calendar |
+| ⌨️ **Command palette** | Apps, files, windows, settings, sums, timers, web search, commands |
+| 📁 **Files** | Tabs, previews, Quick Look, archives, batch rename, resize pictures, duplicates, what's locking a file, sticky notes |
+| 🪟 **Windows** | Alt+Tab with previews, Task View, virtual desktops, snap layouts, snap assist, **tiling** |
+| 🧰 **Helpers** | Clipboard history, emoji, screenshots, screen recording, text from screen, colour picker, ruler, keep on top, workspaces, drop shelf |
+| 📦 **Apps** | Settings, Task Manager, Media (music, video, photos, YouTube, Spotify), Downloads with a browser extension |
+| 🔒 **Lock screen** | Notifications, music controls, password and PIN |
+| 🌍 **For everyone** | Eight languages, right to left, touch, screen readers, high contrast, several monitors |
+| 🛡️ **Safety** | Restarts itself, falls back to Explorer, one click back, self-update |
+
+---
+
+# The details
+
+Everything below is for the curious and the technical: how it works, every
+option, and how to build it.
+
+wexplorer is a native replacement for the whole Windows 11 shell, written
+in Rust. Every surface is drawn by its own renderer on Direct2D,
+DirectWrite and DirectComposition, with no web view, no XAML and no UI
+framework.
 
 ## Contents
 

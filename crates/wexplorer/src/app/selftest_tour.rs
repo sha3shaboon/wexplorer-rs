@@ -54,14 +54,17 @@ const SCENES: &[&str] = &[
     "task-view",
     "tiling",
     "tiling-tabs",
+    "tiling-columns",
+    "tiling-main",
+    "tiling-spiral",
 ];
 
 #[derive(Default)]
 struct Ctx {
     /// Task View waits for the windows it shows: opened on the second look.
     task_view_open: bool,
-    /// The tabbed scene turns tabs on once its windows are tiled.
-    tabs_on: bool,
+    /// The later tiling scenes change the layout once the windows are tiled.
+    arranged: bool,
 }
 
 thread_local! {
@@ -353,13 +356,13 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
             CTX.with(|c| c.borrow_mut().task_view_open = false);
         }
         // Files twice and Settings, tiled, with the outline.
-        "tiling" | "tiling-tabs" => {
+        "tiling" | "tiling-tabs" | "tiling-columns" | "tiling-main" | "tiling-spiral" => {
             set_look(sh, dark, "cards");
             sh.open_folder_window(&samples);
             sh.open_settings(Some(PageId::Multitasking));
             sh.open_folder_window(&samples);
             sh.set_tiling_enabled(true);
-            CTX.with(|c| c.borrow_mut().tabs_on = false);
+            CTX.with(|c| c.borrow_mut().arranged = false);
         }
         _ => {}
     }
@@ -398,7 +401,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let settle = match scene {
         "desktop" => 4000,
         "widgets" | "widgets-panel" | "taskbar-tools" | "stack" => 2500,
-        "files-cards" | "files-details" | "settings" | "rename" | "notes" | "downloads" | "tiling" | "tiling-tabs" => 2500,
+        "files-cards" | "files-details" | "settings" | "rename" | "notes" | "downloads" | "tiling" | "tiling-tabs" | "tiling-columns"
+        | "tiling-main" | "tiling-spiral" => 2500,
         _ => 1400,
     };
     if st.step_just_started() {
@@ -413,9 +417,20 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         st.restart();
         return;
     }
-    if scene == "tiling-tabs" && !CTX.with(|c| c.borrow().tabs_on) {
-        CTX.with(|c| c.borrow_mut().tabs_on = true);
-        sh.tile_command(wex_core::tiling::TileCmd::Tabbed);
+    if scene.starts_with("tiling-") && !CTX.with(|c| c.borrow().arranged) {
+        CTX.with(|c| c.borrow_mut().arranged = true);
+        use wex_core::tiling::TileCmd;
+        // Layouts come round in order: manual splits, columns, main and
+        // stack, spiral.
+        let cmds: &[TileCmd] = match scene {
+            "tiling-tabs" => &[TileCmd::Tabbed],
+            "tiling-columns" => &[TileCmd::NextLayout],
+            "tiling-main" => &[TileCmd::NextLayout, TileCmd::NextLayout],
+            _ => &[TileCmd::NextLayout, TileCmd::NextLayout, TileCmd::NextLayout],
+        };
+        for c in cmds {
+            sh.tile_command(*c);
+        }
         st.restart();
         return;
     }
