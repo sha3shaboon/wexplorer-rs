@@ -113,6 +113,7 @@ pub enum Kind {
     FileTool,
     Shelf,
     Note,
+    Tile,
 }
 
 #[derive(Debug, Default)]
@@ -493,6 +494,7 @@ wndproc!(peek_proc, Kind::Peek);
 wndproc!(filetool_proc, Kind::FileTool);
 wndproc!(shelf_proc, Kind::Shelf);
 wndproc!(note_proc, Kind::Note);
+wndproc!(tile_proc, Kind::Tile);
 wndproc!(island_proc, Kind::Island);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
@@ -545,9 +547,10 @@ pub const CLASS_PEEK: &str = "WexPeek";
 pub const CLASS_FILETOOL: &str = "WexFileTool";
 pub const CLASS_SHELF: &str = "WexShelf";
 pub const CLASS_NOTE: &str = "WexNote";
+pub const CLASS_TILE: &str = "WexTile";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 34] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 35] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -582,6 +585,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_FILETOOL, Some(filetool_proc), CS_DROPSHADOW),
         (CLASS_SHELF, Some(shelf_proc), CS_DBLCLKS),
         (CLASS_NOTE, Some(note_proc), CS_DBLCLKS | CS_DROPSHADOW),
+        (CLASS_TILE, Some(tile_proc), WNDCLASS_STYLES(0)),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -1065,6 +1069,7 @@ impl Shell {
             Kind::FileTool => self.file_tool_message(hwnd, msg, wp, lp),
             Kind::Shelf => self.shelf_message(hwnd, msg, wp, lp),
             Kind::Note => self.note_message(hwnd, msg, wp, lp),
+            Kind::Tile => self.tile_view_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -1374,6 +1379,11 @@ impl Shell {
                 self.note_url_read(*r);
                 Some(LRESULT(0))
             }
+            super::tileview::WM_WEX_TILE_WHEEL => {
+                let p = windows::Win32::Foundation::POINT { x: wex_win::util::x_of(lp), y: wex_win::util::y_of(lp) };
+                self.tile_wheel(wp.0 as u16 as i16, wp.0 & 0x1_0000 != 0, p);
+                Some(LRESULT(0))
+            }
             winkey::WM_WEX_SHELF => {
                 let (x, y) = (wex_win::util::x_of(lp), wex_win::util::y_of(lp));
                 self.shelf_triggered(wp.0, (x, y));
@@ -1433,6 +1443,7 @@ impl Shell {
                     super::workspaces::TIMER_WORKSPACE => self.workspace_timer(),
                     super::awake::TIMER_AWAKE => self.awake_timer(),
                     super::motion::TIMER_RETIRE => self.retire_timer(),
+                    super::tileview::TIMER_TILE_ANIM => self.tile_anim_timer(),
                     super::weather::TIMER_WEATHER => self.refresh_weather(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
                     TIMER_REPLAY => {
@@ -1546,6 +1557,7 @@ impl Shell {
                 }
             }
             // A window dragged to another monitor moves to that monitor's taskbar.
+            EVENT_SYSTEM_MOVESIZESTART => self.tile_drag_start(hwnd),
             EVENT_SYSTEM_MOVESIZEEND => {
                 self.tile_moved(hwnd);
                 if self.has_secondary_bars() && self.cfg.taskbar.buttons_on != wex_core::taskbar::ButtonsOn::All {

@@ -208,6 +208,18 @@ impl Columns {
         true
     }
 
+    /// Swap two windows' places (a drag onto another window).
+    pub fn swap(&mut self, a: WinId, b: WinId) -> bool {
+        let at = |w: WinId| self.cols.iter().enumerate().find_map(|(ci, c)| c.wins.iter().position(|x| *x == w).map(|wi| (ci, wi)));
+        let (Some((ca, ia)), Some((cb, ib))) = (at(a), at(b)) else { return false };
+        if (ca, ia) == (cb, ib) {
+            return false;
+        }
+        self.cols[ca].wins[ia] = b;
+        self.cols[cb].wins[ib] = a;
+        true
+    }
+
     pub fn resize(&mut self, d: Dir, step: f32, _area: Rect, _m: &Metrics) -> bool {
         let Some(c) = self.cols.get_mut(self.focus) else { return false };
         let by = if d.forward() { step } else { -step };

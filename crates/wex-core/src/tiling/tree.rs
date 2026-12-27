@@ -419,6 +419,17 @@ impl Tree {
         true
     }
 
+    /// Swap two windows' places (a drag onto another window).
+    pub fn swap(&mut self, a: WinId, b: WinId) -> bool {
+        let (Some(na), Some(nb)) = (self.find(a), self.find(b)) else { return false };
+        if na == nb {
+            return false;
+        }
+        self.node_mut(na).kind = Kind::Win(b);
+        self.node_mut(nb).kind = Kind::Win(a);
+        true
+    }
+
     pub fn resize(&mut self, d: Dir, step: f32, _area: Rect, _m: &Metrics) -> bool {
         let want = if d.horizontal() { ConLayout::SplitH } else { ConLayout::SplitV };
         let by = if d.forward() { step } else { -step };

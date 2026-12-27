@@ -94,6 +94,7 @@ impl Shell {
             Kind::FileTool => self.file_tool_a11y(),
             Kind::Shelf => self.shelf_a11y(),
             Kind::Note => self.note_a11y(hwnd),
+            Kind::Tile => self.tile_a11y(hwnd),
             Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => None,
         }
     }
@@ -138,6 +139,7 @@ impl Shell {
             Kind::FileTool => self.file_tool_a11y_act(id, action),
             Kind::Shelf => self.shelf_a11y_act(id, action),
             Kind::Note => self.note_a11y_act(hwnd, id, action),
+            Kind::Tile => self.tile_a11y_act(hwnd, id, action),
             Kind::Osd | Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => {}
         }
     }

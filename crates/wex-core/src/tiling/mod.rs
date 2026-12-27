@@ -180,6 +180,13 @@ pub(crate) fn split_rect(r: Rect, horizontal: bool, gap: f32, weights: &[f32]) -
 
 /// Grow (or shrink, with a negative `by`) share `i` of `weights`, taking
 /// the difference from the others in proportion; no share goes under 5%.
+/// Swap `a` and `b` wherever they are in `v`; whether both were there.
+pub(crate) fn swap_ids(v: &mut [WinId], a: WinId, b: WinId) -> bool {
+    let (Some(i), Some(j)) = (v.iter().position(|w| *w == a), v.iter().position(|w| *w == b)) else { return false };
+    v.swap(i, j);
+    i != j
+}
+
 pub(crate) fn reweigh(weights: &mut [f32], i: usize, by: f32) -> bool {
     let n = weights.len();
     if n < 2 || i >= n {
@@ -368,6 +375,15 @@ impl Layout {
     /// grows the height, `Up` shrinks it, by `step` (a share of the area).
     pub fn resize(&mut self, d: Dir, step: f32, area: Rect, m: &Metrics) -> bool {
         each!(self, l => l.resize(d, step, area, m))
+    }
+
+    /// Swap two windows' places, keeping `a` focused (a drag onto `b`).
+    pub fn swap(&mut self, a: WinId, b: WinId) -> bool {
+        let done = each!(self, l => l.swap(a, b));
+        if done {
+            self.focus(a);
+        }
+        done
     }
 
     /// i3's `split v` ($mod+v) and `split h` ($mod+h).

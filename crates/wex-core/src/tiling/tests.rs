@@ -632,3 +632,23 @@ fn turning_the_top_drops_the_container_left_empty() {
     }
     assert!(t.windows().is_empty());
 }
+
+#[test]
+fn a_drag_swaps_two_windows_in_every_layout() {
+    for kind in [LayoutKind::Tree, LayoutKind::Columns, LayoutKind::Master, LayoutKind::Spiral] {
+        let cfg = TilingConfig { column_width: 0.5, ..TilingConfig::default() };
+        let mut l = Layout::build(kind, &cfg, &[1, 2, 3], Some(1), true);
+        let area = Rect::new(0.0, 0.0, 1200.0, 800.0);
+        let m = Metrics::NONE;
+        l.settle(area, &m);
+        let before = l.arrange(area, &m);
+        assert!(l.swap(1, 3), "{kind:?}");
+        assert_eq!(l.focused(), Some(1), "{kind:?}: the dragged window keeps the focus");
+        l.settle(area, &m);
+        let after = l.arrange(area, &m);
+        let (r1, r3) = (before.rect_of(1).unwrap(), before.rect_of(3).unwrap());
+        let same = |a: Rect, b: Rect| near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
+        assert!(same(after.rect_of(1).unwrap(), r3) && same(after.rect_of(3).unwrap(), r1), "{kind:?}");
+        assert!(!l.swap(1, 1) && !l.swap(1, 9), "{kind:?}");
+    }
+}

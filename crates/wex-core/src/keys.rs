@@ -320,6 +320,11 @@ impl Router {
         self.switching
     }
 
+    /// Whether Win is held now.
+    pub fn win_held(&self) -> bool {
+        self.win
+    }
+
     /// A mouse click while Win is held (Win+click) is not "Win alone".
     pub fn mouse_click(&mut self) {
         if self.win {

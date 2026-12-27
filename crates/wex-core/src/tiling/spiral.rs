@@ -122,6 +122,11 @@ impl Spiral {
         true
     }
 
+    /// Swap two windows' places (a drag onto another window).
+    pub fn swap(&mut self, a: WinId, b: WinId) -> bool {
+        super::swap_ids(&mut self.wins, a, b)
+    }
+
     pub fn resize(&mut self, d: Dir, step: f32, _area: Rect, _m: &Metrics) -> bool {
         let n = self.wins.len();
         if n < 2 {

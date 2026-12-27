@@ -54,6 +54,8 @@ pub struct TileState {
     pub decos: HashMap<SpaceKey, Vec<Deco>>,
     /// Windows placed so far (the self-test's count).
     pub moves: u64,
+    /// The outline, the title bars and the moves under way.
+    pub view: super::tileview::TileView,
 }
 
 fn id(h: HWND) -> isize {
@@ -68,7 +70,7 @@ fn win(k: isize) -> WinId {
     k as WinId
 }
 
-fn hwnd_of(w: WinId) -> HWND {
+pub fn hwnd_of(w: WinId) -> HWND {
     hwnd(w as isize)
 }
 
@@ -127,7 +129,7 @@ pub fn win_traits(h: HWND) -> WinTraits {
 
 /// Put `h`'s visible frame at `visible`; behind the others if not `shown`,
 /// raised above them if it was behind.
-fn place(h: HWND, visible: PxRect, shown: bool, raise: bool) {
+pub fn place(h: HWND, visible: PxRect, shown: bool, raise: bool) {
     unsafe {
         if IsZoomed(h).as_bool() {
             let _ = ShowWindow(h, SW_RESTORE);
@@ -217,6 +219,7 @@ impl Shell {
     /// Take every window there is (back to front, so the one in front
     /// keeps the focus) and arrange them.
     pub fn tile_start(&mut self, announce: bool) {
+        self.tile_view_clear();
         self.tiling = TileState::default();
         let mut hs = tracker::enumerate(self.own_pid);
         hs.reverse();
@@ -239,6 +242,7 @@ impl Shell {
 
     /// Let every window go, back where it was before tiling took it.
     pub fn tile_stop(&mut self, announce: bool) {
+        self.tile_view_clear();
         let st = std::mem::take(&mut self.tiling);
         for (k, r) in &st.before {
             let h = hwnd(*k);
@@ -299,6 +303,7 @@ impl Shell {
         self.tiling.placed.remove(&k);
         self.tiling.before.remove(&k);
         self.tiling.behind.remove(&k);
+        self.tiling.view.forget(k);
         Some(key)
     }
 
@@ -335,6 +340,29 @@ impl Shell {
 
     /// Put every window of a space where its layout says.
     pub fn tile_arrange(&mut self, key: SpaceKey) {
+        self.tile_arrange_with(key, true);
+    }
+
+    /// Arrange without a move playing (scrolling follows the wheel).
+    pub fn tile_arrange_now(&mut self, key: SpaceKey) {
+        self.tile_arrange_with(key, false);
+    }
+
+    /// Place every window again, even those that seem in place.
+    pub fn tile_forget_placed(&mut self) {
+        self.tiling.placed.clear();
+    }
+
+    pub fn tile_current_desk(&mut self) -> u128 {
+        self.current_desk()
+    }
+
+    /// Move a tiled window to another space (a drag onto another monitor).
+    pub fn tile_move_tiled(&mut self, k: isize, _from: SpaceKey, to: SpaceKey) {
+        self.tile_rehome(hwnd(k), to);
+    }
+
+    fn tile_arrange_with(&mut self, key: SpaceKey, animate: bool) {
         let Some(mi) = mon_info(key.mon) else { return };
         let m = self.tile_metrics(&mi);
         let area = to_rect(mi.work);
@@ -343,6 +371,8 @@ impl Shell {
         let a = sp.arrange(area, to_rect(mi.bounds), &m);
         let tiled: HashSet<WinId> = sp.layout.windows().into_iter().collect();
         let full = sp.fullscreen;
+        // (window, where it is, where it goes, shown, raise)
+        let mut moves: Vec<(isize, Option<PxRect>, PxRect, bool, bool)> = Vec::new();
         for p in &a.places {
             // Floating windows stay where they float.
             if !tiled.contains(&p.win) && full != Some(p.win) {
@@ -356,13 +386,24 @@ impl Shell {
             let target = to_px(p.rect);
             let was_behind = self.tiling.behind.contains(&k);
             let raise = p.shown && was_behind;
-            let same = self.tiling.placed.get(&k) == Some(&target) && backdrop::visible_bounds(h).is_some_and(|v| near(v, target, 2));
+            let seen = backdrop::visible_bounds(h);
+            let same = self.tiling.placed.get(&k) == Some(&target) && seen.is_some_and(|v| near(v, target, 2));
             if same && !raise && (p.shown || was_behind) {
                 continue;
             }
-            place(h, target, p.shown, raise);
+            // Only a window in view, staying in view, slides.
+            let from = if p.shown && !was_behind && !unsafe { IsZoomed(h).as_bool() } { seen } else { None };
+            moves.push((k, from, target, p.shown, raise));
+        }
+        let slide = animate && self.tile_anim_cap(moves.iter().filter(|m| m.1.is_some()).count());
+        for (k, from, target, shown, raise) in moves {
+            let h = hwnd(k);
+            let slid = slide && from.is_some_and(|f| !near(f, target, 2) && self.tile_animate(k, f, target));
+            if !slid {
+                place(h, target, shown, raise);
+            }
             self.tiling.placed.insert(k, target);
-            if p.shown {
+            if shown {
                 self.tiling.behind.remove(&k);
             } else {
                 self.tiling.behind.insert(k);
@@ -370,6 +411,7 @@ impl Shell {
             self.tiling.moves += 1;
         }
         self.tiling.decos.insert(key, a.decos);
+        self.tile_sync_view();
     }
 
     /// The space keys act on: the window in front's, else the monitor
@@ -406,11 +448,12 @@ impl Shell {
             }
             TileCmd::ResizeMode => {
                 self.tiling.resize = true;
+                self.tile_sync_border();
                 return self.tile_note(tr("Resize: arrows or j k l ;, Enter when done").to_string());
             }
             TileCmd::ResizeEnd => {
                 self.tiling.resize = false;
-                return;
+                return self.tile_sync_border();
             }
             TileCmd::Workspace(n) => return self.tile_workspace(n),
             TileCmd::MoveToWorkspace(n) => return self.tile_move_to_workspace(n),
@@ -668,19 +711,26 @@ impl Shell {
                 self.tiling.last = Some(key);
                 if changed {
                     self.tile_arrange(key);
+                } else {
+                    self.tile_sync_view();
                 }
             }
-            None => {
-                if let Some(key) = self.tile_take(h, true) {
+            None => match self.tile_take(h, true) {
+                Some(key) => {
                     self.tiling.last = Some(key);
                     self.tile_arrange(key);
                 }
-            }
+                // Something tiling doesn't manage came up: no outline.
+                None => self.tile_sync_view(),
+            },
         }
     }
 
     /// The user finished moving or sizing a window by hand.
     pub fn tile_moved(&mut self, h: HWND) {
+        if self.tile_drag_end(h) {
+            return;
+        }
         let k = id(h);
         let Some(key) = self.tiling.homes.get(&k).copied() else { return };
         let floating = self.tiling.spaces.get(&key).is_some_and(|sp| sp.is_floating(win(k)));

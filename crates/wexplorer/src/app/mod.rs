@@ -121,6 +121,7 @@ mod tbmeters;
 mod tbpop;
 mod testclient;
 mod tiler;
+mod tileview;
 mod toastpop;
 mod touch;
 mod tracker;

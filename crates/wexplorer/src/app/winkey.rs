@@ -147,6 +147,21 @@ unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
             });
         }
         let info = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
+        // Win+wheel while tiling: the column strip scrolls (the shell
+        // decides what it does), and the app under the pointer never sees it.
+        if (m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL) && TILING.load(Ordering::Relaxed) {
+            let win = ROUTER.with(|r| r.borrow().as_ref().is_some_and(|r| r.win_held()));
+            if win {
+                let delta = (info.mouseData >> 16) as u16 as usize;
+                let horizontal = if m == WM_MOUSEHWHEEL { 0x1_0000 } else { 0 };
+                let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);
+                let pt = ((info.pt.y as u16 as isize) << 16) | info.pt.x as u16 as isize;
+                unsafe {
+                    let _ = PostMessageW(Some(target), super::tileview::WM_WEX_TILE_WHEEL, WPARAM(delta | horizontal), LPARAM(pt));
+                }
+                return LRESULT(1);
+            }
+        }
         if info.flags & LLMHF_INJECTED == 0 || SHELF_INJECTED.load(Ordering::Relaxed) {
             DRAG.with(|d| d.borrow_mut().event(m, info.pt.x, info.pt.y, info.time));
         }
