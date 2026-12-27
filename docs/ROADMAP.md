@@ -113,6 +113,12 @@ checks on a real Windows desktop with `explorer.exe` gone.
   Typing digits or tapping *PIN* switches to Windows' own PIN box, and
   face and fingerprint still unlock in the background. Windows' own
   sign-in options always stay available, so a bug can't lock you out.
+  Done so far: the model in `wex_core::lock` (what shows, notifications
+  as app and count, the curtain-to-sign-in stages, the layout); the
+  `wex-lock` program with `--preview` (on your own desktop: nothing
+  locks and no password is checked) and a CI self-test. Next: the
+  system service that shows it on the secure desktop, then the
+  credential provider.
 - ⏳ **M29 — Easy to get and trust, then 1.0.** A first-run welcome (the
   keys, the look, how to go back to Explorer), a user guide and a
   troubleshooting page, a winget manifest, and SHA-256 hashes on every

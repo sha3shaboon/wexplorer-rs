@@ -117,13 +117,13 @@ pub struct LockMedia {
     pub can_next: bool,
 }
 
-/// How the PC is connected.
+/// How far the PC reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Net {
-    None,
-    Wired,
-    /// Signal bars, 0 to 4.
-    Wifi(u8),
+    Offline,
+    /// A network, but not the internet.
+    Local,
+    Internet,
 }
 
 /// Battery and network, for the corner.

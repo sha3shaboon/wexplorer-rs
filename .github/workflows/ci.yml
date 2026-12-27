@@ -192,6 +192,24 @@ jobs:
           Remove-Item -Recurse -Force "$out\files" -ErrorAction SilentlyContinue
           exit $p.ExitCode
 
+      - name: Lock screen self-test (preview; curtain, password, PIN hand-off, swipe, screen readers, Arabic)
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest-lock'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $p = Start-Process target\release\wex-lock.exe -ArgumentList '--selftest',"`"$out`"" -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(120000)) {
+            "self-test still running after 2 minutes; stopping it"
+            Get-Content "$out\wex-lock.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+            Get-Process wex-lock -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wex-lock.log" -ErrorAction SilentlyContinue }
+          "exit code: $($p.ExitCode)"
+          exit $p.ExitCode
+
       - name: Media self-test (photos and editing, video, subtitles, speed, music library, Quick Look, YouTube through a stand-in yt-dlp; light and dark)
         timeout-minutes: 13
         shell: pwsh
@@ -401,8 +419,13 @@ jobs:
             Start-Sleep -Seconds 1
             $profile = (Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$name*" } | Select-Object -First 1).LocalPath
             $shell = Get-Process wexplorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$name" -and $_.Id -ne $sup.Id } | Select-Object -First 1
-            if ($shell -and $shell.Responding -and $profile -and (Test-Path "$profile\AppData\Roaming\wexplorer\config.toml")) { $ok = $true; "shell $($shell.Id) running as $($shell.UserName) after $i s"; break }
+            # Its own files: the shell's log in its own profile (the settings
+            # file is only written once the user changes a setting, so new
+            # defaults keep reaching them).
+            $own = $profile -and (Test-Path "$profile\AppData\Local\wexplorer\wexplorer.log")
+            if ($shell -and $shell.Responding -and $own) { $ok = $true; "shell $($shell.Id) running as $($shell.UserName) after $i s"; break }
           }
+          if (-not $ok) { "found: shell $([bool]$shell), answering $([bool]($shell -and $shell.Responding)), profile '$profile', own log $([bool]$own)" }
           Start-Sleep -Seconds 5
           $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
@@ -423,7 +446,7 @@ jobs:
           Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$name*" } | Remove-CimInstance -ErrorAction SilentlyContinue
           Remove-LocalUser -Name $name -ErrorAction SilentlyContinue
           $fail = @()
-          if (-not $ok) { $fail += "no answering shell with its own settings file for $name" }
+          if (-not $ok) { $fail += "no answering shell with its own files for $name" }
           if ($colors.Count -lt 8) { $fail += "the taskbar does not look drawn ($($colors.Count) colours)" }
           if ($crashes) { $fail += "crash reports: $($crashes.Name -join ', ')" }
           if ($mineAfter -ne $mineBefore) { $fail += "the first user's settings file changed" }
@@ -464,6 +487,7 @@ jobs:
             selftest-shell
             selftest-taskmgr
             selftest-downloads
+            selftest-lock
             selftest-media
             selftest-crash
             selftest-search
