@@ -56,7 +56,17 @@ checks on a real Windows desktop with `explorer.exe` gone.
   (virtual desktops, parts of quick settings and notifications) is
   probed at start. When a Windows update changes one, only that feature
   hides itself, with a note in Settings; CI forces each probe to fail
-  and checks the fallback.
+  and checks the fallback. Decided: a Windows compatibility page in
+  Settings lists every guarded feature (working, hidden, untested, and
+  why), and the first time one hides a single notification points
+  there; on a Windows build newer than any known, virtual desktops try
+  the newest known layout but only after harmless read calls answer
+  sensibly; guarded are virtual desktops, audio output switching,
+  airplane mode, night light, the touch keyboard, the notification
+  store, glass blur, Store-app hosting and the toast-banner match (the
+  decade-old taskbar, tray and dock message formats keep their sanity
+  checks); Windows' toast banner is recognised by its shape and owner,
+  not its English title.
 - ⏳ **M27 — Speaks your language.** Every string through one
   translation table, following Windows' display language: English,
   Arabic (right to left), Spanish, French, German, Chinese (Simplified),

@@ -29,6 +29,7 @@ pub mod filetools;
 pub mod findex;
 pub mod geom;
 pub mod glass;
+pub mod guard;
 pub mod history;
 pub mod ics;
 pub mod island;
