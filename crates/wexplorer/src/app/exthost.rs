@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
+use wex_core::i18n::tr;
 
 use windows::core::{Interface, PCSTR, PCWSTR, PSTR, PWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -26,7 +27,7 @@ use wex_win::window::{self, ClassSpec, CreateSpec};
 use super::deskicons::cmd;
 use super::log;
 use super::popup::{AnchorKind, Purpose};
-use super::shell::{Shell, TIMER_EXTMENU};
+use super::shell::{Shell, TIMER_EXTMENU, TIMER_EXTMENU_SOON};
 use super::shellitem::{item_array, item_from_parsing_name};
 
 /// Posted to the controller: a reply from the host (`lp` = `Box<Reply>`), or
@@ -267,7 +268,14 @@ pub struct PendingMenu {
     pub builtin: Vec<MenuItem>,
     pub at: (i32, i32),
     pub asked: Instant,
+    /// The menu window already showing the built-in entries while the host
+    /// is still busy; its answer is then merged into that menu.
+    pub shown: Option<HWND>,
 }
+
+/// How long a right-click waits for the host before the menu opens with
+/// the built-in entries (the host's join it when they come).
+const SHOW_BUILTIN_AFTER_MS: u32 = 40;
 
 /// The host entries of the menu on screen.
 pub struct OpenExtMenu {
@@ -323,7 +331,7 @@ pub fn merge(purpose: &Purpose, builtin: Vec<MenuItem>, nodes: Option<&[Node]>) 
     let at = builtin.iter().position(|m| m.id() == Some(cmd::PASTE)).map(|i| i + 1).unwrap_or(builtin.len());
     let mut extra = nodes.map(|n| host_items(n, true)).unwrap_or_default();
     if !nodes.is_some_and(has_new_submenu) {
-        extra.insert(0, MenuItem::submenu("Ne&w", vec![MenuItem::action(cmd::NEW_FOLDER, "&Folder")]));
+        extra.insert(0, MenuItem::submenu(tr("Ne&w"), vec![MenuItem::action(cmd::NEW_FOLDER, tr("&Folder"))]));
     }
     let mut out = builtin;
     out.splice(at..at, std::iter::once(MenuItem::Separator).chain(extra));
@@ -338,8 +346,11 @@ impl Shell {
         if let (true, Some(target)) = (self.cfg.shell.shell_extensions, target) {
             let notify = self.controller;
             if let Some(req) = self.ext.request_menu(notify, target) {
-                self.ext_pending = Some(PendingMenu { req, purpose, builtin, at, asked: Instant::now() });
-                unsafe { SetTimer(Some(self.controller), TIMER_EXTMENU, self.cfg.shell.extension_timeout_ms as u32, None) };
+                self.ext_pending = Some(PendingMenu { req, purpose, builtin, at, asked: Instant::now(), shown: None });
+                unsafe {
+                    SetTimer(Some(self.controller), TIMER_EXTMENU, self.cfg.shell.extension_timeout_ms as u32, None);
+                    SetTimer(Some(self.controller), TIMER_EXTMENU_SOON, SHOW_BUILTIN_AFTER_MS, None);
+                }
                 return;
             }
         }
@@ -348,15 +359,48 @@ impl Shell {
         self.show_menu(purpose, items, at, AnchorKind::AtPoint);
     }
 
+    /// The host is taking a while: open the menu with the built-in entries
+    /// now, so a right-click is answered at once.
+    pub fn ext_soon(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.controller), TIMER_EXTMENU_SOON);
+        }
+        let Some(p) = &self.ext_pending else { return };
+        if p.shown.is_some() {
+            return;
+        }
+        let (purpose, items, at) = (p.purpose.clone(), merge(&p.purpose, p.builtin.clone(), None), p.at);
+        self.ext_menu = None;
+        self.show_menu(purpose, items, at, AnchorKind::AtPoint);
+        let hwnd = self.menu_hwnd();
+        if let Some(p) = &mut self.ext_pending {
+            p.shown = hwnd;
+        }
+    }
+
     /// Show the pending menu now, with whatever the host sent.
     fn finish_pending_menu(&mut self, nodes: Option<Vec<Node>>) {
         unsafe {
             let _ = KillTimer(Some(self.controller), TIMER_EXTMENU);
+            let _ = KillTimer(Some(self.controller), TIMER_EXTMENU_SOON);
         }
         let Some(p) = self.ext_pending.take() else { return };
-        let items = merge(&p.purpose, p.builtin, nodes.as_deref());
-        self.ext_menu = nodes.is_some().then_some(OpenExtMenu { req: p.req, at: p.at });
-        self.show_menu(p.purpose, items, p.at, AnchorKind::AtPoint);
+        match p.shown {
+            // Already on screen with the built-in entries: add the host's
+            // if that menu is still open, else they are not wanted now.
+            Some(hwnd) => {
+                if let (Some(nodes), true) = (nodes, self.menu_hwnd() == Some(hwnd)) {
+                    let items = merge(&p.purpose, p.builtin, Some(&nodes));
+                    self.ext_menu = Some(OpenExtMenu { req: p.req, at: p.at });
+                    self.refill_menu(items, p.at);
+                }
+            }
+            None => {
+                let items = merge(&p.purpose, p.builtin, nodes.as_deref());
+                self.ext_menu = nodes.is_some().then_some(OpenExtMenu { req: p.req, at: p.at });
+                self.show_menu(p.purpose, items, p.at, AnchorKind::AtPoint);
+            }
+        }
     }
 
     pub fn ext_timer(&mut self) {

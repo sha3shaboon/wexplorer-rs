@@ -1,5 +1,6 @@
 //! Popup menus: the window that hosts a [`MenuView`], and what each command does.
 
+use wex_core::i18n::tr;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VIRTUAL_KEY};
@@ -240,6 +241,50 @@ impl Shell {
             let _ = SetFocus(Some(hwnd));
         }
         wex_win::gfx::record_latency(wex_core::perf::lat::MENU_OPEN, t0.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    /// Put new items in the open menu without closing it (the context-menu
+    /// host's entries arriving after the menu opened). The menu keeps its
+    /// anchor and the hovered item, and grows to fit.
+    pub fn refill_menu(&mut self, items: Vec<MenuItem>, anchor: (i32, i32)) {
+        if self.menu.is_none() {
+            return;
+        }
+        self.pending_submenu = None;
+        self.close_submenus_below(0);
+        let mut view = MenuView::new(&self.gfx, items, &self.cfg.theme);
+        let rtl = self.cfg.theme.rtl;
+        let Some(m) = self.menu.as_mut() else { return };
+        let hot = m.view.hovered().and_then(|i| m.view.items.get(i)).and_then(|it| it.id());
+        if let Some(id) = hot {
+            view.set_hover(view.items.iter().position(|it| it.id() == Some(id)));
+        }
+        let scale = m.surface.scale();
+        let (w, h) = view.size();
+        let (w, h) = ((w * scale).ceil(), (h * scale).ceil());
+        let Some(mon) = window::monitor_info(unsafe { MonitorFromPoint(POINT { x: anchor.0, y: anchor.1 }, MONITOR_DEFAULTTONEAREST) })
+        else {
+            return;
+        };
+        let work = mon.work;
+        let area = wex_core::Rect::new(work.left as f32, work.top as f32, work.width() as f32, work.height() as f32);
+        let x = if rtl { anchor.0 as f32 - w } else { anchor.0 as f32 };
+        let pos = place_popup(Point::new(x, anchor.1 as f32), w, h, area);
+        let rect = PxRect::new(pos.x as i32, pos.y as i32, pos.x as i32 + w as i32, pos.y as i32 + h as i32);
+        if let Err(e) = m.surface.resize(rect.width() as u32, rect.height() as u32, mon.dpi) {
+            log::warn(&format!("menu resize: {e}"));
+        }
+        unsafe {
+            let _ = SetWindowPos(m.hwnd, None, rect.left, rect.top, rect.width(), rect.height(), SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        m.rect = rect;
+        m.view = view;
+        self.paint_menu(0);
+    }
+
+    /// The window of the open menu, if any.
+    pub fn menu_hwnd(&self) -> Option<HWND> {
+        self.menu.as_ref().map(|m| m.hwnd)
     }
 
     /// The popup at `level` (0 is the menu itself, 1.. its open submenus).
@@ -697,7 +742,7 @@ impl Shell {
         let level = self.popup_level(hwnd)?;
         let m = self.popup_at(level)?;
         let s = m.surface.scale();
-        let mut t = Tree::new(Role::Menu, if level == 0 { "Menu" } else { "Submenu" }, m.rect);
+        let mut t = Tree::new(Role::Menu, if level == 0 { tr("Menu") } else { tr("Submenu") }, m.rect);
         let hovered = m.view.hovered();
         for (i, item) in m.view.items.iter().enumerate() {
             let Some(r) = m.view.item_rect(i) else { continue };

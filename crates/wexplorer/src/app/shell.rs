@@ -65,6 +65,8 @@ pub const TIMER_BALLOON: usize = 5;
 pub const TIMER_SUBMENU: usize = 6;
 pub const TIMER_DESKSCAN: usize = 7;
 pub const TIMER_EXTMENU: usize = 8;
+/// Opens a context menu with the built-in entries while the host is busy.
+pub const TIMER_EXTMENU_SOON: usize = 91;
 /// Replays system notices that came while the shell was busy.
 pub const TIMER_REPLAY: usize = 90;
 
@@ -1410,6 +1412,7 @@ impl Shell {
                     }
                     TIMER_SELFTEST => super::selftest::tick(self),
                     TIMER_EXTMENU => self.ext_timer(),
+                    TIMER_EXTMENU_SOON => self.ext_soon(),
                     super::workspaces::TIMER_WORKSPACE => self.workspace_timer(),
                     super::awake::TIMER_AWAKE => self.awake_timer(),
                     super::motion::TIMER_RETIRE => self.retire_timer(),

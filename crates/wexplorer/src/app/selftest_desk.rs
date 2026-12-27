@@ -190,8 +190,12 @@ fn is_selected(sh: &Shell, name: &str) -> bool {
     sh.desk.as_ref().is_some_and(|d| d.index_of(&key_of(name)).is_some_and(|i| d.selected.contains(&i)))
 }
 
+/// The menu is on screen and settled: the host's entries are in, or it
+/// has stopped waiting for them. (A busy host's menu opens first with the
+/// built-in entries, and its own join a moment later.)
 fn menu_open(sh: &Shell) -> bool {
-    sh.menu.as_ref().is_some_and(|m| unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(m.hwnd).as_bool() })
+    sh.ext_pending.is_none()
+        && sh.menu.as_ref().is_some_and(|m| unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(m.hwnd).as_bool() })
 }
 
 fn has_host_items(items: &[MenuItem]) -> bool {
