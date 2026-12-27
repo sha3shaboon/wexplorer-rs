@@ -40,6 +40,10 @@ const SCENES: &[&str] = &[
     "taskbar-tools",
     "group-pop-up",
     "stack",
+    "ruler",
+    "colors",
+    "keep-awake",
+    "rename",
     "files-cards",
     "files-details",
     "settings",
@@ -155,6 +159,12 @@ pub(super) fn close_all(sh: &mut Shell) {
     sh.close_all_toasts();
     sh.close_menu();
     sh.close_task_view();
+    sh.selftest_holds_snip = false;
+    sh.close_snip();
+    sh.close_file_tool();
+    if sh.awake_on() {
+        sh.keep_awake_for_off();
+    }
     // The island back to its resting pill.
     sh.island.clocks.timers.clear();
     sh.island.clocks.stopwatch.reset();
@@ -220,6 +230,39 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
             }
         }
         "island-notification" => sh.island_note(super::selftest_m19::sample_note()),
+        "ruler" => {
+            sh.selftest_holds_snip = true;
+            sh.start_ruler();
+            if let Some(m) = wex_win::window::primary_monitor() {
+                sh.ruler_point((m.bounds.left + m.bounds.width() / 2, m.bounds.top + m.bounds.height() / 2));
+            }
+        }
+        "colors" => {
+            for rgb in [(0x7c, 0x6c, 0xf2), (0xff, 0x8a, 0x3d), (0x2e, 0xc4, 0xb6), (0xf2, 0x5f, 0x8c), (0x1a, 0x73, 0xe8)] {
+                sh.remember_color(rgb);
+            }
+            sh.selftest_holds_snip = true;
+            sh.start_color_picker();
+        }
+        "keep-awake" => {
+            sh.keep_awake_for(120);
+            sh.island_click(super::island_paint::Part::Body, None);
+        }
+        "rename" => {
+            if let Some(owner) = sh.open_folder_window(&samples) {
+                let mut files: Vec<String> = std::fs::read_dir(sample_dir(st))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| e.path().is_file())
+                    .map(|e| e.path().to_string_lossy().into_owned())
+                    .collect();
+                files.sort();
+                files.truncate(8);
+                sh.open_file_tool(owner, super::filetool::Tool::Rename, samples.clone(), files);
+                sh.file_tool_set_fields("", "Trip {n:2}");
+            }
+        }
         "island-quick" => sh.island_flyout(super::island::Fly::Quick(Page::Main)),
         "files-cards" => {
             set_look(sh, dark, "cards");
@@ -271,7 +314,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let settle = match scene {
         "desktop" => 4000,
         "widgets" | "widgets-panel" | "taskbar-tools" | "stack" => 2500,
-        "files-cards" | "files-details" | "settings" => 2500,
+        "files-cards" | "files-details" | "settings" | "rename" => 2500,
         _ => 1400,
     };
     if st.step_just_started() {

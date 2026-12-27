@@ -15,7 +15,7 @@ use wex_core::settings::Value;
 use wex_core::{Point, Rect};
 
 use super::launch::{self, Origin};
-use super::selftest::{SelfTest, AFTER, M20};
+use super::selftest::{SelfTest, M20, M21};
 use super::shell::Shell;
 use super::{sysactions, tracker};
 
@@ -255,7 +255,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             set_meters(sh, meters);
             st.next();
         }
-        91 if st.waited(600) => st.goto(AFTER),
+        91 if st.waited(600) => st.goto(M21),
         _ => {}
     }
 }

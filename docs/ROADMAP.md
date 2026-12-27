@@ -1073,8 +1073,24 @@ PC with a graphics card does better.
 - **Pins are saved:** dragging and the menus write `[[taskbar.pinned]]`
   back into the config file, leaving the rest of it alone.
 
-Next: M21 utilities (colour picker and ruler, workspaces, keep awake,
-batch rename and file tools).
+## M21 — Utilities ✅
+
+- **Screen ruler:** Win+Shift+M freezes the screen under a ruler that
+  measures spacing, one direction, or a dragged box, snapping to edges
+  in the picture. A click copies the reading.
+- **Colour history:** the colour picker keeps the colours you pick in a
+  panel at the top of the screen, each one in HEX, RGB and HSL.
+- **Workspaces:** save the open windows (app, monitor, place, size, how
+  each is shown, Files folders) under a name. Opening one moves what
+  runs back into place and starts the rest. From the taskbar menu,
+  Start's account menu or the palette.
+- **Keep awake:** a quick settings tile, with 30 minutes, 1 or 2 hours,
+  until a time, or until turned off, and an option to keep the screen
+  on. The island shows a coffee activity with the time left.
+- **File tools in Files:** batch rename with a live preview of every
+  name and undo; picture resize; what's using a file, through Restart
+  Manager; and finding duplicates by size and SHA-256, reviewed before
+  they go to the Recycle Bin.
 
 ## The new look (0.23)
 

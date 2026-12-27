@@ -414,7 +414,6 @@ impl Shell {
     }
 
     /// What the ruler reads now, for the self-test: (mode, w, h, copied).
-    #[allow(dead_code)]
     pub fn ruler_state(&self) -> Option<(RulerMode, i32, i32, Option<String>)> {
         let s = self.snip.as_ref().filter(|s| s.purpose == Purpose::Ruler)?;
         let r = ruler_reading(s);
@@ -422,7 +421,6 @@ impl Shell {
     }
 
     /// Point the ruler at `screen` as a mouse move would, for the self-test.
-    #[allow(dead_code)]
     pub fn ruler_point(&mut self, screen: (i32, i32)) {
         if let Some(s) = &mut self.snip {
             s.mouse = screen;

@@ -683,7 +683,6 @@ impl Shell {
     }
 
     /// Type into the rename fields (the self-test).
-    #[allow(dead_code)]
     pub fn file_tool_set_fields(&mut self, find: &str, replace: &str) {
         let Some(t) = self.file_tool.as_mut() else { return };
         t.fields[0].edit.set_text(find);

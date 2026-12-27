@@ -77,6 +77,11 @@ fn picture_size(wic: &IWICImagingFactory, path: &str) -> Option<(u32, u32)> {
     }
 }
 
+/// One picture's size (the self-test reads its results back).
+pub fn picture_size_of(path: &str) -> Option<(u32, u32)> {
+    with_wic(|wic| picture_size(wic, path)).flatten()
+}
+
 /// Read the pictures' sizes (headers only).
 pub fn spawn_sizes(to: isize, id: u64, paths: Vec<String>) {
     std::thread::spawn(move || {

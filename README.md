@@ -298,8 +298,21 @@ panel that **Win+W** opens.
   small control, while the island shows the time.
 - **Text from the screen:** press Win+Shift+T and drag round anything.
   Its text is copied, using Windows' own OCR.
-- **Colour picker:** Win+Shift+C copies the colour under a magnifier.
+- **Colour picker:** Win+Shift+C copies the colour under a magnifier,
+  as HEX, RGB or HSL. The colours you pick are kept in a panel at the top
+  of the screen.
+- **Screen ruler:** Win+Shift+M measures the spacing around the pointer,
+  one direction, or a box you drag, snapping to edges. A click copies
+  the reading.
 - **Keep on top:** Win+Ctrl+T pins the window you're in above the rest.
+- **Keep awake:** a quick settings tile keeps the PC (and, if you like,
+  the screen) from sleeping for half an hour, an hour or two, until a
+  time, or until you turn it off. The island shows a coffee cup and the
+  time left.
+- **Workspaces:** save the open windows under a name, from the taskbar's
+  right-click menu, Start or the palette ("save workspace Coding").
+  Opening it puts every window back on its monitor, at its place and
+  size, and starts the apps that aren't running.
 
 ### Files
 
@@ -330,6 +343,16 @@ wexplorer's file manager opens for Win+E, for desktop folders and for
   read-only and hidden switches.
 - **Context menus** include other apps' entries (Open with, Send to,
   7-Zip and so on). They are built in a separate process.
+- **Tools** (right-click › Tools):
+  - **Batch rename** (F2 with several selected): find and replace, with
+    regex, case and numbering (`{n:2}`, `{date}`, `{name}`). Every new
+    name is previewed, clashes are flagged, and Ctrl+Z undoes it.
+  - **Resize pictures** to Small, Medium, Large or Phone, as copies or
+    in place, as JPEG, PNG or the same format.
+  - **What's using this?** lists the programs that hold a file open, and
+    can ask them to close.
+  - **Find duplicates** by size, then content. All but the oldest copy
+    are marked, and you choose what goes to the Recycle Bin.
 
 | A copy in progress | Name conflict | Properties |
 |---|---|---|
@@ -628,7 +651,8 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M15](docs/M15-TEST-PLAN.md) · [M16](docs/M16-TEST-PLAN.md) ·
   [M17](docs/M17-TEST-PLAN.md) · [Design](docs/DESIGN-TEST-PLAN.md) ·
   [Surface](docs/SURFACE-TEST-PLAN.md) · [M18](docs/M18-TEST-PLAN.md) ·
-  [M19](docs/M19-TEST-PLAN.md) · [M20](docs/M20-TEST-PLAN.md)
+  [M19](docs/M19-TEST-PLAN.md) · [M20](docs/M20-TEST-PLAN.md) ·
+  [M21](docs/M21-TEST-PLAN.md)
 
 ## License
 
