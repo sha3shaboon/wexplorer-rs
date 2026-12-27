@@ -395,7 +395,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 (Some(ra), Some(rb)) => {
                     bring_to_front(a);
                     let scale = work_of(key.unwrap_or(SpaceKey { desk: 0, mon: 0 })).map(|w| w.1).unwrap_or(1.0);
-                    let grip = ((ra.left + ra.right) / 2, ra.top + (14.0 * scale) as i32);
+                    // On the title, clear of the icon and of the caption
+                    // buttons (the middle of a narrow window is Minimize).
+                    let grip = (ra.left + (60.0 * scale) as i32, ra.top + (14.0 * scale) as i32);
                     ctx(|c| {
                         c.subject = Some(a);
                         c.was = Some(ra);

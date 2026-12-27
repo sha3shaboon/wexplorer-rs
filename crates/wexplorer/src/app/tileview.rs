@@ -29,6 +29,13 @@ use super::{sysactions, tracker};
 
 /// Frames of a tiling move.
 pub const TIMER_TILE_ANIM: usize = 46;
+/// Looks again once windows have had time to get where they were sent:
+/// placement is asynchronous, so the outline drawn right after it would
+/// go round where the window was.
+pub const TIMER_TILE_SETTLE: usize = 47;
+/// How many looks, and how far apart.
+const SETTLE_LOOKS: u8 = 3;
+const SETTLE_MS: u32 = 120;
 /// Win+wheel from the hook: `wParam` low word the delta, bit 16 set for a
 /// horizontal wheel; `lParam` the point.
 pub const WM_WEX_TILE_WHEEL: u32 = WM_APP + 0x75;
@@ -82,6 +89,8 @@ pub struct TileView {
     pub dragging: Option<(isize, PxRect)>,
     /// Drags that swapped two windows, borders dragged (self-test).
     pub swaps: u32,
+    /// Looks left for the settle timer.
+    settle: u8,
     pub drag_resizes: u32,
 }
 
@@ -205,6 +214,30 @@ impl Shell {
     pub fn tile_sync_view(&mut self) {
         self.tile_sync_border();
         self.tile_sync_decos();
+        if self.tiling_on() {
+            if self.tiling.view.settle == 0 {
+                unsafe {
+                    SetTimer(Some(self.controller), TIMER_TILE_SETTLE, SETTLE_MS, None);
+                }
+            }
+            self.tiling.view.settle = SETTLE_LOOKS;
+        }
+    }
+
+    /// See [`TIMER_TILE_SETTLE`].
+    pub fn tile_settle_timer(&mut self) {
+        let v = &mut self.tiling.view;
+        v.settle = v.settle.saturating_sub(1);
+        if v.settle == 0 || !self.tiling_on() {
+            self.tiling.view.settle = 0;
+            unsafe {
+                let _ = KillTimer(Some(self.controller), TIMER_TILE_SETTLE);
+            }
+        }
+        if self.tiling_on() {
+            self.tile_sync_border();
+            self.tile_sync_decos();
+        }
     }
 
     fn hide_border(&mut self) {

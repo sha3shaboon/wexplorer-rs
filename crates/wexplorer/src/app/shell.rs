@@ -326,10 +326,14 @@ thread_local! {
 
 /// Run `f` on the shell state, unless it is already borrowed further up the stack.
 pub fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> Option<R> {
-    SHELL.with(|cell| {
+    let r = SHELL.with(|cell| {
         let mut g = cell.try_borrow_mut().ok()?;
         g.as_mut().map(f)
-    })
+    });
+    if r.is_some() {
+        super::tiler::apply_pending();
+    }
+    r
 }
 
 fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -1463,6 +1467,7 @@ impl Shell {
                     super::awake::TIMER_AWAKE => self.awake_timer(),
                     super::motion::TIMER_RETIRE => self.retire_timer(),
                     super::tileview::TIMER_TILE_ANIM => self.tile_anim_timer(),
+                    super::tileview::TIMER_TILE_SETTLE => self.tile_settle_timer(),
                     super::weather::TIMER_WEATHER => self.refresh_weather(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
                     TIMER_REPLAY => {
