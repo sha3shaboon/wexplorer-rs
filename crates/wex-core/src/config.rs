@@ -33,6 +33,7 @@ pub struct Config {
     pub island: IslandConfig,
     pub downloads: DownloadsConfig,
     pub lock: crate::lock::LockConfig,
+    pub tiling: crate::tiling::TilingConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
     #[serde(skip)]

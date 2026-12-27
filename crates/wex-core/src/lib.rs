@@ -68,6 +68,7 @@ pub mod taskmgr;
 pub mod tbtools;
 pub mod textedit;
 pub mod textunits;
+pub mod tiling;
 pub mod timers;
 pub mod toast;
 pub mod tools;
