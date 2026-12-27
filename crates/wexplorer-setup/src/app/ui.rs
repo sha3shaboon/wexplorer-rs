@@ -1,5 +1,6 @@
 //! The task dialogs setup shows when it is double-clicked.
 
+use wex_core::i18n::{tr, tr_fmt};
 use windows::core::{HRESULT, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, S_OK, WPARAM};
 use windows::Win32::UI::Controls::*;
@@ -47,7 +48,10 @@ fn show(d: &Dialog) -> i32 {
         d.buttons.iter().zip(&texts).map(|((id, _), t)| TASKDIALOG_BUTTON { nButtonID: *id, pszButtonText: PCWSTR(t.as_ptr()) }).collect();
     let mut cfg = TASKDIALOGCONFIG {
         cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
-        dwFlags: TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT,
+        dwFlags: TDF_USE_COMMAND_LINKS
+            | TDF_ALLOW_DIALOG_CANCELLATION
+            | TDF_SIZE_TO_CONTENT
+            | if wex_core::i18n::lang().rtl() { TDF_RTL_LAYOUT } else { Default::default() },
         dwCommonButtons: if d.close_text { TDCBF_CLOSE_BUTTON } else { TDCBF_CANCEL_BUTTON },
         pszWindowTitle: PCWSTR(title.as_ptr()),
         pszMainInstruction: PCWSTR(instruction.as_ptr()),
@@ -79,38 +83,46 @@ pub fn message(title: &str, text: &str, error: bool) {
 
 /// The double-click flow: choose, do it, show what happened.
 pub fn run() -> u32 {
+    apply_language();
     let now = install::installed();
     let elevated = is_elevated();
     let mut buttons = vec![
         (
             INSTALL_ALL,
-            format!(
-                "{} for everyone\nEvery account on this PC starts wexplorer in place of the Windows desktop and taskbar. Asks for administrator rights.",
-                if now.machine_any() { "Update" } else { "Install" }
-            ),
+            if now.machine_any() {
+                tr("Update for everyone\nEvery account on this PC starts wexplorer in place of the Windows desktop and taskbar. Asks for administrator rights.")
+            } else {
+                tr("Install for everyone\nEvery account on this PC starts wexplorer in place of the Windows desktop and taskbar. Asks for administrator rights.")
+            }
+            .to_owned(),
         ),
         (
             INSTALL_ME,
-            format!(
-                "{} for me only\nOnly your account changes; the others keep the Windows shell. No administrator rights needed.",
-                if now.user.is_some() { "Update" } else { "Install" }
-            ),
+            if now.user.is_some() {
+                tr("Update for me only\nOnly your account changes; the others keep the Windows shell. No administrator rights needed.")
+            } else {
+                tr("Install for me only\nOnly your account changes; the others keep the Windows shell. No administrator rights needed.")
+            }
+            .to_owned(),
         ),
     ];
     if now.any() {
-        buttons.push((UNINSTALL, "Uninstall\nGive the shell back to explorer.exe and remove wexplorer's files.".to_owned()));
+        buttons.push((UNINSTALL, tr("Uninstall\nGive the shell back to explorer.exe and remove wexplorer's files.").to_owned()));
     }
     unsafe {
         SHIELDED = [if elevated { 0 } else { INSTALL_ALL }, if !elevated && now.machine_any() { UNINSTALL } else { 0 }];
     }
     let content = format!(
-        "{}\n\nThis setup: wexplorer {}. Files in use are replaced; the new version starts at the next sign-in.",
+        "{}\n\n{}",
         now.describe(),
-        plan::VERSION
+        tr_fmt(
+            "This setup: wexplorer {version}. Files in use are replaced; the new version starts at the next sign-in.",
+            &[("version", &plan::VERSION)]
+        )
     );
     let choice = show(&Dialog {
-        title: "wexplorer setup",
-        instruction: "wexplorer: a fast native shell for Windows 11",
+        title: tr("wexplorer setup"),
+        instruction: tr("wexplorer: a fast native shell for Windows 11"),
         content: &content,
         buttons,
         icon: TD_SHIELD_ICON,
@@ -121,18 +133,21 @@ pub fn run() -> u32 {
     }
     let mut out = Out::new(false);
     let (result, done) = match choice {
-        INSTALL_ALL => (install(Scope::Machine, true, &mut out), "wexplorer is installed for everyone"),
-        INSTALL_ME => (install(Scope::User, true, &mut out), "wexplorer is installed for your account"),
-        UNINSTALL => (super::uninstall(&mut out), "wexplorer is removed"),
+        INSTALL_ALL => (install(Scope::Machine, true, &mut out), tr("wexplorer is installed for everyone")),
+        INSTALL_ME => (install(Scope::User, true, &mut out), tr("wexplorer is installed for your account")),
+        UNINSTALL => (super::uninstall(&mut out), tr("wexplorer is removed")),
         _ => return 0,
     };
     match result {
         Ok(()) => {
             let pressed = show(&Dialog {
-                title: "wexplorer setup",
+                title: tr("wexplorer setup"),
                 instruction: done,
                 content: &out.text(),
-                buttons: vec![(SIGN_OUT, "Sign out now\nSave your work first. The change takes effect when you sign back in.".to_owned())],
+                buttons: vec![(
+                    SIGN_OUT,
+                    tr("Sign out now\nSave your work first. The change takes effect when you sign back in.").to_owned(),
+                )],
                 icon: TD_INFORMATION_ICON,
                 close_text: true,
             });
@@ -143,7 +158,7 @@ pub fn run() -> u32 {
         }
         Err(e) => {
             let text = if out.text().is_empty() { e } else { format!("{e}\n\n{}", out.text()) };
-            message("wexplorer setup did not finish", &text, true);
+            message(tr("wexplorer setup did not finish"), &text, true);
             if text.contains("declined") {
                 super::EXIT_DECLINED
             } else {
@@ -151,4 +166,24 @@ pub fn run() -> u32 {
             }
         }
     }
+}
+
+/// The dialog follows Windows' display language (`WEX_LANG` wins, for
+/// tests). Only the dialog: the command line and the step log stay English
+/// for scripts.
+fn apply_language() {
+    use windows::core::PWSTR;
+    use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    let mut langs = Vec::new();
+    let (mut count, mut len) = (0u32, 0u32);
+    unsafe {
+        if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, None, &mut len).is_ok() && len > 0 {
+            let mut buf = vec![0u16; len as usize];
+            if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, Some(PWSTR(buf.as_mut_ptr())), &mut len).is_ok() {
+                langs = buf.split(|c| *c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect();
+            }
+        }
+    }
+    let forced = std::env::var("WEX_LANG").ok().filter(|s| !s.trim().is_empty());
+    wex_core::i18n::set_lang(wex_core::i18n::Lang::resolve(forced.as_deref().unwrap_or("auto"), &langs));
 }

@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
@@ -169,18 +170,18 @@ impl Installed {
     pub fn describe(&self) -> String {
         let mut v = Vec::new();
         match (&self.machine, self.machine_shell) {
-            (Some(m), true) => v.push(format!("For everyone: {m}")),
-            (Some(m), false) => v.push(format!("For everyone: {m} (not the shell: Winlogon names another)")),
-            (None, true) => v.push("For everyone: the shell is a wexplorer that setup did not install".to_owned()),
+            (Some(m), true) => v.push(tr_fmt("For everyone: {version}", &[("version", m)])),
+            (Some(m), false) => v.push(tr_fmt("For everyone: {version} (not the shell: Winlogon names another)", &[("version", m)])),
+            (None, true) => v.push(tr("For everyone: the shell is a wexplorer that setup did not install").to_owned()),
             (None, false) => {}
         }
         match (&self.user, self.user_shell) {
-            (Some(u), _) => v.push(format!("For this account: {u}")),
-            (None, true) => v.push("For this account: the shell is a wexplorer that setup did not install".to_owned()),
+            (Some(u), _) => v.push(tr_fmt("For this account: {version}", &[("version", u)])),
+            (None, true) => v.push(tr("For this account: the shell is a wexplorer that setup did not install").to_owned()),
             (None, false) => {}
         }
         if v.is_empty() {
-            "wexplorer is not installed.".to_owned()
+            tr("wexplorer is not installed.").to_owned()
         } else {
             v.join("\n")
         }
