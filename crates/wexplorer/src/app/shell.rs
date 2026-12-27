@@ -123,6 +123,9 @@ pub struct Stats {
     pub draw_errors: Vec<String>,
     /// The sign-in's shell-ready events that were set (shell mode).
     pub shell_ready: Vec<&'static str>,
+    /// Times the PC went to sleep and woke, as Windows told us.
+    pub suspends: u32,
+    pub resumes: u32,
 }
 
 pub struct Shell {
@@ -1184,9 +1187,27 @@ impl Shell {
                 self.settings_invalidate();
                 Some(LRESULT(0))
             }
+            WM_TIMECHANGE => {
+                log::info("system time changed");
+                self.refresh_clock();
+                None
+            }
             WM_POWERBROADCAST => {
                 const PBT_APMPOWERSTATUSCHANGE: usize = 0x000A;
                 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
+                const PBT_APMSUSPEND: usize = 0x0004;
+                const PBT_APMRESUMESUSPEND: usize = 0x0007;
+                const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
+                match wp.0 {
+                    PBT_APMSUSPEND => {
+                        self.stats.suspends += 1;
+                        log::info("going to sleep");
+                    }
+                    // Windows sends the automatic one on every wake, and the
+                    // other too when a person woke it: refresh once each.
+                    PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => self.resumed(),
+                    _ => {}
+                }
                 if matches!(wp.0, PBT_APMPOWERSTATUSCHANGE | PBT_POWERSETTINGCHANGE)
                     && self.indicators.as_mut().is_some_and(|i| i.on_power())
                 {
@@ -1584,6 +1605,38 @@ impl Shell {
     }
 
     /// The system's high contrast, animation or color settings changed.
+    /// The clock shows the time now, and wakes at the next minute.
+    pub fn refresh_clock(&mut self) {
+        let _ = self.taskbar.update_clock(&self.gfx, &self.cfg);
+        self.taskbar.invalidate();
+        self.schedule_clock();
+        self.island_minute();
+    }
+
+    /// Back from sleep: the time, the look (a schedule may have switched
+    /// light and dark), the screens, power and network may all have changed
+    /// meanwhile, and nothing was drawn.
+    pub fn resumed(&mut self) {
+        self.stats.resumes += 1;
+        log::info("resumed from sleep");
+        self.refresh_clock();
+        self.access_changed();
+        if let Some(i) = self.indicators.as_mut() {
+            i.on_power();
+            i.on_network();
+        }
+        if let Some(d) = &mut self.desktop {
+            d.fit_to_screens();
+        }
+        self.position_taskbar();
+        self.sync_bars();
+        self.desk_layout();
+        self.taskbar.invalidate();
+        if let Some(h) = self.desktop.as_ref().map(|d| d.hwnd) {
+            invalidate(h);
+        }
+    }
+
     pub fn access_changed(&mut self) {
         let mut now = wex_win::access::system();
         now.look.wallpaper_color = self.access.look.wallpaper_color;

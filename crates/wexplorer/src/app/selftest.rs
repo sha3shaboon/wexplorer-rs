@@ -571,6 +571,9 @@ pub(super) const M24: u32 = 2300;
 /// Real apps with Explorer gone: a tray icon, a file type, the Open
 /// dialog, a context menu handler, a browser's jump list (M24).
 pub(super) const REAL: u32 = 2400;
+/// What a PC goes through in a day: sleep and wake, a new resolution,
+/// light and dark switched (M25).
+pub(super) const DAILY: u32 = 2500;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1299,6 +1302,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             );
             finish(sh, st);
         }
+        n if n >= DAILY => super::selftest_daily::step(sh, st),
         n if n >= REAL => super::selftest_real::step(sh, st),
         n if n >= M24 => super::selftest_m24::step(sh, st),
         n if n >= M23 => super::selftest_m23::step(sh, st),

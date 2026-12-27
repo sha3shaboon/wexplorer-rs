@@ -69,6 +69,7 @@ mod runbox;
 mod selftest;
 mod selftest_apps;
 mod selftest_clips;
+mod selftest_daily;
 mod selftest_desk;
 mod selftest_edges;
 mod selftest_files;

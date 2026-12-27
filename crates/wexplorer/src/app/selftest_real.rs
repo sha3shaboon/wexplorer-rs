@@ -36,7 +36,7 @@ use wex_core::exthost::Target;
 use wex_core::menu::MenuItem;
 
 use super::popup::Purpose;
-use super::selftest::{click_at, SelfTest, AFTER, REAL};
+use super::selftest::{click_at, SelfTest, DAILY as AFTER, REAL};
 use super::shell::{Mode, Shell};
 use super::{log, tracker};
 
