@@ -319,27 +319,29 @@ impl TaskList {
 }
 
 /// Read the `THUMBBUTTON` array of an `SHAllocShared` block: a 32-bit count
-/// and then the buttons. `THUMBBUTTON` on 64-bit Windows is 552 bytes:
-/// dwMask, iId, iBitmap (u32 each), 4 bytes of padding, hIcon (8),
-/// szTip (260 UTF-16 units) and dwFlags (u32), padded to 8.
+/// and then the buttons in the 32-bit layout, which the shell gets from
+/// 32-bit and 64-bit apps alike (handles fit in 32 bits): 540 bytes of
+/// dwMask, iId, iBitmap, hIcon (u32 each), szTip (260 UTF-16 units) and
+/// dwFlags. Seen on Windows 11 24H2: a 64-bit app's "Previous" tooltip
+/// starts at byte 20 of the block.
 pub fn read_buttons(block: &[u8]) -> Vec<ThumbUpdate> {
-    const SIZE: usize = 552;
-    const HEADER: usize = 8; // the count, padded so the buttons stay aligned
+    const SIZE: usize = 540;
+    const HEADER: usize = 4;
+    const TIP: usize = 16;
+    const FLAGS: usize = TIP + 520;
     let rd32 = |b: &[u8], at: usize| b.get(at..at + 4).map(|s| u32::from_le_bytes(s.try_into().unwrap()));
     let Some(count) = rd32(block, 0) else { return Vec::new() };
     let count = (count as usize).min(thumb::MAX);
-    // Some builds pack the count without padding; pick the layout that fits.
-    let header = if block.len() >= HEADER + count * SIZE { HEADER } else { 4 };
     (0..count)
         .filter_map(|i| {
-            let b = block.get(header + i * SIZE..header + (i + 1) * SIZE)?;
+            let b = block.get(HEADER + i * SIZE..HEADER + (i + 1) * SIZE)?;
             let mask = rd32(b, 0)?;
             let id = rd32(b, 4)?;
             let image = rd32(b, 8)?;
-            let icon = i64::from_le_bytes(b[16..24].try_into().ok()?) as isize;
-            let units: Vec<u16> =
-                b[24..24 + 520].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
-            let flags = rd32(b, 544)?;
+            // A handle, sign-extended as Windows does.
+            let icon = rd32(b, 12)? as i32 as isize;
+            let units: Vec<u16> = b[TIP..FLAGS].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            let flags = rd32(b, FLAGS)?;
             Some(ThumbUpdate {
                 mask,
                 button: ThumbButton {
@@ -419,16 +421,16 @@ mod tests {
         assert!(t.apply(Call::Fullscreen { hwnd: 4, on: false }));
     }
 
-    fn button_bytes(mask: u32, id: u32, image: u32, icon: i64, tip: &str, flags: u32) -> Vec<u8> {
-        let mut b = vec![0u8; 552];
+    fn button_bytes(mask: u32, id: u32, image: u32, icon: u32, tip: &str, flags: u32) -> Vec<u8> {
+        let mut b = vec![0u8; 540];
         b[0..4].copy_from_slice(&mask.to_le_bytes());
         b[4..8].copy_from_slice(&id.to_le_bytes());
         b[8..12].copy_from_slice(&image.to_le_bytes());
-        b[16..24].copy_from_slice(&icon.to_le_bytes());
+        b[12..16].copy_from_slice(&icon.to_le_bytes());
         for (i, u) in tip.encode_utf16().enumerate() {
-            b[24 + i * 2..26 + i * 2].copy_from_slice(&u.to_le_bytes());
+            b[16 + i * 2..18 + i * 2].copy_from_slice(&u.to_le_bytes());
         }
-        b[544..548].copy_from_slice(&flags.to_le_bytes());
+        b[536..540].copy_from_slice(&flags.to_le_bytes());
         b
     }
 
@@ -436,16 +438,23 @@ mod tests {
     fn thumbnail_buttons_from_a_block() {
         let all = thumb::MASK_ICON | thumb::MASK_TOOLTIP | thumb::MASK_FLAGS;
         let mut block = 2u32.to_le_bytes().to_vec();
-        block.extend([0u8; 4]);
         block.extend(button_bytes(all, 10, 0, 0x111, "Previous", 0));
         block.extend(button_bytes(all, 11, 0, 0x222, "Play", thumb::DISMISSONCLICK));
+        // As in a mapping, which is longer than what it holds.
+        block.resize(4096, 0);
+        // The tooltip where Windows 11 puts it.
+        assert_eq!(&block[20..22], &u16::from(b'P').to_le_bytes());
         let read = read_buttons(&block);
         assert_eq!(read.len(), 2);
+        assert_eq!(read[0].button.tip, "Previous");
         assert_eq!(read[1].button, ThumbButton { id: 11, image: None, icon: 0x222, tip: "Play".into(), flags: thumb::DISMISSONCLICK });
-        // Packed without padding after the count.
-        let mut packed = 1u32.to_le_bytes().to_vec();
-        packed.extend(button_bytes(thumb::MASK_BITMAP, 4, 2, 0, "", 0));
-        assert_eq!(read_buttons(&packed)[0].button.image, Some(2));
+        let mut bitmap = 1u32.to_le_bytes().to_vec();
+        bitmap.extend(button_bytes(thumb::MASK_BITMAP, 4, 2, 0, "", 0));
+        assert_eq!(read_buttons(&bitmap)[0].button.image, Some(2));
+        // Handles are sign-extended.
+        let mut neg = 1u32.to_le_bytes().to_vec();
+        neg.extend(button_bytes(thumb::MASK_ICON, 4, 0, 0xFFFF_FFF0, "", 0));
+        assert_eq!(read_buttons(&neg)[0].button.icon, -16);
         assert!(read_buttons(&[1, 0]).is_empty());
 
         let mut t = TaskList::default();

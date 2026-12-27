@@ -60,6 +60,23 @@ fn link_to_self(args: &str, title: &str) -> windows::core::Result<IShellLinkW> {
     }
 }
 
+/// Give the window the app's id too, as apps with several windows or a
+/// shared executable do: the shell groups by it.
+fn set_window_app_id(hwnd: HWND) -> windows::core::Result<()> {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::UI::Shell::PropertiesSystem::SHGetPropertyStoreForWindow;
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd)?;
+        let mut pv = PROPVARIANT::default();
+        (*pv.Anonymous.Anonymous).vt = VT_LPWSTR;
+        (*pv.Anonymous.Anonymous).Anonymous.pwszVal = SHStrDupW(&HSTRING::from(APP_ID))?;
+        let r = store.SetValue(&PKEY_AppUserModel_ID, &pv).and_then(|_| store.Commit());
+        let _ = PropVariantClear(&mut pv);
+        r
+    }
+}
+
 /// Write the jump list: a category with one note, and one task.
 fn write_jump_list(dir: &Path) -> windows::core::Result<()> {
     use windows::core::HSTRING;
@@ -252,6 +269,7 @@ pub fn run(dir: &Path) -> u32 {
             return 1;
         };
         log_line(&format!("hwnd {:#x}", hwnd.0 as usize));
+        result("window app id", set_window_app_id(hwnd));
         // Seen without stealing the focus from the self-test.
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let mut m = MSG::default();

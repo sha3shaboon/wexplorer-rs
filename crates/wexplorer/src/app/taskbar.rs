@@ -1030,11 +1030,20 @@ impl Shell {
                 }
             })
         };
-        // A bar whose end isn't known keeps moving.
-        moving |= bars.iter().any(|b| b.is_some_and(|b| b.fraction.is_none()));
         if moving {
             // Keep drawing frames (each waits for the display) until it settles.
             shell::invalidate(self.taskbar.hwnd);
+        }
+        // A bar whose end isn't known keeps moving, for as long as the app
+        // says so: on a timer, not by drawing again from here, which would
+        // keep a paint always waiting and starve every timer on this thread.
+        let busy = self.animations && bars.iter().any(|b| b.is_some_and(|b| b.fraction.is_none()));
+        unsafe {
+            if busy {
+                SetTimer(Some(self.taskbar.hwnd), TIMER_BUSY_BAR, 33, None);
+            } else {
+                let _ = KillTimer(Some(self.taskbar.hwnd), TIMER_BUSY_BAR);
+            }
         }
         self.taskbar.place_tray_notify(&layout);
         self.taskbar.last_layout = Some(layout);
@@ -1082,6 +1091,10 @@ impl Shell {
             }
         }
         match msg {
+            WM_TIMER if wp.0 == TIMER_BUSY_BAR => {
+                self.taskbar.invalidate();
+                Some(LRESULT(0))
+            }
             WM_TIMER if wp.0 == super::surface::TIMER_COLLAPSE => {
                 self.taskbar_collapse_timer();
                 Some(LRESULT(0))
@@ -1923,6 +1936,9 @@ struct Islands<'a> {
     badges: &'a [Option<ID2D1Bitmap1>],
     now: f64,
 }
+
+/// Redraws a progress bar whose end isn't known.
+const TIMER_BUSY_BAR: usize = 44;
 
 /// A progress line across a button, inside the side that faces the screen
 /// edge: the app's colour for normal progress, amber paused, red in error;
