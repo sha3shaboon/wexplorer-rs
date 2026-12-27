@@ -163,7 +163,7 @@ checks on a real Windows desktop with `explorer.exe` gone.
 
 ## After 1.0
 
-- 🚧 **M30 — Tiling, for 1.1.** An i3-style tiling window manager, off
+- ✅ **M30 — Tiling, released as 1.1.0.** An i3-style tiling window manager, off
   until turned on (Win+Shift+E, Settings > Multitasking, the palette), for
   every desktop and monitor at once. i3's default keys with Win as
   `$mod`; four layouts, switchable per desktop: i3's manual tree with
