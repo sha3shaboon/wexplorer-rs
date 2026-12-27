@@ -480,9 +480,8 @@ impl Shell {
         let Some(mon) = window::monitor_of_window(target) else { return };
         let scale = mon.dpi as f32 / 96.0;
         let n = self.sticky.wins.len();
-        for i in 0..n {
+        for (i, w) in self.sticky.wins.iter_mut().enumerate() {
             let (tab, card) = sticky::place(win, mon.work, i, scale);
-            let w = &mut self.sticky.wins[i];
             let r = if w.open { card } else { tab };
             w.scale = scale;
             if let Err(e) = w.surface.resize(r.width().max(1) as u32, r.height().max(1) as u32, mon.dpi) {
