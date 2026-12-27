@@ -50,6 +50,13 @@ function Test-Offline([string]$Root, [string]$Name, [switch]$Expect) {
     $ver = Get-Content "$Root\Program Files\wexplorer\VERSION.txt" -ErrorAction SilentlyContinue | Select-Object -First 1
     Check "$Name VERSION.txt" ($ver -like 'wexplorer *') "$ver"
     Check "$Name machine config" (Test-Path "$Root\ProgramData\wexplorer\config.toml")
+    foreach ($f in 'wex-search.exe', 'wex-downloads.exe', 'wex-lock.exe', 'wex_credprov.dll') {
+        Check "$Name $f copied" (Test-Path "$Root\Program Files\wexplorer\$f")
+    }
+    # Services need a running Windows: the setup finishes on first boot.
+    $complete = Get-Content -Raw "$Root\Windows\Setup\Scripts\SetupComplete.cmd" -ErrorAction SilentlyContinue
+    Check "$Name first boot finishes the install" ($complete -match 'wexplorer-setup\.exe" --elevated-install') "$complete"
+    Check "$Name first boot step once" (([regex]::Matches("$complete", 'rem wexplorer: finish installing')).Count -eq 1)
     reg load HKLM\WEXCHK_SW "$Root\Windows\System32\config\SOFTWARE" | Out-Null
     reg load HKLM\WEXCHK_DU "$Root\Users\Default\NTUSER.DAT" | Out-Null
     try {

@@ -30,7 +30,7 @@ What each choice changes:
 
 | | For everyone | For me only |
 |---|---|---|
-| Files | `C:\Program Files\wexplorer\`: `wexplorer.exe`, `wexplorer-setup.exe`, `scripts\`, `VERSION.txt` | `%LOCALAPPDATA%\Programs\wexplorer\` (the same files) |
+| Files | `C:\Program Files\wexplorer\`: `wexplorer.exe`, `wexplorer-setup.exe`, the other programs (`wex-taskmgr.exe`, `wex-media.exe`, `wex-search.exe`, `wex-downloads.exe`, `wex-lock.exe`, `wex_credprov.dll`), `scripts\`, `VERSION.txt` | `%LOCALAPPDATA%\Programs\wexplorer\` (the same files) |
 | Shell | `HKLM\...\Winlogon\Shell`. The shell it replaces is kept in `HKLM\SOFTWARE\wexplorer` and given back on uninstall. | `HKCU\...\Winlogon\Shell` |
 | Starting config | `C:\ProgramData\wexplorer\config.toml` for every new account (an existing one is kept) | Created by wexplorer on first start |
 | Folders open in wexplorer | For you and for every new account (the Default user profile) | For you |
@@ -148,9 +148,19 @@ and install Windows as usual. The first sign-in comes up in wexplorer.
 
 `deploy\Add-Wexplorer.ps1` makes these changes:
 
-- **`C:\Program Files\wexplorer\`:** `wexplorer.exe`,
-  `wexplorer-setup.exe` (when it is next to `wexplorer.exe`), `scripts\`
-  and `VERSION.txt`.
+- **`C:\Program Files\wexplorer\`:** `wexplorer.exe` and, when they are
+  next to it (or freshly built), `wexplorer-setup.exe`, `wex-taskmgr.exe`,
+  `wex-media.exe` with `ffmpeg\`, `wex-search.exe`, `wex-downloads.exe`,
+  `wex-lock.exe` and `wex_credprov.dll`; then `scripts\` and `VERSION.txt`.
+- **`C:\Windows\Setup\Scripts\SetupComplete.cmd`:** one line that runs
+  `wexplorer-setup.exe --elevated-install` at the end of Windows setup, as
+  SYSTEM, before anyone signs in. It registers what an offline image
+  cannot: the file search and lock screen services and the download
+  manager's browser hosts. It reports to
+  `C:\ProgramData\wexplorer\first-boot.log`. An existing
+  `SetupComplete.cmd` keeps its lines; ours is added once. Windows skips
+  this file on some OEM-keyed installs: run `wexplorer-setup.exe` once
+  by hand there.
 - **`C:\ProgramData\wexplorer\config.toml`:** every new account's starting
   config. Each account then gets its own copy in `%APPDATA%\wexplorer\`.
 - **`HKLM\...\Winlogon\Shell`:** set to

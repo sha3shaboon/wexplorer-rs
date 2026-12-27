@@ -8,8 +8,14 @@
   mounted VHD. It makes the same changes as install-shell.ps1 -Scope
   Machine, plus what a fresh account needs:
 
-    <root>\Program Files\wexplorer\    wexplorer.exe, wex-taskmgr.exe, wex-media.exe with ffmpeg\ and
-                                       wexplorer-setup.exe (when found), scripts\*.ps1, VERSION.txt
+    <root>\Program Files\wexplorer\    wexplorer.exe, wex-taskmgr.exe, wex-media.exe with ffmpeg\,
+                                       wex-search.exe, wex-downloads.exe, wex-lock.exe,
+                                       wex_credprov.dll and wexplorer-setup.exe (when found),
+                                       scripts\*.ps1, VERSION.txt
+    <root>\Windows\Setup\Scripts\     SetupComplete.cmd runs wexplorer-setup.exe once at the end of
+                                       Windows setup (as SYSTEM): it registers the file search and
+                                       lock screen services and the download manager's browser
+                                       hosts, which an offline image cannot do
     <root>\ProgramData\wexplorer\      config.toml (every new user's starting config)
     SOFTWARE hive                      Winlogon\Shell = "C:\Program Files\wexplorer\wexplorer.exe"
                                        Policies\Microsoft\Windows\EdgeUI\AllowEdgeSwipe = 0 (edge swipes to wexplorer)
@@ -85,6 +91,10 @@ $scripts = @(Get-ChildItem -File -ErrorAction SilentlyContinue "$repo\scripts\*.
     Sort-Object Name -Unique)
 $taskmgr = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wex-taskmgr.exe'), "$repo\target\release\wex-taskmgr.exe")
 $media = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wex-media.exe'), "$repo\target\release\wex-media.exe")
+# The other programs, next to wexplorer.exe or freshly built.
+$extras = @('wex-search.exe', 'wex-downloads.exe', 'wex-lock.exe', 'wex_credprov.dll') | ForEach-Object {
+    Find-First @((Join-Path (Split-Path $Exe -Parent) $_), "$repo\target\release\$_")
+} | Where-Object { $_ }
 $ffmpeg = if ($media) { Find-First @((Join-Path (Split-Path $media -Parent) 'ffmpeg')) } else { $null }
 $assocXml = Find-First @("$PSScriptRoot\media-associations.xml", "$repo\deploy\media-associations.xml")
 if (-not $Setup) { $Setup = Find-First @((Join-Path (Split-Path $Exe -Parent) 'wexplorer-setup.exe'), "$repo\target\release\wexplorer-setup.exe") }
@@ -117,6 +127,7 @@ if ($media) {
     if ($ffmpeg) { Copy-Item -Recurse -Force $ffmpeg (Join-Path $programDir 'ffmpeg') }
     else { Write-Warning 'no ffmpeg folder next to wex-media.exe: Media opens photos only' }
 }
+foreach ($x in $extras) { Copy-Item -Force $x (Join-Path $programDir (Split-Path $x -Leaf)) }
 if ($scripts) {
     New-Item -ItemType Directory -Force -Path (Join-Path $programDir 'scripts') | Out-Null
     $scripts | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $programDir 'scripts') }
@@ -129,6 +140,28 @@ $size = [int]((Get-ChildItem -Recurse -File $programDir | Measure-Object Length 
 $dataDir = Join-Path $WindowsRoot 'ProgramData\wexplorer'
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 if ($Config) { Copy-Item -Force $Config (Join-Path $dataDir 'config.toml') }
+# Services and per-machine registrations need a running Windows: the setup
+# does them once, at the end of Windows setup, as SYSTEM (it reports to
+# ProgramData\wexplorer\first-boot.log). Windows skips SetupComplete.cmd
+# on some OEM-keyed installs; the setup can then be run by hand.
+if ($Setup) {
+    $scriptsDir = Join-Path $WindowsRoot 'Windows\Setup\Scripts'
+    New-Item -ItemType Directory -Force -Path $scriptsDir | Out-Null
+    $complete = Join-Path $scriptsDir 'SetupComplete.cmd'
+    $folderArg = if ($NoFolderHandler) { ' --no-folders' } else { '' }
+    $line = "`"$installDir\wexplorer-setup.exe`" --elevated-install$folderArg --report=`"C:\ProgramData\wexplorer\first-boot.log`""
+    $marker = 'rem wexplorer: finish installing'
+    $old = if (Test-Path $complete) { Get-Content -Raw $complete } else { '' }
+    if ($old -notmatch [regex]::Escape($marker)) {
+        # Kept in the file's own encoding (ANSI): cmd.exe reads it that way.
+        $add = "$marker`r`n$line`r`n"
+        if ($old -and -not $old.EndsWith("`n")) { $add = "`r`n$add" }
+        [IO.File]::AppendAllText($complete, $(if ($old) { $add } else { "@echo off`r`n$add" }), [Text.Encoding]::ASCII)
+    }
+    Write-Host "  First boot: $line"
+} else {
+    Write-Warning 'no wexplorer-setup.exe: the file search and lock screen services are not registered on first boot'
+}
 foreach ($src in $AddFiles.Keys) {
     $dest = Join-Path $WindowsRoot $AddFiles[$src]
     New-Item -ItemType Directory -Force -Path (Split-Path $dest -Parent) | Out-Null
