@@ -129,8 +129,10 @@ checks on a real Windows desktop with `explorer.exe` gone.
   undone), and switching it off or uninstalling puts both back. Each
   account switches it on for itself in Settings › Shell › Lock screen (or
   the machine's config for everyone), with what it shows; the curtain
-  uses that account's look and choices. Next: the ISO, and an end-to-end
-  lock test.
+  uses that account's look and choices. CI drives the provider as
+  LocalSystem the way Windows' sign-in does, without locking anything
+  ([test plan](M28-TEST-PLAN.md)). Next: a real lock and unlock on a VM,
+  and the offline ISO tools.
 - ⏳ **M29 — Easy to get and trust, then 1.0.** A first-run welcome (the
   keys, the look, how to go back to Explorer), a user guide and a
   troubleshooting page, a winget manifest, and SHA-256 hashes on every

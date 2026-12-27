@@ -41,7 +41,7 @@ pub fn hand_over(hwnd: HWND, session: u32, submit: Submit) {
     }
 }
 
-fn exchange(session: u32, submit: &Submit) -> Option<(i32, i32)> {
+pub fn exchange(session: u32, submit: &Submit) -> Option<(i32, i32)> {
     let name: Vec<u16> = lock::pipe_name(session).encode_utf16().chain([0]).collect();
     // The provider makes one pipe instance at a time: wait a little for it.
     unsafe {

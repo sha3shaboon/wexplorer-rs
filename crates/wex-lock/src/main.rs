@@ -6,6 +6,8 @@
 //! - `wex-lock --selftest DIR` goes through the curtain and the sign-in
 //!   with sample data, takes screenshots and writes `report.json`.
 //!
+//! - `wex-lock --provider-check DIR` (as LocalSystem) checks wexplorer's
+//!   credential provider end to end, without locking anything.
 //! - `wex-lock --install` / `--uninstall` (as administrator) set up or
 //!   remove the lock screen service, `WexLock`.
 //! - `wex-lock --service` is that service: when a session locks and the
@@ -13,8 +15,8 @@
 //!   `wex-lock --secure` on that session's secure desktop, over Windows'
 //!   own lock screen, and ends it on unlock.
 //!
-//! The password typed will go to Windows through wexplorer's credential
-//! provider (M28d); until then signing in is Windows' own.
+//! The password typed goes to Windows through wexplorer's credential
+//! provider, `wex_credprov.dll` (M28d).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 // Off Windows only the logic is built (for its tests).
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -25,6 +27,8 @@ mod access;
 mod app;
 #[cfg(windows)]
 mod paint;
+#[cfg(windows)]
+mod provcheck;
 #[cfg(windows)]
 mod selftest;
 #[cfg(windows)]
@@ -40,6 +44,7 @@ mod theme;
 struct Args {
     preview: bool,
     selftest: Option<std::path::PathBuf>,
+    provider_check: Option<std::path::PathBuf>,
     config: Option<std::path::PathBuf>,
     secure: bool,
     session: Option<u32>,
@@ -57,6 +62,7 @@ fn parse_args(args: &[String]) -> Args {
         match s.as_str() {
             "--preview" => a.preview = true,
             "--selftest" => a.selftest = it.next().map(Into::into),
+            "--provider-check" => a.provider_check = it.next().map(Into::into),
             "--config" => a.config = it.next().map(Into::into),
             "--secure" => a.secure = true,
             "--session" => a.session = it.next().and_then(|s| s.parse().ok()),
@@ -101,7 +107,7 @@ fn main() {
 
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let args = parse_args(&raw);
-    let log_path = match &args.selftest {
+    let log_path = match args.selftest.as_ref().or(args.provider_check.as_ref()) {
         Some(dir) => {
             let _ = std::fs::create_dir_all(dir);
             dir.join("wex-lock.log")
@@ -119,7 +125,7 @@ fn main() {
         *p = Some(log_path);
     }
     log(&format!("wex-lock {} starting: {} argument(s)", env!("CARGO_PKG_VERSION"), raw.len()));
-    let role = if args.selftest.is_some() {
+    let role = if args.selftest.is_some() || args.provider_check.is_some() {
         "selftest"
     } else if args.service {
         "service"
@@ -143,6 +149,13 @@ fn main() {
                 std::process::exit(1);
             }
         }
+    }
+    if let Some(dir) = &args.provider_check {
+        unsafe {
+            use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        std::process::exit(if provcheck::run(dir) { 0 } else { 1 });
     }
     if args.service {
         if let Err(e) = service::dispatch() {

@@ -20,7 +20,7 @@ if (Test-Path target\release\ffmpeg) { Copy-Item -Recurse target\release\ffmpeg 
 Copy-Item scripts\*.ps1, scripts\*.cmd "$out\scripts"
 Copy-Item deploy\*.ps1, deploy\*.cmd, deploy\autounattend.xml, deploy\media-associations.xml "$out\deploy"
 Copy-Item config\default.toml "$out\config"
-Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md, docs\M12-TEST-PLAN.md, docs\M12.5-TEST-PLAN.md, docs\MEDIA-ONLINE-TEST-PLAN.md, docs\M13-TEST-PLAN.md, docs\M23-TEST-PLAN.md, docs\M24-TEST-PLAN.md "$out\docs"
+Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md, docs\M12-TEST-PLAN.md, docs\M12.5-TEST-PLAN.md, docs\MEDIA-ONLINE-TEST-PLAN.md, docs\M13-TEST-PLAN.md, docs\M23-TEST-PLAN.md, docs\M24-TEST-PLAN.md, docs\M28-TEST-PLAN.md "$out\docs"
 @"
 wexplorer $version
 
@@ -47,12 +47,10 @@ island and its taskbar button show how it goes. For browser downloads, load
 extension\ unpacked in Edge or Chrome (Extensions, Developer mode, Load
 unpacked) or Firefox (about:debugging, Load Temporary Add-on); setup tells
 the browsers where to find wex-downloads.exe.
-wex-lock.exe is the lock screen (in progress): wex-lock --preview shows it on
-your desktop, where nothing locks and no password is checked. As
-administrator, wex-lock --install sets up its service and wex_credprov.dll,
-and [lock] enabled = true in %ProgramData%\wexplorer\config.toml turns it
-on; Windows' own sign-in always stays one tap away. wex-lock --uninstall
-removes them.
+wex-lock.exe is the lock screen: wex-lock --preview shows it on your desktop,
+where nothing locks and no password is checked. Installed for everyone, turn
+it on in Settings > Shell > Lock screen; Windows' own sign-in always stays one
+tap away. docs\M28-TEST-PLAN.md says how it works.
 wex-media.exe opens photos (with editing), video and music (with a library
 of your Music folder); Space in a folder window is Quick Look. ffmpeg\
 holds FFmpeg's LGPL DLLs it decodes with (see ffmpeg\README.txt).

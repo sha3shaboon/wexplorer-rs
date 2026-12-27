@@ -264,6 +264,30 @@ jobs:
           if ($fail) { $fail; exit 1 }
           'the lock screen service installs, runs and goes away'
 
+      - name: Credential provider end to end (as LocalSystem, the way Windows' sign-in uses it; nothing locks)
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest-credprov'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $exe = (Resolve-Path target\release\wex-lock.exe).Path
+          $task = 'wex-provider-check'
+          $action = New-ScheduledTaskAction -Execute $exe -Argument "--provider-check `"$out`""
+          $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+          Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Force | Out-Null
+          Start-ScheduledTask -TaskName $task
+          $end = (Get-Date).AddSeconds(90)
+          while (-not (Test-Path "$out\report.json") -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 500 }
+          Start-Sleep -Seconds 2
+          $info = Get-ScheduledTaskInfo -TaskName $task
+          Unregister-ScheduledTask -TaskName $task -Confirm:$false
+          if (Test-Path "$out\wex-lock.log") { Get-Content "$out\wex-lock.log" }
+          $cplog = "$env:ProgramData\wexplorer\wex-credprov.log"
+          if (Test-Path $cplog) { Get-Content $cplog | Select-Object -Last 20 }
+          if (-not (Test-Path "$out\report.json")) { "no report (the task ended with $($info.LastTaskResult))"; exit 1 }
+          Get-Content "$out\report.json"
+          if (-not (Get-Content "$out\report.json" -Raw | ConvertFrom-Json).passed) { exit 1 }
+
       - name: Media self-test (photos and editing, video, subtitles, speed, music library, Quick Look, YouTube through a stand-in yt-dlp; light and dark)
         timeout-minutes: 13
         shell: pwsh
@@ -542,6 +566,7 @@ jobs:
             selftest-taskmgr
             selftest-downloads
             selftest-lock
+            selftest-credprov
             selftest-media
             selftest-crash
             selftest-search
