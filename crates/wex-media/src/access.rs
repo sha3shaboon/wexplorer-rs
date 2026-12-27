@@ -43,7 +43,7 @@ pub fn build(a: &App) -> Tree {
             continue;
         }
         let id = TARGET + i as u32;
-        let r = px(a.hwnd, s, tg.r);
+        let r = px(a.hwnd, s, a.surface.mirror_rect(tg.r));
         let interactive = tg.hit != Hit::None;
         let mut n = if interactive { Node::item(id, tg.role, tg.label.clone(), r) } else { Node::new(id, tg.role, tg.label.clone(), r) };
         match tg.role {

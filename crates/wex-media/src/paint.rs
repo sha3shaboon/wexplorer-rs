@@ -221,8 +221,9 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     reg(app, canvas, Hit::Canvas, &name, Role::Image);
     if let (Some(b), Some((iw, ih))) = (bmp, size) {
         p.push_clip(canvas);
-        let d = view.dest(iw, ih, canvas);
-        p.bitmap(&b, d, 1.0);
+        // Placed in the canvas the right way round, even mirrored: zooming
+        // and panning work on the photo as it is seen.
+        p.upright(canvas, |p| p.bitmap(&b, view.dest(iw, ih, canvas), 1.0));
         p.pop_clip();
     }
     if let Some(e) = error {
@@ -356,28 +357,34 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let (tab, crop, aspect, adjust) = (e.tab, e.edits.crop, e.aspect, e.edits.adjust);
     let preview = e.preview.as_ref().map(|(b, _, _)| b.clone());
     if let (Some(b), Some(d)) = (preview, dest) {
-        p.bitmap(&b, d, 1.0);
         reg(app, d, Hit::None, tr("Photo being edited"), Role::Image);
-        if tab == 0 {
-            let (cl, ct) = (d.x + crop.x as f32 * d.w, d.y + crop.y as f32 * d.h);
-            let (cw, ch) = (crop.w as f32 * d.w, crop.h as f32 * d.h);
-            let shade = Color::BLACK.with_alpha(0.55);
-            p.fill_rect(Rect::new(d.x, d.y, d.w, ct - d.y), shade);
-            p.fill_rect(Rect::new(d.x, ct + ch, d.w, d.bottom() - ct - ch), shade);
-            p.fill_rect(Rect::new(d.x, ct, cl - d.x, ch), shade);
-            p.fill_rect(Rect::new(cl + cw, ct, d.right() - cl - cw, ch), shade);
-            let frame = Rect::new(cl, ct, cw, ch);
-            p.stroke_round(frame, 0.0, Color::WHITE, 1.5);
-            for i in 1..3 {
-                let f = i as f32 / 3.0;
-                p.line(cl + cw * f, ct, cl + cw * f, ct + ch, Color::WHITE.with_alpha(0.35), 1.0);
-                p.line(cl, ct + ch * f, cl + cw, ct + ch * f, Color::WHITE.with_alpha(0.35), 1.0);
+        // The photo and its crop frame the right way round, even mirrored.
+        let mirrored = p.mirrored();
+        p.upright(d, |p| {
+            p.bitmap(&b, d, 1.0);
+            if tab == 0 {
+                let (cl, ct) = (d.x + crop.x as f32 * d.w, d.y + crop.y as f32 * d.h);
+                let (cw, ch) = (crop.w as f32 * d.w, crop.h as f32 * d.h);
+                let shade = Color::BLACK.with_alpha(0.55);
+                p.fill_rect(Rect::new(d.x, d.y, d.w, ct - d.y), shade);
+                p.fill_rect(Rect::new(d.x, ct + ch, d.w, d.bottom() - ct - ch), shade);
+                p.fill_rect(Rect::new(d.x, ct, cl - d.x, ch), shade);
+                p.fill_rect(Rect::new(cl + cw, ct, d.right() - cl - cw, ch), shade);
+                let frame = Rect::new(cl, ct, cw, ch);
+                p.stroke_round(frame, 0.0, Color::WHITE, 1.5);
+                for i in 1..3 {
+                    let f = i as f32 / 3.0;
+                    p.line(cl + cw * f, ct, cl + cw * f, ct + ch, Color::WHITE.with_alpha(0.35), 1.0);
+                    p.line(cl, ct + ch * f, cl + cw, ct + ch * f, Color::WHITE.with_alpha(0.35), 1.0);
+                }
+                for (x, y) in [(cl, ct), (cl + cw, ct), (cl, ct + ch), (cl + cw, ct + ch)] {
+                    p.fill_round(Rect::new(x - 7.0, y - 7.0, 14.0, 14.0), 7.0, Color::WHITE);
+                }
+                // Registered where it is on screen once the window's mirror applies.
+                let at = if mirrored { Rect::new(2.0 * d.x + d.w - frame.x - frame.w, frame.y, frame.w, frame.h) } else { frame };
+                reg(app, at, Hit::None, tr("Crop frame"), Role::Group);
             }
-            for (x, y) in [(cl, ct), (cl + cw, ct), (cl, ct + ch), (cl + cw, ct + ch)] {
-                p.fill_round(Rect::new(x - 7.0, y - 7.0, 14.0, 14.0), 7.0, Color::WHITE);
-            }
-            reg(app, frame, Hit::None, tr("Crop frame"), Role::Group);
-        }
+        });
     }
     // The panel.
     let r = Rect::new(w - PANEL_W, TOP_H + 8.0, PANEL_W, h - TOP_H - 8.0);

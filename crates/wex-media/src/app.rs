@@ -470,6 +470,9 @@ impl App {
         let (cw, ch) = window::client_size(hwnd);
         let mut surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
         surface.set_label("media");
+        // Right to left (Arabic, or the setting): the whole window mirrored.
+        // Pictures, video and the photo being edited stay the right way round.
+        surface.set_mirror(cfg.theme.rtl);
         wex_win::backdrop::apply_window(hwnd, backdrop(&cfg), th.tokens.dark);
         let mut search = TextBox::new(text(&th, th.font_size + 0.5));
         let field_style = text(&th, th.font_size + 0.5);
@@ -749,7 +752,19 @@ impl App {
         self.invalidate();
     }
 
+    /// `p` in the photo canvas as it is seen: the photo is placed the right
+    /// way round in a mirrored window.
+    fn in_canvas(&self, p: Point) -> Point {
+        if self.surface.mirrored() {
+            let c = self.canvas();
+            Point::new(2.0 * c.x + c.w - p.x, p.y)
+        } else {
+            p
+        }
+    }
+
     pub fn zoom_at(&mut self, factor: f32, at: Point) {
+        let at = self.in_canvas(at);
         let (w, h) = self.photo_size();
         let c = self.canvas();
         if let Some(pv) = self.photo.as_mut() {
@@ -759,6 +774,7 @@ impl App {
     }
 
     fn toggle_fit(&mut self, at: Point) {
+        let at = self.in_canvas(at);
         let (w, h) = self.photo_size();
         let c = self.canvas();
         if let Some(pv) = self.photo.as_mut() {
@@ -1918,8 +1934,19 @@ impl App {
         Some(wex_core::media::view::letterbox(*w as f32, *h as f32, c))
     }
 
+    /// `p` as the photo being edited sees it: the photo is drawn the right
+    /// way round in a mirrored window, so its own left and right are not
+    /// mirrored.
+    fn in_photo(&self, p: Point) -> Point {
+        match self.edit_dest() {
+            Some(d) if self.surface.mirrored() => Point::new(2.0 * d.x + d.w - p.x, p.y),
+            _ => p,
+        }
+    }
+
     /// Which part of the crop frame is at `p`.
     pub fn crop_handle(&self, p: Point) -> Option<Handle> {
+        let p = self.in_photo(p);
         let e = self.photo.as_ref()?.edit.as_ref()?;
         if e.tab != 0 {
             return None;
@@ -1947,6 +1974,7 @@ impl App {
     }
 
     fn crop_drag(&mut self, p: Point) {
+        let p = self.in_photo(p);
         let Some(d) = self.edit_dest() else { return };
         let (w, h) = self.edit_dims();
         self.edit_change(|e| {
@@ -2107,7 +2135,7 @@ impl App {
             return LRESULT(ht as isize);
         }
         let s = self.scale();
-        let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
+        let p = Point::new(self.surface.mirror_x(pt.x as f32 / s), pt.y as f32 / s);
         let h = self.hit(p);
         let drag_area = if self.mini.is_some() {
             true
@@ -2422,6 +2450,7 @@ impl App {
         self.raw = theme::load(self.cfg_path.as_deref());
         let (cfg, th) = theme::resolve(&self.raw);
         wex_win::backdrop::apply_window(self.hwnd, backdrop(&cfg), th.tokens.dark);
+        self.surface.set_mirror(cfg.theme.rtl);
         self.cfg = cfg;
         self.theme = th;
         self.search.style = text(&self.theme, self.theme.font_size + 0.5);
@@ -2437,7 +2466,7 @@ impl App {
             return Some(LRESULT(0));
         }
         let scale = self.scale();
-        let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
+        let pt = Point::new(self.surface.mirror_x(x_of(lp) as f32 / scale), y_of(lp) as f32 / scale);
         match msg {
             WM_PAINT => crate::paint::paint(self),
             WM_SIZE => {
@@ -2501,9 +2530,11 @@ impl App {
                         Hit::Canvas => {
                             let (w, h) = self.photo_size();
                             let c = self.canvas();
+                            // The photo is the right way round in a mirrored window.
+                            let flip = if self.surface.mirrored() { -1.0 } else { 1.0 };
                             if let Some(pv) = self.photo.as_mut() {
                                 if let Some(last) = pv.pan {
-                                    pv.view.pan(w, h, c, pt.x - last.x, pt.y - last.y);
+                                    pv.view.pan(w, h, c, flip * (pt.x - last.x), pt.y - last.y);
                                     pv.pan = Some(pt);
                                 }
                             }
@@ -2569,8 +2600,9 @@ impl App {
                 if let Some(handle) = self.crop_handle(pt) {
                     if !matches!(h, Hit::Tool(_) | Hit::Aspect(_) | Hit::EditTab(_) | Hit::Slider(_)) {
                         h = Hit::Crop(handle);
+                        let start = self.in_photo(pt);
                         if let Some(e) = self.photo.as_mut().and_then(|p| p.edit.as_mut()) {
-                            e.drag = Some((handle, pt, e.edits.crop));
+                            e.drag = Some((handle, start, e.edits.crop));
                         }
                     }
                 }
@@ -2656,7 +2688,7 @@ impl App {
                 unsafe {
                     let _ = ScreenToClient(self.hwnd, &mut p);
                 }
-                let at = Point::new(p.x as f32 / scale, p.y as f32 / scale);
+                let at = Point::new(self.surface.mirror_x(p.x as f32 / scale), p.y as f32 / scale);
                 if self.is_peek() && !matches!(self.peek.as_ref().map(|p| &p.content), Some(PeekContent::Photo)) {
                     self.scroll_by(-delta * 96.0);
                 } else {

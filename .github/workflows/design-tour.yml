@@ -95,6 +95,30 @@ jobs:
             exit 1
           }
           ci\pseudo-check.ps1 -List "$out\untranslated.txt" -Allow ci\pseudo-allow.txt
+      - name: Arabic tour (translations drawn, every surface mirrored)
+        if: always()
+        timeout-minutes: 8
+        shell: pwsh
+        env:
+          WEX_LANG: ar
+        run: |
+          $out = Join-Path $PWD 'tour-ar'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"",'--tour' -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(360000)) {
+            "Arabic tour still running after 6 minutes; stopping it"
+            Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          Get-ChildItem $out -Filter 'tour-*.png' | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-tour-ar
+          path: |
+            tour-ar/*.png
+            tour-ar/wexplorer.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
