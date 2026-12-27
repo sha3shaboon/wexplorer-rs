@@ -6,7 +6,7 @@
 //! Unicode's list (Emoji 15.0, what Windows 11's emoji font draws) with
 //! CLDR's keywords for search.
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_fmt};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -379,10 +379,10 @@ impl Clip {
                 }
                 out
             }
-            ClipKind::Image { w, h } => format!("Picture, {w} × {h}"),
+            ClipKind::Image { w, h } => tr_fmt("Picture, {w} × {h}", &[("w", w), ("h", h)]),
             ClipKind::Files(f) => match f.as_slice() {
                 [one] => one.rsplit(['\\', '/']).next().unwrap_or(one).to_owned(),
-                many => format!("{} items", many.len()),
+                many => tr_fmt("{n} items", &[("n", &many.len())]),
             },
             ClipKind::Other(what) => what.clone(),
         }

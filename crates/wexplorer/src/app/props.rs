@@ -17,7 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::files::entry::attr;
 use wex_core::geom::PxRect;
-use wex_core::i18n::tr;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::props::{self, Access, Drive, Hashes, Info, Tally};
 use wex_core::{symbols, Point, Rect};
 use wex_win::calm::{self, Kind, State};
@@ -189,8 +189,10 @@ impl Shell {
         let off = (24.0 * scale) as i32 * (self.sheets.len() as i32 % 6);
         let x = (pt.x - w / 2 + off).clamp(mon.work.left + 8, mon.work.right - w - 8);
         let y = (pt.y - h / 3 + off).clamp(mon.work.top + 8, mon.work.bottom - h - 8);
-        let title =
-            if keys.len() == 1 { format!("{} Properties", props::name_of(&keys[0])) } else { format!("{} items Properties", keys.len()) };
+        let title = tr_fmt(
+            "{name} Properties",
+            &[("name", &if keys.len() == 1 { props::name_of(&keys[0]) } else { tr_fmt("{n} items", &[("n", &keys.len())]) })],
+        );
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_PROPS,
             title: &title,
@@ -223,7 +225,7 @@ impl Shell {
         self.next_sheet += 1;
         let cancel = Arc::new(AtomicBool::new(false));
         let info = Info {
-            title: if keys.len() == 1 { props::name_of(&keys[0]) } else { format!("{} items", keys.len()) },
+            title: if keys.len() == 1 { props::name_of(&keys[0]) } else { tr_fmt("{n} items", &[("n", &keys.len())]) },
             count: keys.len(),
             counting: true,
             ..Default::default()
@@ -697,7 +699,7 @@ mod work {
         let kinds: Vec<String> = keys.iter().zip(&dirs).map(|(k, d)| type_name(k, *d)).collect();
         let kind_refs: Vec<&str> = kinds.iter().map(String::as_str).collect();
         let mut info = Info {
-            title: if keys.len() == 1 { props::name_of(&keys[0]) } else { format!("{} items", keys.len()) },
+            title: if keys.len() == 1 { props::name_of(&keys[0]) } else { tr_fmt("{n} items", &[("n", &keys.len())]) },
             kind: props::kinds_line(&kind_refs),
             count: keys.len(),
             ..Default::default()

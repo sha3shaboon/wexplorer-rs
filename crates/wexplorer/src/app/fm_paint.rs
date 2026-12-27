@@ -572,7 +572,7 @@ fn paint_panel_head(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let files: Vec<&Entry> = t.shown.iter().filter_map(|&k| t.all.get(k)).collect();
     let n = files.len();
     let bytes: u64 = files.iter().filter(|e| !e.folder).map(|e| e.size).sum();
-    let mut sub = format!("{} item{}", group_digits(n as u64), if n == 1 { "" } else { "s" });
+    let mut sub = if n == 1 { tr("1 item").to_owned() } else { tr_fmt("{n} items", &[("n", &group_digits(n as u64))]) };
     if bytes > 0 {
         sub.push_str(&format!(" · {}", size_short(bytes)));
     }
