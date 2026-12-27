@@ -14,13 +14,15 @@ no XAML and no UI framework.
 ![Windows 11 22H2+](https://img.shields.io/badge/Windows%2011-22H2%2B-0a5bd6)
 ![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-555)
 
-![The wexplorer desktop in dark mode: the big clock, widgets, the floating taskbar and the island](docs/img/readme/widgets-dark.jpg)
+[![wexplorer in 20 seconds: explorer.exe is killed, the new shell blooms in, Start, quick settings and menus open in about 5 ms, every surface, the drop shelf and sticky notes](docs/brag/teaser.webp)](docs/brag/wexplorer-launch.mp4)
+
+**[▶ Watch the launch video with sound](docs/brag/wexplorer-launch.mp4)** (21 s)
 
 </div>
 
-> **Status:** 19 milestones done, and 0.25.0 is released. It runs as the
-> real shell with explorer.exe gone, and a fresh Windows VM tests it on
-> every push. It is still young, so try it in a VM first.
+> **Status:** 22 milestones done. It runs as the real shell with
+> explorer.exe gone, and a fresh Windows VM tests it on every push. It is
+> still young, so try it in a VM first.
 
 ## Contents
 
