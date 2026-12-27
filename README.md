@@ -20,10 +20,11 @@ no XAML and no UI framework.
 
 </div>
 
-> **Status:** 23 milestones done, and on the [road to 1.0](docs/ROADMAP.md#the-road-to-10):
-> tested with everyday apps, through sleep, monitor and theme changes, in
-> eight languages. It runs as the real shell with explorer.exe gone, and a
-> fresh Windows VM tests it on every push. Explorer stays one click away.
+> **Status:** 23 milestones done. It runs as the real shell with
+> explorer.exe gone, and a fresh Windows VM tests it on every push. Now on
+> the [road to 1.0](docs/ROADMAP.md#the-road-to-10): everyday apps, sleep,
+> monitor and theme changes, and eight languages, each checked in CI.
+> Explorer stays one click away.
 
 ## Contents
 
