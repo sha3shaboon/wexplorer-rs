@@ -90,7 +90,9 @@ fn build(a: &App) -> Tree {
                 }
                 let d = &a.items[i];
                 let rr = lay::row_rect(f.body, row, a.scroll);
-                let mut node = Node::item(row_id(row), Role::ListItem, d.shown_name(), r(rr))
+                // A row cut off by the list's edge is the part that shows.
+                let Some(shown) = rr.intersection(&f.body) else { continue };
+                let mut node = Node::item(row_id(row), Role::ListItem, d.shown_name(), r(shown))
                     .with_help(crate::paint::status(a, d))
                     .with_selected(a.selected == Some(d.id));
                 if let Some(p) = d.progress() {
@@ -99,6 +101,10 @@ fn build(a: &App) -> Tree {
                 let item = t.add(list, node);
                 let parts = lay::row_parts(rr);
                 for (b, (_, name, _, ok)) in App::row_buttons(d).iter().enumerate() {
+                    // Buttons scrolled out of sight are left out until they show.
+                    if !f.body.holds(&parts.buttons[b]) {
+                        continue;
+                    }
                     t.add(item, Node::button(ROW_BUTTON + row as u32 * 3 + b as u32, *name, r(parts.buttons[b])).disabled(!ok));
                 }
             }

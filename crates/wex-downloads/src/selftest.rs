@@ -120,7 +120,12 @@ fn same_file(d: &Option<Download>, want: &[u8]) -> (bool, String) {
 /// Talk to `wex-downloads --native-messaging` as a browser would.
 fn host_round_trip(messages: &[&str]) -> Result<Vec<dl::Reply>, String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut child = Command::new(me)
+    let mut cmd = Command::new(me);
+    // The host reads the settings this window writes.
+    if let Some(p) = a(|a| a.cfg_path.clone()) {
+        cmd.env(crate::CONFIG_ENV, p);
+    }
+    let mut child = cmd
         .arg("chrome-extension://selftest/")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

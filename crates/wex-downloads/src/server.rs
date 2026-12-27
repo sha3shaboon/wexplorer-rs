@@ -115,7 +115,9 @@ fn respond(c: &mut TcpStream, name: &str, range: Option<(u64, Option<u64>)>, sta
     let (data, ranges, extra, delay, break_after): (Vec<u8>, bool, String, u64, Option<usize>) = match name {
         "/file.bin" | "/second.bin" => (content(BIG, 1), true, "ETag: \"v1\"\r\n".into(), 0, None),
         "/noranges.bin" => (content(SMALL, 2), false, String::new(), 0, None),
-        "/slow.bin" => (content(3 << 20, 3), true, "ETag: \"slow\"\r\n".into(), 4, None),
+        // About 640 KB/s however many connections share it, so it can be
+        // paused partway through.
+        "/slow.bin" => (content(3 << 20, 3), true, "ETag: \"slow\"\r\n".into(), 25, None),
         "/limited.bin" => (content(SMALL, 4), true, String::new(), 0, None),
         "/named" => (
             content(300_000, 5),
@@ -162,7 +164,9 @@ fn respond(c: &mut TcpStream, name: &str, range: Option<(u64, Option<u64>)>, sta
         }
         c.write_all(chunk)?;
         if delay > 0 {
-            std::thread::sleep(Duration::from_millis(delay));
+            // The delay is for the file as a whole: each of n connections waits n times as long.
+            let sharing = stats.live.lock().unwrap().get(name).copied().unwrap_or(1).max(1) as u64;
+            std::thread::sleep(Duration::from_millis(delay * sharing));
         }
     }
     c.flush()

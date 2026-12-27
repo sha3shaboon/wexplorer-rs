@@ -26,6 +26,10 @@ mod paint;
 #[cfg(windows)]
 mod selftest;
 mod server;
+
+/// The config file the native messaging host reads, when not the account's
+/// own (the self-test sets it for the hosts it starts).
+pub const CONFIG_ENV: &str = "WEX_DOWNLOADS_CONFIG";
 #[cfg(windows)]
 mod shellmsg;
 #[cfg(windows)]
@@ -89,7 +93,9 @@ fn parse_args(args: &[String]) -> Args {
 /// The native messaging host: answer the extension until it goes.
 #[cfg(windows)]
 fn native_host() {
-    let cfg = theme::load(None);
+    // A browser starts it with the account's config; the self-test names its own.
+    let path = std::env::var_os(CONFIG_ENV).map(std::path::PathBuf::from);
+    let cfg = theme::load(path.as_deref());
     let (enabled, exclude, _) = app::host_settings(&cfg);
     log(&format!("native messaging host: hand-off {}", if enabled { "on" } else { "off" }));
     let mut input = std::io::stdin().lock();

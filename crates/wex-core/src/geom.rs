@@ -43,6 +43,18 @@ impl Rect {
         self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
     }
 
+    /// The part both cover, or `None` when they don't overlap.
+    pub fn intersection(&self, o: &Rect) -> Option<Rect> {
+        let (x, y) = (self.x.max(o.x), self.y.max(o.y));
+        let (r, b) = (self.right().min(o.right()), self.bottom().min(o.bottom()));
+        (r > x && b > y).then(|| Rect::new(x, y, r - x, b - y))
+    }
+
+    /// Whether `o` lies wholly inside.
+    pub fn holds(&self, o: &Rect) -> bool {
+        o.x >= self.x && o.y >= self.y && o.right() <= self.right() && o.bottom() <= self.bottom()
+    }
+
     /// The smallest rect holding both (an empty one adds nothing).
     pub fn union(&self, o: Rect) -> Rect {
         if self.is_empty() {
@@ -144,6 +156,15 @@ pub fn disc_coverage(x: u32, y: u32, size: u32) -> f32 {
 mod tests {
     use super::*;
     use crate::config::WallpaperMode;
+
+    #[test]
+    fn intersection_and_holding() {
+        let a = Rect::new(0.0, 0.0, 100.0, 50.0);
+        assert_eq!(a.intersection(&Rect::new(80.0, 40.0, 50.0, 50.0)), Some(Rect::new(80.0, 40.0, 20.0, 10.0)));
+        assert_eq!(a.intersection(&Rect::new(100.0, 0.0, 10.0, 10.0)), None);
+        assert!(a.holds(&Rect::new(10.0, 10.0, 90.0, 40.0)));
+        assert!(!a.holds(&Rect::new(10.0, 10.0, 90.0, 41.0)));
+    }
 
     #[test]
     fn disc_edges() {
