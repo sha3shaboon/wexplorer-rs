@@ -134,6 +134,27 @@ jobs:
           Get-Process wex-taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force
           exit $p.ExitCode
 
+      - name: Download manager self-test (several connections, pause and resume, limits, schedule, browser hand-off; light and dark)
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest-downloads'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $p = Start-Process target\release\wex-downloads.exe -ArgumentList '--selftest',"`"$out`"" -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(360000)) {
+            "self-test still running after 6 minutes; stopping it"
+            Get-Content "$out\wex-downloads.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
+            Get-Process wex-downloads -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wex-downloads.log" -ErrorAction SilentlyContinue }
+          "exit code: $($p.ExitCode)"
+          Get-Process wex-downloads -ErrorAction SilentlyContinue | Stop-Process -Force
+          # The files it downloaded are 30 MB of test patterns: keep the report, not them.
+          Remove-Item -Recurse -Force "$out\files" -ErrorAction SilentlyContinue
+          exit $p.ExitCode
+
       - name: Media self-test (photos and editing, video, subtitles, speed, music library, Quick Look, YouTube through a stand-in yt-dlp; light and dark)
         timeout-minutes: 13
         shell: pwsh
@@ -238,6 +259,7 @@ jobs:
             selftest-dev
             selftest-shell
             selftest-taskmgr
+            selftest-downloads
             selftest-media
             selftest-crash
             selftest-search

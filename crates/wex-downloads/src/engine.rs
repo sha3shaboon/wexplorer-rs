@@ -350,6 +350,19 @@ impl Engine {
         }
     }
 
+    /// Stop everything running for now (the app is closing): each goes back
+    /// to waiting, so it carries on next time.
+    pub fn stop_all(&self) {
+        for d in self.snapshot() {
+            if d.state == State::Running {
+                self.halt(d.id, State::Queued);
+            }
+        }
+        for d in self.snapshot() {
+            self.wait_idle(d.id);
+        }
+    }
+
     /// Start again from nothing (a changed or broken file).
     pub fn restart(&self, id: u64) {
         self.halt(id, State::Paused);
@@ -822,7 +835,7 @@ impl Engine {
             self.throttle(id, n);
             let (at, take) = {
                 let l = lock(&self.s.list);
-                let Some(s) = l.get(id).and_then(|d| d.segments.get(i)) else { return None };
+                let s = l.get(id).and_then(|d| d.segments.get(i))?;
                 (s.at(), (s.left() as usize).min(n))
             };
             if take > 0 {

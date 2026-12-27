@@ -736,7 +736,7 @@ impl Meter {
 
     /// Seconds left.
     pub fn eta(&self, left: u64) -> Option<f64> {
-        (self.speed > 1.0).then(|| left as f64 / self.speed)
+        (self.speed > 1.0).then_some(left as f64 / self.speed)
     }
 }
 

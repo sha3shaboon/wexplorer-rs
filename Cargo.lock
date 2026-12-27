@@ -706,7 +706,9 @@ dependencies = [
 name = "wex-downloads"
 version = "0.28.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "toml",
  "wex-core",
  "wex-win",
  "windows",
