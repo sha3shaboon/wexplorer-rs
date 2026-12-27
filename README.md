@@ -43,6 +43,7 @@ no XAML and no UI framework.
   - [Settings](#settings)
   - [Task Manager](#task-manager)
   - [Media](#media)
+  - [Downloads](#downloads)
   - [Menus, the run box and keys](#menus-the-run-box-and-keys)
   - [Several monitors, tablets and accessibility](#several-monitors-tablets-and-accessibility)
   - [Under the hood](#under-the-hood)
@@ -426,6 +427,38 @@ Ctrl+Alt+Del and Run.
 - It opens without UAC, and offers *Run as administrator* when an action
   needs it.
 
+### Downloads
+
+`wex-downloads.exe` is a download manager with its own window and
+taskbar button, like Task Manager.
+
+- **Adding a download:** paste a link into its bar, drop a link (or a
+  `.url` file) on its window, or type `download <link>` in the palette.
+  The **browser extension** for Edge, Chrome and Firefox hands every
+  download to it, except from sites you exclude.
+- **Fast:** each file is fetched over several connections at once (8 by
+  default, up to 16). When one finishes its part, it takes half of the
+  biggest part still going. Each card's bar shows every part filling in.
+- **Resumable:** pausing, closing the app, a restart or a dropped network
+  loses nothing. It goes on from where it stopped if the file on the
+  server is still the same (same size and ETag or date). Dropped
+  connections are tried again, waiting a little longer each time.
+- **Queue, limits and a schedule:** how many download at once, a speed
+  limit shared by all of them, and hours when downloads may run (for
+  example 1:00-7:00).
+- **Saved to your Downloads folder** (or a folder you choose in its
+  settings). A name that is already taken gets " (2)". Finished files get
+  the Mark of the Web, as a browser's downloads do.
+- **In the shell:** the island shows the name, how far it is, the speed
+  and the time left, with Pause and Open buttons. Its taskbar button
+  fills up as it goes. When a download finishes, a toast offers to open
+  it or show it in its folder.
+- **The extension** is in the `extension` folder next to the app. In Edge
+  or Chrome: Extensions › Developer mode › Load unpacked. In Firefox:
+  about:debugging › Load Temporary Add-on. Setup has already told the
+  browsers where the app is. Private windows are left alone.
+- HTTP and HTTPS, through Windows' own WinHTTP.
+
 ### Media
 
 | Music library | Video with subtitles | Photo editor |
@@ -637,6 +670,7 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
 | [`wexplorer`](crates/wexplorer) | The shell: supervisor, shell registration, taskbar, tray, desktop, Start, the island, widgets, flyouts, notifications, folder windows, Alt-Tab, Task View, snapping, the palette, the screen tools, Settings and the self-test. |
 | [`wex-taskmgr`](crates/wex-taskmgr) | `wex-taskmgr.exe`, Task Manager. |
 | [`wex-media`](crates/wex-media) | `wex-media.exe`: photos, video, music, YouTube and Spotify, and Quick Look. FFmpeg is loaded at run time. |
+| [`wex-downloads`](crates/wex-downloads) | `wex-downloads.exe`: the download manager over WinHTTP, and the browser extension's native messaging host. The extension is in [`extension/`](extension). |
 | [`wex-search`](crates/wex-search) | `wex-search.exe`: the file index, as a service following NTFS change journals or as one account's indexer. |
 | [`wex-archive`](crates/wex-archive) | Archives as folders. |
 | [`wexplorer-setup`](crates/wexplorer-setup) | `wexplorer-setup.exe`: installs, updates and removes wexplorer. |
@@ -663,7 +697,8 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M17](docs/M17-TEST-PLAN.md) · [Design](docs/DESIGN-TEST-PLAN.md) ·
   [Surface](docs/SURFACE-TEST-PLAN.md) · [M18](docs/M18-TEST-PLAN.md) ·
   [M19](docs/M19-TEST-PLAN.md) · [M20](docs/M20-TEST-PLAN.md) ·
-  [M21](docs/M21-TEST-PLAN.md) · [M22](docs/M22-TEST-PLAN.md)
+  [M21](docs/M21-TEST-PLAN.md) · [M22](docs/M22-TEST-PLAN.md) ·
+  [M23](docs/M23-TEST-PLAN.md)
 
 ## License
 

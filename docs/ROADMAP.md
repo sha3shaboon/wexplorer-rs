@@ -1108,6 +1108,33 @@ PC with a graphics card does better.
   browser's address bar (UI Automation). Made from Win+Shift+N, the
   palette, a taskbar button's menu or Files; Files marks noted items.
 
+## M23 — Download manager ✅
+
+- **Its own app:** `wex-downloads.exe`, with its own window and taskbar
+  button, like Task Manager. Add a link by pasting it, by dropping it (or
+  a `.url` file), or with the palette's `download <link>`. A second start
+  hands its links to the window that is already open.
+- **Several connections per file** (8 by default, up to 16), each
+  writing its part straight into one `.wexpart` file. A connection that
+  finishes takes half of the biggest part still going.
+- **Resumable:** the list and every part's progress are saved. A
+  download goes on after a pause, a restart or a dropped network if the
+  server's file is still the same (size, ETag, Last-Modified). Dropped
+  connections are tried again with growing waits. Servers without byte
+  ranges get one connection.
+- **Queue, limits, schedule:** downloads at once, a shared speed limit
+  and a time window. Saved to Downloads (or a chosen folder), with
+  " (2)" for names that are taken, and the Mark of the Web on finished
+  files.
+- **In the shell:** a download activity on the island (name, progress,
+  speed, time left, Pause and Open), progress on its taskbar button, and
+  a toast with Open and Show in folder when one finishes.
+- **Browser extension** for Edge, Chrome and Firefox (one Manifest V3
+  folder). Every download goes to the app except from excluded sites and
+  private windows. It talks to the app through native messaging; setup
+  registers the host for each browser and adds Downloads to Start.
+- HTTP and HTTPS through WinHTTP: no new dependencies.
+
 ## The new look (0.23)
 
 - **Calm glass replaces Material:** near-neutral surfaces with a trace
@@ -1131,6 +1158,7 @@ PC with a graphics card does better.
 | Alt-Tab, Task View | explorer.exe | ✅ M6 |
 | Run dialog, Win+X, "Open with" chooser | explorer/shell32 | ✅ M1/M3/M5 |
 | Task Manager | taskmgr.exe | ✅ M12, as a separate app |
+| Browser downloads | each browser's own | ✅ M23, a download manager with a browser extension |
 | Photos, Media Player, Quick Look | Photos / Media Player apps, PowerToys Peek | ✅ M12.5, as a separate app |
 | YouTube, Spotify, offline video | browser tabs, the Spotify app | ✅ M12.6, inside Media (yt-dlp, Spotify Connect) |
 | Volume/brightness pop-ups | explorer / shell | ✅ M7 (suppress native OSD 🔬) |

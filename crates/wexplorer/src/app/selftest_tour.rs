@@ -46,6 +46,7 @@ const SCENES: &[&str] = &[
     "rename",
     "shelf",
     "notes",
+    "downloads",
     "files-cards",
     "files-details",
     "settings",
@@ -178,6 +179,7 @@ pub(super) fn close_all(sh: &mut Shell) {
     sh.island.clocks.stopwatch.reset();
     sh.island.note = None;
     sh.island.model = Default::default();
+    sh.downloads = Default::default();
     sh.island_sync();
     let windows: Vec<_> = sh.folders.iter().map(|f| f.hwnd).chain(sh.settings.iter().map(|s| s.hwnd)).collect();
     for h in windows {
@@ -298,6 +300,30 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
                 }
             }
         }
+        // What the download manager tells the shell, for a window of its
+        // own on the taskbar: the island opens on it, the button fills.
+        "downloads" => {
+            if let Some(owner) = sh.open_folder_window(&samples) {
+                let p = wex_core::downloads::Progress {
+                    hwnd: owner.0 as u64,
+                    active: 2,
+                    done: 2_870_000_000,
+                    total: 4_700_000_000,
+                    speed: 38_400_000,
+                    name: "ubuntu-24.04-desktop-amd64.iso".into(),
+                    paused: false,
+                };
+                let bytes = p.encode();
+                let cds = windows::Win32::System::DataExchange::COPYDATASTRUCT {
+                    dwData: wex_core::downloads::COPYDATA_PROGRESS,
+                    cbData: bytes.len() as u32,
+                    lpData: bytes.as_ptr() as *mut _,
+                };
+                sh.downloads_copydata(&cds);
+                sh.island.model.open(Some(wex_core::island::Kind::Download));
+                sh.island_morph(super::mat::now());
+            }
+        }
         "island-quick" => sh.island_flyout(super::island::Fly::Quick(Page::Main)),
         "files-cards" => {
             set_look(sh, dark, "cards");
@@ -349,7 +375,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let settle = match scene {
         "desktop" => 4000,
         "widgets" | "widgets-panel" | "taskbar-tools" | "stack" => 2500,
-        "files-cards" | "files-details" | "settings" | "rename" | "notes" => 2500,
+        "files-cards" | "files-details" | "settings" | "rename" | "notes" | "downloads" => 2500,
         _ => 1400,
     };
     if st.step_just_started() {
