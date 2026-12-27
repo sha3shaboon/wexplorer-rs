@@ -28,6 +28,7 @@ pub mod textbox;
 pub mod thumb;
 pub mod touch;
 pub mod uia;
+pub mod userenv;
 pub mod util;
 pub mod window;
 

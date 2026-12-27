@@ -138,6 +138,9 @@ mod wpanel;
 pub use args::Options;
 
 pub fn main() -> u32 {
+    // Before anything reads a folder from the environment (or a thread
+    // starts): it must be this account's, not whoever started us.
+    let foreign_env = wex_win::userenv::make_own();
     let opts = match args::parse(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(msg) => {
@@ -179,6 +182,9 @@ pub fn main() -> u32 {
         return 3;
     }
     crate::app::log::info(&format!("wexplorer {} starting: {:?}", env!("CARGO_PKG_VERSION"), opts));
+    if let Some(was) = foreign_env {
+        crate::app::log::warn(&format!("started with another account's environment ({was}); now this account's own"));
+    }
 
     if opts.supervise() {
         supervisor::run(&opts)

@@ -344,6 +344,62 @@ jobs:
           Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe' AND ParentProcessId=$($sup.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           if (-not $ok) { "the shell did not come back drawn after DWM restarted"; exit 1 }
 
+      - name: A second user, standard and new, gets a working shell of their own
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest-user2'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          # A standard (not administrator) account with a fresh profile; its
+          # password is made here and lives only in this step.
+          $name = 'wexuser2'
+          $pw = -join ((1..20) | ForEach-Object { [char](Get-Random -Minimum 33 -Maximum 127) }) + 'aZ9!'
+          $sec = ConvertTo-SecureString $pw -AsPlainText -Force
+          New-LocalUser -Name $name -Password $sec -PasswordNeverExpires -AccountNeverExpires | Out-Null
+          Add-LocalGroupMember -Group 'Users' -Member $name -ErrorAction SilentlyContinue
+          $cred = New-Object Management.Automation.PSCredential ".\$name", $sec
+          # The programs, where any user can read them.
+          $bin = 'C:\Users\Public\wex-bin'
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          Copy-Item target\release\*.exe, target\release\*.dll $bin -Force
+          $mine = Join-Path $env:APPDATA 'wexplorer\config.toml'
+          $mineBefore = if (Test-Path $mine) { (Get-FileHash $mine).Hash } else { 'none' }
+          $sup = Start-Process (Join-Path $bin 'wexplorer.exe') -Credential $cred -LoadUserProfile -WorkingDirectory $bin -PassThru
+          $profile = $null; $shell = $null; $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 1
+            $profile = (Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$name*" } | Select-Object -First 1).LocalPath
+            $shell = Get-Process wexplorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$name" -and $_.Id -ne $sup.Id } | Select-Object -First 1
+            if ($shell -and $shell.Responding -and $profile -and (Test-Path "$profile\AppData\Roaming\wexplorer\config.toml")) { $ok = $true; "shell $($shell.Id) running as $($shell.UserName) after $i s"; break }
+          }
+          Start-Sleep -Seconds 5
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+          $g = [Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+          $bmp.Save((Join-Path $out 'user2-shell.png'))
+          $colors = @{}
+          for ($y = $b.Height - 44; $y -lt $b.Height - 4; $y += 3) { for ($x = 0; $x -lt $b.Width; $x += 3) { $colors[$bmp.GetPixel($x, $y).ToArgb()] = 1 } }
+          $g.Dispose(); $bmp.Dispose()
+          "taskbar strip: $($colors.Count) colours"
+          $log = if ($profile) { "$profile\AppData\Local\wexplorer\wexplorer.log" } else { '' }
+          if ($log -and (Test-Path $log)) { Copy-Item $log (Join-Path $out 'wexplorer.log'); Select-String -Path $log -Pattern 'ready|ERROR|WARN|panic' | Select-Object -First 25 }
+          $crashes = if ($profile) { Get-ChildItem "$profile\AppData\Local\wexplorer\crashes" -Filter *.json -ErrorAction SilentlyContinue } else { @() }
+          $mineAfter = if (Test-Path $mine) { (Get-FileHash $mine).Hash } else { 'none' }
+          # Clean up: the shell, the account and its profile.
+          Get-Process wexplorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$name" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$name*" } | Remove-CimInstance -ErrorAction SilentlyContinue
+          Remove-LocalUser -Name $name -ErrorAction SilentlyContinue
+          $fail = @()
+          if (-not $ok) { $fail += "no answering shell with its own settings file for $name" }
+          if ($colors.Count -lt 8) { $fail += "the taskbar does not look drawn ($($colors.Count) colours)" }
+          if ($crashes) { $fail += "crash reports: $($crashes.Name -join ', ')" }
+          if ($mineAfter -ne $mineBefore) { $fail += "the first user's settings file changed" }
+          if ($fail) { $fail; exit 1 }
+          "the second user's shell works and kept to its own profile"
+
       - name: Supervisor restarts a crashed shell and falls back to explorer
         shell: pwsh
         run: |
@@ -384,6 +440,7 @@ jobs:
             selftest-soak
             selftest-hang
             selftest-dwm
+            selftest-user2
           if-no-files-found: warn
 
       - name: Upload build
