@@ -19,12 +19,19 @@ things a PC really goes through, in their language, and be easy to get
 and to leave. Each step below is a milestone like the others, with CI
 checks on a real Windows desktop with `explorer.exe` gone.
 
-- ⏳ **M24 — Works with real apps.** CI installs everyday apps (browsers,
+- 🚧 **M24 — Works with real apps.** CI installs everyday apps (browsers,
   an office suite, a chat app, 7-Zip, VS Code, Notepad++, a media
   player) and drives them with explorer.exe gone: their tray icons and
   menus, right-click entries in Files, Open and Save dialogs, toast
   notifications, file associations, jump lists and progress on taskbar
-  buttons. Whatever breaks is fixed.
+  buttons. Whatever breaks is fixed. Done so far: apps' progress,
+  badges, thumbnail buttons and full-screen marks on their buttons
+  (`ITaskbarList3`, answered through `TaskbandHWND`); live window
+  previews on hover; jump lists in the button menu; and a real-app stage
+  in the shell-mode self-test (a Windows Forms tray icon and Open dialog,
+  a file opened by its type, 7-Zip's menu, Edge's jump list). Still to
+  come: the other apps installed on CI, Save dialogs and real toasts.
+  [Test plan](M24-TEST-PLAN.md).
 - ⏳ **M25 — Survives daily use.** Sleep and resume, monitors plugged in
   and out, DPI, resolution and theme changes, sign-out and fast user
   switching, a restarted DWM, low memory, and soak tests measured in

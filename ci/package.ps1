@@ -20,7 +20,7 @@ if (Test-Path target\release\ffmpeg) { Copy-Item -Recurse target\release\ffmpeg 
 Copy-Item scripts\*.ps1, scripts\*.cmd "$out\scripts"
 Copy-Item deploy\*.ps1, deploy\*.cmd, deploy\autounattend.xml, deploy\media-associations.xml "$out\deploy"
 Copy-Item config\default.toml "$out\config"
-Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md, docs\M12-TEST-PLAN.md, docs\M12.5-TEST-PLAN.md, docs\MEDIA-ONLINE-TEST-PLAN.md, docs\M13-TEST-PLAN.md, docs\M23-TEST-PLAN.md "$out\docs"
+Copy-Item docs\DEPLOYMENT.md, docs\M9-TEST-PLAN.md, docs\M10-TEST-PLAN.md, docs\MATERIAL-TEST-PLAN.md, docs\SURFACE-TEST-PLAN.md, docs\M12-TEST-PLAN.md, docs\M12.5-TEST-PLAN.md, docs\MEDIA-ONLINE-TEST-PLAN.md, docs\M13-TEST-PLAN.md, docs\M23-TEST-PLAN.md, docs\M24-TEST-PLAN.md "$out\docs"
 @"
 wexplorer $version
 
