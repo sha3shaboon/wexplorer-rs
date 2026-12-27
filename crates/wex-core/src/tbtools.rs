@@ -5,6 +5,7 @@
 
 use crate::config::{PinKind, PinnedApp, TaskbarMeters};
 use crate::geom::{Point, Rect};
+use crate::i18n::{month_short, tr, tr_fmt};
 use crate::meters::{self, Meters, Series};
 
 // ---- Live meters ----
@@ -192,19 +193,18 @@ pub fn newest(mut entries: Vec<StackEntry>, limit: usize) -> Vec<StackEntry> {
 pub fn ago(now: u64, then: u64) -> String {
     let d = now.saturating_sub(then);
     match d {
-        0..=59 => "Just now".into(),
-        60..=3599 => format!("{} min ago", d / 60),
-        3600..=86_399 => format!("{} h ago", d / 3600),
-        86_400..=172_799 => "Yesterday".into(),
-        172_800..=604_799 => format!("{} days ago", d / 86_400),
+        0..=59 => tr("Just now").into(),
+        60..=3599 => tr_fmt("{n} min ago", &[("n", &(d / 60))]),
+        3600..=86_399 => tr_fmt("{n} h ago", &[("n", &(d / 3600))]),
+        86_400..=172_799 => tr("Yesterday").into(),
+        172_800..=604_799 => tr_fmt("{n} days ago", &[("n", &(d / 86_400))]),
         _ => {
             let (y, mo, day) = civil(then);
             let (ny, _, _) = civil(now);
-            const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
             if y == ny {
-                format!("{day} {}", M[(mo - 1) as usize])
+                format!("{day} {}", month_short(mo))
             } else {
-                format!("{day} {} {y}", M[(mo - 1) as usize])
+                format!("{day} {} {y}", month_short(mo))
             }
         }
     }

@@ -174,6 +174,21 @@ pub fn date_as(picture: &str) -> String {
     String::from_utf16_lossy(&buf[..(n.max(1) as usize - 1).min(buf.len())])
 }
 
+/// A date in Windows' regional short format ("27/12/2026", "2026/12/27",
+/// "12/27/2026"...), as Explorer shows it.
+pub fn short_date(year: u16, month: u16, day: u16) -> String {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::SYSTEMTIME;
+    use windows::Win32::Globalization::{GetDateFormatEx, DATE_SHORTDATE};
+    let st = SYSTEMTIME { wYear: year, wMonth: month, wDay: day, ..Default::default() };
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetDateFormatEx(PCWSTR::null(), DATE_SHORTDATE, Some(&st), PCWSTR::null(), Some(&mut buf), None) };
+    if n <= 1 {
+        return format!("{day} {} {year}", wex_core::i18n::month_short(month as u32));
+    }
+    String::from_utf16_lossy(&buf[..(n as usize - 1).min(buf.len())])
+}
+
 /// The local hour (0..23).
 pub fn local_hour() -> u32 {
     unsafe { windows::Win32::System::SystemInformation::GetLocalTime().wHour as u32 }

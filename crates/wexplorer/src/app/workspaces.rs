@@ -10,7 +10,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use wex_core::i18n::tr_fmt;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::menu::MenuItem;
 use wex_core::utilities::{self, Running, Screen, Show, Step, Workspace, Workspaces, WsWindow};
 
@@ -328,12 +328,12 @@ impl Shell {
         if !items.is_empty() {
             items.push(MenuItem::Separator);
         }
-        items.push(MenuItem::action(MENU_SAVE, "&Save the open windows"));
+        items.push(MenuItem::action(MENU_SAVE, tr("&Save the open windows")));
         if !names.is_empty() {
             let del: Vec<MenuItem> = names.iter().enumerate().map(|(i, n)| MenuItem::action(MENU_DELETE + i as u32, n.clone())).collect();
-            items.push(MenuItem::submenu("&Delete", del));
+            items.push(MenuItem::submenu(tr("&Delete"), del));
         }
-        MenuItem::submenu("&Workspaces", items)
+        MenuItem::submenu(tr("&Workspaces"), items)
     }
 
     /// A choice from the Workspaces submenu; false when `id` isn't one.

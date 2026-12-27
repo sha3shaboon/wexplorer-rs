@@ -1578,7 +1578,7 @@ impl Shell {
         let pinned = self.start_state.is_pinned(&app.id, &self.catalog.apps);
         let desktop = app.target.is_some() && !app.packaged;
         let mut items = vec![
-            MenuItem::action(START_OPEN, "&Open"),
+            MenuItem::action(START_OPEN, tr("&Open")),
             MenuItem::action(START_ADMIN, tr("Run as &administrator")).enabled(desktop),
             MenuItem::action(START_LOCATION, tr("Open file &location")).enabled(app.target.is_some()),
             MenuItem::Separator,

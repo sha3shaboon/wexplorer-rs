@@ -10,6 +10,7 @@
 //! still reaches the app.
 
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_win::window::{self, CreateSpec};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -128,7 +129,7 @@ impl Shell {
                 );
             }
         }
-        let windows = if system_edges_released() { "Windows leaves the edges to us" } else { "Windows may keep the edges" };
+        let windows = if system_edges_released() { tr("Windows leaves the edges to us") } else { tr("Windows may keep the edges") };
         log::info(&format!("edge swipes on: {w} px strips ({windows})"));
     }
 

@@ -6,6 +6,7 @@
 //! picker shows the colours picked before, newest first: a click on one
 //! copies it again, and the format can be chosen there.
 
+use wex_core::i18n::{tr, tr_fmt};
 use windows::Win32::Foundation::{HWND, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_RETURN, VK_TAB};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -256,9 +257,12 @@ impl Shell {
             r
         });
         let hint = match &s.meas.copied {
-            Some(c) => format!("Copied {c}"),
-            None if s.meas.mode == RulerMode::Bounds => "Drag a box to measure it \u{b7} Esc to close".into(),
-            None => format!("{} \u{b7} Click to copy \u{b7} Tab for the next ruler \u{b7} Esc to close", s.meas.mode.label()),
+            Some(c) => tr_fmt("Copied {value}", &[("value", c)]),
+            None if s.meas.mode == RulerMode::Bounds => tr("Drag a box to measure it \u{b7} Esc to close").into(),
+            None => tr_fmt(
+                "{ruler} \u{b7} Click to copy \u{b7} Tab for the next ruler \u{b7} Esc to close",
+                &[("ruler", &tr(s.meas.mode.label()))],
+            ),
         };
         let hint_w = self.gfx.measure(&hint, &hint_st).0 + 32.0 * k;
         let hint_rect = Rect::new(bar.x + (bar.w - hint_w) / 2.0, bar.bottom() + 8.0 * k, hint_w, 30.0 * k);
@@ -523,7 +527,7 @@ impl Shell {
         log::info(&format!("colour picker: {text}, copied {copied}"));
         self.remember_color(rgb);
         self.last_color = Some(text.clone());
-        self.show_osd(OsdKind::Note(symbols::COLORIZE, format!("Copied {text}")));
+        self.show_osd(OsdKind::Note(symbols::COLORIZE, tr_fmt("Copied {value}", &[("value", &text)])));
     }
 
     pub fn ruler_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
@@ -534,13 +538,13 @@ impl Shell {
         let px = |x: Rect| super::a11y::to_px(origin, scale, x);
         let mut t = Tree::new(Role::Window, "Screen ruler", origin);
         let (bar, b) = ruler_bar(s);
-        let g = t.add(0, Node::new(id(1, 0), Role::Group, "Rulers", px(bar)));
+        let g = t.add(0, Node::new(id(1, 0), Role::Group, tr("Rulers"), px(bar)));
         for (i, m) in RulerMode::ALL.iter().enumerate() {
-            t.add(g, Node::new(id(2, i), Role::ToggleButton, m.label(), px(b[i])).with_toggle(*m == s.meas.mode));
+            t.add(g, Node::new(id(2, i), Role::ToggleButton, tr(m.label()), px(b[i])).with_toggle(*m == s.meas.mode));
         }
-        t.add(g, Node::button(id(3, 0), "Close", px(b[4])));
+        t.add(g, Node::button(id(3, 0), tr("Close"), px(b[4])));
         if let Some(r) = ruler_reading(s) {
-            t.add(0, Node::new(id(4, 0), Role::Text, format!("Measured {}", r.label), origin));
+            t.add(0, Node::new(id(4, 0), Role::Text, tr_fmt("Measured {what}", &[("what", &r.label)]), origin));
         }
         Some(t)
     }
@@ -553,7 +557,7 @@ impl Shell {
         let scale = s.scale();
         let px = |x: Rect| super::a11y::to_px(origin, scale, x);
         let mut t = Tree::new(Role::Window, "Colour picker", origin);
-        let g = t.add(0, Node::new(id(1, 0), Role::Group, "Recent colours", px(v.rect)));
+        let g = t.add(0, Node::new(id(1, 0), Role::Group, tr("Recent colours"), px(v.rect)));
         for (i, f) in FORMATS.iter().enumerate() {
             t.add(g, Node::new(id(2, i), Role::ToggleButton, format_label(*f), px(v.formats[i])).with_toggle(*f == v.format));
         }
@@ -605,7 +609,7 @@ pub fn paint_panel(p: &mut Painter, v: &PanelView, t: &Tokens, family: &str) {
     }
     if v.colors.is_empty() {
         let first = Rect::new(v.rect.x + panel::PAD * k, v.title.bottom() + 4.0 * k, v.rect.w - panel::PAD * 2.0 * k, panel::SWATCH * k);
-        p.text("Colours you pick are kept here", first, &TextStyle::new(family, 13.0 * k), t.text_secondary);
+        p.text(tr("Colours you pick are kept here"), first, &TextStyle::new(family, 13.0 * k), t.text_secondary);
     }
     for (i, (c, r)) in v.colors.iter().zip(&v.swatches).enumerate() {
         let radius = 8.0 * k;

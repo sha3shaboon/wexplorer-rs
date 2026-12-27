@@ -286,6 +286,32 @@ pub const fn tx(s: &'static str) -> &'static str {
     s
 }
 
+/// Short month names, January first, in the display language. Code that
+/// can ask Windows for the regional format does that instead.
+pub fn month_short(month: u32) -> &'static str {
+    const M: [&str; 12] = [
+        tx("Jan"),
+        tx("Feb"),
+        tx("Mar"),
+        tx("Apr"),
+        tx("May"),
+        tx("Jun"),
+        tx("Jul"),
+        tx("Aug"),
+        tx("Sep"),
+        tx("Oct"),
+        tx("Nov"),
+        tx("Dec"),
+    ];
+    tr(M[(month.clamp(1, 12) - 1) as usize])
+}
+
+/// Short weekday names, Monday first (0), in the display language.
+pub fn weekday_short(day: usize) -> &'static str {
+    const D: [&str; 7] = [tx("Mon"), tx("Tue"), tx("Wed"), tx("Thu"), tx("Fri"), tx("Sat"), tx("Sun")];
+    tr(D[day.min(6)])
+}
+
 /// The `{name}` placeholders in a string, sorted.
 pub fn placeholders(s: &str) -> Vec<String> {
     let mut out = Vec::new();

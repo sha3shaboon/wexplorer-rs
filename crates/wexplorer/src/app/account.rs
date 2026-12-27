@@ -2,6 +2,7 @@
 //! once, off the UI thread: Start shows initials until the picture is in.
 
 use std::sync::OnceLock;
+use wex_core::i18n::tr;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL};
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
@@ -38,7 +39,7 @@ pub fn get() -> Option<&'static Account> {
 
 fn read(px: u32) -> Account {
     let picture = user_sid().and_then(|sid| picture_path(&sid)).and_then(|p| round_picture(&p, px));
-    Account { picture, subtitle: microsoft_account().unwrap_or_else(|| "Local account".into()) }
+    Account { picture, subtitle: microsoft_account().unwrap_or_else(|| tr("Local account").into()) }
 }
 
 /// The account picture Settings stores for this user (sizes near Start's first).

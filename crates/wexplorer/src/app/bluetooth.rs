@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use wex_core::i18n::tr;
 
 use windows::core::{IInspectable, Interface, HSTRING};
 use windows::Devices::Bluetooth::{BluetoothAdapter, BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
@@ -347,7 +348,7 @@ impl Worker {
         let hex = Device { address, ..Default::default() }.address_hex();
         let n = wex_win::audio::bluetooth_audio(&hex, connect);
         log::info(&format!("bluetooth {} {hex}: {n} audio filter(s)", if connect { "connect" } else { "disconnect" }));
-        self.message = (n == 0).then(|| "Windows has no audio connection for this device".to_owned());
+        self.message = (n == 0).then(|| tr("Windows has no audio connection for this device").to_owned());
         if n > 0 {
             // The connection comes up a moment later; the status event refreshes.
             std::thread::sleep(Duration::from_millis(400));

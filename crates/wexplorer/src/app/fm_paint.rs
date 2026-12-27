@@ -785,8 +785,7 @@ fn when(ft: u64, offset: i64) -> String {
         return wex_core::start::ago(now - then);
     }
     let d = civil(ft, offset);
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    format!("{} {} {}", d.day, MONTHS[(d.month as usize).clamp(1, 12) - 1], d.year)
+    mat::short_date(d.year as u16, d.month as u16, d.day as u16)
 }
 
 fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {

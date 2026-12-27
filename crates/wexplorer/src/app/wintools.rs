@@ -2,6 +2,7 @@
 //! border while it stays there; the colour picker (Win+Shift+C) and text
 //! from the screen (Win+Shift+T) on the screenshot overlay.
 
+use wex_core::i18n::tr;
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -53,7 +54,7 @@ impl Shell {
         } else {
             self.on_top.remove(&(hwnd.0 as isize));
         }
-        let text = if on { "Kept on top" } else { "No longer on top" };
+        let text = if on { tr("Kept on top") } else { tr("No longer on top") };
         self.show_osd(OsdKind::Note(symbols::PUSH_PIN, text.into()));
     }
 

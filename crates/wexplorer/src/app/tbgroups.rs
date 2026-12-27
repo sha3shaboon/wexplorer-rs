@@ -5,6 +5,7 @@
 
 use wex_core::config::{self, PinKind, PinnedApp};
 use wex_core::design::Tokens;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::menu::MenuItem;
 use wex_core::taskbar::{Group, Layout};
 use wex_core::tbtools::{self, DropAt};
@@ -120,20 +121,23 @@ impl Shell {
         match entry.kind() {
             PinKind::App => return None,
             PinKind::Group => {
-                items.push(MenuItem::action(OPEN, format!("Open {}", entry.name.replace('&', "&&"))));
+                items.push(MenuItem::action(OPEN, tr_fmt("Open {name}", &[("name", &entry.name.replace('&', "&&"))])));
                 if !g.windows.is_empty() {
-                    items.push(MenuItem::action(super::popup::ids::GROUP_CLOSE_ALL, format!("&Close all {} windows", g.windows.len())));
+                    items.push(MenuItem::action(
+                        super::popup::ids::GROUP_CLOSE_ALL,
+                        tr_fmt("&Close all {n} windows", &[("n", &g.windows.len())]),
+                    ));
                 }
                 items.push(MenuItem::Separator);
-                items.push(MenuItem::action(RENAME, "&Rename group"));
-                items.push(MenuItem::action(UNGROUP, "&Ungroup"));
-                items.push(MenuItem::action(UNPIN, "Unpin &group from taskbar"));
+                items.push(MenuItem::action(RENAME, tr("&Rename group")));
+                items.push(MenuItem::action(UNGROUP, tr("&Ungroup")));
+                items.push(MenuItem::action(UNPIN, tr("Unpin &group from taskbar")));
             }
             PinKind::Stack => {
-                items.push(MenuItem::action(OPEN, "Show &files"));
-                items.push(MenuItem::action(OPEN_IN_FILES, "&Open in Files"));
+                items.push(MenuItem::action(OPEN, tr("Show &files")));
+                items.push(MenuItem::action(OPEN_IN_FILES, tr("&Open in Files")));
                 items.push(MenuItem::Separator);
-                items.push(MenuItem::action(UNPIN, "Unpin &stack from taskbar"));
+                items.push(MenuItem::action(UNPIN, tr("Unpin &stack from taskbar")));
             }
         }
         Some(items)
@@ -154,14 +158,14 @@ impl Shell {
         let mut items = vec![MenuItem::Separator];
         let pinnable = g.pinned.is_some() || self.app_of_group(g).is_some();
         if pinnable {
-            items.push(MenuItem::action(NEW_GROUP, "New &group"));
+            items.push(MenuItem::action(NEW_GROUP, tr("New &group")));
             if !groups.is_empty() {
-                items.push(MenuItem::submenu("&Add to group", groups));
+                items.push(MenuItem::submenu(tr("&Add to group"), groups));
             }
         }
         match g.pinned {
-            Some(_) => items.push(MenuItem::action(UNPIN, "Un&pin from taskbar")),
-            None if pinnable => items.push(MenuItem::action(PIN_TO_TASKBAR, "&Pin to taskbar")),
+            Some(_) => items.push(MenuItem::action(UNPIN, tr("Un&pin from taskbar"))),
+            None if pinnable => items.push(MenuItem::action(PIN_TO_TASKBAR, tr("&Pin to taskbar"))),
             None => {}
         }
         items
@@ -274,10 +278,10 @@ impl Shell {
             return;
         };
         let items = vec![
-            MenuItem::action(START_MEMBER, format!("Start {name}")),
+            MenuItem::action(START_MEMBER, tr_fmt("Start {name}", &[("name", &name)])),
             MenuItem::Separator,
-            MenuItem::action(TAKE_OUT, "&Take out of group"),
-            MenuItem::action(REMOVE_MEMBER, "&Remove from taskbar"),
+            MenuItem::action(TAKE_OUT, tr("&Take out of group")),
+            MenuItem::action(REMOVE_MEMBER, tr("&Remove from taskbar")),
         ];
         let at = super::taskbar::cursor_pos();
         self.show_menu(Purpose::PinMember(pin, member), items, at, super::popup::AnchorKind::AtPoint);

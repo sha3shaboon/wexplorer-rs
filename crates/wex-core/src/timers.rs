@@ -5,6 +5,7 @@
 //! Times are Unix milliseconds, passed in. Alarms go by local wall-clock
 //! time: the app says what local minute it is.
 
+use crate::i18n::{tr, weekday_short};
 use serde::{Deserialize, Serialize};
 
 /// A countdown.
@@ -142,7 +143,7 @@ impl Alarm {
                 0 => 12,
                 h => h,
             };
-            format!("{h}:{:02} {}", self.minute, if self.hour < 12 { "AM" } else { "PM" })
+            format!("{h}:{:02} {}", self.minute, if self.hour < 12 { tr("AM") } else { tr("PM") })
         } else {
             format!("{}:{:02}", self.hour, self.minute)
         }
@@ -151,14 +152,11 @@ impl Alarm {
     /// "Once", "Weekdays", "Every day", "Mon, Wed".
     pub fn days_text(&self) -> String {
         match self.days {
-            0 => "Once".into(),
-            EVERY_DAY => "Every day".into(),
-            WEEKDAYS => "Weekdays".into(),
-            WEEKEND => "Weekends".into(),
-            d => {
-                const NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-                (0..7).filter(|i| d & (1 << i) != 0).map(|i| NAMES[i]).collect::<Vec<_>>().join(", ")
-            }
+            0 => tr("Once").into(),
+            EVERY_DAY => tr("Every day").into(),
+            WEEKDAYS => tr("Weekdays").into(),
+            WEEKEND => tr("Weekends").into(),
+            d => (0..7).filter(|i| d & (1 << i) != 0).map(weekday_short).collect::<Vec<_>>().join(", "),
         }
     }
 }

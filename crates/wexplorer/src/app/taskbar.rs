@@ -1572,7 +1572,7 @@ impl Shell {
                 let maximized = sysactions::is_maximized(hwnd);
                 items.extend([
                     MenuItem::Separator,
-                    MenuItem::action(WIN_RESTORE, "&Restore").enabled(minimized || maximized),
+                    MenuItem::action(WIN_RESTORE, tr("&Restore")).enabled(minimized || maximized),
                     MenuItem::action(WIN_MINIMIZE, tr("Mi&nimize")).enabled(!minimized),
                     MenuItem::action(WIN_MAXIMIZE, tr("Ma&ximize")).enabled(!maximized),
                     MenuItem::Separator,
@@ -1582,7 +1582,7 @@ impl Shell {
             }
             many => {
                 items.push(MenuItem::Separator);
-                items.push(MenuItem::action(GROUP_CLOSE_ALL, format!("&Close all {} windows", many.len())));
+                items.push(MenuItem::action(GROUP_CLOSE_ALL, tr_fmt("&Close all {n} windows", &[("n", &many.len())])));
             }
         }
         // A window in a snap group: bring the whole group back.
@@ -1640,7 +1640,7 @@ impl Shell {
     pub fn open_taskbar_menu(&mut self, screen: (i32, i32)) {
         use super::popup::ids::*;
         let items = vec![
-            MenuItem::action(TASK_MANAGER, "&Task Manager"),
+            MenuItem::action(TASK_MANAGER, tr("&Task Manager")),
             MenuItem::action(SHOW_DESKTOP, tr("Show &desktop")).hint("Win+D"),
             self.workspace_menu(),
             MenuItem::Separator,

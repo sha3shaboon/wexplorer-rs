@@ -4,6 +4,7 @@
 //! widget or open the widget settings. It scrolls when the board is taller
 //! than the panel, and goes away on Esc, Win+W or a click elsewhere.
 
+use wex_core::i18n::tr;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VIRTUAL_KEY, VK_ESCAPE};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -89,7 +90,7 @@ impl Shell {
         let rect = PxRect::new(work.left + gap, work.top + gap, work.left + gap + w, work.top + gap + h);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_WPANEL,
-            title: "Widgets",
+            title: tr("Widgets"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -372,21 +373,21 @@ impl Shell {
         let origin = window::window_rect(hwnd);
         let view = self.board_view();
         let grid = self.panel_grid()?;
-        let mut t = Tree::new(Role::Window, "Widgets", origin);
+        let mut t = Tree::new(Role::Window, tr("Widgets"), origin);
         let to_px = |r: Rect| super::a11y::to_px(origin, scale, r);
         let w = self.wpanel.win.as_ref()?;
         for (r, b) in &w.buttons {
             let name = match b {
-                Button::Edit if self.wpanel.host.edit => "Done editing",
-                Button::Edit => "Edit widgets",
-                Button::Add => "Add widget",
-                Button::Settings => "Widget settings",
+                Button::Edit if self.wpanel.host.edit => tr("Done editing"),
+                Button::Edit => tr("Edit widgets"),
+                Button::Add => tr("Add widget"),
+                Button::Settings => tr("Widget settings"),
             };
             t.add(0, Node::item(id(2, *b as usize), Role::Button, name, to_px(*r)));
         }
         for it in self.wpanel.host.shown() {
             let name = super::board::describe(it, &view, &self.wpanel.host);
-            t.add(0, Node::item(id(3, it.id as usize), Role::Button, name, to_px(grid.rect(it))).with_help("Right-click for options"));
+            t.add(0, Node::item(id(3, it.id as usize), Role::Button, name, to_px(grid.rect(it))).with_help(tr("Right-click for options")));
         }
         Some(t)
     }

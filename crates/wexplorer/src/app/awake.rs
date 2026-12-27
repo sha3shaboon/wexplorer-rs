@@ -183,7 +183,7 @@ impl Shell {
         if self.awake_on() {
             items.push(MenuItem::action(MENU_OFF, tr("Turn off")));
         }
-        MenuItem::submenu("&Keep awake", items)
+        MenuItem::submenu(tr("&Keep awake"), items)
     }
 
     /// The choices on their own, near `at` (the tile's chevron).

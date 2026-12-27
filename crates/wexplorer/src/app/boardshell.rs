@@ -4,6 +4,7 @@
 //! system monitor shows, the agenda, the photo frames).
 
 use std::time::Instant;
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, SetFocus, VIRTUAL_KEY, VK_ESCAPE, VK_SHIFT};
@@ -568,7 +569,7 @@ impl Shell {
         if it.kind.sizes().len() > 1 {
             let sizes =
                 it.kind.sizes().iter().map(|s| MenuItem::action(wm::SIZE + size_index(*s), s.name()).checked(*s == it.size)).collect();
-            items.push(MenuItem::submenu("Si&ze", sizes));
+            items.push(MenuItem::submenu(tr("Si&ze"), sizes));
         }
         match it.kind {
             Kind::System => {
@@ -577,24 +578,27 @@ impl Shell {
                     .enumerate()
                     .map(|(n, (flag, name))| MenuItem::action(wm::METER + n as u32, *name).checked(it.opts.meters & flag != 0))
                     .collect();
-                items.push(MenuItem::submenu("&Show", list));
+                items.push(MenuItem::submenu(tr("&Show"), list));
             }
             Kind::Clocks => {
-                items.push(MenuItem::action(wm::ANALOG, "Clock &faces").checked(it.opts.analog));
-                items.push(MenuItem::action(wm::SETTINGS, "Choose &cities…"));
+                items.push(MenuItem::action(wm::ANALOG, tr("Clock &faces")).checked(it.opts.analog));
+                items.push(MenuItem::action(wm::SETTINGS, tr("Choose &cities…")));
             }
             Kind::Agenda => {
                 let days = DAYS
                     .iter()
                     .enumerate()
                     .map(|(n, d)| {
-                        MenuItem::action(wm::DAYS + n as u32, if *d == 1 { "Today".to_string() } else { format!("{d} days") })
-                            .checked(it.opts.days == *d)
+                        MenuItem::action(
+                            wm::DAYS + n as u32,
+                            if *d == 1 { tr("Today").to_string() } else { tr_fmt("{n} days", &[("n", d)]) },
+                        )
+                        .checked(it.opts.days == *d)
                     })
                     .collect();
-                items.push(MenuItem::submenu("&Days ahead", days));
-                items.push(MenuItem::action(wm::REFRESH, "&Refresh"));
-                items.push(MenuItem::action(wm::SETTINGS, "&Calendars…"));
+                items.push(MenuItem::submenu(tr("&Days ahead"), days));
+                items.push(MenuItem::action(wm::REFRESH, tr("&Refresh")));
+                items.push(MenuItem::action(wm::SETTINGS, tr("&Calendars…")));
             }
             Kind::Photos => {
                 let mins = MINUTES
@@ -602,49 +606,49 @@ impl Shell {
                     .enumerate()
                     .map(|(n, m)| {
                         let label = if *m == 60 {
-                            "Every hour".to_string()
+                            tr("Every hour").to_string()
                         } else if *m == 1 {
-                            "Every minute".to_string()
+                            tr("Every minute").to_string()
                         } else {
-                            format!("Every {m} minutes")
+                            tr_fmt("Every {n} minutes", &[("n", m)])
                         };
                         MenuItem::action(wm::MINUTES + n as u32, label).checked(it.opts.minutes == *m)
                     })
                     .collect();
-                items.push(MenuItem::action(wm::NEXT_PHOTO, "&Next picture"));
-                items.push(MenuItem::submenu("&Change picture", mins));
-                items.push(MenuItem::action(wm::SETTINGS, "Choose &folder…"));
+                items.push(MenuItem::action(wm::NEXT_PHOTO, tr("&Next picture")));
+                items.push(MenuItem::submenu(tr("&Change picture"), mins));
+                items.push(MenuItem::action(wm::SETTINGS, tr("Choose &folder…")));
             }
             Kind::Todo => {
-                items.push(MenuItem::action(wm::KEEP_DONE, "Show &done items").checked(it.opts.keep_done));
-                items.push(MenuItem::action(wm::CLEAR_DONE, "C&lear done items"));
-                items.push(MenuItem::action(wm::NOTES_FOLDER, "Open the &notes folder"));
+                items.push(MenuItem::action(wm::KEEP_DONE, tr("Show &done items")).checked(it.opts.keep_done));
+                items.push(MenuItem::action(wm::CLEAR_DONE, tr("C&lear done items")));
+                items.push(MenuItem::action(wm::NOTES_FOLDER, tr("Open the &notes folder")));
             }
-            Kind::Notes => items.push(MenuItem::action(wm::NOTES_FOLDER, "Open the &notes folder")),
+            Kind::Notes => items.push(MenuItem::action(wm::NOTES_FOLDER, tr("Open the &notes folder"))),
             _ => {}
         }
         if !items.is_empty() {
             items.push(MenuItem::Separator);
         }
-        items.push(MenuItem::submenu("&Add widget", add_menu()));
+        items.push(MenuItem::submenu(tr("&Add widget"), add_menu()));
         let editing = self.host(place).edit;
-        items.push(if editing { MenuItem::action(wm::DONE, "Done &editing") } else { MenuItem::action(wm::EDIT, "&Edit widgets") });
-        items.push(MenuItem::action(wm::SETTINGS, "Widget se&ttings"));
+        items.push(if editing { MenuItem::action(wm::DONE, tr("Done &editing")) } else { MenuItem::action(wm::EDIT, tr("&Edit widgets")) });
+        items.push(MenuItem::action(wm::SETTINGS, tr("Widget se&ttings")));
         items.push(MenuItem::Separator);
-        items.push(MenuItem::action(wm::REMOVE, "&Remove widget"));
+        items.push(MenuItem::action(wm::REMOVE, tr("&Remove widget")));
         items
     }
 
     /// The desktop menu's "Widgets" part.
     pub fn desk_widget_menu(&self) -> MenuItem {
         let editing = self.wdesk.edit;
-        let mut items = vec![MenuItem::submenu("&Add widget", add_menu())];
-        items.push(if editing { MenuItem::action(wm::DONE, "Done &editing") } else { MenuItem::action(wm::EDIT, "&Edit widgets") });
+        let mut items = vec![MenuItem::submenu(tr("&Add widget"), add_menu())];
+        items.push(if editing { MenuItem::action(wm::DONE, tr("Done &editing")) } else { MenuItem::action(wm::EDIT, tr("&Edit widgets")) });
         if self.cfg.widgets.panel {
-            items.push(MenuItem::action(wm::PANEL, "Open the widgets &panel").hint("Win+W"));
+            items.push(MenuItem::action(wm::PANEL, tr("Open the widgets &panel")).hint("Win+W"));
         }
-        items.push(MenuItem::action(wm::SETTINGS, "Widget se&ttings"));
-        MenuItem::submenu("&Widgets", items)
+        items.push(MenuItem::action(wm::SETTINGS, tr("Widget se&ttings")));
+        MenuItem::submenu(tr("&Widgets"), items)
     }
 
     /// A widget menu command, for `widget` on the `place` board (None:

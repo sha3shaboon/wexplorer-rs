@@ -2333,7 +2333,7 @@ impl Shell {
             }
             items.push(MenuItem::Separator);
             if !virt {
-                items.push(MenuItem::action(dcmd::CUT, "Cu&t").hint("Ctrl+X"));
+                items.push(MenuItem::action(dcmd::CUT, tr("Cu&t")).hint("Ctrl+X"));
                 items.push(MenuItem::action(dcmd::COPY, tr("&Copy")).hint("Ctrl+C"));
                 items.push(MenuItem::action(COPY_PATH, tr("Copy as &path")).hint("Ctrl+Shift+C"));
                 items.push(MenuItem::action(dcmd::DELETE, tr("&Delete")).hint("Delete"));
@@ -2456,7 +2456,7 @@ impl Shell {
                     .skip(1)
                     .map(|(i, c)| MenuItem::action(COLUMN_BASE + i as u32, c.title()).checked(fw.columns.has(*c)))
                     .collect();
-                v.push(MenuItem::submenu("&Columns", cols));
+                v.push(MenuItem::submenu(tr("&Columns"), cols));
                 v
             }
             _ => {
@@ -2466,8 +2466,8 @@ impl Shell {
                     .map(|(i, c)| MenuItem::action(SORT_BASE + i as u32, c.title()).checked(fw.sort.column == *c))
                     .collect();
                 v.push(MenuItem::Separator);
-                v.push(MenuItem::action(SORT_ASC, "&Ascending").checked(!fw.sort.descending));
-                v.push(MenuItem::action(SORT_DESC, "&Descending").checked(fw.sort.descending));
+                v.push(MenuItem::action(SORT_ASC, tr("&Ascending")).checked(!fw.sort.descending));
+                v.push(MenuItem::action(SORT_DESC, tr("&Descending")).checked(fw.sort.descending));
                 v
             }
         };

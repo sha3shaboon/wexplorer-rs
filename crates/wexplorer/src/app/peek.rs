@@ -6,6 +6,7 @@
 //! has left both it and the button.
 
 use std::time::Instant;
+use wex_core::i18n::tr;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -87,7 +88,7 @@ impl Shell {
         let rect = self.tbpop_rect(anchor, layout.w, layout.h, scale);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_PEEK,
-            title: "Window previews",
+            title: tr("Window previews"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -378,7 +379,7 @@ impl Shell {
         let origin = window::window_rect(p.hwnd);
         let scale = p.surface.scale();
         let px = |r: Rect| super::a11y::to_px(origin, scale, r);
-        let mut t = Tree::new(Role::Pane, "Window previews", origin);
+        let mut t = Tree::new(Role::Pane, tr("Window previews"), origin);
         for (i, c) in p.layout.cards.iter().enumerate() {
             let title = p.titles.get(i).cloned().unwrap_or_default();
             let card = t.add(0, Node::button(id(1, i), title.clone(), px(c.frame)).with_help("bring this window forward"));

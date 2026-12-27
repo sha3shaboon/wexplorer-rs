@@ -6,6 +6,7 @@
 //! Windows' location when location services allow it.
 
 use std::time::Instant;
+use wex_core::i18n::tr;
 
 use wex_core::weather::{self, Forecast, Units, WeatherConfig};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -180,7 +181,7 @@ impl Shell {
                 let unit = if f.units == Units::Fahrenheit { "°F" } else { "°C" };
                 format!("{}{at}, {}{unit}\n{}\n{}", f.word(), f.degrees().trim_end_matches('°'), f.outlook(), f.range())
             }
-            (None, _) => self.weather.error.clone().unwrap_or_else(|| "Fetching the weather…".into()),
+            (None, _) => self.weather.error.clone().unwrap_or_else(|| tr("Fetching the weather…").into()),
         }
     }
 }
@@ -218,8 +219,8 @@ impl Shell {
             items.push(MenuItem::action(0, line.replace('&', "&&")).enabled(false));
         }
         items.push(MenuItem::Separator);
-        items.push(MenuItem::action(WEATHER_REFRESH, "&Refresh"));
-        items.push(MenuItem::action(EDIT_CONFIG, "Set the &place ([weather] in the configuration)"));
+        items.push(MenuItem::action(WEATHER_REFRESH, tr("&Refresh")));
+        items.push(MenuItem::action(EDIT_CONFIG, tr("Set the &place ([weather] in the configuration)")));
         items
     }
 }

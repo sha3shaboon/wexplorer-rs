@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use wex_core::i18n::{tr, tr_fmt, tx};
 
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
@@ -147,7 +148,7 @@ pub fn hm(civil: i64, h12: bool) -> String {
     let (h, m) = (secs / 3600, secs / 60 % 60);
     if h12 {
         let hh = if h % 12 == 0 { 12 } else { h % 12 };
-        format!("{hh}:{m:02} {}", if h < 12 { "AM" } else { "PM" })
+        format!("{hh}:{m:02} {}", if h < 12 { tr("AM") } else { tr("PM") })
     } else {
         format!("{h:02}:{m:02}")
     }
@@ -155,13 +156,12 @@ pub fn hm(civil: i64, h12: bool) -> String {
 
 fn day_label(day: i64, today: i64) -> String {
     match day - today {
-        0 => "Today".into(),
-        1 => "Tomorrow".into(),
+        0 => tr("Today").into(),
+        1 => tr("Tomorrow").into(),
         _ => {
             let (_, m, d) = wex_core::ics::civil_from_days(day);
-            const WD: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-            const MO: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-            format!("{} {} {}", WD[wex_core::ics::weekday(day) as usize], d, MO[(m as usize).saturating_sub(1).min(11)])
+            let wd = wex_core::i18n::weekday_short(wex_core::ics::weekday(day) as usize);
+            format!("{wd} {d} {}", wex_core::i18n::month_short(m))
         }
     }
 }
@@ -173,7 +173,7 @@ impl BoardHost {
             Where::Panel => Board::panel_default(),
         });
         let mut todo_box = TextBox::new(mat::text("Segoe UI Variable Text", 13.0, Weight::Normal));
-        todo_box.placeholder = "Add a task".into();
+        todo_box.placeholder = tr("Add a task").into();
         BoardHost {
             place,
             board,
@@ -225,7 +225,7 @@ impl BoardHost {
         let path = self.note_path(id);
         self.notes.entry(id).or_insert_with(|| {
             let mut b = NoteBox::new(mat::text(family, 13.0, Weight::Normal));
-            b.placeholder = "Write something…".into();
+            b.placeholder = tr("Write something…").into();
             b.edit.set_text(&std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n"));
             b.edit.end(false);
             b
@@ -376,13 +376,13 @@ impl BoardHost {
         let st = mat::text(family, 13.0, Weight::SemiBold).align(Align::Center);
         let y = grid.y - 40.0;
         let done = Rect::new(grid.x + Grid::width(self.board.cols) - 84.0, y, 84.0, 30.0);
-        wex_win::calm::button(p, done, "Done", &st, wex_win::calm::Kind::Primary, wex_win::calm::State::default(), t);
+        wex_win::calm::button(p, done, tr("Done"), &st, wex_win::calm::Kind::Primary, wex_win::calm::State::default(), t);
         self.hot.push((done, 0, Part::EditDone));
         let add = Rect::new(done.x - 8.0 - 128.0, y, 128.0, 30.0);
         mat::island(p, add, wex_core::design::shape::CONTROL, t.flyout, t);
         p.text(&s(symbols::ADD), Rect::new(add.x + 10.0, add.y, 20.0, add.h), &mat::sym(16.0), t.text_accent);
         p.text(
-            "Add widget",
+            tr("Add widget"),
             Rect::new(add.x + 30.0, add.y, add.w - 38.0, add.h),
             &mat::text(family, 13.0, Weight::SemiBold),
             t.m.on_surface,
@@ -419,7 +419,7 @@ impl BoardHost {
     fn paint_note(&mut self, p: &mut Painter, it: &Item, r: Rect, c: &Ctx, theme: &Theme) {
         let typing = self.typing == Some(Typing::Note(it.id));
         let fam = c.family.to_string();
-        header(p, r, symbols::STICKY_NOTE_2, c.t.tints[0].fill, "Note", c);
+        header(p, r, symbols::STICKY_NOTE_2, c.t.tints[0].fill, tr("Note"), c);
         let body = Rect::new(r.x + 16.0, r.y + 40.0, r.w - 32.0, r.h - 52.0);
         let n = self.note(it.id, &fam);
         n.paint(p, body, theme, typing, typing);
@@ -468,7 +468,7 @@ impl BoardHost {
             self.hot.push((del, it.id, Part::TodoDelete(i)));
         }
         if shown.len() > fits {
-            let more = format!("+{} more", shown.len() - fits);
+            let more = tr_fmt("+{n} more", &[("n", &(shown.len() - fits))]);
             p.text(
                 &more,
                 Rect::new(r.x + 16.0, add.y - 18.0, r.w - 32.0, 16.0),
@@ -485,7 +485,7 @@ impl BoardHost {
         } else {
             mat::group(p, add, 13.0, t, if hover == Some(Part::TodoAdd) { 1.0 } else { 0.0 });
             p.text(&s(symbols::ADD), Rect::new(add.x + 8.0, add.y, 20.0, add.h), &mat::sym(16.0), t.text_accent.with_alpha(c.e));
-            p.text("Add a task", Rect::new(add.x + 30.0, add.y, add.w - 36.0, add.h), &st, t.m.on_surface_variant.with_alpha(c.e));
+            p.text(tr("Add a task"), Rect::new(add.x + 30.0, add.y, add.w - 36.0, add.h), &st, t.m.on_surface_variant.with_alpha(c.e));
         }
         self.hot.push((add, it.id, Part::TodoAdd));
     }
@@ -496,13 +496,13 @@ impl BoardHost {
             let mid = Rect::new(r.x, r.y + r.h / 2.0 - 34.0, r.w, 30.0);
             p.text(&s(symbols::MUSIC_NOTE), mid, &mat::sym(26.0).align(Align::Center), t.tints[5].fill.with_alpha(c.e));
             p.text(
-                "Nothing playing",
+                tr("Nothing playing"),
                 Rect::new(r.x, mid.bottom() + 4.0, r.w, 20.0),
                 &mat::text(c.family, 13.0, Weight::SemiBold).align(Align::Center),
                 t.m.on_surface.with_alpha(c.e),
             );
             p.text(
-                "Music and videos show here",
+                tr("Music and videos show here"),
                 Rect::new(r.x, mid.bottom() + 24.0, r.w, 18.0),
                 &mat::text(c.family, 11.5, Weight::Normal).align(Align::Center),
                 t.m.on_surface_variant.with_alpha(c.e),
@@ -602,7 +602,11 @@ impl BoardHost {
                 if it.size != Size::Small {
                     let folder =
                         std::path::Path::new(&v.photo_folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let line = if folder.is_empty() { "No pictures folder".to_string() } else { format!("Pictures from {folder}") };
+                    let line = if folder.is_empty() {
+                        tr("No pictures folder").to_string()
+                    } else {
+                        tr_fmt("Pictures from {folder}", &[("folder", &folder)])
+                    };
                     p.text(
                         &line,
                         Rect::new(r.x + 12.0, mid.bottom() + 4.0, r.w - 24.0, 20.0),
@@ -657,7 +661,7 @@ fn paint_today(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
         }
         None => {
             p.text("A fresh day", Rect::new(r.x + 18.0, y, r.w - 34.0, 22.0), &mat::text(c.family, 13.5, Weight::SemiBold), on);
-            let line = if v.weather_on { "Getting the weather…" } else { "Weather is off" };
+            let line = if v.weather_on { tr("Getting the weather…") } else { tr("Weather is off") };
             p.text(line, Rect::new(r.x + 18.0, y + 20.0, r.w - 34.0, 18.0), &mat::text(c.family, 12.0, Weight::Normal), dim);
         }
     }
@@ -668,10 +672,15 @@ fn paint_today(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
         let days = wex_core::ics::by_day(&v.agenda, v.today, 1, &super::wdata::utc_to_local);
         let list: Vec<&Event> = days.iter().flat_map(|(_, l)| l.iter()).collect();
         if list.is_empty() {
-            p.text("Nothing on today", Rect::new(r.x + 18.0, y + 2.0, r.w - 34.0, 18.0), &mat::text(c.family, 12.5, Weight::Normal), dim);
+            p.text(
+                tr("Nothing on today"),
+                Rect::new(r.x + 18.0, y + 2.0, r.w - 34.0, 18.0),
+                &mat::text(c.family, 12.5, Weight::Normal),
+                dim,
+            );
         }
         for e in list.into_iter().take(5) {
-            let when = if e.all_day { "All day".to_string() } else { hm(super::wdata::utc_to_local(e.start), v.time_h12) };
+            let when = if e.all_day { tr("All day").to_string() } else { hm(super::wdata::utc_to_local(e.start), v.time_h12) };
             event_row(p, Rect::new(r.x + 16.0, y, r.w - 32.0, 20.0), &when, &e.summary, e.calendar, c);
             y += 21.0;
         }
@@ -692,7 +701,7 @@ fn paint_battery(p: &mut Painter, r: Rect, c: &Ctx, v: &BoardView) {
     let Some(b) = v.battery else {
         p.text(&s(symbols::BATTERY_FULL), Rect::new(r.x + 14.0, r.y + 12.0, 24.0, 24.0), &mat::sym(20.0), g.fill.with_alpha(c.e));
         p.text(
-            "No battery",
+            tr("No battery"),
             Rect::new(r.x + 14.0, r.y + 48.0, r.w - 20.0, 20.0),
             &mat::text(c.family, 13.0, Weight::Normal),
             t.m.on_surface.with_alpha(c.e),
@@ -708,7 +717,7 @@ fn paint_battery(p: &mut Painter, r: Rect, c: &Ctx, v: &BoardView) {
         &mat::text(c.family, 28.0, Weight::Light),
         t.m.on_surface.with_alpha(c.e),
     );
-    let sub = if b.plugged_in { "Plugged in" } else { "On battery" };
+    let sub = if b.plugged_in { tr("Plugged in") } else { tr("On battery") };
     p.text(
         sub,
         Rect::new(r.x + 14.0, r.y + 78.0, r.w - 20.0, 18.0),
@@ -735,7 +744,7 @@ fn paint_focus(p: &mut Painter, r: Rect, c: &Ctx, v: &BoardView) {
         &mat::text(c.family, 26.0, Weight::Light).align(Align::Center),
         t.m.on_surface.with_alpha(c.e),
     );
-    let sub = if v.focus_running { "Tap to stop" } else { "Focus" };
+    let sub = if v.focus_running { tr("Tap to stop") } else { tr("Focus") };
     p.text(
         sub,
         Rect::new(r.x, cy + 18.0, r.w, 18.0),
@@ -759,7 +768,7 @@ fn meter_list<'a>(m: &'a Meters, flags: u8, t: &Tokens) -> Vec<Meter<'a>> {
     let mut out = Vec::new();
     if flags & meter::CPU != 0 {
         out.push(Meter {
-            name: "Processor",
+            name: tx("Processor"),
             value: meters::percent(r.cpu),
             sub: String::new(),
             series: &m.cpu,
@@ -769,7 +778,7 @@ fn meter_list<'a>(m: &'a Meters, flags: u8, t: &Tokens) -> Vec<Meter<'a>> {
     }
     if flags & meter::MEMORY != 0 {
         out.push(Meter {
-            name: "Memory",
+            name: tx("Memory"),
             value: meters::percent(r.mem_percent()),
             sub: meters::memory(r.mem_used, r.mem_total),
             series: &m.mem,
@@ -779,7 +788,7 @@ fn meter_list<'a>(m: &'a Meters, flags: u8, t: &Tokens) -> Vec<Meter<'a>> {
     }
     if flags & meter::GPU != 0 && r.gpu.is_some() {
         out.push(Meter {
-            name: "GPU",
+            name: tx("GPU"),
             value: meters::percent(r.gpu.unwrap_or(0.0)),
             sub: String::new(),
             series: &m.gpu,
@@ -789,7 +798,7 @@ fn meter_list<'a>(m: &'a Meters, flags: u8, t: &Tokens) -> Vec<Meter<'a>> {
     }
     if flags & meter::DISK != 0 {
         out.push(Meter {
-            name: "Disk",
+            name: tx("Disk"),
             value: meters::percent(r.disk),
             sub: format!("R {} \u{00B7} W {}", meters::rate(r.disk_read), meters::rate(r.disk_write)),
             series: &m.disk,
@@ -799,7 +808,7 @@ fn meter_list<'a>(m: &'a Meters, flags: u8, t: &Tokens) -> Vec<Meter<'a>> {
     }
     if flags & meter::NETWORK != 0 {
         out.push(Meter {
-            name: "Network",
+            name: tx("Network"),
             value: format!("\u{2193} {}", meters::rate(r.net_down)),
             sub: format!("\u{2191} {}", meters::rate(r.net_up)),
             series: &m.down,
@@ -828,7 +837,7 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
     let list = meter_list(&v.meters, it.opts.meters, t);
     let (on, dim) = (t.m.on_surface.with_alpha(c.e), t.m.on_surface_variant.with_alpha(c.e));
     if list.is_empty() {
-        p.text("No meters chosen", r.inset(14.0, 0.0), &mat::text(c.family, 12.5, Weight::Normal).align(Align::Center), dim);
+        p.text(tr("No meters chosen"), r.inset(14.0, 0.0), &mat::text(c.family, 12.5, Weight::Normal).align(Align::Center), dim);
         return;
     }
     match it.size {
@@ -841,8 +850,8 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             let value = if m.full == 100.0 { m.value.clone() } else { meters::rate(m.series.last().unwrap_or(0.0) as u64) };
             p.text(&value, Rect::new(r.x, cy - 12.0, r.w, 24.0), &mat::text(c.family, 16.0, Weight::SemiBold).align(Align::Center), on);
             let short = match m.name {
-                "Processor" => "CPU",
-                n => n,
+                "Processor" => tr("CPU"),
+                n => tr(n),
             };
             p.text(
                 short,
@@ -858,9 +867,9 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             for (k, m) in list.iter().take(n).enumerate() {
                 let x = r.x + 12.0 + k as f32 * w;
                 let short = match m.name {
-                    "Processor" => "CPU",
-                    "Network" => "Net",
-                    n => n,
+                    "Processor" => tr("CPU"),
+                    "Network" => tr("Net"),
+                    n => tr(n),
                 };
                 p.text(short, Rect::new(x + 4.0, r.y + 12.0, w - 8.0, 16.0), &mat::text(c.family, 11.5, Weight::Normal), dim);
                 let value = if m.name == "Network" { meters::rate(m.series.last().unwrap_or(0.0) as u64) } else { m.value.clone() };
@@ -874,13 +883,13 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             }
         }
         Size::Large => {
-            header(p, r, symbols::MONITORING, t.tints[1].fill, "System", c);
+            header(p, r, symbols::MONITORING, t.tints[1].fill, tr("System"), c);
             let top = r.y + 40.0;
             let rows = list.len().min(5);
             let row_h = ((r.bottom() - 10.0 - top) / rows as f32).min(44.0);
             for (k, m) in list.iter().take(rows).enumerate() {
                 let y = top + k as f32 * row_h;
-                p.text(m.name, Rect::new(r.x + 16.0, y, 96.0, 16.0), &mat::text(c.family, 11.5, Weight::Normal), dim);
+                p.text(tr(m.name), Rect::new(r.x + 16.0, y, 96.0, 16.0), &mat::text(c.family, 11.5, Weight::Normal), dim);
                 p.text(&m.value, Rect::new(r.x + 16.0, y + 15.0, 100.0, 20.0), &mat::text(c.family, 14.0, Weight::SemiBold), on);
                 if !m.sub.is_empty() && row_h >= 44.0 {
                     p.text(&m.sub, Rect::new(r.x + 16.0, y + 33.0, 104.0, 13.0), &mat::text(c.family, 10.0, Weight::Normal), dim);
@@ -894,7 +903,7 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
 fn paint_agenda(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
     let t = c.t;
     let dim = t.m.on_surface_variant.with_alpha(c.e);
-    header(p, r, symbols::EVENT, t.tints[2].fill, "Agenda", c);
+    header(p, r, symbols::EVENT, t.tints[2].fill, tr("Agenda"), c);
     let st = &v.agenda_state;
     let say = |p: &mut Painter, line: &str| {
         p.text(line, Rect::new(r.x + 16.0, r.y + 44.0, r.w - 32.0, r.h - 56.0), &mat::text(c.family, 12.5, Weight::Normal).wrapped(), dim);
@@ -907,11 +916,11 @@ fn paint_agenda(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
     let any = days.iter().any(|(_, l)| !l.is_empty());
     if !any {
         let line = if st.fetching && st.fetched.is_none() {
-            "Getting your calendar…".to_string()
+            tr("Getting your calendar…").to_string()
         } else if let Some(e) = st.errors.first() {
             e.clone()
         } else {
-            format!("Nothing in the next {} days", it.opts.days)
+            tr_fmt("Nothing in the next {n} days", &[("n", &it.opts.days)])
         };
         say(p, &line);
         return;
@@ -934,7 +943,7 @@ fn paint_agenda(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             if y + 20.0 > bottom {
                 break;
             }
-            let when = if e.all_day { "All day".to_string() } else { hm(super::wdata::utc_to_local(e.start), v.time_h12) };
+            let when = if e.all_day { tr("All day").to_string() } else { hm(super::wdata::utc_to_local(e.start), v.time_h12) };
             event_row(p, Rect::new(r.x + 16.0, y, r.w - 32.0, 20.0), &when, &e.summary, e.calendar, c);
             y += 21.0;
         }
@@ -1062,50 +1071,53 @@ fn paint_clocks(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
 /// A short, plain description of a widget for screen readers.
 pub fn describe(it: &Item, v: &BoardView, host: &BoardHost) -> String {
     match it.kind {
-        Kind::Today => format!("Today, {} {} {}", v.weekday, v.day, v.month),
+        Kind::Today => tr_fmt("Today, {weekday} {day} {month}", &[("weekday", &v.weekday), ("day", &v.day), ("month", &v.month)]),
         Kind::Battery => match v.battery {
-            Some(b) => format!(
-                "Battery {}{}",
-                b.percent.map(|p| format!("{p}%")).unwrap_or_else(|| "unknown".into()),
-                if b.plugged_in { ", plugged in" } else { "" }
-            ),
-            None => "No battery".into(),
+            Some(b) => {
+                let level = b.percent.map(|p| format!("{p}%")).unwrap_or_else(|| tr("unknown").into());
+                if b.plugged_in {
+                    tr_fmt("Battery {level}, plugged in", &[("level", &level)])
+                } else {
+                    tr_fmt("Battery {level}", &[("level", &level)])
+                }
+            }
+            None => tr("No battery").into(),
         },
         Kind::Focus => {
             if v.focus_running {
-                format!("Focus: {} left", v.focus_clock)
+                tr_fmt("Focus: {time} left", &[("time", &v.focus_clock)])
             } else {
-                "Start a focus session".into()
+                tr("Start a focus session").into()
             }
         }
         Kind::System => {
             let list = meter_list(&v.meters, it.opts.meters, &Tokens::default());
-            let parts: Vec<String> = list.iter().map(|m| format!("{} {}", m.name, m.value)).collect();
-            format!("System: {}", parts.join(", "))
+            let parts: Vec<String> = list.iter().map(|m| format!("{} {}", tr(m.name), m.value)).collect();
+            tr_fmt("System: {list}", &[("list", &parts.join(", "))])
         }
         Kind::Notes => {
             let text = host.notes.get(&it.id).map(|n| n.edit.text().to_string()).unwrap_or_default();
             if text.is_empty() {
-                "Note, empty".into()
+                tr("Note, empty").into()
             } else {
-                format!("Note: {}", wex_core::notes::note_title(&text))
+                tr_fmt("Note: {title}", &[("title", &wex_core::notes::note_title(&text))])
             }
         }
-        Kind::Todo => format!("To do: {}", host.todos.get(&it.id).map(|t| t.summary()).unwrap_or_default()),
+        Kind::Todo => tr_fmt("To do: {summary}", &[("summary", &host.todos.get(&it.id).map(|t| t.summary()).unwrap_or_default())]),
         Kind::Agenda => {
             let days = wex_core::ics::by_day(&v.agenda, v.today, it.opts.days.max(1) as i64, &super::wdata::utc_to_local);
             let n: usize = days.iter().map(|(_, l)| l.len()).sum();
-            format!("Agenda: {n} events in the next {} days", it.opts.days)
+            tr_fmt("Agenda: {n} events in the next {days} days", &[("n", &n), ("days", &it.opts.days)])
         }
         Kind::Clocks => {
             let parts: Vec<String> = v.clocks.iter().map(|k| format!("{} {}", k.label, hm(k.civil, v.time_h12))).collect();
-            format!("World clocks: {}", parts.join(", "))
+            tr_fmt("World clocks: {list}", &[("list", &parts.join(", "))])
         }
         Kind::NowPlaying => match &v.media {
-            Some(m) => format!("Now playing: {} by {}", m.title, m.artist),
-            None => "Nothing playing".into(),
+            Some(m) => tr_fmt("Now playing: {title} by {artist}", &[("title", &m.title), ("artist", &m.artist)]),
+            None => tr("Nothing playing").into(),
         },
-        Kind::Photos => "Photo frame".into(),
+        Kind::Photos => tr("Photo frame").into(),
     }
 }
 

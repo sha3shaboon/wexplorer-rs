@@ -2,6 +2,7 @@
 //! picker's history, the screen ruler's edge finding, keep awake, and
 //! workspaces (which apps were open, and where).
 
+use crate::i18n::tx;
 use serde::{Deserialize, Serialize};
 
 use crate::tools::{format_color, ColorFormat};
@@ -154,10 +155,10 @@ impl RulerMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            RulerMode::Spacing => "Spacing",
-            RulerMode::Horizontal => "Across",
-            RulerMode::Vertical => "Up and down",
-            RulerMode::Bounds => "Box",
+            RulerMode::Spacing => tx("Spacing"),
+            RulerMode::Horizontal => tx("Across"),
+            RulerMode::Vertical => tx("Up and down"),
+            RulerMode::Bounds => tx("Box"),
         }
     }
 }

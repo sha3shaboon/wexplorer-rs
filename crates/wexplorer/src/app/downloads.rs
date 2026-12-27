@@ -4,6 +4,7 @@
 //! open the file or show it in its folder. The palette's `download <link>`
 //! and Start start it.
 
+use wex_core::i18n::tr;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -100,7 +101,7 @@ impl Shell {
                 let name = std::path::Path::new(&f.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 self.show_local_toast_from(
                     LOCAL_APP,
-                    "Download finished",
+                    tr("Download finished"),
                     &format!("{name} \u{b7} {}", dl::fmt_bytes(f.size)),
                     None,
                     &format!("open:{}", f.path),

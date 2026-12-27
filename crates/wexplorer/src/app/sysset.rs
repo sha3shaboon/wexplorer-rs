@@ -2,6 +2,7 @@
 //! state: dark mode, night light, energy saver.
 
 use std::time::{SystemTime, UNIX_EPOCH};
+use wex_core::i18n::tr;
 
 use windows::core::w;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -95,9 +96,9 @@ impl Topology {
     pub fn label(self) -> &'static str {
         match self {
             Topology::PcOnly => "PC screen only",
-            Topology::Duplicate => "Duplicate",
-            Topology::Extend => "Extend",
-            Topology::SecondOnly => "Second screen only",
+            Topology::Duplicate => tr("Duplicate"),
+            Topology::Extend => tr("Extend"),
+            Topology::SecondOnly => tr("Second screen only"),
         }
     }
 

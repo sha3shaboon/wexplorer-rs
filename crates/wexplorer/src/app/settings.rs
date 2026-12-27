@@ -614,7 +614,7 @@ impl Shell {
         let top = mon.work.top + (mon.work.height() - h) / 2;
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_SETTINGS,
-            title: "Settings",
+            title: tr("Settings"),
             style: WS_OVERLAPPEDWINDOW,
             ex_style: WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(left, top, left + w, top + h),

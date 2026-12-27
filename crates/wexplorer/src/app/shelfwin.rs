@@ -743,10 +743,10 @@ impl Shell {
     fn open_shelf_menu(&mut self, id: u64, at: (i32, i32)) {
         use wex_core::menu::MenuItem;
         let items = vec![
-            MenuItem::action(MENU_OPEN, "&Open"),
+            MenuItem::action(MENU_OPEN, tr("&Open")),
             MenuItem::action(MENU_REVEAL, tr("Show in &Files")),
             MenuItem::Separator,
-            MenuItem::action(MENU_REMOVE, "&Take off the shelf"),
+            MenuItem::action(MENU_REMOVE, tr("&Take off the shelf")),
         ];
         self.show_menu(super::popup::Purpose::Shelf(id), items, at, super::popup::AnchorKind::AtPoint);
     }

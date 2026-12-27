@@ -7,6 +7,7 @@
 //! item by putting it on the clipboard and pressing Ctrl+V.
 
 use std::collections::HashMap;
+use wex_core::i18n::tr;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -290,7 +291,7 @@ impl Shell {
         let rect = PxRect::new(x, y, x + w, y + h);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_CLIP,
-            title: "Clipboard and emoji",
+            title: tr("Clipboard and emoji"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -370,10 +371,10 @@ impl Shell {
         }
         c.tab = tab;
         c.search.placeholder = match tab {
-            Tab::Emoji => "Search emoji",
-            Tab::Kaomoji => "Search kaomoji",
-            Tab::Symbols => "Type to search emoji",
-            Tab::Clipboard => "Search clipboard",
+            Tab::Emoji => tr("Search emoji"),
+            Tab::Kaomoji => tr("Search kaomoji"),
+            Tab::Symbols => tr("Type to search emoji"),
+            Tab::Clipboard => tr("Search clipboard"),
         }
         .into();
         c.sel = 0;
@@ -773,7 +774,7 @@ impl Shell {
             if tab == Tab::Clipboard {
                 let r = clear_rect();
                 let st = wex_win::calm::State::new(hover == Some(Hit::ClearAll), pressed == Some(Hit::ClearAll));
-                wex_win::calm::button(p, r, "Clear all", &center, wex_win::calm::Kind::Secondary, st, t);
+                wex_win::calm::button(p, r, tr("Clear all"), &center, wex_win::calm::Kind::Secondary, st, t);
             }
             // Group strip.
             if has_strip {
@@ -799,12 +800,12 @@ impl Shell {
             p.push_clip(area);
             if items.is_empty() {
                 let msg = match (tab, state) {
-                    (Tab::Clipboard, None) => "Reading clipboard history…",
+                    (Tab::Clipboard, None) => tr("Reading clipboard history…"),
                     (Tab::Clipboard, Some(State::Off)) => "Clipboard history is off.\nTurn it on to keep what you copy.",
-                    (Tab::Clipboard, Some(State::Denied)) => "Windows did not share clipboard history this time.",
-                    (Tab::Clipboard, Some(State::Failed)) => "Clipboard history could not be read.",
+                    (Tab::Clipboard, Some(State::Denied)) => tr("Windows did not share clipboard history this time."),
+                    (Tab::Clipboard, Some(State::Failed)) => tr("Clipboard history could not be read."),
                     (Tab::Clipboard, _) => "Nothing copied yet.\nWhat you copy shows here.",
-                    _ => "No matches",
+                    _ => tr("No matches"),
                 };
                 p.text(msg, Rect::new(area.x, area.y + 40.0, area.w, 80.0), &center.clone().wrapped(), theme.foreground_dim);
             }
@@ -884,7 +885,7 @@ impl Shell {
             if tab == Tab::Clipboard && state == Some(State::Off) {
                 let r = turn_on_rect();
                 let st = wex_win::calm::State::new(hover == Some(Hit::TurnOn), pressed == Some(Hit::TurnOn));
-                wex_win::calm::button(p, r, "Turn on", &center, wex_win::calm::Kind::Primary, st, t);
+                wex_win::calm::button(p, r, tr("Turn on"), &center, wex_win::calm::Kind::Primary, st, t);
             }
         });
         if let Err(e) = result {
@@ -1046,8 +1047,8 @@ impl Shell {
         let origin = window::window_rect(c.hwnd);
         let scale = c.surface.scale();
         let px = |x: Rect| super::a11y::to_px(origin, scale, x);
-        let mut t = Tree::new(Role::Window, "Clipboard and emoji", origin);
-        let tabs = t.add(0, Node::new(id(1, 0), Role::Tab, "Kinds", px(Rect::new(PAD, PAD, 4.0 * 48.0, 36.0))));
+        let mut t = Tree::new(Role::Window, tr("Clipboard and emoji"), origin);
+        let tabs = t.add(0, Node::new(id(1, 0), Role::Tab, tr("Kinds"), px(Rect::new(PAD, PAD, 4.0 * 48.0, 36.0))));
         for (i, tb) in Tab::ALL.iter().enumerate() {
             t.add(tabs, Node::new(id(1, 1 + i), Role::TabItem, tb.title(), px(tab_rect(i))).with_selected(*tb == c.tab));
         }
@@ -1058,9 +1059,9 @@ impl Shell {
                 .with_focus(c.focused),
         );
         if c.tab == Tab::Clipboard {
-            t.add(0, Node::button(id(3, 0), "Clear all", px(clear_rect())));
+            t.add(0, Node::button(id(3, 0), tr("Clear all"), px(clear_rect())));
         }
-        t.add(0, Node::button(id(3, 1), "Close", px(close_rect())));
+        t.add(0, Node::button(id(3, 1), tr("Close"), px(close_rect())));
         let list = t.add(0, Node::new(id(4, 0), Role::List, c.tab.title(), px(c.content())));
         let g = c.grid();
         for i in g.visible(c.scroll) {

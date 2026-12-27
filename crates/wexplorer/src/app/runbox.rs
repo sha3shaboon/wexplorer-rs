@@ -194,7 +194,7 @@ impl Shell {
             for b in [Button::Ok, Button::Cancel] {
                 let r = button_rect(b);
                 let st = State::new(hover == Some(b), pressed == Some(b));
-                let (text, kind) = if b == Button::Ok { ("OK", Kind::Primary) } else { ("Cancel", Kind::Secondary) };
+                let (text, kind) = if b == Button::Ok { ("OK", Kind::Primary) } else { (tr("Cancel"), Kind::Secondary) };
                 calm::button(p, r, text, &btn, kind, st, &theme.tokens);
             }
         });

@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Instant;
+use wex_core::i18n::tr;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -1051,7 +1052,7 @@ impl Shell {
     pub fn desktop_a11y(&mut self) -> Option<wex_core::a11y::Tree> {
         use wex_core::a11y::{id, Node, Role, Tree};
         let (scale, origin) = self.desktop.as_ref().map(|d| (d.scale(), d.origin()))?;
-        let mut t = Tree::new(Role::List, "Desktop", origin);
+        let mut t = Tree::new(Role::List, tr("Desktop"), origin);
         self.widget_a11y(&mut t, origin, scale);
         let Some(desk) = self.desk.as_ref() else { return Some(t) };
         if !desk.view.show_icons {
@@ -1258,58 +1259,58 @@ impl Shell {
             let any = |f: fn(&DeskItem) -> bool| sel.iter().any(|&i| f(&desk.items[i]));
             let all = |f: fn(&DeskItem) -> bool| sel.iter().all(|&i| f(&desk.items[i]));
             let recycle = one && keys[0].eq_ignore_ascii_case(RECYCLE_BIN);
-            let mut items = vec![MenuItem::action(OPEN, "&Open"), MenuItem::Separator];
+            let mut items = vec![MenuItem::action(OPEN, tr("&Open")), MenuItem::Separator];
             if !any(|i| i.system) {
-                items.push(MenuItem::action(CUT, "Cu&t").hint("Ctrl+X"));
-                items.push(MenuItem::action(COPY, "&Copy").hint("Ctrl+C"));
+                items.push(MenuItem::action(CUT, tr("Cu&t")).hint("Ctrl+X"));
+                items.push(MenuItem::action(COPY, tr("&Copy")).hint("Ctrl+C"));
             }
             if all(|i| i.can_delete) {
-                items.push(MenuItem::action(DELETE, "&Delete").hint("Delete"));
+                items.push(MenuItem::action(DELETE, tr("&Delete")).hint("Delete"));
             }
             if one && all(|i| i.can_rename) {
-                items.push(MenuItem::action(RENAME, "Rena&me").hint("F2"));
+                items.push(MenuItem::action(RENAME, tr("Rena&me")).hint("F2"));
             }
             if recycle {
                 items.push(MenuItem::Separator);
             }
             items.push(MenuItem::Separator);
-            items.push(MenuItem::action(PROPERTIES, "P&roperties").hint("Alt+Enter"));
+            items.push(MenuItem::action(PROPERTIES, tr("P&roperties")).hint("Alt+Enter"));
             let builtin = wex_core::menu::tidy(items);
             self.open_context_menu(Purpose::DeskItems(keys.clone()), builtin, Some(Target::Items(keys)), at);
         } else {
             let v = &desk.view;
             let view = vec![
-                MenuItem::action(SIZE_LARGE, "&Large icons").checked(v.size == IconSize::Large),
-                MenuItem::action(SIZE_MEDIUM, "&Medium icons").checked(v.size == IconSize::Medium),
-                MenuItem::action(SIZE_SMALL, "&Small icons").checked(v.size == IconSize::Small),
+                MenuItem::action(SIZE_LARGE, tr("&Large icons")).checked(v.size == IconSize::Large),
+                MenuItem::action(SIZE_MEDIUM, tr("&Medium icons")).checked(v.size == IconSize::Medium),
+                MenuItem::action(SIZE_SMALL, tr("&Small icons")).checked(v.size == IconSize::Small),
                 MenuItem::Separator,
-                MenuItem::action(AUTO_ARRANGE, "&Auto arrange icons").checked(v.auto_arrange),
+                MenuItem::action(AUTO_ARRANGE, tr("&Auto arrange icons")).checked(v.auto_arrange),
                 MenuItem::Separator,
-                MenuItem::action(SHOW_ICONS, "Show &desktop icons").checked(v.show_icons),
+                MenuItem::action(SHOW_ICONS, tr("Show &desktop icons")).checked(v.show_icons),
             ];
             let sort = vec![
-                MenuItem::action(SORT_NAME, "&Name").checked(v.sort == SortKey::Name),
-                MenuItem::action(SORT_SIZE, "&Size").checked(v.sort == SortKey::Size),
-                MenuItem::action(SORT_TYPE, "Item &type").checked(v.sort == SortKey::Type),
-                MenuItem::action(SORT_MODIFIED, "&Date modified").checked(v.sort == SortKey::Modified),
+                MenuItem::action(SORT_NAME, tr("&Name")).checked(v.sort == SortKey::Name),
+                MenuItem::action(SORT_SIZE, tr("&Size")).checked(v.sort == SortKey::Size),
+                MenuItem::action(SORT_TYPE, tr("Item &type")).checked(v.sort == SortKey::Type),
+                MenuItem::action(SORT_MODIFIED, tr("&Date modified")).checked(v.sort == SortKey::Modified),
             ];
             let more = vec![
-                MenuItem::action(ids::RUN, "&Run…").hint("Win+R"),
-                MenuItem::action(ids::TERMINAL, "Open &Command Prompt"),
-                MenuItem::action(ids::FILE_EXPLORER, "File &Explorer"),
-                MenuItem::action(ids::SETTINGS, "&Settings"),
+                MenuItem::action(ids::RUN, tr("&Run…")).hint("Win+R"),
+                MenuItem::action(ids::TERMINAL, tr("Open &Command Prompt")),
+                MenuItem::action(ids::FILE_EXPLORER, tr("File &Explorer")),
+                MenuItem::action(ids::SETTINGS, tr("&Settings")),
                 MenuItem::Separator,
-                MenuItem::action(ids::EDIT_CONFIG, "Edit wexplorer &configuration"),
+                MenuItem::action(ids::EDIT_CONFIG, tr("Edit wexplorer &configuration")),
             ];
             let builtin = vec![
-                MenuItem::submenu("&View", view),
-                MenuItem::submenu("S&ort by", sort),
-                MenuItem::action(ids::REFRESH, "R&efresh"),
+                MenuItem::submenu(tr("&View"), view),
+                MenuItem::submenu(tr("S&ort by"), sort),
+                MenuItem::action(ids::REFRESH, tr("R&efresh")),
                 MenuItem::Separator,
-                MenuItem::action(PASTE, "&Paste").hint("Ctrl+V").enabled(fileops::can_paste()),
+                MenuItem::action(PASTE, tr("&Paste")).hint("Ctrl+V").enabled(fileops::can_paste()),
                 MenuItem::Separator,
-                MenuItem::action(DISPLAY, "Displa&y settings"),
-                MenuItem::action(ids::PERSONALIZE, "Personali&ze"),
+                MenuItem::action(DISPLAY, tr("Displa&y settings")),
+                MenuItem::action(ids::PERSONALIZE, tr("Personali&ze")),
                 self.desk_widget_menu(),
                 MenuItem::Separator,
                 MenuItem::submenu("&wexplorer", more),
