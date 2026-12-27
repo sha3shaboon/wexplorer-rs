@@ -1166,7 +1166,7 @@ impl Shell {
         }
         // The first time this account runs the shell: Settings opens on
         // the welcome card (the keys, the look, the way back).
-        if self.mode == Mode::Shell && self.selftest.is_none() && super::settings::welcome_due() {
+        if self.mode == Mode::Shell && self.opts.selftest.is_none() && self.opts.soak.is_none() && super::settings::welcome_due() {
             self.open_settings(Some(wex_core::settings::PageId::Home));
         }
         log::info(&format!("late init took {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0));

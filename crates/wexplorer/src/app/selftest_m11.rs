@@ -133,6 +133,17 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             let first = window(sh).is_some_and(|w| w.home.welcome.h > 0.0 && w.home.device.y > w.home.welcome.bottom());
             let (named, detail) = names(sh, h, &["Welcome to wexplorer", "Got it", "Switch to Windows Explorer"]);
+            // Every node of the page has its own id (the card's group once
+            // shared the colour card's, which hid that one).
+            let dupes = sh.settings_a11y(h).map_or(0, |t| {
+                let mut ids: Vec<u32> = t.nodes.iter().map(|n| n.id).collect();
+                let n = ids.len();
+                ids.sort_unstable();
+                ids.dedup();
+                n - ids.len()
+            });
+            let (also, detail2) = names(sh, h, &["Dynamic colour", "Wi-Fi"]);
+            let (named, detail) = (named && also && dupes == 0, format!("{detail} {detail2} {dupes} repeated ids"));
             sh.settings_activate(h, Hit::Welcome(0));
             let gone = window(sh).is_some_and(|w| !w.welcome && w.home.welcome.h == 0.0) && !super::settings::welcome_due();
             st.check("settings_welcome_card", first && named && gone, format!("first {first}, gone {gone} {detail}"));

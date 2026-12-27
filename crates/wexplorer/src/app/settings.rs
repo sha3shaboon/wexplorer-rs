@@ -683,8 +683,10 @@ impl Shell {
             links: Vec::new(),
             layout: PageLayout::default(),
             home: HomeLayout::default(),
-            // Not in self-tests; in the design tour, so it gets reviewed.
-            welcome: welcome_due() && (self.selftest.is_none() || self.opts.tour),
+            // Not in self-tests (whose state is taken out of the shell
+            // while a stage runs, so ask the options); in the design tour,
+            // so it gets reviewed.
+            welcome: welcome_due() && (self.opts.selftest.is_none() || self.opts.tour),
             link_rects: Vec::new(),
             edit_config: Rect::default(),
             crash_card: Rect::default(),
@@ -1661,7 +1663,7 @@ impl Shell {
                 let keys = model::WELCOME_KEYS.iter().map(|(k, what)| format!("{k}: {}", tr(what))).collect::<Vec<_>>().join(", ");
                 let card = tree.add(
                     content,
-                    Node::new(id(sax::GROUP, 1), Role::Group, tr("Welcome to wexplorer"), px(sw.place(h.welcome))).with_help(keys),
+                    Node::new(id(sax::GROUP, 2), Role::Group, tr("Welcome to wexplorer"), px(sw.place(h.welcome))).with_help(keys),
                 );
                 for (k, (name, r)) in
                     [tr("Got it"), tr("Switch to Windows Explorer")].iter().zip(model::welcome_buttons(h.welcome)).enumerate()
