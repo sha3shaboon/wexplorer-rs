@@ -19,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::config::{Edge, Theme};
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::quick::{self, QuickLayout, QuickMetrics, TileKind, TileState};
 use wex_core::wifi::Security;
 use wex_core::{Color, Point, Rect};
@@ -256,14 +257,14 @@ fn draw_switch(p: &mut Painter, r: Rect, on: bool, enabled: bool, theme: &Theme)
 
 fn security_text(sec: Security, connected: bool, saved: bool) -> String {
     let s = match sec {
-        Security::Open => "Open",
-        Security::Unsupported => "Not supported here",
-        _ => "Secured",
+        Security::Open => tr("Open"),
+        Security::Unsupported => tr("Not supported here"),
+        _ => tr("Secured"),
     };
     if connected {
-        format!("Connected, {}", s.to_lowercase())
+        tr_fmt("Connected, {security}", &[("security", &s.to_lowercase())])
     } else if saved {
-        format!("{s}, saved")
+        tr_fmt("{security}, saved", &[("security", &s)])
     } else {
         s.to_owned()
     }
@@ -350,7 +351,7 @@ impl Shell {
         let rect = PxRect::new(right - w, edge_y - 10, right, edge_y);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_FLYOUT,
-            title: "Quick settings",
+            title: tr("Quick settings"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -675,7 +676,7 @@ impl Shell {
                     // Header: the title, today, edit and settings.
                     let hy = (1.0 - head) * 10.0;
                     p.text(
-                        "Quick settings",
+                        tr("Quick settings"),
                         Rect::new(q.title.x, q.title.y + hy, q.title.w, q.title.h),
                         &mat::text(family, 16.0, Weight::SemiBold),
                         m.on_surface.with_alpha(head),
@@ -718,8 +719,10 @@ impl Shell {
                         }
                         let glyph = if on > 0.5 { mat::sym_filled(20.0) } else { mat::sym(20.0) };
                         p.text(&s(tile.kind.symbol()), r.icon, &glyph, fg);
-                        let detail =
-                            tile.detail.clone().or_else(|| tile.kind.is_toggle().then(|| if tile.on { "On" } else { "Off" }.to_owned()));
+                        let detail = tile
+                            .detail
+                            .clone()
+                            .or_else(|| tile.kind.is_toggle().then(|| if tile.on { "On" } else { tr("Off") }.to_owned()));
                         let name_st = mat::text(family, fs - 0.5, Weight::SemiBold);
                         match detail {
                             Some(d) => {
@@ -759,8 +762,8 @@ impl Shell {
                             None => {
                                 p.fill_round(row.track, row.track.h / 2.0, t.control);
                                 p.text(&s(symbols::VOLUME_OFF), row.icon, &mat::sym(20.0), m.on_surface_variant);
-                                let tr = Rect::new(row.icon.right(), row.track.y, row.track.w - row.icon.w, row.track.h);
-                                p.text("No audio output device", tr, &small, m.on_surface_variant);
+                                let track = Rect::new(row.icon.right(), row.track.y, row.track.w - row.icon.w, row.track.h);
+                                p.text(tr("No audio output device"), track, &small, m.on_surface_variant);
                             }
                         }
                         if let Some(c) = row.chevron {
@@ -832,7 +835,7 @@ impl Shell {
                     let fe = get(ENTER_FOOTER, 1.0).clamp(0.0, 1.0);
                     if let Some(bat) = view.battery {
                         let green = theme.tokens.tints[3];
-                        let pct = bat.percent.map(|v| format!("{v}%")).unwrap_or_else(|| "Battery".into());
+                        let pct = bat.percent.map(|v| format!("{v}%")).unwrap_or_else(|| tr("Battery").into());
                         let text = if bat.plugged_in { format!("{pct} \u{00B7} plugged in") } else { pct };
                         let st = mat::text(family, fs - 1.0, Weight::Normal);
                         let bw = (p.gfx.measure(&text, &st).0 + 52.0).min(q.battery.w);
@@ -860,9 +863,9 @@ impl Shell {
                 _ => {
                     let title = match page {
                         Page::Wifi => "Wi-Fi",
-                        Page::Sound => "Sound output",
-                        Page::Bluetooth => "Bluetooth",
-                        _ => "Project",
+                        Page::Sound => tr("Sound output"),
+                        Page::Bluetooth => tr("Bluetooth"),
+                        _ => tr("Project"),
                     };
                     let back = Rect::new(12.0, 12.0, 32.0, 32.0);
                     if hover_on(Part::Back) {
@@ -892,12 +895,17 @@ impl Shell {
                                 })
                                 .collect();
                             if view.wifi_on == Some(false) {
-                                p.text("Wi-Fi is off", Rect::new(20.0, HEADER_H + 8.0, w - 40.0, 24.0), &text, theme.foreground_dim);
+                                p.text(tr("Wi-Fi is off"), Rect::new(20.0, HEADER_H + 8.0, w - 40.0, 24.0), &text, theme.foreground_dim);
                             } else if !view.wlan.adapter {
-                                p.text("No Wi-Fi adapter", Rect::new(20.0, HEADER_H + 8.0, w - 40.0, 24.0), &text, theme.foreground_dim);
+                                p.text(
+                                    tr("No Wi-Fi adapter"),
+                                    Rect::new(20.0, HEADER_H + 8.0, w - 40.0, 24.0),
+                                    &text,
+                                    theme.foreground_dim,
+                                );
                             } else if nets.is_empty() {
                                 p.text(
-                                    "Looking for networks…",
+                                    tr("Looking for networks…"),
                                     Rect::new(20.0, HEADER_H + 8.0, w - 40.0, 24.0),
                                     &text,
                                     theme.foreground_dim,
@@ -924,7 +932,7 @@ impl Shell {
                                 }
                                 p.text(&n.name, Rect::new(56.0, top.y + 8.0, w - 72.0, 20.0), &text, theme.foreground);
                                 let status = if view.wlan.connecting.as_deref() == Some(n.name.as_str()) {
-                                    "Connecting…".to_owned()
+                                    tr("Connecting…").to_owned()
                                 } else {
                                     security_text(n.security, n.connected, n.profile.is_some())
                                 };
@@ -934,11 +942,11 @@ impl Shell {
                                 }
                                 if let Some(b) = row.button {
                                     let label = if n.connected {
-                                        "Disconnect"
+                                        tr("Disconnect")
                                     } else if row.password.is_some() {
-                                        "Next"
+                                        tr("Next")
                                     } else {
-                                        "Connect"
+                                        tr("Connect")
                                     };
                                     let enabled = n.security != Security::Unsupported;
                                     let kind = if n.connected { wex_win::calm::Kind::Secondary } else { wex_win::calm::Kind::Primary };
@@ -973,13 +981,13 @@ impl Shell {
                             let shape: Vec<(bool, bool)> =
                                 bt.devices.iter().map(|d| (expanded.as_deref() == Some(d.id.as_bytes()), false)).collect();
                             let empty = if !bt.ready {
-                                Some("Looking for Bluetooth…")
+                                Some(tr("Looking for Bluetooth…"))
                             } else if !bt.adapter {
-                                Some("No Bluetooth adapter")
+                                Some(tr("No Bluetooth adapter"))
                             } else if view.bt_on == Some(false) {
-                                Some("Bluetooth is off")
+                                Some(tr("Bluetooth is off"))
                             } else if bt.devices.is_empty() {
-                                Some("Looking for devices…")
+                                Some(tr("Looking for devices…"))
                             } else {
                                 None
                             };
@@ -1035,11 +1043,11 @@ impl Shell {
                                     p.text(&s(icon), Rect::new(12.0, row.rect.y, 40.0, ROW_H), &mat::sym(20.0), theme.foreground);
                                     p.text(&d.name, Rect::new(56.0, row.rect.y + 8.0, w - 72.0, 20.0), &text, theme.foreground);
                                     let status = if busy {
-                                        "Connecting…"
+                                        tr("Connecting…")
                                     } else if d.connected {
-                                        "Wireless display, select to disconnect"
+                                        tr("Wireless display, select to disconnect")
                                     } else {
-                                        "Wireless display"
+                                        tr("Wireless display")
                                     };
                                     p.text(status, Rect::new(56.0, row.rect.y + 28.0, w - 72.0, 18.0), &small, theme.foreground_dim);
                                     continue;
@@ -1061,10 +1069,10 @@ impl Shell {
                     p.fill_rect(footer, theme.foreground.with_alpha(0.03));
                     p.line(0.0, footer.y, w, footer.y, theme.menu_border, 1.0);
                     let more = match page {
-                        Page::Wifi => "More Wi-Fi settings",
-                        Page::Sound => "More volume settings",
-                        Page::Bluetooth => "More Bluetooth settings",
-                        _ => "Display settings",
+                        Page::Wifi => tr("More Wi-Fi settings"),
+                        Page::Sound => tr("More volume settings"),
+                        Page::Bluetooth => tr("More Bluetooth settings"),
+                        _ => tr("Display settings"),
                     };
                     let mr = Rect::new(20.0, footer.y, w - 40.0, footer.h);
                     let c = if hover_on(Part::More) { theme.accent.mix(theme.foreground, 0.3) } else { theme.accent };
@@ -1471,7 +1479,7 @@ impl Shell {
             f.expanded = Some(n.ssid.clone());
             f.password = (!n.connected && n.profile.is_none() && n.security.needs_password()).then(|| {
                 let mut tb = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
-                tb.placeholder = "Enter the network security key".into();
+                tb.placeholder = tr("Enter the network security key").into();
                 tb.masked = true;
                 tb
             });
@@ -1806,11 +1814,11 @@ impl Shell {
         let scale = f.surface.scale();
         let page = f.page;
         let title = match page {
-            Page::Main => "Quick settings",
+            Page::Main => tr("Quick settings"),
             Page::Wifi => "Wi-Fi",
-            Page::Sound => "Sound output",
-            Page::Project => "Project",
-            Page::Bluetooth => "Bluetooth",
+            Page::Sound => tr("Sound output"),
+            Page::Project => tr("Project"),
+            Page::Bluetooth => tr("Bluetooth"),
         };
         let view = self.quick_view();
         let wlan = &view.wlan;
@@ -1844,51 +1852,68 @@ impl Shell {
                 }
                 Part::VolumeIcon => {
                     let muted = view.volume.is_some_and(|v| v.muted);
-                    Node::new(nid, Role::ToggleButton, "Mute", rect).with_toggle(muted).with_focus(false)
+                    Node::new(nid, Role::ToggleButton, tr("Mute"), rect).with_toggle(muted).with_focus(false)
                 }
                 Part::VolumeTrack => {
                     let v = view.volume.map(|v| v.level).unwrap_or(0.0);
-                    Node::new(nid, Role::Slider, "Volume", rect).with_range((v * 100.0).round() as f64, 0.0, 100.0, 2.0).with_focus(false)
-                }
-                Part::VolumeChevron => Node::button(nid, "Select a sound output", rect),
-                Part::BrightnessTrack => {
-                    let v = view.brightness.unwrap_or(0.0);
-                    Node::new(nid, Role::Slider, "Brightness", rect)
+                    Node::new(nid, Role::Slider, tr("Volume"), rect)
                         .with_range((v * 100.0).round() as f64, 0.0, 100.0, 2.0)
                         .with_focus(false)
                 }
-                Part::Settings => Node::button(nid, "All settings", rect),
-                Part::Edit => Node::button(nid, "Edit quick settings", rect),
-                Part::Cast => Node::button(nid, "Project", rect),
-                Part::Power => Node::button(nid, "Power", rect).with_expanded(false),
+                Part::VolumeChevron => Node::button(nid, tr("Select a sound output"), rect),
+                Part::BrightnessTrack => {
+                    let v = view.brightness.unwrap_or(0.0);
+                    Node::new(nid, Role::Slider, tr("Brightness"), rect)
+                        .with_range((v * 100.0).round() as f64, 0.0, 100.0, 2.0)
+                        .with_focus(false)
+                }
+                Part::Settings => Node::button(nid, tr("All settings"), rect),
+                Part::Edit => Node::button(nid, tr("Edit quick settings"), rect),
+                Part::Cast => Node::button(nid, tr("Project"), rect),
+                Part::Power => Node::button(nid, tr("Power"), rect).with_expanded(false),
                 Part::Battery => {
                     let Some(b) = view.battery else { continue };
-                    let pct = b.percent.map(|p| format!("{p}%")).unwrap_or_else(|| "unknown".into());
-                    Node::button(nid, format!("Battery {pct}{}", if b.plugged_in { ", plugged in" } else { "" }), rect)
+                    let pct = b.percent.map(|p| format!("{p}%")).unwrap_or_else(|| tr("unknown").into());
+                    let name = if b.plugged_in {
+                        tr_fmt("Battery {pct}, plugged in", &[("pct", &pct)])
+                    } else {
+                        tr_fmt("Battery {pct}", &[("pct", &pct)])
+                    };
+                    Node::button(nid, name, rect)
                 }
-                Part::MediaPrev => Node::button(nid, "Previous track", rect),
+                Part::MediaPrev => Node::button(nid, tr("Previous track"), rect),
                 Part::MediaToggle => {
                     let playing = view.media.as_ref().is_some_and(|m| m.playing);
-                    let what =
-                        view.media.as_ref().map(|m| format!(" {} by {} in {}", m.title, m.artist, view.media_app)).unwrap_or_default();
-                    Node::button(nid, format!("{}{what}", if playing { "Pause" } else { "Play" }), rect)
+                    let name = match view.media.as_ref() {
+                        Some(m) => {
+                            let args: [(&str, &dyn std::fmt::Display); 3] =
+                                [("title", &m.title), ("artist", &m.artist), ("app", &view.media_app)];
+                            if playing {
+                                tr_fmt("Pause {title} by {artist} in {app}", &args)
+                            } else {
+                                tr_fmt("Play {title} by {artist} in {app}", &args)
+                            }
+                        }
+                        None => (if playing { tr("Pause") } else { tr("Play") }).to_owned(),
+                    };
+                    Node::button(nid, name, rect)
                 }
-                Part::MediaNext => Node::button(nid, "Next track", rect),
-                Part::Back => Node::button(nid, "Back", rect),
+                Part::MediaNext => Node::button(nid, tr("Next track"), rect),
+                Part::Back => Node::button(nid, tr("Back"), rect),
                 Part::Switch => {
-                    let (name, on) = if page == Page::Bluetooth { ("Bluetooth", view.bt_on) } else { ("Wi-Fi", view.wifi_on) };
+                    let (name, on) = if page == Page::Bluetooth { (tr("Bluetooth"), view.bt_on) } else { ("Wi-Fi", view.wifi_on) };
                     Node::new(nid, Role::ToggleButton, name, rect).with_toggle(on == Some(true)).with_focus(false)
                 }
                 Part::More => {
                     let name = match page {
-                        Page::Wifi => "More Wi-Fi settings",
-                        Page::Sound => "More sound settings",
-                        Page::Bluetooth => "More Bluetooth settings",
-                        _ => "More display settings",
+                        Page::Wifi => tr("More Wi-Fi settings"),
+                        Page::Sound => tr("More sound settings"),
+                        Page::Bluetooth => tr("More Bluetooth settings"),
+                        _ => tr("More display settings"),
                     };
                     Node::button(nid, name, rect)
                 }
-                Part::Password => Node::new(nid, Role::Edit, "Network security key", rect).with_value("", true).with_focus(true),
+                Part::Password => Node::new(nid, Role::Edit, tr("Network security key"), rect).with_value("", true).with_focus(true),
                 Part::Row(i) => match page {
                     Page::Wifi => {
                         let Some(n) = wlan.networks.get(i) else { continue };
@@ -1925,7 +1950,7 @@ impl Shell {
                 Part::RowButton2(_) => continue,
                 Part::RowButton(i) => {
                     let connected = wlan.networks.get(i).is_some_and(|n| n.connected);
-                    Node::button(nid, if connected { "Disconnect" } else { "Connect" }, rect)
+                    Node::button(nid, if connected { tr("Disconnect") } else { tr("Connect") }, rect)
                 }
             };
             t.add(0, node);

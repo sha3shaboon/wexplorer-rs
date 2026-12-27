@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::calendar::{self, Date};
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::taskbar::Along;
 use wex_core::toast::{self, Notification};
 use wex_core::{Point, Rect};
@@ -307,7 +308,7 @@ impl Shell {
         let rect = PxRect::new(x, y, x + w, y + h);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_CENTER,
-            title: "Notification center",
+            title: tr("Notification center"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -487,7 +488,7 @@ impl Shell {
             let hover_c = t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4);
             let layer = |_on: Color, part: CPart| if is_hover(part) { hover_c } else { Color::TRANSPARENT };
             // Header: the title, an "n new" chip, clear all, do not disturb.
-            p.text("Notifications", Rect::new(PAD + 4.0, 8.0, 200.0, 32.0), &mat::text(family, 16.0, Weight::SemiBold), m.on_surface);
+            p.text(tr("Notifications"), Rect::new(PAD + 4.0, 8.0, 200.0, 32.0), &mat::text(family, 16.0, Weight::SemiBold), m.on_surface);
             let focus_r = Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0);
             let (fb, ff) = if focus { (t.accent, t.text_on_accent) } else { (Color::TRANSPARENT, m.on_surface_variant) };
             p.fill_circle(focus_r.x + 16.0, focus_r.y + 16.0, 16.0, fb);
@@ -498,7 +499,7 @@ impl Shell {
                 let clear = Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 10.0, 76.0, 28.0);
                 p.fill_round(clear, 14.0, t.group);
                 p.fill_round(clear, 14.0, layer(m.on_surface, CPart::ClearAll));
-                p.text("Clear all", clear, &mat::text(family, fs - 1.5, Weight::Normal).align(Align::Center), m.on_surface);
+                p.text(tr("Clear all"), clear, &mat::text(family, fs - 1.5, Weight::Normal).align(Align::Center), m.on_surface);
                 if fresh > 0 {
                     let label = format!("{fresh} new");
                     let st = mat::text(family, fs - 2.0, Weight::Medium);
@@ -517,11 +518,11 @@ impl Shell {
             p.push_clip(Rect::new(0.0, NOTIF_HEADER_H, w, cal_top - NOTIF_HEADER_H));
             if empty {
                 let msg = if store_off {
-                    "Notifications can't be read on this Windows"
+                    tr("Notifications can't be read on this Windows")
                 } else if focus {
-                    "Do not disturb is on"
+                    tr("Do not disturb is on")
                 } else {
-                    "No new notifications"
+                    tr("No new notifications")
                 };
                 p.text(msg, Rect::new(0.0, NOTIF_HEADER_H, w, EMPTY_H - 16.0), &text.clone().align(Align::Center), m.on_surface_variant);
             }
@@ -945,18 +946,22 @@ impl Shell {
                 PxRect::default()
             }
         };
-        let mut t = Tree::new(Role::Window, "Notification center", origin);
-        let notes = t.add(0, Node::new(id(ax::SECTION, 0), Role::List, "Notifications", px(list_view)));
+        let mut t = Tree::new(Role::Window, tr("Notification center"), origin);
+        let notes = t.add(0, Node::new(id(ax::SECTION, 0), Role::List, tr("Notifications"), px(list_view)));
         t.add(
             0,
-            Node::new(id(ax::FOCUS, 0), Role::ToggleButton, "Do not disturb", px(Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0)))
+            Node::new(id(ax::FOCUS, 0), Role::ToggleButton, tr("Do not disturb"), px(Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0)))
                 .with_toggle(self.quick.focus)
                 .with_focus(false),
         );
         if !c.list.is_empty() {
             t.add(
                 0,
-                Node::button(id(ax::CLEAR_ALL, 0), "Clear all notifications", px(Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 12.0, 76.0, 24.0))),
+                Node::button(
+                    id(ax::CLEAR_ALL, 0),
+                    tr("Clear all notifications"),
+                    px(Rect::new(w - PAD - 32.0 - 8.0 - 76.0, 12.0, 76.0, 24.0)),
+                ),
             );
         }
         let mut k = 0;
@@ -967,7 +972,7 @@ impl Shell {
                 g,
                 Node::button(
                     id(ax::GROUP_CLEAR, gi),
-                    format!("Clear notifications from {}", grp.name),
+                    tr_fmt("Clear notifications from {app}", &[("app", &grp.name)]),
                     shown(Rect::new(grp.header.right() - 28.0, grp.header.y + 2.0, 28.0, 28.0)),
                 ),
             );
@@ -979,7 +984,7 @@ impl Shell {
                     .collect::<Vec<_>>()
                     .join(". ");
                 let cn = t.add(g, Node::item(id(ax::CARD, k), Role::ListItem, name, shown(card.rect)));
-                t.add(cn, Node::button(id(ax::CARD_CLOSE, k), "Dismiss", shown(close_rect(card.rect))));
+                t.add(cn, Node::button(id(ax::CARD_CLOSE, k), tr("Dismiss"), shown(close_rect(card.rect))));
                 for (a, (ar, label, _)) in card.actions.iter().enumerate().take(8) {
                     t.add(cn, Node::button(id(ax::ACTION, k * 8 + a), label.clone(), shown(*ar)));
                 }
@@ -996,9 +1001,12 @@ impl Shell {
                 px(Rect::new(0.0, cal_top, w, CAL_H)),
             ),
         );
-        t.add(cal, Node::button(id(ax::DATE_HEADER, 0), format!("Today, {}", format_date(c.today, "dddd, MMMM d")), px(dh)));
-        t.add(cal, Node::button(id(ax::PREV, 0), "Previous month", px(prev)));
-        t.add(cal, Node::button(id(ax::NEXT, 0), "Next month", px(next)));
+        t.add(
+            cal,
+            Node::button(id(ax::DATE_HEADER, 0), tr_fmt("Today, {date}", &[("date", &format_date(c.today, "dddd, MMMM d"))]), px(dh)),
+        );
+        t.add(cal, Node::button(id(ax::PREV, 0), tr("Previous month"), px(prev)));
+        t.add(cal, Node::button(id(ax::NEXT, 0), tr("Next month"), px(next)));
         for (i, (r, cell)) in c.day_cells().into_iter().enumerate() {
             let mut name = format_date(cell.date, "dddd, MMMM d, yyyy");
             if cell.date == c.today {

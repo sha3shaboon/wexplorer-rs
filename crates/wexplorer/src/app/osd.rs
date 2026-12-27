@@ -14,6 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::config::Edge;
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_core::Rect;
 use wex_win::backdrop;
 use wex_win::gfx::{Align, Surface, TextStyle};
@@ -148,7 +149,7 @@ impl Shell {
     fn create_osd(&mut self) {
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_OSD,
-            title: "Volume",
+            title: tr("Volume"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(0, 0, W as i32, H as i32),
@@ -271,8 +272,8 @@ impl Shell {
         let o = self.quick.osd.as_ref()?;
         let origin = wex_win::window::window_rect(o.hwnd);
         let (name, level) = match &o.kind {
-            OsdKind::Volume { level, muted } => (if *muted { "Volume, muted" } else { "Volume" }, *level),
-            OsdKind::Brightness(l) => ("Brightness", *l),
+            OsdKind::Volume { level, muted } => (if *muted { tr("Volume, muted") } else { tr("Volume") }, *level),
+            OsdKind::Brightness(l) => (tr("Brightness"), *l),
             OsdKind::Note(_, text) => return Some(Tree::new(Role::Pane, text.as_str(), origin)),
         };
         let mut t = Tree::new(Role::Pane, name, origin);

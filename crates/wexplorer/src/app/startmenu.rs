@@ -20,6 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wex_core::catalog::{index_letter, SETTINGS_PAGES};
 use wex_core::config::{Edge, StartAlign};
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::menu::MenuItem;
 use wex_core::search::{rank, Candidate};
 use wex_core::start::{home_move, layout, layout_full, list_move, Dir, ListLayout, StartLayout, StartState};
@@ -236,9 +237,9 @@ pub struct StartMenu {
 fn footer_places() -> Vec<(&'static str, String, char)> {
     use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Pictures};
     [
-        (&FOLDERID_Documents, "Documents", symbols::DESCRIPTION),
-        (&FOLDERID_Downloads, "Downloads", symbols::DOWNLOAD),
-        (&FOLDERID_Pictures, "Pictures", symbols::IMAGE),
+        (&FOLDERID_Documents, tr("Documents"), symbols::DESCRIPTION),
+        (&FOLDERID_Downloads, tr("Downloads"), symbols::DOWNLOAD),
+        (&FOLDERID_Pictures, tr("Pictures"), symbols::IMAGE),
     ]
     .into_iter()
     .filter_map(|(id, name, glyph)| super::deskitems::known_folder(id).map(|p| (name, p, glyph)))
@@ -374,7 +375,7 @@ impl Shell {
         let Some((rect, dpi)) = self.start_rect() else { return };
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_START,
-            title: "Start",
+            title: tr("Start"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -402,7 +403,7 @@ impl Shell {
         backdrop::round_corners(hwnd, false);
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
-        textbox.placeholder = "Search apps and settings".into();
+        textbox.placeholder = tr("Search apps and settings").into();
         textbox.a11y = Some((hwnd, wex_core::a11y::id(ax::SEARCH, 0)));
         let s = wex_win::gfx::ui_scale(dpi);
         let lay = self.start_layout(rect.width() as f32 / s, rect.height() as f32 / s);
@@ -715,28 +716,28 @@ impl Shell {
         let run = Found::Run(query.clone());
         match found.first() {
             Some(best) => {
-                rows.push(Row::Header("Best match".into()));
+                rows.push(Row::Header(tr("Best match").into()));
                 rows.push(Row::Item(best.clone()));
                 let rest_apps: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::App(_))).collect();
                 let rest_settings: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::Setting(_))).collect();
                 let rest_files: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::File(_))).collect();
                 if !rest_apps.is_empty() {
-                    rows.push(Row::Header("Apps".into()));
+                    rows.push(Row::Header(tr("Apps").into()));
                     rows.extend(rest_apps.into_iter().take(12).map(|f| Row::Item(f.clone())));
                 }
                 if !rest_settings.is_empty() {
-                    rows.push(Row::Header("Settings".into()));
+                    rows.push(Row::Header(tr("Settings").into()));
                     rows.extend(rest_settings.into_iter().take(8).map(|f| Row::Item(f.clone())));
                 }
                 if !rest_files.is_empty() {
-                    rows.push(Row::Header("Files".into()));
+                    rows.push(Row::Header(tr("Files").into()));
                     rows.extend(rest_files.into_iter().map(|f| Row::Item(f.clone())));
                 }
-                rows.push(Row::Header("Command".into()));
+                rows.push(Row::Header(tr("Command").into()));
                 rows.push(Row::Item(run));
             }
             None => {
-                rows.push(Row::Header("Command".into()));
+                rows.push(Row::Header(tr("Command").into()));
                 rows.push(Row::Item(run));
             }
         }
@@ -1040,10 +1041,10 @@ impl Shell {
             let va = view_in;
             match view {
                 View::Home => {
-                    p.text("Pinned", l.header, &section, m.on_surface.with_alpha(va));
-                    chip(p, l.header_button, "All apps", symbols::CHEVRON_RIGHT, false);
+                    p.text(tr("Pinned"), l.header, &section, m.on_surface.with_alpha(va));
+                    chip(p, l.header_button, tr("All apps"), symbols::CHEVRON_RIGHT, false);
                     if pins.is_empty() {
-                        let msg = if catalog_ready { "Pin apps from All apps or search results." } else { "Finding your apps…" };
+                        let msg = if catalog_ready { tr("Pin apps from All apps or search results.") } else { tr("Finding your apps…") };
                         p.text(msg, Rect::new(l.header.x, l.header.bottom() + 8.0, l.header.w, 40.0), &body, m.on_surface_variant);
                     }
                     for (k, (&idx, r)) in pins.iter().zip(&l.pins).enumerate() {
@@ -1075,8 +1076,8 @@ impl Shell {
                 }
                 View::AllApps | View::Search => {
                     if view == View::AllApps {
-                        p.text("All apps", l.header, &section, m.on_surface.with_alpha(va));
-                        chip(p, l.header_button, "Back", symbols::CHEVRON_LEFT, true);
+                        p.text(tr("All apps"), l.header, &section, m.on_surface.with_alpha(va));
+                        chip(p, l.header_button, tr("Back"), symbols::CHEVRON_LEFT, true);
                     }
                     p.push_clip(list_rect);
                     for (i, row) in rows.iter().enumerate() {
@@ -1109,15 +1110,15 @@ impl Shell {
                                         if let Some((mark, key)) = marks.get(a) {
                                             mat::app(p, ir, key, mark, t, family, 0.0, false);
                                         }
-                                        (apps.get(*a).map(|x| x.name.clone()).unwrap_or_default(), "App")
+                                        (apps.get(*a).map(|x| x.name.clone()).unwrap_or_default(), tr("App"))
                                     }
                                     Found::Setting(k) => {
                                         tile(p, ir, symbols::SETTINGS, t.tints[1]);
-                                        (SETTINGS_PAGES[*k].name.to_owned(), "Settings")
+                                        (SETTINGS_PAGES[*k].name.to_owned(), tr("Settings"))
                                     }
                                     Found::Run(q) => {
                                         tile(p, ir, symbols::TERMINAL, t.tints[4]);
-                                        (format!("Run \u{201C}{q}\u{201D}"), "Command")
+                                        (tr_fmt("Run \u{201C}{q}\u{201D}", &[("q", q)]), tr("Command"))
                                     }
                                     Found::File(k) => {
                                         let hit = file_hits.get(*k);
@@ -1129,7 +1130,7 @@ impl Shell {
                                             icon,
                                             mat::tint_of(t, if dir { "folder" } else { hit.map(|h| h.name()).unwrap_or("") }),
                                         );
-                                        (hit.map(|h| h.name().to_owned()).unwrap_or_default(), if dir { "Folder" } else { "File" })
+                                        (hit.map(|h| h.name().to_owned()).unwrap_or_default(), if dir { tr("Folder") } else { tr("File") })
                                     }
                                 };
                                 let fg = m.on_surface;
@@ -1151,7 +1152,7 @@ impl Shell {
                     }
                     if view == View::Search && rows.len() <= 2 && !query.is_empty() {
                         let r = Rect::new(list_rect.x + 12.0, list_rect.y + list.total + 8.0, list_rect.w - 24.0, 24.0);
-                        p.text("No apps, settings or files match.", r, &small, m.on_surface_variant);
+                        p.text(tr("No apps, settings or files match."), r, &small, m.on_surface_variant);
                     }
                 }
             }
@@ -1199,7 +1200,7 @@ impl Shell {
                         );
                     }
                     None => {
-                        let line = if focus_running { "Focusing" } else { "Have a good day" };
+                        let line = if focus_running { tr("Focusing") } else { tr("Have a good day") };
                         p.text(line, Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0), &mat::text(family, 20.0, Weight::SemiBold), on);
                     }
                 }
@@ -1216,10 +1217,10 @@ impl Shell {
                 let fl = Rect::new(f.x + 34.0, f.y, f.w - 42.0, f.h);
                 p.text(&focus_label, fl, &mat::text(family, fs - 1.5, Weight::Medium), fg.with_alpha(card_in));
 
-                p.text("Jump back in", l.recent_header, &section, m.on_surface.with_alpha(card_in));
+                p.text(tr("Jump back in"), l.recent_header, &section, m.on_surface.with_alpha(card_in));
                 if recent.is_empty() {
                     let r = Rect::new(l.recent_header.x, l.recent_header.bottom() + 6.0, l.recent_header.w, 40.0);
-                    p.text("Files you open show up here.", r, &small.clone().wrapped(), m.on_surface_variant.with_alpha(card_in));
+                    p.text(tr("Files you open show up here."), r, &small.clone().wrapped(), m.on_surface_variant.with_alpha(card_in));
                 }
                 for (k, (f, r)) in recent.iter().zip(&l.recent).enumerate() {
                     let a = get(RECENT_IN + k as u32, 1.0);
@@ -1244,7 +1245,7 @@ impl Shell {
                     let tx = ir.right() + 12.0;
                     let tw = (r.right() - tx - 6.0).max(0.0);
                     p.text(&f.name, Rect::new(tx, r.y + 5.0, tw, 20.0), &body, m.on_surface.with_alpha(a));
-                    let when = format!("Opened {}", wex_core::start::ago(now_unix.saturating_sub(f.opened)).to_lowercase());
+                    let when = tr_fmt("Opened {ago}", &[("ago", &wex_core::start::ago(now_unix.saturating_sub(f.opened)).to_lowercase())]);
                     p.text(&when, Rect::new(tx, r.y + 25.0, tw, 18.0), &small, m.on_surface_variant.with_alpha(a));
                 }
             }
@@ -1274,7 +1275,7 @@ impl Shell {
             let tw = (l.user.right() - tx - 4.0).max(0.0);
             let name_style = mat::text(family, fs, Weight::Medium);
             if confirm {
-                p.text("Click restart again to restart now", Rect::new(tx, l.user.y, tw, l.user.h), &small.clone().wrapped(), m.error);
+                p.text(tr("Click restart again to restart now"), Rect::new(tx, l.user.y, tw, l.user.h), &small.clone().wrapped(), m.error);
             } else {
                 match account.map(|a| a.subtitle.as_str()) {
                     Some(sub) => {
@@ -1578,20 +1579,20 @@ impl Shell {
         let desktop = app.target.is_some() && !app.packaged;
         let mut items = vec![
             MenuItem::action(START_OPEN, "&Open"),
-            MenuItem::action(START_ADMIN, "Run as &administrator").enabled(desktop),
-            MenuItem::action(START_LOCATION, "Open file &location").enabled(app.target.is_some()),
+            MenuItem::action(START_ADMIN, tr("Run as &administrator")).enabled(desktop),
+            MenuItem::action(START_LOCATION, tr("Open file &location")).enabled(app.target.is_some()),
             MenuItem::Separator,
         ];
         if pinned {
-            items.push(MenuItem::action(START_UNPIN, "Unpin from &Start"));
+            items.push(MenuItem::action(START_UNPIN, tr("Unpin from &Start")));
             if matches!(t, Target::Pin(i) if i > 0) {
-                items.push(MenuItem::action(START_FRONT, "Move to &front"));
+                items.push(MenuItem::action(START_FRONT, tr("Move to &front")));
             }
         } else {
-            items.push(MenuItem::action(START_PIN, "Pin to &Start"));
+            items.push(MenuItem::action(START_PIN, tr("Pin to &Start")));
         }
         items.push(MenuItem::Separator);
-        items.push(MenuItem::action(START_UNINSTALL, "&Uninstall"));
+        items.push(MenuItem::action(START_UNINSTALL, tr("&Uninstall")));
         self.show_menu(Purpose::StartApp(app.id.clone()), items, at, AnchorKind::AtPoint);
     }
 
@@ -1606,17 +1607,17 @@ impl Shell {
             vec![
                 self.workspace_menu(),
                 MenuItem::Separator,
-                MenuItem::action(ACCOUNT_SETTINGS, "Change account &settings"),
-                MenuItem::action(LOCK, "&Lock"),
-                MenuItem::action(SIGN_OUT, "Sign &out"),
+                MenuItem::action(ACCOUNT_SETTINGS, tr("Change account &settings")),
+                MenuItem::action(LOCK, tr("&Lock")),
+                MenuItem::action(SIGN_OUT, tr("Sign &out")),
             ]
         } else {
             vec![
-                MenuItem::action(LOCK, "&Lock"),
-                MenuItem::action(SIGN_OUT, "Sign &out"),
+                MenuItem::action(LOCK, tr("&Lock")),
+                MenuItem::action(SIGN_OUT, tr("Sign &out")),
                 MenuItem::Separator,
-                MenuItem::action(REBOOT, "&Restart"),
-                MenuItem::action(SHUTDOWN, "Shut &down"),
+                MenuItem::action(REBOOT, tr("&Restart")),
+                MenuItem::action(SHUTDOWN, tr("Shut &down")),
             ]
         };
         self.show_menu(Purpose::StartPower, items, at, AnchorKind::Above);
@@ -1905,8 +1906,8 @@ impl Shell {
     fn start_found_name(&self, f: &Found) -> String {
         match f {
             Found::App(a) => self.catalog.apps.get(*a).map(|a| a.name.clone()).unwrap_or_default(),
-            Found::Setting(s) => SETTINGS_PAGES.get(*s).map(|p| format!("{} (settings)", p.name)).unwrap_or_default(),
-            Found::Run(q) => format!("Run {q}"),
+            Found::Setting(s) => SETTINGS_PAGES.get(*s).map(|p| tr_fmt("{name} (settings)", &[("name", &p.name)])).unwrap_or_default(),
+            Found::Run(q) => tr_fmt("Run {q}", &[("q", q)]),
             Found::File(k) => self
                 .start
                 .as_ref()
@@ -1939,20 +1940,20 @@ impl Shell {
         use wex_core::a11y::{id, Node, Role, Tree};
         let st = self.start.as_ref()?;
         if !st.visible {
-            return Some(Tree::new(Role::Window, "Start", PxRect::default()));
+            return Some(Tree::new(Role::Window, tr("Start"), PxRect::default()));
         }
         let focus = if st.focused { self.start_sel_node() } else { u32::MAX };
         let rect_of = |t: Target| self.start_target_rect(t).unwrap_or_default();
-        let mut t = Tree::new(Role::Window, "Start", st.rect);
+        let mut t = Tree::new(Role::Window, tr("Start"), st.rect);
         t.add(
             0,
-            Node::new(id(ax::SEARCH, 0), Role::Edit, "Search apps, settings and documents", rect_of(Target::Search))
+            Node::new(id(ax::SEARCH, 0), Role::Edit, tr("Search apps, settings and documents"), rect_of(Target::Search))
                 .with_text(st.textbox.edit.text(), true, st.textbox.sel_chars())
                 .with_focus(focus == id(ax::SEARCH, 0)),
         );
         let header = match st.view {
-            View::Home => Some("All apps"),
-            View::AllApps => Some("Back"),
+            View::Home => Some(tr("All apps")),
+            View::AllApps => Some(tr("Back")),
             View::Search => None,
         };
         if let Some(h) = header {
@@ -1965,7 +1966,7 @@ impl Shell {
                     .iter()
                     .copied()
                     .reduce(|a, b| PxRect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom)));
-                let g = t.add(0, Node::new(id(ax::SECTION, 0), Role::List, "Pinned", span.unwrap_or_default()));
+                let g = t.add(0, Node::new(id(ax::SECTION, 0), Role::List, tr("Pinned"), span.unwrap_or_default()));
                 for (i, &a) in st.pins.iter().enumerate() {
                     let n = self.start_found_name(&Found::App(a));
                     let nid = id(ax::PIN, i);
@@ -1976,7 +1977,7 @@ impl Shell {
                     .iter()
                     .copied()
                     .reduce(|a, b| PxRect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom)));
-                let g = t.add(0, Node::new(id(ax::SECTION, 1), Role::List, "Jump back in", span.unwrap_or_default()));
+                let g = t.add(0, Node::new(id(ax::SECTION, 1), Role::List, tr("Jump back in"), span.unwrap_or_default()));
                 for (i, f) in st.recent.iter().enumerate() {
                     let n = f.name.clone();
                     let nid = id(ax::RECENT, i);
@@ -1986,7 +1987,7 @@ impl Shell {
             }
             View::AllApps | View::Search => {
                 let lr = super::a11y::to_px(st.rect, st.surface.scale(), self.start_list_rect());
-                let name = if st.view == View::Search { "Search results" } else { "All apps" };
+                let name = if st.view == View::Search { tr("Search results") } else { tr("All apps") };
                 let list = t.add(0, Node::new(id(ax::SECTION, 2), Role::List, name, lr));
                 for (i, row) in st.rows.iter().enumerate() {
                     let r = rect_of(Target::Row(i));
@@ -2006,16 +2007,16 @@ impl Shell {
             }
         }
         let user = user_name();
-        let restart = if st.confirm_restart { "Restart now" } else { "Restart" };
+        let restart = if st.confirm_restart { tr("Restart now") } else { tr("Restart") };
         let focus = self.focus_timer.label();
         for (k, (target, name)) in [
             (Target::User, user.as_str()),
-            (Target::Files, "File Explorer"),
-            (Target::Settings, "Settings"),
-            (Target::Power, "Power"),
-            (Target::Lock, "Lock"),
+            (Target::Files, tr("File Explorer")),
+            (Target::Settings, tr("Settings")),
+            (Target::Power, tr("Power")),
+            (Target::Lock, tr("Lock")),
             (Target::Restart, restart),
-            (Target::Sparkle, "Another colour style"),
+            (Target::Sparkle, tr("Another colour style")),
             (Target::Focus, focus.as_str()),
         ]
         .into_iter()

@@ -21,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::config::Edge;
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::toast::{resolve_image, ImageSource, Notification, Toast};
 use wex_core::{Point, Rect};
 use wex_win::backdrop;
@@ -355,7 +356,7 @@ impl Shell {
             .map(|(j, i)| {
                 i.is_text().then(|| {
                     let mut b = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
-                    b.placeholder = if i.placeholder.is_empty() { "Type a reply".into() } else { i.placeholder.clone() };
+                    b.placeholder = if i.placeholder.is_empty() { tr("Type a reply").into() } else { i.placeholder.clone() };
                     b.edit.set_text(&i.default);
                     b.a11y = Some((hwnd, wex_core::a11y::id(4, j)));
                     b
@@ -379,7 +380,7 @@ impl Shell {
         let (w, h) = ((W * s).ceil() as i32, (parts.height * s).ceil() as i32);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_TOAST,
-            title: "Notification",
+            title: tr("Notification"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(0, 0, w, h),
@@ -408,9 +409,9 @@ impl Shell {
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let ms = n.toast.popup_ms();
         let app = if n.app == super::snip::LOCAL_APP {
-            "Screen capture".to_owned()
+            tr("Screen capture").to_owned()
         } else if n.app == super::downloads::LOCAL_APP {
-            "Downloads".to_owned()
+            tr("Downloads").to_owned()
         } else {
             notify::app_display_name(&n.app, &self.catalog.apps)
         };
@@ -1030,19 +1031,19 @@ impl Shell {
         let scale = t.surface.scale();
         let px = |r: Rect| super::a11y::to_px(origin, scale, r);
         let body = body_text(&t.n).replace('\n', ". ");
-        let name = format!("New notification from {}", t.app);
+        let name = tr_fmt("New notification from {app}", &[("app", &t.app)]);
         let mut tree = Tree::new(Role::Window, name, origin);
         let text = if body.is_empty() { t.n.toast.title.clone() } else { format!("{}. {body}", t.n.toast.title) };
         let (_, h) = t.surface.size_dip();
-        tree.add(0, Node::item(id(1, 0), Role::Button, text, px(Rect::new(0.0, 0.0, W, h))).with_help("Open"));
-        tree.add(0, Node::button(id(2, 0), "Dismiss", px(t.parts.close)));
+        tree.add(0, Node::item(id(1, 0), Role::Button, text, px(Rect::new(0.0, 0.0, W, h))).with_help(tr("Open")));
+        tree.add(0, Node::button(id(2, 0), tr("Dismiss"), px(t.parts.close)));
         if let (Some((_, bar, _)), Some(pr)) = (t.parts.progress, &t.n.toast.progress) {
             let label = [pr.title.clone().unwrap_or_default(), pr.status.clone(), pr.value_text.clone()]
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join(", ");
-            let mut n = Node::new(id(6, 0), Role::Slider, if label.is_empty() { "Progress".into() } else { label }, px(bar));
+            let mut n = Node::new(id(6, 0), Role::Slider, if label.is_empty() { tr("Progress").into() } else { label }, px(bar));
             if let Some(v) = pr.value {
                 n = n.with_range(v as f64 * 100.0, 0.0, 100.0, 1.0);
             }
@@ -1057,7 +1058,7 @@ impl Shell {
                 Some(tb) => {
                     let n = Node {
                         focusable: true,
-                        ..Node::new(id(4, j), Role::Edit, if label.is_empty() { "Reply".into() } else { label }, px(*b))
+                        ..Node::new(id(4, j), Role::Edit, if label.is_empty() { tr("Reply").into() } else { label }, px(*b))
                     }
                     .with_text(tb.edit.text(), true, tb.sel_chars())
                     .with_focus(focused);
@@ -1065,13 +1066,13 @@ impl Shell {
                 }
                 None => {
                     let shown = input.choices.get(t.choice.get(j).copied().unwrap_or(0)).map(|c| c.1.clone()).unwrap_or_default();
-                    tree.add(0, Node::button(id(4, j), format!("{label}: {shown}"), px(*b)).with_help("Next choice"));
+                    tree.add(0, Node::button(id(4, j), format!("{label}: {shown}"), px(*b)).with_help(tr("Next choice")));
                 }
             }
             if let Some(s) = send {
                 let label =
                     t.n.toast.send_action(&input.id).and_then(|k| t.n.toast.actions.get(k)).map(|a| a.content.clone()).unwrap_or_default();
-                tree.add(0, Node::button(id(5, j), if label.is_empty() { "Send".into() } else { label }, px(*s)));
+                tree.add(0, Node::button(id(5, j), if label.is_empty() { tr("Send").into() } else { label }, px(*s)));
             }
         }
         for (k, r) in &t.parts.actions {

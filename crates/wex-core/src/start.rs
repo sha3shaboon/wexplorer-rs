@@ -1,6 +1,7 @@
 //! Start: what is pinned, what was used, where everything goes on screen,
 //! and how the arrow keys move between items.
 
+use crate::i18n::{tr, tr_fmt};
 use std::collections::HashMap;
 
 use crate::catalog::App;
@@ -386,20 +387,20 @@ pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
 pub fn ago(secs: u64) -> String {
     let m = secs / 60;
     match secs {
-        0..=59 => "Just now".into(),
-        60..=3599 => format!("{m} min ago"),
-        3600..=86399 => format!("{} h ago", m / 60),
-        86400..=172799 => "Yesterday".into(),
-        _ => format!("{} days ago", secs / 86400),
+        0..=59 => tr("Just now").into(),
+        60..=3599 => tr_fmt("{n} min ago", &[("n", &m)]),
+        3600..=86399 => tr_fmt("{n} h ago", &[("n", &(m / 60))]),
+        86400..=172799 => tr("Yesterday").into(),
+        _ => tr_fmt("{n} days ago", &[("n", &(secs / 86400))]),
     }
 }
 
 /// A greeting for the hour of the day.
 pub fn greeting(hour: u32) -> &'static str {
     match hour {
-        5..=11 => "Good morning,",
-        12..=17 => "Good afternoon,",
-        _ => "Good evening,",
+        5..=11 => tr("Good morning,"),
+        12..=17 => tr("Good afternoon,"),
+        _ => tr("Good evening,"),
     }
 }
 

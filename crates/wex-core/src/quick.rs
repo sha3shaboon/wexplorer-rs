@@ -3,6 +3,7 @@
 //! outputs) behind a tile's chevron.
 
 use crate::geom::Rect;
+use crate::i18n::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TileKind {
@@ -59,16 +60,16 @@ impl TileKind {
     pub fn label(self) -> &'static str {
         match self {
             TileKind::Wifi => "Wi-Fi",
-            TileKind::Bluetooth => "Bluetooth",
-            TileKind::Airplane => "Airplane mode",
-            TileKind::NightLight => "Night light",
-            TileKind::DarkMode => "Dark mode",
-            TileKind::Focus => "Do not disturb",
-            TileKind::EnergySaver => "Energy saver",
-            TileKind::Project => "Project",
-            TileKind::Accessibility => "Accessibility",
-            TileKind::Surface => "Surface mode",
-            TileKind::Awake => "Keep awake",
+            TileKind::Bluetooth => tr("Bluetooth"),
+            TileKind::Airplane => tr("Airplane mode"),
+            TileKind::NightLight => tr("Night light"),
+            TileKind::DarkMode => tr("Dark mode"),
+            TileKind::Focus => tr("Do not disturb"),
+            TileKind::EnergySaver => tr("Energy saver"),
+            TileKind::Project => tr("Project"),
+            TileKind::Accessibility => tr("Accessibility"),
+            TileKind::Surface => tr("Surface mode"),
+            TileKind::Awake => tr("Keep awake"),
         }
     }
 

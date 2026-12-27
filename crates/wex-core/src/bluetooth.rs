@@ -1,6 +1,7 @@
 //! Bluetooth devices and wireless displays for quick settings: what kind a
 //! device is (from its class of device or LE appearance), how it is listed,
 //! and what its row offers.
+use crate::i18n::tr;
 
 /// What a device is, for its symbol and whether it can be connected here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -27,17 +28,17 @@ impl DevKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            DevKind::Headphones => "Headphones",
-            DevKind::Speaker => "Speaker",
-            DevKind::Headset => "Headset",
-            DevKind::Mouse => "Mouse",
-            DevKind::Keyboard => "Keyboard",
-            DevKind::Gamepad => "Controller",
-            DevKind::Pen => "Pen",
-            DevKind::Phone => "Phone",
-            DevKind::Computer => "Computer",
-            DevKind::Watch => "Watch",
-            DevKind::Other => "Device",
+            DevKind::Headphones => tr("Headphones"),
+            DevKind::Speaker => tr("Speaker"),
+            DevKind::Headset => tr("Headset"),
+            DevKind::Mouse => tr("Mouse"),
+            DevKind::Keyboard => tr("Keyboard"),
+            DevKind::Gamepad => tr("Controller"),
+            DevKind::Pen => tr("Pen"),
+            DevKind::Phone => tr("Phone"),
+            DevKind::Computer => tr("Computer"),
+            DevKind::Watch => tr("Watch"),
+            DevKind::Other => tr("Device"),
         }
     }
 
@@ -135,10 +136,10 @@ pub enum DevAction {
 impl DevAction {
     pub fn label(self) -> &'static str {
         match self {
-            DevAction::Pair => "Pair",
-            DevAction::Connect => "Connect",
-            DevAction::Disconnect => "Disconnect",
-            DevAction::Remove => "Remove",
+            DevAction::Pair => tr("Pair"),
+            DevAction::Connect => tr("Connect"),
+            DevAction::Disconnect => tr("Disconnect"),
+            DevAction::Remove => tr("Remove"),
         }
     }
 }
