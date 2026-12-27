@@ -65,6 +65,8 @@ pub const TIMER_BALLOON: usize = 5;
 pub const TIMER_SUBMENU: usize = 6;
 pub const TIMER_DESKSCAN: usize = 7;
 pub const TIMER_EXTMENU: usize = 8;
+/// Replays system notices that came while the shell was busy.
+pub const TIMER_REPLAY: usize = 90;
 
 const TOGGLE_WINKEY: u8 = 1;
 const TOGGLE_TASKLIST: u8 = 2;
@@ -314,6 +316,8 @@ pub struct Shell {
 
 thread_local! {
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
+    /// System notices that came while the shell was busy, oldest first.
+    static REPLAY: RefCell<Vec<(u32, WPARAM, LPARAM)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Run `f` on the shell state, unless it is already borrowed further up the stack.
@@ -392,9 +396,17 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
         if let Some((wp, lp)) = replayable(msg, wp, lp) {
             // The PC woke, was unlocked, or a screen, the time or the theme
             // changed while we were busy: handle it once we are free, or the
-            // clock, layout and colours stay stale.
+            // clock, layout and colours stay stale. A timer replays it: a
+            // posted message would come straight back while we are still
+            // busy, again and again, and hold off every paint.
+            REPLAY.with(|q| {
+                let mut q = q.borrow_mut();
+                if !q.contains(&(msg, wp, lp)) {
+                    q.push((msg, wp, lp));
+                }
+            });
             unsafe {
-                let _ = PostMessageW(Some(hwnd), msg, wp, lp);
+                windows::Win32::UI::WindowsAndMessaging::SetTimer(Some(hwnd), TIMER_REPLAY, 50, None);
             }
             return Some(LRESULT(1));
         }
@@ -1403,6 +1415,14 @@ impl Shell {
                     super::motion::TIMER_RETIRE => self.retire_timer(),
                     super::weather::TIMER_WEATHER => self.refresh_weather(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
+                    TIMER_REPLAY => {
+                        unsafe {
+                            let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(hwnd), TIMER_REPLAY);
+                        }
+                        for (m, w, l) in REPLAY.with(|q| std::mem::take(&mut *q.borrow_mut())) {
+                            self.handle(Kind::Controller, hwnd, m, w, l);
+                        }
+                    }
                     super::apphost::TIMER_APPHOST => {
                         // The host never took the shell window: take it ourselves.
                         if self.apphost.tick(hwnd) {
