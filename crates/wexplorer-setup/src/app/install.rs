@@ -68,6 +68,15 @@ fn media_exe() -> Option<Cow<'static, [u8]>> {
     fs::read(me.with_file_name("wex-media.exe")).ok().map(Cow::Owned)
 }
 
+/// wex-downloads.exe: built into this setup, or next to it (None: neither).
+fn downloads_exe() -> Option<Cow<'static, [u8]>> {
+    if let Some(bytes) = embedded::DOWNLOADS {
+        return Some(Cow::Borrowed(bytes));
+    }
+    let me = std::env::current_exe().ok()?;
+    fs::read(me.with_file_name("wex-downloads.exe")).ok().map(Cow::Owned)
+}
+
 /// wex-search.exe: built into this setup, or next to it (None: neither).
 fn search_exe() -> Option<Cow<'static, [u8]>> {
     if let Some(bytes) = embedded::SEARCH {
@@ -213,6 +222,22 @@ fn write_files(dir: &Path, out: &mut Out) -> Result<PathBuf, String> {
         Some(bytes) => files::put(&dir.join("wex-search.exe"), &bytes)?,
         None => out.warn("wex-search.exe is not built into this setup or next to it: Start and Files search names in the open folder only"),
     }
+    match downloads_exe() {
+        Some(bytes) => {
+            let exe = dir.join("wex-downloads.exe");
+            files::put(&exe, &bytes)?;
+            // The extension, for loading unpacked, and the browsers' host manifests.
+            let ext = dir.join("extension");
+            files::sweep(&ext);
+            for (name, text) in plan::EXTENSION {
+                files::put(&ext.join(name), text.as_bytes())?;
+            }
+            for b in [plan::Browser::Chromium, plan::Browser::Firefox] {
+                files::put(&dir.join(b.manifest_name()), plan::host_manifest(&s(&exe), b).as_bytes())?;
+            }
+        }
+        None => out.warn("wex-downloads.exe is not built into this setup or next to it: no download manager"),
+    }
     for (name, text) in plan::SCRIPTS {
         files::put(&dir.join("scripts").join(name), text.as_bytes())?;
     }
@@ -257,6 +282,36 @@ fn unregister_folders(root: HKEY, prefix: &str) -> bool {
         }
     }
     ok
+}
+
+/// The download manager: the browsers find its native messaging host
+/// (for the extension), and Start lists it. False when it isn't there.
+fn register_downloads(root: HKEY, dir: &Path, programs: &Path) -> Result<bool, String> {
+    let exe = dir.join("wex-downloads.exe");
+    if !exe.exists() {
+        return Ok(false);
+    }
+    for (key, b) in plan::NATIVE_HOST_KEYS {
+        reg::create(root, key)?.set_string("", &s(&dir.join(b.manifest_name())))?;
+    }
+    let lnk = programs.join(plan::DOWNLOADS_SHORTCUT);
+    if let Err(e) = super::shortcut::create(&lnk, &exe, "Downloads with several connections, pause and resume") {
+        return Err(format!("Start shortcut {}: {e}", lnk.display()));
+    }
+    Ok(true)
+}
+
+fn unregister_downloads(root: HKEY, programs: &Path) {
+    for (key, _) in plan::NATIVE_HOST_KEYS {
+        reg::delete_tree(root, key);
+    }
+    let _ = fs::remove_file(programs.join(plan::DOWNLOADS_SHORTCUT));
+}
+
+/// The Start menu's programs folder for every account or this one.
+fn programs_dir(machine: bool) -> PathBuf {
+    let base = if machine { env_dir("ProgramData", r"C:\ProgramData") } else { env_dir("APPDATA", r"C:\Users\Default\AppData\Roaming") };
+    base.join(r"Microsoft\Windows\Start Menu\Programs")
 }
 
 /// wex-media as an app for photos, videos and music: its ProgIDs, the types'
@@ -437,6 +492,11 @@ pub fn install_machine(folders: bool, out: &mut Out) -> Result<(), String> {
         Ok(false) => {}
         Err(e) => out.warn(format!("Media is not registered: {e}")),
     }
+    match register_downloads(HKEY_LOCAL_MACHINE, &dir, &programs_dir(true)) {
+        Ok(true) => out.note(format!("Downloads: in Start; the browser extension is in {}", dir.join("extension").display())),
+        Ok(false) => {}
+        Err(e) => out.warn(format!("Downloads is not fully registered: {e}")),
+    }
     write_entry(HKEY_LOCAL_MACHINE, &dir)?;
     out.note(format!("Settings > Apps: wexplorer {}", plan::VERSION));
     Ok(())
@@ -576,6 +636,11 @@ pub fn install_user(folders: bool, out: &mut Out) -> Result<(), String> {
         Ok(false) => {}
         Err(e) => out.warn(format!("Media is not registered: {e}")),
     }
+    match register_downloads(HKEY_CURRENT_USER, &dir, &programs_dir(false)) {
+        Ok(true) => out.note(format!("Downloads: in Start; the browser extension is in {}", dir.join("extension").display())),
+        Ok(false) => {}
+        Err(e) => out.warn(format!("Downloads is not fully registered: {e}")),
+    }
     write_entry(HKEY_CURRENT_USER, &dir)?;
     out.note(format!("Settings > Apps: wexplorer {}", plan::VERSION));
     Ok(())
@@ -605,6 +670,7 @@ pub fn uninstall_machine(out: &mut Out) -> Result<(), String> {
     restore_edges(out);
     restore_taskmgr(out);
     unregister_media(HKEY_LOCAL_MACHINE);
+    unregister_downloads(HKEY_LOCAL_MACHINE, &programs_dir(true));
     if reg::open(HKEY_LOCAL_MACHINE, plan::STATE_KEY).and_then(|k| k.get("MediaDefaults")).is_some() {
         use std::os::windows::process::CommandExt;
         let _ = Process::new("dism.exe")
@@ -659,6 +725,7 @@ pub fn uninstall_user(out: &mut Out) -> Result<(), String> {
         }
     }
     unregister_media(HKEY_CURRENT_USER);
+    unregister_downloads(HKEY_CURRENT_USER, &programs_dir(false));
     if unregister_folders(HKEY_CURRENT_USER, "") {
         notify_associations();
     } else {

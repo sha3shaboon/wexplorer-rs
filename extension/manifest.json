@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "wexplorer Downloads",
+  "version": "0.28.0",
+  "description": "Hands your downloads to wexplorer's download manager: several connections at once, pause and resume that survive restarts.",
+  "permissions": ["downloads", "nativeMessaging", "cookies"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "downloads@wexplorer",
+      "strict_min_version": "128.0"
+    }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkvaNIpJBR5yHA9XRBCZFrx0MPlWQj8mKn+wvp95MwVey2i8SIFk0FdJOEsRRtA1tIj2aaX4dS8Uzbbj27Gc90ER/WFtm+3rQfHQ5THXP6TFTUJdEggTeNidMpMnL6pU2U1Hl/AiP35q+dDodyUS5sr7yhm6V9cpQmKtria81h4wMY+ClHshA5ofYUsQUD22LqmO3dOph5MczPq3FtCFNVOxHVrspira+gp+uSbsGHiUSW3Oapjn8N72JDde0wjoYuz8YmqgSpLKO8AdEoRJssTQQcbtQQLTI78eE0jmzxZTkcSJlbXo4h5K6FoHSrq2ywQibuwPso/UEN867SwPvrQIDAQAB"
+}

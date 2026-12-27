@@ -24,6 +24,71 @@ pub const FOLDER_CLASSES: [&str; 3] = ["Folder", "Directory", "Drive"];
 pub const FOLDER_MARKER: &str = "wexplorer";
 
 /// The scripts that go into the install folder's `scripts\`.
+/// The browser extension, put in `extension\` beside the download
+/// manager for loading unpacked.
+pub const EXTENSION: [(&str, &str); 2] = [
+    ("manifest.json", include_str!("../../../extension/manifest.json")),
+    ("background.js", include_str!("../../../extension/background.js")),
+];
+
+/// The extension's id in Edge and Chrome (from the manifest's key) and in
+/// Firefox.
+pub const EXTENSION_ID: &str = "kmcpheiflcbcfailhbbkkpeklfifjgaa";
+pub const GECKO_ID: &str = "downloads@wexplorer";
+
+/// Where each browser looks for the download manager's native messaging
+/// host (under HKLM or HKCU): (key, which manifest).
+pub const NATIVE_HOST_KEYS: [(&str, Browser); 3] = [
+    (r"Software\Microsoft\Edge\NativeMessagingHosts\com.wexplorer.downloads", Browser::Chromium),
+    (r"Software\Google\Chrome\NativeMessagingHosts\com.wexplorer.downloads", Browser::Chromium),
+    (r"Software\Mozilla\NativeMessagingHosts\com.wexplorer.downloads", Browser::Firefox),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Browser {
+    Chromium,
+    Firefox,
+}
+
+impl Browser {
+    pub fn manifest_name(self) -> &'static str {
+        match self {
+            Browser::Chromium => "native-host-chromium.json",
+            Browser::Firefox => "native-host-firefox.json",
+        }
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut o = String::from('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// The native messaging host manifest for `browser`, starting `exe`.
+pub fn host_manifest(exe: &str, browser: Browser) -> String {
+    let allowed = match browser {
+        Browser::Chromium => format!("\"allowed_origins\": [\"chrome-extension://{EXTENSION_ID}/\"]"),
+        Browser::Firefox => format!("\"allowed_extensions\": [\"{GECKO_ID}\"]"),
+    };
+    format!(
+        "{{\n  \"name\": \"{}\",\n  \"description\": \"wexplorer Downloads\",\n  \"path\": {},\n  \"type\": \"stdio\",\n  {allowed}\n}}\n",
+        wex_core::downloads::NATIVE_HOST,
+        json_str(exe)
+    )
+}
+
+/// The Start menu shortcut's name.
+pub const DOWNLOADS_SHORTCUT: &str = "Downloads (wexplorer).lnk";
+
 pub const SCRIPTS: [(&str, &str); 3] = [
     ("install-shell.ps1", include_str!("../../../scripts/install-shell.ps1")),
     ("uninstall-shell.ps1", include_str!("../../../scripts/uninstall-shell.ps1")),
@@ -357,5 +422,21 @@ mod tests {
         });
         assert_eq!(s.as_deref(), Some(r#""C:\Program Files\wexplorer\wexplorer-setup.exe" --uninstall"#));
         assert!(same_text("a\r\nb\r\n", "a\nb"));
+    }
+
+    #[test]
+    fn browser_hand_off() {
+        let c = host_manifest(r"C:\Program Files\wexplorer\wex-downloads.exe", Browser::Chromium);
+        assert!(c.contains(r#""path": "C:\\Program Files\\wexplorer\\wex-downloads.exe""#), "{c}");
+        assert!(c.contains("chrome-extension://kmcpheiflcbcfailhbbkkpeklfifjgaa/"));
+        assert!(c.contains(r#""name": "com.wexplorer.downloads""#));
+        let f = host_manifest("x.exe", Browser::Firefox);
+        assert!(f.contains(r#""allowed_extensions": ["downloads@wexplorer"]"#), "{f}");
+        let manifest = EXTENSION[0].1;
+        assert!(manifest.contains(r#""key": ""#) && manifest.contains(GECKO_ID) && manifest.contains("nativeMessaging"));
+        assert!(manifest.contains(&format!(r#""version": "{VERSION}""#)), "the extension's version follows the app's");
+        assert!(EXTENSION[1].1.contains(wex_core::downloads::NATIVE_HOST));
+        assert_eq!(EXTENSION_ID.len(), 32);
+        assert!(EXTENSION_ID.chars().all(|c| ('a'..='p').contains(&c)));
     }
 }

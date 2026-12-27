@@ -3,6 +3,7 @@
 mod files;
 mod install;
 mod reg;
+mod shortcut;
 mod ui;
 
 use std::io::Write;

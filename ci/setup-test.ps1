@@ -81,6 +81,24 @@ $mcmd = Get-Value 'HKLM:\SOFTWARE\Classes\wexplorer.Media.Video\shell\open\comma
 Check 'Media ProgID' ($mcmd -eq "`"$pf\wex-media.exe`" `"%1`"") "$mcmd"
 Check 'Media in Default apps' ((Get-Value 'HKLM:\SOFTWARE\RegisteredApplications' 'wexplorer Media') -eq 'Software\wexplorer\Media\Capabilities')
 Check 'Media offered for .mkv' ((Get-Value 'HKLM:\SOFTWARE\wexplorer\Media\Capabilities\FileAssociations' '.mkv') -eq 'wexplorer.Media.Video')
+Check 'Downloads installed (the built one)' ((Get-FileHash "$pf\wex-downloads.exe").Hash -eq (Get-FileHash (Join-Path $repo 'target\release\wex-downloads.exe')).Hash)
+Check 'browser extension beside it' ((Test-Path "$pf\extension\manifest.json") -and (Test-Path "$pf\extension\background.js"))
+foreach ($b in @('Google\Chrome', 'Microsoft\Edge', 'Mozilla')) {
+  $hm = Get-Value "HKLM:\SOFTWARE\$b\NativeMessagingHosts\com.wexplorer.downloads" '(default)'
+  $ok = $hm -and (Test-Path $hm) -and ((Get-Content $hm -Raw | ConvertFrom-Json).path -eq "$pf\wex-downloads.exe")
+  Check "native messaging host for $b" $ok "$hm"
+}
+Check 'Downloads in Start' (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Downloads (wexplorer).lnk")
+# The host as a browser starts it: a ping, answered on stdout.
+$hostOut = Join-Path $env:TEMP 'wex-host-out.bin'
+$hostIn = Join-Path $env:TEMP 'wex-host-in.bin'
+$ping = [Text.Encoding]::UTF8.GetBytes('{"type":"ping"}')
+[IO.File]::WriteAllBytes($hostIn, [BitConverter]::GetBytes([int]$ping.Length) + $ping)
+$hp = Start-Process "$pf\wex-downloads.exe" -ArgumentList 'chrome-extension://kmcpheiflcbcfailhbbkkpeklfifjgaa/' -RedirectStandardInput $hostIn -RedirectStandardOutput $hostOut -PassThru -WindowStyle Hidden
+$hp.WaitForExit(15000) | Out-Null
+$raw = if (Test-Path $hostOut) { [IO.File]::ReadAllBytes($hostOut) } else { @() }
+$reply = if ($raw.Length -gt 4) { [Text.Encoding]::UTF8.GetString($raw, 4, $raw.Length - 4) } else { '' }
+Check 'native messaging host answers' ($reply -like '*"ok":true*') "$reply"
 $svc = Get-CimInstance Win32_Service -Filter "Name='WexSearch'"
 Check 'search service installed and running' ($svc -and $svc.State -eq 'Running' -and $svc.PathName -eq "`"$pf\wex-search.exe`" --service" -and $svc.StartName -eq 'LocalSystem') "$($svc.State) $($svc.PathName) $($svc.StartName)"
 Check 'search service starts with Windows' ($svc -and $svc.StartMode -eq 'Auto') "$($svc.StartMode)"
@@ -121,6 +139,8 @@ $taskmgrAfter = Get-Value $ifeo 'Debugger'
 Check 'Windows'' Task Manager restored' ("$taskmgrAfter" -eq "$taskmgrBefore") "before '$taskmgrBefore', after '$taskmgrAfter'"
 Check 'entry removed' (-not (Test-Path $entry))
 Check 'search service removed' (-not (Get-Service WexSearch -ErrorAction SilentlyContinue))
+Check 'native messaging hosts removed' (-not (Test-Path 'HKLM:\SOFTWARE\Google\Chrome\NativeMessagingHosts\com.wexplorer.downloads') -and -not (Test-Path 'HKLM:\SOFTWARE\Mozilla\NativeMessagingHosts\com.wexplorer.downloads'))
+Check 'Downloads gone from Start' (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Downloads (wexplorer).lnk"))
 Check 'Media unregistered' (-not (Test-Path 'HKLM:\SOFTWARE\Classes\wexplorer.Media.Video') -and -not (Get-Value 'HKLM:\SOFTWARE\RegisteredApplications' 'wexplorer Media'))
 Check 'state removed' (-not (Test-Path 'HKLM:\SOFTWARE\wexplorer'))
 Check 'this account: folder handler removed' (-not (Test-Path 'HKCU:\Software\Classes\Folder\shell\open\command'))

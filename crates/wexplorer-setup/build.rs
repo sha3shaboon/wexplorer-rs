@@ -1,7 +1,7 @@
 //! Embeds the Windows manifest (Common Controls 6, run without elevation) and,
 //! when `WEX_EMBED_EXE` names a built wexplorer.exe, that exe (and
 //! `WEX_EMBED_TASKMGR` wex-taskmgr.exe, `WEX_EMBED_MEDIA` wex-media.exe,
-//! `WEX_EMBED_SEARCH` wex-search.exe and
+//! `WEX_EMBED_SEARCH` wex-search.exe, `WEX_EMBED_DOWNLOADS` wex-downloads.exe and
 //! `WEX_EMBED_FFMPEG` the FFmpeg folder's files), so the setup is one file.
 
 use std::env;
@@ -49,6 +49,15 @@ fn main() {
         }
         _ => "pub const SEARCH: Option<&[u8]> = None;\n".to_owned(),
     };
+    println!("cargo:rerun-if-env-changed=WEX_EMBED_DOWNLOADS");
+    let downloads = match env::var("WEX_EMBED_DOWNLOADS") {
+        Ok(p) if !p.is_empty() => {
+            let p = fs::canonicalize(&p).unwrap_or_else(|e| panic!("WEX_EMBED_DOWNLOADS={p}: {e}"));
+            println!("cargo:rerun-if-changed={}", p.display());
+            format!("pub const DOWNLOADS: Option<&[u8]> = Some(include_bytes!({:?}));\n", p.display().to_string())
+        }
+        _ => "pub const DOWNLOADS: Option<&[u8]> = None;\n".to_owned(),
+    };
     // The FFmpeg folder wex-media loads its DLLs from: every file in it.
     println!("cargo:rerun-if-env-changed=WEX_EMBED_FFMPEG");
     let mut ffmpeg = String::from("pub const FFMPEG: &[(&str, &[u8])] = &[\n");
@@ -65,7 +74,7 @@ fn main() {
         }
     }
     ffmpeg.push_str("];\n");
-    fs::write(out.join("embedded.rs"), code + &taskmgr + &media + &search + &ffmpeg).unwrap();
+    fs::write(out.join("embedded.rs"), code + &taskmgr + &media + &search + &downloads + &ffmpeg).unwrap();
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
