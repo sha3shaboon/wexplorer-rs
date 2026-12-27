@@ -75,6 +75,13 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::S
 $root = Join-Path $env:LOCALAPPDATA 'wexplorer-get'
 New-Item -ItemType Directory -Force $root | Out-Null
 
+# GitHub sometimes answers 5xx for a moment: try a request three times.
+function With-Retry([scriptblock]$request) {
+    for ($i = 1; ; $i++) {
+        try { return & $request }
+        catch { if ($i -ge 3) { throw }; Start-Sleep -Seconds (2 * $i) }
+    }
+}
 function Get-Hash([string]$path) { (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant() }
 function Read-Published([string]$path) { ((Get-Content -Raw $path).Trim() -split '\s+')[0].ToLowerInvariant() }
 
@@ -90,7 +97,7 @@ if ($Package) {
 } else {
     $api = if ($Version) { "https://api.github.com/repos/$Repo/releases/tags/v$($Version.TrimStart('v'))" } else { "https://api.github.com/repos/$Repo/releases/latest" }
     Say 'looking up the release...'
-    try { $release = Invoke-RestMethod -Uri $api -Headers @{ 'User-Agent' = 'wexplorer' } }
+    try { $release = With-Retry { Invoke-RestMethod -Uri $api -Headers @{ 'User-Agent' = 'wexplorer' } } }
     catch { Fail "cannot reach GitHub ($($_.Exception.Message))." }
     $asset = $release.assets | Where-Object { $_.name -like 'wexplorer-*-windows-x64.zip' } | Select-Object -First 1
     $sum = $release.assets | Where-Object { $_.name -eq "$($asset.name).sha256" } | Select-Object -First 1
@@ -99,8 +106,8 @@ if ($Package) {
     $zip = Join-Path $root $asset.name
     $sumFile = "$zip.sha256"
     Say "downloading $($asset.name) ($([math]::Round($asset.size / 1MB)) MB)..."
-    Invoke-WebRequest -Uri $sum.browser_download_url -OutFile $sumFile -UseBasicParsing -Headers @{ 'User-Agent' = 'wexplorer' }
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'wexplorer' }
+    With-Retry { Invoke-WebRequest -Uri $sum.browser_download_url -OutFile $sumFile -UseBasicParsing -Headers @{ 'User-Agent' = 'wexplorer' } }
+    With-Retry { Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'wexplorer' } }
     $want = Read-Published $sumFile
     $got = Get-Hash $zip
     if ($got -ne $want) {

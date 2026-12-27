@@ -68,7 +68,12 @@ $ok = $LASTEXITCODE -eq 0 -and $again -match 'already unpacked to' -and $again -
 if (-not $ok) { $first.Trim(); $again.Trim(); $failed = $true }
 Remove-Item Env:WEX_GET_PS1
 # The wrappers fetch get.ps1 from the default branch, which must serve it.
-$live = Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/get.ps1'
+# Three tries: raw.githubusercontent.com sometimes answers 503 for a moment.
+$live = $null
+for ($i = 1; $i -le 3 -and -not $live; $i++) {
+    try { $live = Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/get.ps1' }
+    catch { "fetching get.ps1 from the default branch, try ${i}: $($_.Exception.Message)"; Start-Sleep -Seconds (5 * $i) }
+}
 if ($live -notmatch 'DefaultMode') { 'the default branch does not serve scripts/get.ps1'; $failed = $true } else { 'default branch serves get.ps1: ok' }
 # The latest published release, downloaded and checked for real.
 Run 'pwsh.exe' @('-Mode', 'Try', '-CheckOnly') 'checked against the published SHA-256' $true

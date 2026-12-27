@@ -11,6 +11,10 @@ $ErrorActionPreference = 'Stop'
 $get = if ($env:WEX_GET_PS1) {
     Get-Content -Raw $env:WEX_GET_PS1
 } else {
-    Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/get.ps1'
+    # Three tries: GitHub sometimes answers 5xx for a moment.
+    for ($i = 1; ; $i++) {
+        try { Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/get.ps1'; break }
+        catch { if ($i -ge 3) { throw }; Start-Sleep -Seconds (2 * $i) }
+    }
 }
 & ([scriptblock]::Create($get)) -Mode Install @args
