@@ -21,6 +21,7 @@ pub mod config;
 pub mod crash;
 pub mod design;
 pub mod desktop;
+pub mod downloads;
 pub mod envblock;
 pub mod exthost;
 pub mod files;

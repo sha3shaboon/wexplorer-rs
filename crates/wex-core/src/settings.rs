@@ -427,6 +427,73 @@ const FILES: &[Group] = &[
             "explorer win+e default file manager",
         )],
     },
+    Group {
+        title: "Downloads",
+        settings: &[
+            Setting {
+                section: "downloads",
+                key: "folder",
+                title: "Save downloads to",
+                help: "A folder; empty: your Downloads folder",
+                control: Control::Text { placeholder: "Downloads" },
+                keywords: "download manager folder save location",
+            },
+            Setting {
+                section: "downloads",
+                key: "connections",
+                title: "Connections per file",
+                help: "More connections fetch a file faster from servers that allow it",
+                control: Control::Slider { min: 1.0, max: 16.0, step: 1.0, int: true },
+                keywords: "download manager speed segments threads parallel",
+            },
+            Setting {
+                section: "downloads",
+                key: "max_active",
+                title: "Downloads at once",
+                help: "The rest wait their turn",
+                control: Control::Slider { min: 1.0, max: 8.0, step: 1.0, int: true },
+                keywords: "download manager queue concurrent simultaneous",
+            },
+            choice(
+                "downloads",
+                "speed_limit",
+                "Speed limit",
+                "For all downloads together, to leave room for everything else",
+                &crate::downloads::LIMITS,
+                "download manager bandwidth throttle limit",
+            ),
+            Setting {
+                section: "downloads",
+                key: "schedule",
+                title: "Download only between",
+                help: "Times such as 1:00-7:00; empty: any time",
+                control: Control::Text { placeholder: "e.g. 1:00-7:00" },
+                keywords: "download manager schedule night time start stop",
+            },
+            toggle(
+                "downloads",
+                "browser",
+                "Take over browser downloads",
+                "With the wexplorer extension in Edge, Chrome or Firefox, every download comes here",
+                "download manager browser extension edge chrome firefox",
+            ),
+            Setting {
+                section: "downloads",
+                key: "exclude",
+                title: "Sites the browser keeps",
+                help: "Sites separated by semicolons; their downloads stay in the browser",
+                control: Control::Text { placeholder: "e.g. bank.example.com; drive.google.com" },
+                keywords: "download manager browser exclude skip sites",
+            },
+            toggle(
+                "downloads",
+                "notify",
+                "Tell me when a download finishes",
+                "With Open and Show in folder",
+                "download manager notification toast",
+            ),
+        ],
+    },
 ];
 
 const MULTITASKING: &[Group] = &[Group {

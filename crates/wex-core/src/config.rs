@@ -31,6 +31,7 @@ pub struct Config {
     pub weather: crate::weather::WeatherConfig,
     pub widgets: WidgetsConfig,
     pub island: IslandConfig,
+    pub downloads: DownloadsConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
     #[serde(skip)]
@@ -1046,6 +1047,60 @@ impl Default for ToolsConfig {
             shelf_shake: true,
             shelf_edge: true,
         }
+    }
+}
+
+/// The download manager (M23).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DownloadsConfig {
+    /// Where files go; empty: the Downloads folder.
+    pub folder: String,
+    /// Connections per file, when the server takes byte ranges.
+    pub connections: u32,
+    /// Files downloading at once; the rest wait their turn.
+    pub max_active: u32,
+    /// The speed limit for all downloads together: "off", "512k", "1m",
+    /// "2m", "5m", "10m" or "25m" (bytes a second).
+    pub speed_limit: String,
+    /// Download only between these times ("1:00-7:00"); empty: any time.
+    pub schedule: String,
+    /// The browser extension hands every download to wexplorer.
+    pub browser: bool,
+    /// Sites the browser keeps downloading itself (semicolons).
+    pub exclude: String,
+    /// A notification when a download finishes.
+    pub notify: bool,
+}
+
+impl Default for DownloadsConfig {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            connections: 8,
+            max_active: 3,
+            speed_limit: "off".into(),
+            schedule: String::new(),
+            browser: true,
+            exclude: String::new(),
+            notify: true,
+        }
+    }
+}
+
+impl DownloadsConfig {
+    /// The speed limit in bytes a second (0: none).
+    pub fn limit_bytes(&self) -> u64 {
+        crate::downloads::parse_limit(&self.speed_limit)
+    }
+
+    /// The schedule as minutes after midnight.
+    pub fn window(&self) -> Option<(u32, u32)> {
+        crate::downloads::parse_window(&self.schedule)
+    }
+
+    pub fn policy(&self) -> crate::downloads::Policy {
+        crate::downloads::Policy { max_active: self.max_active.clamp(1, 16), window: self.window() }
     }
 }
 
