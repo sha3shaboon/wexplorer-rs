@@ -55,6 +55,27 @@ impl Report {
     }
 }
 
+/// Windows' number for its Negotiate package, as LSA gives it.
+fn negotiate() -> Option<u32> {
+    use windows::core::PSTR;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Security::Authentication::Identity::{
+        LsaConnectUntrusted, LsaDeregisterLogonProcess, LsaLookupAuthenticationPackage, LSA_STRING,
+    };
+    let mut h = HANDLE::default();
+    if unsafe { LsaConnectUntrusted(&mut h) }.is_err() {
+        return None;
+    }
+    let mut name = *b"Negotiate\0";
+    let lsa = LSA_STRING { Length: 9, MaximumLength: 10, Buffer: PSTR(name.as_mut_ptr()) };
+    let mut pkg = 0u32;
+    let ok = unsafe { LsaLookupAuthenticationPackage(h, &lsa, &mut pkg) }.is_ok();
+    unsafe {
+        let _ = LsaDeregisterLogonProcess(h);
+    }
+    ok.then_some(pkg)
+}
+
 type GetClassObject = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut core::ffi::c_void) -> windows::core::HRESULT;
 
 /// Run the check; true if every part passed.
@@ -136,10 +157,13 @@ unsafe fn check_provider(module: windows::Win32::Foundation::HMODULE, r: &mut Re
         let mut icon = CREDENTIAL_PROVIDER_STATUS_ICON::default();
         unsafe { tile.GetSerialization(&mut response, &mut cs, &mut text, &mut icon) }?;
         r.check("hands Windows a credential", response == CPGSR_RETURN_CREDENTIAL_FINISHED, format!("response {}", response.0));
+        // Negotiate's number is whatever this Windows gave it (often 0):
+        // ask for it the same way and compare.
+        let want = negotiate();
         r.check(
             "for wexplorer's provider and Windows' Negotiate package",
-            cs.clsidCredentialProvider == CLSID && cs.ulAuthenticationPackage != 0,
-            format!("package {}", cs.ulAuthenticationPackage),
+            cs.clsidCredentialProvider == CLSID && want == Some(cs.ulAuthenticationPackage),
+            format!("package {}, Negotiate is {want:?}", cs.ulAuthenticationPackage),
         );
         if !cs.rgbSerialization.is_null() {
             let bytes = unsafe { std::slice::from_raw_parts_mut(cs.rgbSerialization, cs.cbSerialization as usize) };
