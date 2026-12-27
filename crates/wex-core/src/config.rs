@@ -109,7 +109,7 @@ impl Follow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
-    /// From the Windows display language.
+    /// From the language wexplorer shows.
     #[default]
     Auto,
     Ltr,
@@ -844,6 +844,9 @@ pub struct ShellConfig {
     /// and later) in shell mode, so Settings, the Store and Store apps open
     /// without explorer.exe.
     pub app_host: bool,
+    /// The language to show: "auto" follows Windows' display language;
+    /// else a code (en, ar, es, fr, de, zh-Hans, ja, pt).
+    pub language: String,
 }
 
 impl Default for ShellConfig {
@@ -859,6 +862,7 @@ impl Default for ShellConfig {
             shell_extensions: true,
             extension_timeout_ms: 800,
             app_host: true,
+            language: "auto".into(),
         }
     }
 }

@@ -7,6 +7,7 @@
 //! one hides a single notification points there. CI forces each check to
 //! fail (`WEX_BREAK`) and checks the fallback.
 
+use crate::i18n::{tr, tr_fmt};
 use std::collections::BTreeSet;
 
 /// One undocumented piece, named by the feature built on it.
@@ -67,30 +68,30 @@ impl Guard {
     /// The feature, as the compatibility page names it.
     pub fn title(self) -> &'static str {
         match self {
-            Guard::VirtualDesktops => "Virtual desktops",
-            Guard::AudioOutput => "Choosing the sound output",
-            Guard::Airplane => "Airplane mode",
-            Guard::NightLight => "Night light",
-            Guard::TouchKeyboard => "Touch keyboard on tap",
-            Guard::NotificationStore => "Notifications",
-            Guard::GlassBlur => "Blur behind glass",
-            Guard::StoreApps => "Store apps without Explorer",
-            Guard::ToastBanner => "Hiding Windows' own toast banner",
+            Guard::VirtualDesktops => tr("Virtual desktops"),
+            Guard::AudioOutput => tr("Choosing the sound output"),
+            Guard::Airplane => tr("Airplane mode"),
+            Guard::NightLight => tr("Night light"),
+            Guard::TouchKeyboard => tr("Touch keyboard on tap"),
+            Guard::NotificationStore => tr("Notifications"),
+            Guard::GlassBlur => tr("Blur behind glass"),
+            Guard::StoreApps => tr("Store apps without Explorer"),
+            Guard::ToastBanner => tr("Hiding Windows' own toast banner"),
         }
     }
 
     /// What the person sees instead while it is hidden.
     pub fn fallback(self) -> &'static str {
         match self {
-            Guard::VirtualDesktops => "Task View shows your windows without desktops.",
-            Guard::AudioOutput => "The output list is hidden; Windows Settings > Sound still switches it.",
-            Guard::Airplane => "The airplane tile is hidden; Wi-Fi and Bluetooth tiles still work.",
-            Guard::NightLight => "The night light tile is hidden; Windows Settings > Display has it.",
-            Guard::TouchKeyboard => "Open the touch keyboard from its tray button.",
-            Guard::NotificationStore => "The notification center stays empty; apps still notify through Windows.",
-            Guard::GlassBlur => "Glass surfaces are drawn see-through without blur.",
-            Guard::StoreApps => "Store apps and Windows Settings may not open while Explorer is gone.",
-            Guard::ToastBanner => "Windows' toast banner may show next to wexplorer's.",
+            Guard::VirtualDesktops => tr("Task View shows your windows without desktops."),
+            Guard::AudioOutput => tr("The output list is hidden; Windows Settings > Sound still switches it."),
+            Guard::Airplane => tr("The airplane tile is hidden; Wi-Fi and Bluetooth tiles still work."),
+            Guard::NightLight => tr("The night light tile is hidden; Windows Settings > Display has it."),
+            Guard::TouchKeyboard => tr("Open the touch keyboard from its tray button."),
+            Guard::NotificationStore => tr("The notification center stays empty; apps still notify through Windows."),
+            Guard::GlassBlur => tr("Glass surfaces are drawn see-through without blur."),
+            Guard::StoreApps => tr("Store apps and Windows Settings may not open while Explorer is gone."),
+            Guard::ToastBanner => tr("Windows' toast banner may show next to wexplorer's."),
         }
     }
 }
@@ -113,9 +114,9 @@ impl Status {
     }
     pub fn label(&self) -> &'static str {
         match self {
-            Status::Untested => "Not checked",
-            Status::Working(_) => "Working",
-            Status::Hidden { .. } => "Hidden",
+            Status::Untested => tr("Not checked"),
+            Status::Working(_) => tr("Working"),
+            Status::Hidden { .. } => tr("Hidden"),
         }
     }
     pub fn detail(&self) -> &str {
@@ -152,7 +153,7 @@ impl Guards {
     /// run the check anyway, so the forced path costs the same.
     pub fn record(&mut self, g: Guard, found: Result<String, String>) -> &Status {
         let s = if self.is_forced(g) {
-            Status::Hidden { reason: "Turned off for a test (WEX_BREAK).".into(), forced: true }
+            Status::Hidden { reason: tr("Turned off for a test (WEX_BREAK).").into(), forced: true }
         } else {
             match found {
                 Ok(d) => Status::Working(d),
@@ -237,14 +238,14 @@ pub fn notice_text(hidden: &[Guard]) -> Option<(String, String)> {
     match hidden {
         [] => None,
         [g] => Some((
-            format!("{} is turned off", g.title()),
-            "A Windows update changed something it relies on. Settings > Windows compatibility has the details.".into(),
+            tr_fmt("{feature} is turned off", &[("feature", &g.title())]),
+            tr("A Windows update changed something it relies on. Settings > Windows compatibility has the details.").into(),
         )),
         many => Some((
-            format!("{} features are turned off", many.len()),
-            format!(
-                "A Windows update changed what {} rely on. Settings > Windows compatibility has the details.",
-                many.iter().map(|g| g.title()).collect::<Vec<_>>().join(", ")
+            tr_fmt("{n} features are turned off", &[("n", &many.len())]),
+            tr_fmt(
+                "A Windows update changed what {features} rely on. Settings > Windows compatibility has the details.",
+                &[("features", &many.iter().map(|g| g.title()).collect::<Vec<_>>().join(", "))],
             ),
         )),
     }

@@ -6,7 +6,6 @@ use wex_core::design::AccentPalette;
 use wex_core::Color;
 use windows::core::BOOL;
 use windows::core::PCWSTR;
-use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IREADINGLAYOUT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
@@ -56,13 +55,6 @@ pub fn animations_on() -> bool {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
     };
     ok.is_err() || on.as_bool()
-}
-
-/// The user's display language reads right to left (Arabic, Hebrew...).
-pub fn ui_rtl() -> bool {
-    let mut buf = [0u16; 4];
-    let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_IREADINGLAYOUT, Some(&mut buf)) };
-    n > 1 && buf[0] == u16::from(b'1')
 }
 
 fn hkcu_dword(key: &str, name: &str) -> Option<u32> {
@@ -129,7 +121,8 @@ pub fn system() -> SystemAccess {
     SystemAccess {
         high_contrast: high_contrast_on().then(palette),
         animations: animations_on(),
-        rtl: ui_rtl(),
+        // The language wexplorer shows (M27), set before this is read.
+        rtl: wex_core::i18n::lang().rtl(),
         look: look(),
         tablet: tablet_posture(),
     }

@@ -1385,7 +1385,7 @@ fn island_off(cfg: &str) -> String {
 }
 
 /// Frames drawn so far, per surface.
-fn frame_counts() -> Vec<(String, u64)> {
+pub(super) fn frame_counts() -> Vec<(String, u64)> {
     wex_win::gfx::perf().frames.iter().map(|(k, v)| (k.clone(), v.total.count() + u64::from(v.first.is_some()))).collect()
 }
 

@@ -600,6 +600,13 @@ pub fn run(opts: Options) -> u32 {
         }
     };
     log::info(&format!("graphics ready ({})", if gfx.software { "WARP software renderer" } else { "GPU" }));
+    // The language to show (M27): before anything reads a string, and
+    // before right-to-left is decided from it.
+    let (lang, lang_problem) = wex_win::lang::apply(&cfg.shell.language);
+    log::info(&format!("language: {} ({})", lang.code(), lang.native_name()));
+    if let Some(p) = lang_problem {
+        log::warn(&format!("translations.toml: {p}"));
+    }
     // High contrast, reduced motion and right-to-left come from the system
     // unless the config forces them.
     let access = wex_win::access::system();
@@ -1652,6 +1659,25 @@ impl Shell {
         self.set_config(cfg);
     }
 
+    /// The language changed (M27): what is open closes, and every window
+    /// lays itself out again with the new strings.
+    pub fn language_changed(&mut self) {
+        self.close_menu();
+        self.close_flyout();
+        self.close_center();
+        self.hide_start();
+        for sw in &mut self.settings {
+            sw.relayout();
+        }
+        self.sync_bars();
+        self.desk_layout();
+        self.taskbar.invalidate();
+        super::glass::repaint_all();
+        for sw in &self.settings {
+            wex_win::uia::invalidate(sw.hwnd);
+        }
+    }
+
     /// The system's high contrast, animation or color settings changed.
     /// Whether our DirectComposition device survived: a restarted DWM takes
     /// every composition device with it, and nothing we draw shows until
@@ -1802,11 +1828,24 @@ impl Shell {
     /// `keep_open`: restyle the open flyout and notification center rather
     /// than closing them.
     pub(super) fn apply_config(&mut self, raw: Config, keep_open: bool) {
+        let lang_was = wex_core::i18n::lang();
+        let (lang, problem) = wex_win::lang::apply(&raw.shell.language);
+        if let Some(p) = problem {
+            log::warn(&format!("translations.toml: {p}"));
+        }
+        let lang_changed = lang != lang_was;
+        if lang_changed {
+            log::info(&format!("language: {} ({})", lang.code(), lang.native_name()));
+            self.access.rtl = lang.rtl();
+        }
         let cfg = wex_core::access::effective(&raw, &self.access);
         self.animations = wex_core::access::animations(&raw, &self.access);
         self.cfg_raw = raw;
         // Settings shows the file's values, which may change what Windows' look decides.
         self.settings_invalidate();
+        if lang_changed {
+            self.language_changed();
+        }
         if cfg == self.cfg {
             return;
         }

@@ -7,6 +7,7 @@
 //! `settings_paint`.
 
 use std::collections::HashMap;
+use wex_core::i18n::{tr, tr_fmt, tx};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -235,9 +236,9 @@ impl SettingsWindow {
             let mut links = Vec::new();
             for f in model::search(&q) {
                 match f {
-                    Found::Setting(p, s) => match groups.iter_mut().find(|g| g.title == p.title) {
+                    Found::Setting(p, s) => match groups.iter_mut().find(|g| g.title == tr(p.title)) {
                         Some(g) => g.settings.push(s),
-                        None => groups.push(GroupRef { title: p.title.into(), settings: vec![s] }),
+                        None => groups.push(GroupRef { title: tr(p.title).into(), settings: vec![s] }),
                     },
                     Found::Link(l) => links.extend(model::LINKS.iter().position(|x| x == l)),
                 }
@@ -315,9 +316,9 @@ impl SettingsWindow {
     /// The current page's title.
     pub fn title(&self) -> String {
         if self.searching() {
-            return "Search results".into();
+            return tr("Search results").into();
         }
-        model::page(self.page).title.into()
+        tr(model::page(self.page).title).into()
     }
 
     /// The controls Tab moves between, in order, with where they are.
@@ -385,12 +386,12 @@ pub fn compat_summary(list: &[(wex_core::guard::Guard, wex_core::guard::Status)]
     let hidden = list.iter().filter(|(_, s)| s.is_hidden()).count();
     let working = list.iter().filter(|(_, s)| matches!(s, wex_core::guard::Status::Working(_))).count();
     let unchecked = list.len() - hidden - working;
-    let mut text = format!("{working} working");
+    let mut text = tr_fmt("{n} working", &[("n", &working)]);
     if hidden > 0 {
-        text += &format!(", {hidden} turned off");
+        text += &tr_fmt(", {n} turned off", &[("n", &hidden)]);
     }
     if unchecked > 0 {
-        text += &format!(", {unchecked} not checked on this PC");
+        text += &tr_fmt(", {n} not checked on this PC", &[("n", &unchecked)]);
     }
     (hidden == 0, text)
 }
@@ -509,8 +510,8 @@ fn windows_line() -> String {
     }
     if build > 0 {
         parts.push(match ubr {
-            Some(u) => format!("build {build}.{u}"),
-            None => format!("build {build}"),
+            Some(u) => tr_fmt("build {build}", &[("build", &format!("{build}.{u}"))]),
+            None => tr_fmt("build {build}", &[("build", &build)]),
         });
     }
     parts.join(" · ")
@@ -535,7 +536,7 @@ fn display_line() -> (String, String) {
     let mut dm = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
     if unsafe { EnumDisplaySettingsW(windows::core::PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut dm) }.as_bool() {
         let hz = dm.dmDisplayFrequency;
-        let value = if hz > 1 { format!("{hz} Hz") } else { "Display".into() };
+        let value = if hz > 1 { format!("{hz} Hz") } else { tr("Display").into() };
         (value, format!("{} × {}", dm.dmPelsWidth, dm.dmPelsHeight))
     } else {
         ("—".into(), String::new())
@@ -550,24 +551,30 @@ impl Shell {
         let out = wex_win::audio::outputs().into_iter().find(|o| o.default);
         let name = out.map(|o| o.name.split(" (").next().unwrap_or("").trim().to_owned()).filter(|n| !n.is_empty());
         let vol = self.indicators.as_ref().and_then(|i| i.volume);
-        let level = vol.map(|v| if v.muted { "Muted".to_owned() } else { format!("Volume {}%", (v.level * 100.0).round() as i32) });
+        let level =
+            vol.map(
+                |v| if v.muted { tr("Muted").to_owned() } else { tr_fmt("Volume {n}%", &[("n", &((v.level * 100.0).round() as i32))]) },
+            );
         info.tiles[1] = match name {
             Some(n) => (n, level.unwrap_or_default()),
-            None => ("No output".into(), String::new()),
+            None => (tr("No output").into(), String::new()),
         };
         info.tiles[2] = match self.indicators.as_ref().and_then(|i| i.battery) {
             Some(b) => match b.percent {
-                Some(p) => (format!("{p}%"), if b.plugged_in { "Plugged in".into() } else { "On battery".into() }),
-                None => ("Battery".into(), String::new()),
+                Some(p) => (format!("{p}%"), if b.plugged_in { tr("Plugged in").into() } else { tr("On battery").into() }),
+                None => (tr("Battery").into(), String::new()),
             },
-            None => ("Plugged in".into(), "No battery".into()),
+            None => (tr("Plugged in").into(), tr("No battery").into()),
         };
         let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
         info.tiles[3] = match super::fm::drive_space(&format!("{drive}\\")) {
             Some((free, total)) => {
                 let gb = |b: u64| (b as f64 / 1_000_000_000.0).round() as u64;
                 info.storage = 1.0 - free as f32 / total.max(1) as f32;
-                (format!("{} / {} GB", gb(total - free), gb(total)), format!("{} GB free on {drive}", gb(free)))
+                (
+                    tr_fmt("{used} / {total} GB", &[("used", &gb(total - free)), ("total", &gb(total))]),
+                    tr_fmt("{n} GB free on {drive}", &[("n", &gb(free)), ("drive", &drive)]),
+                )
             }
             None => ("—".into(), String::new()),
         };
@@ -639,7 +646,7 @@ impl Shell {
         wex_win::backdrop::apply_window(hwnd, super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
         let theme = &self.cfg.theme;
         let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size + 0.5));
-        search.placeholder = "Find a setting".into();
+        search.placeholder = tr("Find a setting").into();
         search.a11y = Some((hwnd, wex_core::a11y::id(sax::SEARCH, 0)));
         let field = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size + 0.5));
         // Wi-Fi state comes from the quick settings' workers.
@@ -1570,26 +1577,37 @@ impl Shell {
         let px = |r: Rect| super::a11y::to_px(origin, s, r);
         let f = &sw.frame;
         let table = model::table(&self.cfg_raw);
-        let mut tree = Tree::new(Role::Window, format!("{} - Settings", sw.title()), wex_win::window::window_rect(hwnd));
-        tree.add(0, Node::button(id(sax::ACCOUNT, 0), format!("Account: {}", super::startmenu::user_name()), px(f.account)));
+        let mut tree = Tree::new(Role::Window, tr_fmt("{page} - Settings", &[("page", &sw.title())]), wex_win::window::window_rect(hwnd));
         tree.add(
             0,
-            Node::new(id(sax::SEARCH, 0), Role::Edit, "Find a setting", px(f.search))
+            Node::button(id(sax::ACCOUNT, 0), tr_fmt("Account: {name}", &[("name", &super::startmenu::user_name())]), px(f.account)),
+        );
+        tree.add(
+            0,
+            Node::new(id(sax::SEARCH, 0), Role::Edit, tr("Find a setting"), px(f.search))
                 .with_text(sw.search.edit.text(), true, sw.search.sel_chars())
                 .with_focus(sw.focus == Focus::Search)
                 .with_shortcut("Ctrl+F"),
         );
         let nav = tree.add(
             0,
-            Node::new(id(sax::SECTION, 0), Role::List, "Pages", px(f.nav.iter().copied().reduce(|a, b| a.union(b)).unwrap_or_default())),
+            Node::new(
+                id(sax::SECTION, 0),
+                Role::List,
+                tr("Pages"),
+                px(f.nav.iter().copied().reduce(|a, b| a.union(b)).unwrap_or_default()),
+            ),
         );
         for (i, (p, r)) in PAGES.iter().zip(&f.nav).enumerate() {
-            tree.add(nav, Node::item(id(sax::NAV, i), Role::ListItem, p.title, px(*r)).with_selected(p.id == sw.page && !sw.searching()));
+            tree.add(
+                nav,
+                Node::item(id(sax::NAV, i), Role::ListItem, tr(p.title), px(*r)).with_selected(p.id == sw.page && !sw.searching()),
+            );
         }
         if !sw.history.is_empty() || sw.searching() {
-            tree.add(0, Node::button(id(sax::BACK, 0), "Back", px(f.back)).with_shortcut("Alt+Left"));
+            tree.add(0, Node::button(id(sax::BACK, 0), tr("Back"), px(f.back)).with_shortcut("Alt+Left"));
         }
-        for (k, name) in ["Minimize", "Maximize", "Close"].into_iter().enumerate() {
+        for (k, name) in [tr("Minimize"), tr("Maximize"), tr("Close")].into_iter().enumerate() {
             tree.add(0, Node::button(id(sax::CAPTION, k), name, px(f.caption[k])));
         }
         let content = tree.add(0, Node::new(id(sax::SECTION, 1), Role::Pane, sw.title(), px(f.content)));
@@ -1598,10 +1616,11 @@ impl Shell {
         let home = !sw.searching() && sw.page == PageId::Home;
         if home {
             let mode = model::value(&table, &model::MODE).map(|v| v.as_str().to_owned()).unwrap_or_default();
-            for (k, (v, name)) in [("light", "Light"), ("dark", "Dark"), ("auto", "Auto")].into_iter().enumerate() {
+            for (k, (v, name)) in [("light", tr("Light")), ("dark", tr("Dark")), ("auto", tr("Auto"))].into_iter().enumerate() {
                 tree.add(
                     content,
-                    Node::item(id(sax::MODE, k), Role::ToggleButton, format!("{name} mode"), px(f.mode[k])).with_toggle(mode == v),
+                    Node::item(id(sax::MODE, k), Role::ToggleButton, tr_fmt("{name} mode", &[("name", &name)]), px(f.mode[k]))
+                        .with_toggle(mode == v),
                 );
             }
             let h = &sw.home;
@@ -1611,23 +1630,23 @@ impl Shell {
                 Node::new(
                     id(sax::GROUP, 0),
                     Role::Group,
-                    format!("This device: {}", if i.model.is_empty() { &i.computer } else { &i.model }),
+                    tr_fmt("This device: {name}", &[("name", if i.model.is_empty() { &i.computer } else { &i.model })]),
                     px(sw.place(h.device)),
                 )
                 .with_help(i.windows.clone()),
             );
-            for (k, (name, r)) in ["Rename", "System information"].iter().zip(device_buttons(h.device)).enumerate() {
+            for (k, (name, r)) in [tr("Rename"), tr("System information")].iter().zip(device_buttons(h.device)).enumerate() {
                 tree.add(dev, Node::button(id(sax::DEVICE, k), *name, px(sw.place(r))));
             }
-            tree.add(content, Node::button(id(sax::UPDATE, 0), "Windows Update: check for updates", px(sw.place(h.update))));
-            for (k, name) in ["Display", "Sound", "Battery", "Storage"].into_iter().enumerate() {
+            tree.add(content, Node::button(id(sax::UPDATE, 0), tr("Windows Update: check for updates"), px(sw.place(h.update))));
+            for (k, name) in [tr("Display"), tr("Sound"), tr("Battery"), tr("Storage")].into_iter().enumerate() {
                 let (v, d) = &i.tiles[k];
                 tree.add(content, Node::button(id(sax::TILE, k), format!("{name}: {v}"), px(sw.place(h.tiles[k]))).with_help(d.clone()));
             }
-            let seeds = tree.add(content, Node::new(id(sax::GROUP, 1), Role::Group, "Dynamic colour", px(sw.place(h.color))));
+            let seeds = tree.add(content, Node::new(id(sax::GROUP, 1), Role::Group, tr("Dynamic colour"), px(sw.place(h.color))));
             let chosen = self.current_seed();
             for (k, r) in seed_rects(h.color).iter().enumerate() {
-                let name = if k == 0 { "From your wallpaper" } else { model::SEEDS[k - 1].0 };
+                let name = if k == 0 { tr("From your wallpaper") } else { tr(model::SEEDS[k - 1].0) };
                 tree.add(seeds, Node::item(id(sax::SEED, k), Role::ToggleButton, name, px(sw.place(*r))).with_toggle(chosen == Some(k)));
             }
             let (on, net) = self.wifi_state();
@@ -1652,9 +1671,9 @@ impl Shell {
                 Control::Toggle => {
                     tree.add(
                         parent,
-                        Node::item(id(sax::ROW, i), Role::ToggleButton, st.title, px(r))
+                        Node::item(id(sax::ROW, i), Role::ToggleButton, tr(st.title), px(r))
                             .with_toggle(v.is_some_and(|v| v.as_bool()))
-                            .with_help(st.help),
+                            .with_help(tr(st.help)),
                     );
                 }
                 Control::Slider { min, max, step, .. } => {
@@ -1664,9 +1683,9 @@ impl Shell {
                     };
                     tree.add(
                         parent,
-                        Node::item(id(sax::ROW, i), Role::Slider, st.title, px(r))
+                        Node::item(id(sax::ROW, i), Role::Slider, tr(st.title), px(r))
                             .with_range(now, min as f64, max as f64, step as f64)
-                            .with_help(st.help),
+                            .with_help(tr(st.help)),
                     );
                 }
                 Control::Text { .. } => {
@@ -1677,19 +1696,20 @@ impl Shell {
                     };
                     tree.add(
                         parent,
-                        Node::new(id(sax::ROW, i), Role::Edit, st.title, px(r))
+                        Node::new(id(sax::ROW, i), Role::Edit, tr(st.title), px(r))
                             .with_value(text, true)
                             .with_focus(sw.focus == Focus::Field(i))
-                            .with_help(st.help),
+                            .with_help(tr(st.help)),
                     );
                 }
                 Control::Choice(opts) => {
                     let cur = v.map(|v| v.as_str().to_owned()).unwrap_or_default();
-                    let g = tree.add(parent, Node::new(id(sax::ROW, i), Role::Group, st.title, px(r)).with_help(st.help));
+                    let g = tree.add(parent, Node::new(id(sax::ROW, i), Role::Group, tr(st.title), px(r)).with_help(tr(st.help)));
                     for (k, (o, c)) in opts.iter().zip(&row.chips).enumerate() {
                         tree.add(
                             g,
-                            Node::item(id(sax::CHIP, i * 16 + k), Role::ToggleButton, o.1, px(sw.place(*c))).with_toggle(cur == o.0),
+                            Node::item(id(sax::CHIP, i * 16 + k), Role::ToggleButton, model::option_label(st, o), px(sw.place(*c)))
+                                .with_toggle(cur == o.0),
                         );
                     }
                 }
@@ -1699,15 +1719,16 @@ impl Shell {
             if let Some(l) = model::LINKS.get(li) {
                 tree.add(
                     content,
-                    Node::button(id(sax::LINK, k), format!("{} (Windows settings)", l.title), px(sw.place(*r))).with_help(l.help),
+                    Node::button(id(sax::LINK, k), tr_fmt("{name} (Windows settings)", &[("name", &tr(l.title))]), px(sw.place(*r)))
+                        .with_help(tr(l.help)),
                 );
             }
         }
         if sw.edit_config.h > 0.0 {
-            tree.add(content, Node::button(id(sax::EDIT_CONFIG, 0), "Edit config.toml", px(sw.place(sw.edit_config))));
+            tree.add(content, Node::button(id(sax::EDIT_CONFIG, 0), tr("Edit config.toml"), px(sw.place(sw.edit_config))));
         }
         if sw.crash_card.h > 0.0 {
-            let card = tree.add(content, Node::new(id(sax::CRASHES, 0), Role::Group, "Crash reports", px(sw.place(sw.crash_card))));
+            let card = tree.add(content, Node::new(id(sax::CRASHES, 0), Role::Group, tr("Crash reports"), px(sw.place(sw.crash_card))));
             let summary = crash_summary(&sw.crashes);
             tree.add(card, Node::new(id(sax::CRASH_ROW, 0), Role::Text, summary, px(sw.place(sw.crash_card))));
             for (k, (_, r)) in sw.crashes.iter().take(CRASH_ROWS).enumerate() {
@@ -1716,11 +1737,12 @@ impl Shell {
                 tree.add(card, Node::new(id(sax::CRASH_ROW, k + 1), Role::Text, text, px(sw.place(at))));
             }
             for (k, r) in crash_buttons(sw.crash_card, sw.crashes.len()).into_iter().enumerate() {
-                tree.add(card, Node::button(id(sax::CRASH, k), CRASH_BUTTONS[k], px(sw.place(r))));
+                tree.add(card, Node::button(id(sax::CRASH, k), tr(CRASH_BUTTONS[k]), px(sw.place(r))));
             }
         }
         if sw.compat_card.h > 0.0 {
-            let card = tree.add(content, Node::new(id(sax::COMPAT, 0), Role::Group, "Windows compatibility", px(sw.place(sw.compat_card))));
+            let card =
+                tree.add(content, Node::new(id(sax::COMPAT, 0), Role::Group, tr("Windows compatibility"), px(sw.place(sw.compat_card))));
             let (_, summary) = compat_summary(&sw.compat);
             tree.add(card, Node::new(id(sax::COMPAT_ROW, 0), Role::Text, summary, px(sw.place(sw.compat_card))));
             for (k, (g, s)) in sw.compat.iter().enumerate() {
@@ -1735,13 +1757,18 @@ impl Shell {
             }
         }
         if sw.edges_card.h > 0.0 {
-            let card = tree.add(content, Node::new(id(sax::EDGES, 0), Role::Group, "Monitors", px(sw.place(sw.edges_card))));
+            let card = tree.add(content, Node::new(id(sax::EDGES, 0), Role::Group, tr("Monitors"), px(sw.place(sw.edges_card))));
             for (i, m) in sw.monitors.iter().enumerate() {
                 let row = edge_row(sw.edges_card, &sw.monitors, i);
                 if m.primary {
                     tree.add(
                         card,
-                        Node::new(id(sax::EDGE_ROW, i), Role::Text, format!("{}: follows Position", m.label), px(sw.place(row))),
+                        Node::new(
+                            id(sax::EDGE_ROW, i),
+                            Role::Text,
+                            tr_fmt("{name}: follows Position", &[("name", &m.label)]),
+                            px(sw.place(row)),
+                        ),
                     );
                     continue;
                 }
@@ -1866,13 +1893,9 @@ pub fn monitor_rows() -> Vec<MonitorRow> {
         .map(|m| {
             let key = wex_core::config::display_key(&wex_win::window::monitor_device(m.handle));
             let n = key.trim_start_matches("DISPLAY");
-            let name = if n.is_empty() || n == key { key.clone() } else { format!("Display {n}") };
-            let main = if m.primary { " (main)" } else { "" };
-            MonitorRow {
-                label: format!("{name}{main} \u{00B7} {} \u{00D7} {}", m.bounds.width(), m.bounds.height()),
-                key,
-                primary: m.primary,
-            }
+            let name = if n.is_empty() || n == key { key.clone() } else { tr_fmt("Display {n}", &[("n", &n)]) };
+            let name = if m.primary { tr_fmt("{name} (main)", &[("name", &name)]) } else { name };
+            MonitorRow { label: format!("{name} \u{00B7} {} \u{00D7} {}", m.bounds.width(), m.bounds.height()), key, primary: m.primary }
         })
         .collect();
     rows.sort_by_key(|r| (!r.primary, r.key.clone()));
@@ -1881,8 +1904,20 @@ pub fn monitor_rows() -> Vec<MonitorRow> {
 
 /// A monitor row's chips: its edge (same as the main position, then each
 /// edge), its style (same, then each style), then three toggles.
-pub const MON_CHIPS: [&str; 12] =
-    ["Same", "Bottom", "Top", "Left", "Right", "Same", "Islands", "Bar", "Dock", "Taskbar", "Clock", "Search"];
+pub const MON_CHIPS: [&str; 12] = [
+    tx("Same"),
+    tx("Bottom"),
+    tx("Top"),
+    tx("Left"),
+    tx("Right"),
+    tx("Same"),
+    tx("Islands"),
+    tx("Bar"),
+    tx("Dock"),
+    tx("Taskbar"),
+    tx("Clock"),
+    tx("Search"),
+];
 /// Where the style chips start in [`MON_CHIPS`].
 pub const STYLE_CHIP: usize = 5;
 /// Where the toggles start in [`MON_CHIPS`]: show, clock, search button.
@@ -1891,9 +1926,9 @@ pub const TOGGLE_CHIP: usize = 9;
 /// A chip's spoken name ("Edge: Left", "Style: Dock", "Clock").
 pub fn chip_name(k: usize) -> String {
     match k {
-        k if k < STYLE_CHIP => format!("Edge: {}", MON_CHIPS[k]),
-        k if k < TOGGLE_CHIP => format!("Style: {}", MON_CHIPS[k]),
-        k => MON_CHIPS.get(k).copied().unwrap_or("").to_owned(),
+        k if k < STYLE_CHIP => tr_fmt("Edge: {name}", &[("name", &tr(MON_CHIPS[k]))]),
+        k if k < TOGGLE_CHIP => tr_fmt("Style: {name}", &[("name", &tr(MON_CHIPS[k]))]),
+        k => MON_CHIPS.get(k).map(|c| tr(c)).unwrap_or("").to_owned(),
     }
 }
 
@@ -2005,7 +2040,7 @@ impl Shell {
 }
 
 /// The crash card's buttons' labels.
-pub const CRASH_BUTTONS: [&str; 3] = ["Open folder", "Copy details", "Clear"];
+pub const CRASH_BUTTONS: [&str; 3] = [tx("Open folder"), tx("Copy details"), tx("Clear")];
 
 /// A report's row on the crash card (content coordinates).
 pub fn crash_row(card: Rect, k: usize) -> Rect {
@@ -2015,13 +2050,15 @@ pub fn crash_row(card: Rect, k: usize) -> Rect {
 /// "No crashes so far", or how many and when the last was.
 pub fn crash_summary(crashes: &[(std::path::PathBuf, wex_core::crash::Report)]) -> String {
     match crashes.first() {
-        None => "No crashes so far".into(),
-        Some((_, r)) => format!(
-            "{} report{}, the last {}. Each holds a dump for debugging.",
-            crashes.len(),
-            if crashes.len() == 1 { "" } else { "s" },
-            wex_core::crash::ago(r.when, now_secs())
-        ),
+        None => tr("No crashes so far").into(),
+        Some((_, r)) => {
+            let text = if crashes.len() == 1 {
+                tr("1 report, the last {ago}. Each holds a dump for debugging.")
+            } else {
+                tr("{n} reports, the last {ago}. Each holds a dump for debugging.")
+            };
+            wex_core::i18n::fill(text, &[("n", &crashes.len()), ("ago", &wex_core::crash::ago(r.when, now_secs()))])
+        }
     }
 }
 

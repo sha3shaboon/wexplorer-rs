@@ -4,6 +4,7 @@
 //! still.
 
 use std::time::Instant;
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::Win32::Foundation::HWND;
 
@@ -132,7 +133,7 @@ impl Shell {
         let wifi = self.wifi_state();
         let user = super::startmenu::user_name();
         let first = super::startmenu::first_name();
-        let account = super::account::get().map(|a| a.subtitle.clone()).unwrap_or_else(|| "Local account".into());
+        let account = super::account::get().map(|a| a.subtitle.clone()).unwrap_or_else(|| tr("Local account").into());
         let Some(sw) = self.sw(hwnd) else { return };
         let now = mat::now();
         // Hover: the old target settles as the new one lifts.
@@ -239,7 +240,7 @@ fn paint(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     paint_edges(p, sw, l);
     if sw.searching() && sw.groups.is_empty() && sw.links.is_empty() {
         let r = Rect::new(f.content.x, f.content.y + 40.0, f.content.w, 40.0);
-        let text = format!("No settings match \u{201C}{}\u{201D}", sw.query());
+        let text = tr_fmt("No settings match \u{201C}{query}\u{201D}", &[("query", &sw.query())]);
         p.text(&text, r, &l.t(15.0, Weight::Normal).align(Align::Center), m.on_surface_variant);
     }
     paint_focus(p, sw, l);
@@ -313,7 +314,7 @@ fn paint_nav(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         let style = if on { mat::sym_filled(19.0) } else { mat::sym(19.0) };
         p.text(&sym(page.icon), c, &style, t.fill);
         let (fg, w) = if on { (m.on_surface, Weight::SemiBold) } else { (m.on_surface, Weight::Normal) };
-        p.text(page.title, Rect::new(r.x + 46.0, r.y, r.w - 54.0, r.h), &l.t(13.5, w), fg);
+        p.text(tr(page.title), Rect::new(r.x + 46.0, r.y, r.w - 54.0, r.h), &l.t(13.5, w), fg);
     }
 }
 
@@ -328,7 +329,7 @@ fn paint_top(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let x = f.back.right() + 14.0;
     let base = l.t(14.0, Weight::Normal);
     let w1 = 62.0;
-    p.text("Settings", Rect::new(x, f.back.y, w1, f.back.h), &base, m.on_surface_variant);
+    p.text(tr("Settings"), Rect::new(x, f.back.y, w1, f.back.h), &base, m.on_surface_variant);
     p.text(&sym(symbols::CHEVRON_RIGHT), Rect::new(x + w1, f.back.y, 20.0, f.back.h), &mat::sym(16.0), m.on_surface_variant);
     p.text(&sw.title(), Rect::new(x + w1 + 22.0, f.back.y, 260.0, f.back.h), &l.t(14.0, Weight::Medium), m.on_surface);
     let zoomed = unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(sw.hwnd).as_bool() };
@@ -358,13 +359,14 @@ fn paint_head(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let e = enter(sw, l, 0);
     let r = Rect::new(f.head.x, f.head.y + 10.0 * (1.0 - e), f.head.w, f.head.h);
     let (title, sub) = if home {
-        (format!("Hello, {}", l.first), "Here is your PC at a glance.".to_owned())
+        (tr_fmt("Hello, {name}", &[("name", &l.first)]), tr("Here is your PC at a glance.").to_owned())
     } else if sw.searching() {
         let n = sw.layout.rows.len() + sw.links.len();
-        ("Search results".to_owned(), format!("{n} result{} for \u{201C}{}\u{201D}", if n == 1 { "" } else { "s" }, sw.query()))
+        let found = if n == 1 { tr("1 result for \u{201C}{query}\u{201D}") } else { tr("{n} results for \u{201C}{query}\u{201D}") };
+        (tr("Search results").to_owned(), wex_core::i18n::fill(found, &[("n", &n), ("query", &sw.query())]))
     } else {
         let pg = model::page(sw.page);
-        (pg.title.to_owned(), pg.subtitle.to_owned())
+        (tr(pg.title).to_owned(), tr(pg.subtitle).to_owned())
     };
     let title_w = if home { (f.mode[0].x - r.x - 16.0).max(0.0) } else { r.w };
     p.text(&title, Rect::new(r.x, r.y, title_w, 44.0), &l.t(28.0, Weight::SemiBold), m.on_surface.with_alpha(e.max(0.3)));
@@ -373,7 +375,11 @@ fn paint_head(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         return;
     }
     let mode = l.value(&model::MODE).map(|v| v.as_str().to_owned()).unwrap_or_default();
-    let items = [("light", "Light", symbols::LIGHT_MODE), ("dark", "Dark", symbols::DARK_MODE), ("auto", "Auto", symbols::AUTO_AWESOME)];
+    let items = [
+        ("light", tr("Light"), symbols::LIGHT_MODE),
+        ("dark", tr("Dark"), symbols::DARK_MODE),
+        ("auto", tr("Auto"), symbols::AUTO_AWESOME),
+    ];
     for (k, (v, label, icon)) in items.iter().enumerate() {
         let r = f.mode[k];
         let on = mode == *v;
@@ -432,13 +438,13 @@ fn paint_home(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
                 p.fill_round(mark, wex_core::design::shape::CONTROL, t.container);
                 p.text(&sym(symbols::SYNC), mark, &mat::sym(21.0), t.on_container);
                 p.text(
-                    "Windows Update",
+                    tr("Windows Update"),
                     Rect::new(r2.x + 20.0, r2.bottom() - 56.0, r2.w - 40.0, 24.0),
                     &l.t(15.0, Weight::SemiBold),
                     l.m.on_surface,
                 );
                 p.text(
-                    "Check for updates",
+                    tr("Check for updates"),
                     Rect::new(r2.x + 20.0, r2.bottom() - 32.0, r2.w - 40.0, 18.0),
                     &l.t(12.5, Weight::Normal),
                     l.m.on_surface_variant,
@@ -458,7 +464,7 @@ fn paint_device(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect, info: &
     let x = r.x + 22.0;
     let text_w = if r.w > 460.0 { r.w * 0.55 } else { r.w - 44.0 };
     p.text(&sym(symbols::LAPTOP), Rect::new(x, r.y + 16.0, 18.0, 20.0), &mat::sym(16.0), m.on_surface_variant);
-    p.text("This device", Rect::new(x + 24.0, r.y + 16.0, text_w, 20.0), &l.t(12.5, Weight::Medium), m.on_surface_variant);
+    p.text(tr("This device"), Rect::new(x + 24.0, r.y + 16.0, text_w, 20.0), &l.t(12.5, Weight::Medium), m.on_surface_variant);
     let name = if info.model.is_empty() { &info.computer } else { &info.model };
     p.text(name, Rect::new(x, r.y + 38.0, text_w, 32.0), &l.t(22.0, Weight::SemiBold), fg);
     let line = if info.model.is_empty() || info.computer.is_empty() {
@@ -473,7 +479,7 @@ fn paint_device(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect, info: &
     let (b0, b1) = (shift(b0), shift(b1));
     let font = wex_win::calm::label(&l.family, 13.0);
     for (k, (b, text, kind)) in
-        [(b0, "Rename", wex_win::calm::Kind::Primary), (b1, "System info", wex_win::calm::Kind::Secondary)].into_iter().enumerate()
+        [(b0, tr("Rename"), wex_win::calm::Kind::Primary), (b1, tr("System info"), wex_win::calm::Kind::Secondary)].into_iter().enumerate()
     {
         let st = wex_win::calm::State::new(lift(sw, Hit::Device(k), l.now) > 0.5, pressed(sw, Hit::Device(k)));
         wex_win::calm::button(p, b, text, &font, kind, st, l.tk());
@@ -498,7 +504,7 @@ fn paint_device(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect, info: &
 
 fn paint_tile(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, r: Rect, info: &super::settings::DeviceInfo) {
     let tints = [model::tint::YELLOW, model::tint::RED, model::tint::TEAL, model::tint::ORANGE];
-    let labels = ["Display", "Sound", "Battery", "Storage"];
+    let labels = [tr("Display"), tr("Sound"), tr("Battery"), tr("Storage")];
     let icons = [symbols::MONITOR, symbols::VOLUME_UP, symbols::BATTERY_FULL, symbols::STORAGE];
     let t = l.tint(tints[i]);
     let h = Hit::Tile(i);
@@ -527,12 +533,12 @@ fn paint_color(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
     let m = l.m;
     p.fill_round(r, wex_core::design::shape::CARD + 2.0, l.card());
     let sub = match l.seed {
-        Some(0) => "Pulled from your wallpaper",
-        Some(_) => "A colour of your choice",
-        None => "From Windows' accent colour",
+        Some(0) => tr("Pulled from your wallpaper"),
+        Some(_) => tr("A colour of your choice"),
+        None => tr("From Windows' accent colour"),
     };
     let tw = (seed_rects(sw.home.color)[0].x - sw.home.color.x - 32.0).max(80.0);
-    p.text("Dynamic colour", Rect::new(r.x + 20.0, r.y + 16.0, tw, 22.0), &l.t(14.5, Weight::SemiBold), m.on_surface);
+    p.text(tr("Dynamic colour"), Rect::new(r.x + 20.0, r.y + 16.0, tw, 22.0), &l.t(14.5, Weight::SemiBold), m.on_surface);
     p.text(sub, Rect::new(r.x + 20.0, r.y + 39.0, tw, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
     let dy = r.y - sw.place(sw.home.color).y;
     for (k, s) in seed_rects(sw.home.color).iter().enumerate() {
@@ -583,9 +589,9 @@ fn paint_wifi(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
     let tx = c.right() + 12.0;
     let tw = (r.right() - 84.0 - tx).max(0.0);
     let sub = match on {
-        None => "No Wi-Fi adapter".to_owned(),
-        Some(false) => "Off".to_owned(),
-        Some(true) if net.is_empty() => "Not connected".to_owned(),
+        None => tr("No Wi-Fi adapter").to_owned(),
+        Some(false) => tr("Off").to_owned(),
+        Some(true) if net.is_empty() => tr("Not connected").to_owned(),
         Some(true) => net.clone(),
     };
     p.text("Wi-Fi", Rect::new(tx, r.y + 18.0, tw, 20.0), &l.t(14.5, Weight::SemiBold), m.on_surface);
@@ -643,8 +649,8 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
     if s.control == Control::Toggle {
         state(p, rr, wex_core::design::shape::CONTROL, m.on_surface, lift(sw, h, l.now) * 0.6, false);
     }
-    p.text(s.title, Rect::new(text.x, text.y + 12.0, text.w, 22.0), &l.t(14.5, Weight::Normal), m.on_surface);
-    p.text(s.help, Rect::new(text.x, text.y + 34.0, text.w, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
+    p.text(tr(s.title), Rect::new(text.x, text.y + 12.0, text.w, 22.0), &l.t(14.5, Weight::Normal), m.on_surface);
+    p.text(tr(s.help), Rect::new(text.x, text.y + 34.0, text.w, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
     let v = l.value(s);
     let c = at(row.control);
     match s.control {
@@ -670,7 +676,12 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
                 } else {
                     x += 9.0;
                 }
-                p.text(o.1, Rect::new(x, r.y, (r.right() - x - 8.0).max(0.0), r.h), &l.t(13.0, Weight::Medium), fg);
+                p.text(
+                    wex_core::settings::option_label(s, o),
+                    Rect::new(x, r.y, (r.right() - x - 8.0).max(0.0), r.h),
+                    &l.t(13.0, Weight::Medium),
+                    fg,
+                );
             }
         }
         Control::Slider { .. } => {
@@ -723,8 +734,11 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
                 // Drawn by its text box (painted after: see paint_focus).
             } else {
                 let value = v.as_ref().map(|v| v.as_str().to_owned()).unwrap_or_default();
-                let (t, col) =
-                    if value.is_empty() { (placeholder.to_owned(), m.on_surface_variant.with_alpha(0.7)) } else { (value, m.on_surface) };
+                let (t, col) = if value.is_empty() {
+                    (tr(placeholder).to_owned(), m.on_surface_variant.with_alpha(0.7))
+                } else {
+                    (value, m.on_surface)
+                };
                 p.text(&t, Rect::new(inner.x + 10.0, inner.y, inner.w - 20.0, inner.h), &l.t(13.5, Weight::Normal), col);
             }
         }
@@ -741,7 +755,7 @@ fn paint_links(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     if !sw.groups.is_empty() {
         if let Some(first) = sw.link_rects.first() {
             let r = sw.place(*first);
-            p.text("Windows settings", Rect::new(r.x + 4.0, r.y - 30.0, 300.0, 22.0), &l.section(), m.on_surface);
+            p.text(tr("Windows settings"), Rect::new(r.x + 4.0, r.y - 30.0, 300.0, 22.0), &l.section(), m.on_surface);
         }
     }
     let base = sw.groups.len() + 1;
@@ -766,8 +780,8 @@ fn paint_links(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
             p.text(&sym(link.icon), c, &mat::sym(20.0), t.on_container);
             let tx = c.right() + 14.0;
             let tw = (r2.right() - 44.0 - tx).max(0.0);
-            p.text(link.title, Rect::new(tx, r2.y + r2.h / 2.0 - 22.0, tw, 22.0), &l.t(14.5, Weight::Medium), m.on_surface);
-            p.text(link.help, Rect::new(tx, r2.y + r2.h / 2.0 + 1.0, tw, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
+            p.text(tr(link.title), Rect::new(tx, r2.y + r2.h / 2.0 - 22.0, tw, 22.0), &l.t(14.5, Weight::Medium), m.on_surface);
+            p.text(tr(link.help), Rect::new(tx, r2.y + r2.h / 2.0 + 1.0, tw, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
             p.text(
                 &sym(symbols::ARROW_OUTWARD),
                 Rect::new(r2.right() - 38.0, r2.y + 14.0, 22.0, 22.0),
@@ -787,7 +801,7 @@ fn paint_edit_config(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let h = Hit::EditConfig;
     let st = wex_win::calm::State::new(lift(sw, h, l.now) > 0.5, pressed(sw, h));
     let font = wex_win::calm::label(&l.family, 13.0);
-    wex_win::calm::button_with(p, r, symbols::CODE, "Edit config.toml", &font, wex_win::calm::Kind::Secondary, st, l.tk());
+    wex_win::calm::button_with(p, r, symbols::CODE, tr("Edit config.toml"), &font, wex_win::calm::Kind::Secondary, st, l.tk());
     let _ = m;
 }
 
@@ -803,13 +817,13 @@ fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
         return;
     }
-    p.text("Crash reports", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
+    p.text(tr("Crash reports"), Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
     p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
     let none = sw.crashes.is_empty();
     let (icon, tone) = if none { (symbols::CHECK_CIRCLE, l.tk().success) } else { (symbols::ERROR, l.tk().critical) };
     p.fill_round(Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), wex_core::design::shape::CONTROL, tone.with_alpha(0.14));
     p.text(&sym(icon), Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), &mat::sym(22.0).align(Align::Center), tone);
-    let head = if none { "Everything has run without crashing".to_string() } else { "Something crashed".to_string() };
+    let head = if none { tr("Everything has run without crashing").to_string() } else { tr("Something crashed").to_string() };
     p.text(&head, Rect::new(card.x + 74.0, card.y + 16.0, card.w - 96.0, 22.0), &l.t(14.5, Weight::Medium), m.on_surface);
     p.text(
         &crash_summary(&sw.crashes),
@@ -837,7 +851,7 @@ fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         let h = Hit::Crash(k);
         let st = wex_win::calm::State::new(lift(sw, h, l.now) > 0.5, pressed(sw, h));
         let font = wex_win::calm::label(&l.family, 13.0);
-        wex_win::calm::button_with(p, r, icons[k], CRASH_BUTTONS[k], &font, wex_win::calm::Kind::Secondary, st, l.tk());
+        wex_win::calm::button_with(p, r, icons[k], tr(CRASH_BUTTONS[k]), &font, wex_win::calm::Kind::Secondary, st, l.tk());
     }
 }
 
@@ -856,13 +870,13 @@ fn paint_compat(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
         return;
     }
-    p.text("Checked at start", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
+    p.text(tr("Checked at start"), Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
     p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
     let (all_fine, summary) = compat_summary(&sw.compat);
     let (icon, tone) = if all_fine { (symbols::CHECK_CIRCLE, l.tk().success) } else { (symbols::WARNING, l.tk().caution) };
     p.fill_round(Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), wex_core::design::shape::CONTROL, tone.with_alpha(0.14));
     p.text(&sym(icon), Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), &mat::sym(22.0).align(Align::Center), tone);
-    let head = if all_fine { "Everything wexplorer relies on answers as it should" } else { "A Windows update changed something" };
+    let head = if all_fine { tr("Everything wexplorer relies on answers as it should") } else { tr("A Windows update changed something") };
     p.text(head, Rect::new(card.x + 74.0, card.y + 16.0, card.w - 96.0, 22.0), &l.t(14.5, Weight::Medium), m.on_surface);
     p.text(&summary, Rect::new(card.x + 74.0, card.y + 38.0, card.w - 96.0, 20.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
     for (k, (g, s)) in sw.compat.iter().enumerate() {
@@ -873,9 +887,9 @@ fn paint_compat(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         p.line(row.x, row.y, row.right(), row.y, l.tk().divider, 1.0);
         let chip_w = 104.0;
         let (label, tone) = match s {
-            Status::Working(_) => ("Working", l.tk().success),
-            Status::Hidden { .. } => ("Turned off", l.tk().caution),
-            Status::Untested => ("Not checked", m.on_surface_variant),
+            Status::Working(_) => (tr("Working"), l.tk().success),
+            Status::Hidden { .. } => (tr("Turned off"), l.tk().caution),
+            Status::Untested => (tr("Not checked"), m.on_surface_variant),
         };
         let chip = Rect::new(row.right() - chip_w, row.y + 12.0, chip_w, 24.0);
         p.fill_round(chip, 12.0, tone.with_alpha(0.14));
@@ -901,15 +915,15 @@ fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
         return;
     }
-    p.text("Monitors", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
+    p.text(tr("Monitors"), Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
     p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
     let help = if sw.monitors.len() > 1 {
-        "Each monitor's taskbar can have its own edge, style, clock and search"
+        tr("Each monitor's taskbar can have its own edge, style, clock and search")
     } else {
-        "One monitor: its taskbar follows the settings above"
+        tr("One monitor: its taskbar follows the settings above")
     };
     p.text(
-        "Taskbar on each monitor",
+        tr("Taskbar on each monitor"),
         Rect::new(card.x + 22.0, card.y + 14.0, card.w - 44.0, 22.0),
         &l.t(14.5, Weight::Medium),
         m.on_surface,
@@ -922,7 +936,7 @@ fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         if mon.primary {
             p.text(&mon.label, Rect::new(row.x, row.y, row.w * 0.6, row.h), &l.t(13.5, Weight::Normal), m.on_surface);
             p.text(
-                "Follows the settings above",
+                tr("Follows the settings above"),
                 Rect::new(row.x, row.y, row.w, row.h),
                 &l.t(12.5, Weight::Normal).align(Align::Trailing),
                 m.on_surface_variant,
@@ -935,8 +949,8 @@ fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         let label_w = chips.get(TOGGLE_CHIP).map_or(row.w, |c| sw.place(*c).x - row.x - 8.0);
         p.text(&mon.label, Rect::new(row.x, row.y, label_w, line), &l.t(13.5, Weight::Medium), m.on_surface);
         let caption = l.t(12.5, Weight::Normal);
-        p.text("Edge", Rect::new(row.x, row.y + line, 80.0, line), &caption, m.on_surface_variant);
-        p.text("Style", Rect::new(row.x, row.y + 2.0 * line, 80.0, line), &caption, m.on_surface_variant);
+        p.text(tr("Edge"), Rect::new(row.x, row.y + line, 80.0, line), &caption, m.on_surface_variant);
+        p.text(tr("Style"), Rect::new(row.x, row.y + 2.0 * line, 80.0, line), &caption, m.on_surface_variant);
         // A hidden taskbar's other chips are dimmed.
         let shown = on[TOGGLE_CHIP];
         for (k, c) in chips.into_iter().enumerate() {
@@ -947,10 +961,10 @@ fn paint_edges(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
             let st = wex_win::calm::State::new(lift(sw, h, l.now) > 0.5, pressed(sw, h)).off(dim);
             let font = l.t(13.0, Weight::Medium).align(Align::Center);
             if toggle {
-                wex_win::calm::option(p, r, MON_CHIPS[k], &font, on[k], st, l.tk());
+                wex_win::calm::option(p, r, tr(MON_CHIPS[k]), &font, on[k], st, l.tk());
             } else {
                 let fg = wex_win::calm::option_back(p, r, on[k], st, l.tk());
-                p.text(MON_CHIPS[k], r, &font, fg);
+                p.text(tr(MON_CHIPS[k]), r, &font, fg);
             }
         }
     }

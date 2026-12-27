@@ -4,6 +4,7 @@
 //! module is the part without OS calls: the report, its file names, which
 //! old ones go, and how a crash reads in the list.
 
+use crate::i18n::{tr, tr_fmt};
 use serde::{Deserialize, Serialize};
 
 /// How many crashes are kept (the newest; older dumps and reports go).
@@ -61,14 +62,14 @@ impl Report {
     /// One line for the list: "wex-media: Access violation in avcodec-61.dll+0x1234".
     pub fn title(&self) -> String {
         let what = match &self.kind {
-            Kind::Panic => format!("Panic: {}", first_line(&self.message, 90)),
+            Kind::Panic => tr_fmt("Panic: {message}", &[("message", &first_line(&self.message, 90))]),
             Kind::Exception { code, .. } => exception_name(*code).to_string(),
-            Kind::Hang { secs } => format!("Not responding for {secs} s"),
+            Kind::Hang { secs } => tr_fmt("Not responding for {n} s", &[("n", secs)]),
         };
         if self.location.is_empty() {
             format!("{}: {what}", self.app)
         } else {
-            format!("{}: {what} at {}", self.app, self.location)
+            tr_fmt("{app}: {what} at {place}", &[("app", &self.app), ("what", &what), ("place", &self.location)])
         }
     }
 
@@ -245,18 +246,18 @@ pub fn civil(t: u64) -> String {
 pub fn ago(when: u64, now: u64) -> String {
     let d = now.saturating_sub(when);
     match d {
-        0..=59 => "just now".into(),
-        60..=3599 => plural(d / 60, "minute"),
-        3600..=86_399 => plural(d / 3600, "hour"),
-        _ => plural(d / 86_400, "day"),
+        0..=59 => tr("just now").into(),
+        60..=3599 => plural(d / 60, tr("1 minute ago"), tr("{n} minutes ago")),
+        3600..=86_399 => plural(d / 3600, tr("1 hour ago"), tr("{n} hours ago")),
+        _ => plural(d / 86_400, tr("1 day ago"), tr("{n} days ago")),
     }
 }
 
-fn plural(n: u64, unit: &str) -> String {
+fn plural(n: u64, one: &str, many: &str) -> String {
     if n == 1 {
-        format!("1 {unit} ago")
+        one.to_owned()
     } else {
-        format!("{n} {unit}s ago")
+        crate::i18n::fill(many, &[("n", &n)])
     }
 }
 

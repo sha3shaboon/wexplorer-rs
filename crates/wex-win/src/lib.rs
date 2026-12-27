@@ -19,6 +19,7 @@ pub mod crash;
 pub mod gfx;
 pub mod hang;
 pub mod icons;
+pub mod lang;
 pub mod menu;
 pub mod notebox;
 pub mod perf;

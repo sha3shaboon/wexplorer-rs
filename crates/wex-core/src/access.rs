@@ -43,7 +43,7 @@ pub struct SystemAccess {
     pub high_contrast: Option<HcPalette>,
     /// Animation effects are on.
     pub animations: bool,
-    /// The display language reads right to left.
+    /// The language wexplorer shows reads right to left (M27).
     pub rtl: bool,
     /// Light or dark mode, the accent color, transparency.
     pub look: SystemLook,

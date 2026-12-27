@@ -35,6 +35,8 @@ pub fn load(path: Option<&std::path::Path>) -> Config {
 /// The theme to draw with: apps' light or dark mode, high contrast, the
 /// shell's colour source.
 pub fn resolve(raw: &Config) -> (Config, Theme) {
+    // The language (M27) first: right to left follows it.
+    let _ = wex_win::lang::apply(&raw.shell.language);
     let mut sys = wex_win::access::system();
     if let Some(b) = reg_binary(r"Software\wexplorer", "WallpaperColor") {
         if b.len() >= 3 {

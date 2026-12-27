@@ -769,10 +769,31 @@ const ACCESSIBILITY: &[Group] = &[Group {
     ],
 }];
 
+/// The language choices: Windows' own, then each language in itself.
+const LANGUAGES: &[(&str, &str)] = &[
+    ("auto", "Windows' language"),
+    ("en", "English"),
+    ("ar", "العربية"),
+    ("es", "Español"),
+    ("fr", "Français"),
+    ("de", "Deutsch"),
+    ("zh-Hans", "简体中文"),
+    ("ja", "日本語"),
+    ("pt", "Português"),
+];
+
 const SHELL: &[Group] = &[
     Group {
         title: "Shell",
         settings: &[
+            choice(
+                "shell",
+                "language",
+                "Language",
+                "What wexplorer shows its words in; dates and numbers follow Windows' region settings",
+                LANGUAGES,
+                "language translation locale display",
+            ),
             toggle("shell", "hotkeys", "Shortcuts", "Win+R, Win+E and the others, when explorer is not running", "hotkeys keyboard"),
             toggle(
                 "shell",
@@ -1211,11 +1232,46 @@ pub fn search(query: &str) -> Vec<Found> {
                 Control::Choice(o) => o.iter().map(|o| o.1).collect::<Vec<_>>().join(" "),
                 _ => String::new(),
             };
-            matches(format!("{} {} {} {} {} {}", p.title, s.title, s.help, s.keywords, s.key, opts))
+            let tr = crate::i18n::tr;
+            let own = format!("{} {} {}", tr(p.title), tr(s.title), tr(s.help));
+            matches(format!("{} {} {} {} {} {} {own}", p.title, s.title, s.help, s.keywords, s.key, opts))
         })
         .map(|(p, s)| Found::Setting(p, s))
         .collect();
-    out.extend(LINKS.iter().filter(|l| matches(format!("{} {} {} windows", l.title, l.help, l.keywords))).map(Found::Link));
+    out.extend(
+        LINKS
+            .iter()
+            .filter(|l| {
+                matches(format!("{} {} {} windows {} {}", l.title, l.help, l.keywords, crate::i18n::tr(l.title), crate::i18n::tr(l.help)))
+            })
+            .map(Found::Link),
+    );
+    out
+}
+
+/// Every string the Settings window shows from this model, for the
+/// translation tables (M27). The language names are shown in themselves.
+pub fn strings() -> Vec<&'static str> {
+    let mut out = Vec::new();
+    for p in PAGES {
+        out.extend([p.title, p.subtitle]);
+        for g in p.groups {
+            out.push(g.title);
+            for st in g.settings {
+                out.extend([st.title, st.help]);
+                match st.control {
+                    Control::Choice(o) if st.key == "language" => out.push(o[0].1),
+                    Control::Choice(o) => out.extend(o.iter().map(|o| o.1)),
+                    Control::Text { placeholder } => out.push(placeholder),
+                    _ => {}
+                }
+            }
+        }
+    }
+    for l in LINKS {
+        out.extend([l.title, l.help]);
+    }
+    out.retain(|s| s.chars().any(|c| c.is_alphabetic()));
     out
 }
 
@@ -1237,7 +1293,28 @@ pub const FIELD_W: f32 = 280.0;
 
 /// A choice chip's width for its label (room for a check when chosen).
 pub fn chip_w(label: &str) -> f32 {
-    (40.0 + 18.0 + 7.4 * label.chars().count() as f32).round()
+    (40.0 + 18.0 + 7.4 * text_units(label)).round()
+}
+
+/// A string's width in average Latin letters: Chinese, Japanese and
+/// Korean characters are about twice as wide.
+pub fn text_units(s: &str) -> f32 {
+    s.chars()
+        .map(|c| match c as u32 {
+            0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 => 1.9,
+            _ => 1.0,
+        })
+        .sum()
+}
+
+/// A choice's label as shown: translated, except the language names,
+/// which are shown in themselves.
+pub fn option_label(s: &Setting, o: &(&'static str, &'static str)) -> &'static str {
+    if s.key == "language" && o.0 != "auto" {
+        o.1
+    } else {
+        crate::i18n::tr(o.1)
+    }
 }
 
 /// A group of settings to lay out (a page's group, or search results).
@@ -1249,7 +1326,7 @@ pub struct GroupRef {
 
 impl GroupRef {
     pub fn of(page: &Page) -> Vec<GroupRef> {
-        page.groups.iter().map(|g| GroupRef { title: g.title.into(), settings: g.settings.iter().collect() }).collect()
+        page.groups.iter().map(|g| GroupRef { title: crate::i18n::tr(g.title).into(), settings: g.settings.iter().collect() }).collect()
     }
 }
 
@@ -1305,7 +1382,7 @@ pub fn layout(groups: &[GroupRef], width: f32) -> PageLayout {
                 }
                 Control::Text { .. } => (Rect::new(x, y + ROW_H - 6.0, inner_w, 40.0), Vec::new(), ROW_H + 42.0),
                 Control::Choice(opts) => {
-                    let widths: Vec<f32> = opts.iter().map(|o| chip_w(o.1)).collect();
+                    let widths: Vec<f32> = opts.iter().map(|o| chip_w(option_label(s, o))).collect();
                     let total = widths.iter().sum::<f32>() + CHIP_GAP * (widths.len().saturating_sub(1)) as f32;
                     if total <= room {
                         let mut cx = x + inner_w - total;

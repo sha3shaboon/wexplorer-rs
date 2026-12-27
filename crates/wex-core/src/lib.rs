@@ -31,6 +31,7 @@ pub mod geom;
 pub mod glass;
 pub mod guard;
 pub mod history;
+pub mod i18n;
 pub mod ics;
 pub mod island;
 pub mod jumplist;

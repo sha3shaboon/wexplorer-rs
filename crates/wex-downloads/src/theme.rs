@@ -56,6 +56,8 @@ fn wallpaper_color() -> Option<Vec<u8>> {
 /// The theme to draw with: apps' light or dark mode, high contrast, the
 /// shell's colour source.
 pub fn resolve(raw: &Config) -> (Config, Theme) {
+    // The language (M27) first: right to left follows it.
+    let _ = wex_win::lang::apply(&raw.shell.language);
     let mut sys = wex_win::access::system();
     if let Some(b) = wallpaper_color().filter(|b| b.len() >= 3) {
         sys.look.wallpaper_color = Some(wex_core::Color::rgba(b[0] as f32 / 255.0, b[1] as f32 / 255.0, b[2] as f32 / 255.0, 1.0));
