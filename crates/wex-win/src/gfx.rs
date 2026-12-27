@@ -470,6 +470,7 @@ impl Gfx {
     }
 
     pub fn layout(&self, text: &str, style: &TextStyle, max_w: f32, max_h: f32) -> Result<IDWriteTextLayout> {
+        note_text(text);
         if let Some((style, text)) = fluent_as_material(style, text) {
             return self.layout(&text, &style, max_w, max_h);
         }
@@ -765,6 +766,37 @@ pub fn record_latency(what: &str, ms: f64) {
 
 /// The UI zoom every surface made from now on draws at (surface mode
 /// draws everything larger for touch), as f32 bits.
+/// Text drawn while recording is on, each distinct string once: the
+/// pseudo-language check looks in it for English that skipped `tr`.
+static TEXT_RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TEXT_LOG: std::sync::Mutex<Option<std::collections::BTreeSet<String>>> = std::sync::Mutex::new(None);
+
+/// Start (or stop) keeping every string drawn.
+pub fn record_drawn_text(on: bool) {
+    if let Ok(mut log) = TEXT_LOG.lock() {
+        *log = on.then(Default::default);
+    }
+    TEXT_RECORDING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The strings drawn since recording started, sorted.
+pub fn drawn_texts() -> Vec<String> {
+    TEXT_LOG.lock().ok().and_then(|l| l.as_ref().map(|s| s.iter().cloned().collect())).unwrap_or_default()
+}
+
+fn note_text(s: &str) {
+    if !TEXT_RECORDING.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if let Ok(mut log) = TEXT_LOG.lock() {
+        if let Some(set) = log.as_mut() {
+            if set.len() < 50_000 && !set.contains(s) {
+                set.insert(s.to_owned());
+            }
+        }
+    }
+}
+
 static UI_ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
 
 /// Draw every surface `z` times larger (1.0 is normal). Surfaces pick it up
@@ -1618,6 +1650,7 @@ impl Painter<'_> {
         if s.is_empty() || r.is_empty() {
             return;
         }
+        note_text(s);
         if let Some((style, s)) = fluent_as_material(style, s) {
             return self.text(&s, r, &style, c);
         }
@@ -1697,6 +1730,7 @@ impl Painter<'_> {
     /// are drawn once into a picture, then copied pixel for pixel. Its
     /// alpha (fading in) is applied to the copy.
     pub fn big_text(&mut self, s: &str, r: Rect, style: &TextStyle, c: Color) {
+        note_text(s);
         let mut t = windows_numerics::Matrix3x2::default();
         unsafe { self.ctx.GetTransform(&mut t) };
         let sc = self.scale.max(0.01);

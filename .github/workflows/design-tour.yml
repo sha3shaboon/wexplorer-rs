@@ -78,6 +78,31 @@ jobs:
           Get-Content "$out\clips.txt" -ErrorAction SilentlyContinue
           Get-ChildItem $out -Filter 'clip-*.mp4' | Format-Table Name, Length
           "exit code: $($p.ExitCode)"
+      - name: Pseudo-language tour (English that skipped translation)
+        if: always()
+        timeout-minutes: 8
+        shell: pwsh
+        env:
+          WEX_LANG: qps-ploc
+        run: |
+          $out = Join-Path $PWD 'tour-pseudo'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"",'--tour' -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(360000)) {
+            "pseudo tour still running after 6 minutes; stopping it"
+            Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          ci\pseudo-check.ps1 -List "$out\untranslated.txt" -Allow ci\pseudo-allow.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-tour-pseudo
+          path: |
+            tour-pseudo/*.png
+            tour-pseudo/*.txt
+            tour-pseudo/wexplorer.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

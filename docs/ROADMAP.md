@@ -76,7 +76,7 @@ checks on a real Windows desktop with `explorer.exe` gone.
   owner; `compat_*` self-test checks in every run and a CI step with
   `WEX_BREAK=all`. Waiting for CI. Plan:
   [M26-TEST-PLAN.md](M26-TEST-PLAN.md).
-- ⏳ **M27 — Speaks your language.** Every string through one
+- 🚧 **M27 — Speaks your language.** Every string through one
   translation table, following Windows' display language: English,
   Arabic (right to left), Spanish, French, German, Chinese (Simplified),
   Japanese and Portuguese, drafted and marked for native review. A
@@ -87,7 +87,13 @@ checks on a real Windows desktop with `explorer.exe` gone.
   mirroring; all languages are built into the exe, and a `.toml` file in
   the config folder can fix or add strings without a rebuild; dates,
   times, numbers and sizes follow Windows' regional format, not the
-  display language.
+  display language. Done so far: the shell, Files, Settings, Task
+  Manager, Media, Downloads and the setup dialog go through the tables
+  (about 1,550 strings in each language); a test keeps every table
+  complete; file dates use Windows' short date. Next: the
+  pseudo-language tour in the Design tour workflow, then mirroring in
+  the other apps. How to fix or add a translation:
+  [TRANSLATING.md](TRANSLATING.md).
 - ⏳ **M28 — Lock screen.** wexplorer's own lock screen and sign-in.
   A small system service shows it on Windows' secure desktop, where
   Windows' own lock screen runs (so it needs the install for every

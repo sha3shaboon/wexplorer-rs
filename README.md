@@ -705,7 +705,9 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
 - [Architecture](docs/ARCHITECTURE.md): how it fits together.
 - [Design](docs/DESIGN.md): the look, its tokens and motion.
 - [Roadmap](docs/ROADMAP.md): every milestone, what each one added, and
-  what comes next (utilities).
+  what comes next.
+- [Translating](docs/TRANSLATING.md): the eight languages, fixing a
+  string on your own machine, and adding one for everyone.
 - [Deployment](docs/DEPLOYMENT.md): setup, the ISO patcher and machine
   config.
 - Manual test plans:

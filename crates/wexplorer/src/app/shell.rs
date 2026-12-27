@@ -654,6 +654,11 @@ pub fn run(opts: Options) -> u32 {
     // before right-to-left is decided from it.
     let (lang, lang_problem) = wex_win::lang::apply(&cfg.shell.language);
     log::info(&format!("language: {} ({})", lang.code(), lang.native_name()));
+    // In the pseudo-language, keep what is drawn: the self-test lists the
+    // English in it that did not go through tr.
+    if lang == wex_core::i18n::Lang::Pseudo {
+        wex_win::gfx::record_drawn_text(true);
+    }
     if let Some(p) = lang_problem {
         log::warn(&format!("translations.toml: {p}"));
     }

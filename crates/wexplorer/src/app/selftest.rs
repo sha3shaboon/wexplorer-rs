@@ -585,8 +585,32 @@ pub(super) fn finish_now(sh: &mut Shell, st: &mut SelfTest) {
     finish(sh, st)
 }
 
+/// In the pseudo-language: every string drawn (`drawn-text.txt`), and the
+/// ones with English outside pseudo brackets (`untranslated.txt`, one per
+/// line: the words, a tab, the string as drawn). CI compares the second
+/// with the list of names that are data, not text to translate.
+pub(super) fn write_drawn_text(st: &SelfTest) {
+    if wex_core::i18n::lang() != wex_core::i18n::Lang::Pseudo {
+        return;
+    }
+    let drawn = wex_win::gfx::drawn_texts();
+    let mut out = String::new();
+    let mut count = 0;
+    for s in &drawn {
+        let runs = wex_core::i18n::untranslated_runs(s);
+        if !runs.is_empty() {
+            count += 1;
+            out.push_str(&format!("{}\t{}\n", runs.join(" "), s.replace(['\n', '\r', '\t'], " ")));
+        }
+    }
+    let _ = std::fs::write(st.dir.join("drawn-text.txt"), drawn.join("\n"));
+    let _ = std::fs::write(st.dir.join("untranslated.txt"), out);
+    log::info(&format!("pseudo-language: {} strings drawn, {count} with English outside tr", drawn.len()));
+}
+
 /// Write the report and end the self-test.
 fn finish(sh: &mut Shell, st: &mut SelfTest) {
+    write_drawn_text(st);
     let passed = st.write_report(sh, st.idle_pct);
     unsafe {
         let _ = KillTimer(Some(sh.controller), TIMER_SELFTEST);

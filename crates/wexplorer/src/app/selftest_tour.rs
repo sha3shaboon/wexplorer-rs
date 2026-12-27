@@ -349,8 +349,11 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
 pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let per = SCENES.len() as u32 + 1;
     let (look, i) = (st.step / per, st.step % per);
-    if look >= 2 {
+    // In the pseudo-language one look is enough: it is about the words.
+    let looks = if wex_core::i18n::lang() == wex_core::i18n::Lang::Pseudo { 1 } else { 2 };
+    if look >= looks {
         close_all(sh);
+        super::selftest::write_drawn_text(st);
         log::info(&format!("tour finished: {} screenshots", st.screenshots.len()));
         sh.quit(0);
         return;

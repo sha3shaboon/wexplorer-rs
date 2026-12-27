@@ -1,0 +1,45 @@
+# Words the pseudo-language check (ci/pseudo-check.ps1) lets through:
+# names that are data, not text to translate. A word on its own line
+# matches that word anywhere; a whole drawn string matches that string.
+# Product and brand names
+wexplorer
+Windows
+Microsoft
+Edge
+Bluetooth
+Spotify
+YouTube
+FFmpeg
+Consolas
+Segoe
+# Apps the self-test and tour start
+Notepad
+notepad
+calc
+mspaint
+cmd
+pwsh
+PowerShell
+# Keys and shortcuts, which stay as Windows names them
+Win
+Ctrl
+Alt
+Shift
+Tab
+Esc
+Enter
+Del
+Delete
+Space
+Home
+End
+PgUp
+PgDn
+# File name parts
+txt
+png
+jpg
+zip
+exe
+lnk
+md
