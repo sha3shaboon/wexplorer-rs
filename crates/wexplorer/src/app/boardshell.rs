@@ -489,6 +489,8 @@ impl Shell {
             Where::Desktop => self.desktop.as_ref().map(|d| d.scale()).unwrap_or(1.0),
             Where::Panel => self.wpanel.win.as_ref().map(|w| w.surface.scale()).unwrap_or(1.0),
         };
+        // The desktop's widgets are drawn mirrored right to left.
+        let pt = if place == Where::Desktop { self.desk_flip_point(pt) } else { pt };
         let mut p = windows::Win32::Foundation::POINT { x: (pt.x * scale) as i32, y: (pt.y * scale) as i32 };
         unsafe {
             let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut p);

@@ -312,7 +312,7 @@ impl Shell {
         let desk = self.desk.as_ref()?;
         let d = self.desktop.as_ref()?;
         let (scale, origin) = (d.scale(), d.origin());
-        let p = Point::new((at.0 - origin.left) as f32 / scale, (at.1 - origin.top) as f32 / scale);
+        let p = self.desk_flip_point(Point::new((at.0 - origin.left) as f32 / scale, (at.1 - origin.top) as f32 / scale));
         Some(match desk.hit(p) {
             Some(i) if own && desk.selected.contains(&i) => Spot::Reposition,
             Some(i) if desk.items[i].drop_target => Spot::Item(desk.items[i].key.clone()),
@@ -324,7 +324,7 @@ impl Shell {
     fn desk_drop_reposition(&mut self, from: Point, to_screen: (i32, i32)) {
         let Some(d) = &self.desktop else { return };
         let (scale, origin) = (d.scale(), d.origin());
-        let to = Point::new((to_screen.0 - origin.left) as f32 / scale, (to_screen.1 - origin.top) as f32 / scale);
+        let to = self.desk_flip_point(Point::new((to_screen.0 - origin.left) as f32 / scale, (to_screen.1 - origin.top) as f32 / scale));
         self.desk_move_selection(from, to);
     }
 

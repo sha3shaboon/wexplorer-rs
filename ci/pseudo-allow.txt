@@ -190,3 +190,7 @@ HSL
 RGB
 hsl
 rgb
+# Apps and drives the CI machine happens to have
+PostgreSQL release notes
+Strawberry Perl Release Notes
+Temp (D:)

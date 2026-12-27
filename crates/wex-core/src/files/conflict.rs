@@ -2,6 +2,7 @@
 //! namesake in the folder, and how the person wants them handled.
 
 use super::entry::{size_short, DateTime};
+use crate::i18n::{tr, tr_fmt};
 
 /// What to do with every item whose name is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -79,15 +80,15 @@ pub fn find(sources: &[String], dest: &str, look: impl Fn(&str) -> Option<Side>)
 /// The dialog's heading: "Replace or skip 1 file?" / "3 items are already in Downloads".
 pub fn heading(n: usize, dest_name: &str) -> String {
     if n == 1 {
-        format!("An item with this name is already in {dest_name}")
+        tr_fmt("An item with this name is already in {dest}", &[("dest", &dest_name)])
     } else {
-        format!("{n} items with these names are already in {dest_name}")
+        tr_fmt("{n} items with these names are already in {dest}", &[("n", &n), ("dest", &dest_name)])
     }
 }
 
 /// "1.17 MB · 2026-12-01 09:05" (or "Folder · …").
 pub fn side_line(s: &Side, when: Option<DateTime>) -> String {
-    let what = if s.folder { "Folder".to_owned() } else { size_short(s.size) };
+    let what = if s.folder { tr("Folder").to_owned() } else { size_short(s.size) };
     match when {
         Some(d) => format!("{what} \u{b7} {}", super::entry::format_datetime(d)),
         None => what,

@@ -14,8 +14,8 @@ use wex_core::config::{Config, WallpaperMode};
 use wex_core::geom::PxRect;
 use wex_core::i18n::tr;
 use wex_core::menu::MenuItem;
-use wex_core::Rect;
-use wex_win::gfx::{decode_image, DecodeFit, DecodedImage, Gfx, Surface};
+use wex_core::{Point, Rect};
+use wex_win::gfx::{decode_image, DecodeFit, DecodedImage, Gfx, Painter, Surface};
 use wex_win::util::{from_wide, x_of, y_of};
 use wex_win::window::{self, CreateSpec};
 
@@ -307,6 +307,39 @@ fn update_rects(hwnd: HWND, scale: f32) -> Option<Vec<Rect>> {
 }
 
 impl Shell {
+    /// Right to left, the desktop's icons and widgets are drawn mirrored
+    /// about the middle of the main monitor's work area: twice that x
+    /// (DIPs in the desktop window). None left to right.
+    pub fn desk_axis(&self) -> Option<f32> {
+        if !self.cfg.theme.rtl {
+            return None;
+        }
+        let d = self.desktop.as_ref()?;
+        let (scale, origin) = (d.scale(), d.origin());
+        let work = window::primary_monitor().map(|m| m.work).unwrap_or(origin);
+        Some(((work.left - origin.left) as f32 * 2.0 + work.width() as f32) / scale)
+    }
+
+    /// An x of the desktop's icons and widgets where it is on screen, or
+    /// one on screen where they have it (the mirror is its own inverse).
+    pub fn desk_flip_x(&self, x: f32) -> f32 {
+        match self.desk_axis() {
+            Some(a) => a - x,
+            None => x,
+        }
+    }
+
+    pub fn desk_flip_point(&self, p: Point) -> Point {
+        Point::new(self.desk_flip_x(p.x), p.y)
+    }
+
+    pub fn desk_flip_rect(&self, r: Rect) -> Rect {
+        match self.desk_axis() {
+            Some(a) => Rect::new(a - r.x - r.w, r.y, r.w, r.h),
+            None => r,
+        }
+    }
+
     /// Redraw the widgets alone on the desktop window `hwnd` (any other
     /// window is redrawn whole).
     pub fn widgets_invalidate(&self, hwnd: HWND) {
@@ -316,7 +349,7 @@ impl Shell {
             return;
         };
         let scale = d.surface.scale();
-        let parts = widget_parts(&l);
+        let parts: Vec<Rect> = widget_parts(&l).into_iter().map(|r| self.desk_flip_rect(r)).collect();
         if parts.is_empty() {
             shell::invalidate(hwnd);
         }
@@ -343,6 +376,7 @@ impl Shell {
         } else {
             None
         };
+        let axis = self.desk_axis();
         let Some(d) = &mut self.desktop else { return };
         let scale = d.surface.scale();
         // Only part of the screen changed (the widgets' springs, an icon's
@@ -385,14 +419,20 @@ impl Shell {
                     p.pop_clip();
                 }
             }
-            if let Some(v) = &widget_view {
-                widgets.paint(p, v, theme);
-            }
-            if let (Some(b), Some(bv)) = (board, &board_view) {
-                wdesk.paint(p, b.grid, Some(b.rows), bv, theme);
-            }
-            if let Some(desk) = desk {
-                Shell::desk_paint(desk, p, theme, true, focused);
+            let mut layer = |p: &mut Painter| {
+                if let Some(v) = &widget_view {
+                    widgets.paint(p, v, theme);
+                }
+                if let (Some(b), Some(bv)) = (board, &board_view) {
+                    wdesk.paint(p, b.grid, Some(b.rows), bv, theme);
+                }
+                if let Some(desk) = desk {
+                    Shell::desk_paint(desk, p, theme, true, focused);
+                }
+            };
+            match axis {
+                Some(a) => p.mirrored_about(a, layer),
+                None => layer(p),
             }
         });
         let moving = widget_view.is_some() && (self.widgets.moving() || (board.is_some() && self.wdesk.moving()));
@@ -402,7 +442,12 @@ impl Shell {
                 self.record_paint(t0);
                 // The entrance and hover springs: frames paced by vsync,
                 // of the widgets' parts of the screen alone.
-                let parts = widget_view.as_ref().map(|v| widget_parts(&v.layout)).unwrap_or_default();
+                let flip = |r: Rect| match axis {
+                    Some(a) => Rect::new(a - r.x - r.w, r.y, r.w, r.h),
+                    None => r,
+                };
+                let parts: Vec<Rect> =
+                    widget_view.as_ref().map(|v| widget_parts(&v.layout)).unwrap_or_default().into_iter().map(flip).collect();
                 for r in &parts {
                     let px = windows::Win32::Foundation::RECT {
                         left: (r.x * scale).floor() as i32,

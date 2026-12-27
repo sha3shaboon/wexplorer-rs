@@ -1353,6 +1353,27 @@ impl Painter<'_> {
         out
     }
 
+    /// Run `draw` mirrored left to right about `axis / 2` (DIPs): part of
+    /// an unmirrored window laid out right to left, such as the desktop's
+    /// icons and widgets on the main monitor. Inside, the painter is
+    /// mirrored as a mirrored surface's is (text and pictures upright).
+    /// Already mirrored: just `draw`.
+    pub fn mirrored_about<R>(&mut self, axis: f32, draw: impl FnOnce(&mut Self) -> R) -> R {
+        if self.mirror.is_some() {
+            return draw(self);
+        }
+        let mut before = windows_numerics::Matrix3x2::default();
+        unsafe {
+            self.ctx.GetTransform(&mut before);
+            self.ctx.SetTransform(&(flip_about(axis) * before));
+        }
+        self.mirror = Some(axis);
+        let out = draw(self);
+        self.mirror = None;
+        unsafe { self.ctx.SetTransform(&before) };
+        out
+    }
+
     /// Run `draw` in screen-true coordinates (x = 0 at the left edge),
     /// with no mirror.
     fn unmirrored<R>(&mut self, draw: impl FnOnce(&mut Self, f32) -> R) -> Option<R> {

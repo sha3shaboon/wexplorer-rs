@@ -198,7 +198,14 @@ impl Shell {
     pub fn widget_a11y(&mut self, t: &mut Tree, origin: PxRect, scale: f32) {
         let Some(v) = self.widget_view() else { return };
         let l = &v.layout;
-        let px = |r: Rect| super::a11y::to_px(origin, scale, r);
+        let axis = self.desk_axis();
+        let px = |r: Rect| {
+            let r = match axis {
+                Some(a) => Rect::new(a - r.x - r.w, r.y, r.w, r.h),
+                None => r,
+            };
+            super::a11y::to_px(origin, scale, r)
+        };
         let mut all = Rect::new(l.clock.x, l.clock.y, l.clock.w, l.chips.bottom() - l.clock.y);
         if let Some(b) = l.board {
             let r = b.rect();
@@ -427,6 +434,8 @@ impl Shell {
         } else {
             Point::new(wex_win::util::x_of(lp) as f32 / scale, wex_win::util::y_of(lp) as f32 / scale)
         };
+        // Where the widgets have it (they are drawn mirrored right to left).
+        let pt = self.desk_flip_point(pt);
         if l.board.is_some() {
             if let Some(r) = self.board_input(wex_core::board::Where::Desktop, hwnd, msg, wp, lp, pt) {
                 return Some(r);

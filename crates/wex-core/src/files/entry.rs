@@ -1,7 +1,7 @@
 //! Folder entries and what is done with them before they are drawn:
 //! sorting, filtering, name checks and formatting.
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_fmt};
 use std::cmp::Ordering;
 
 use crate::desktop::natural_cmp;
@@ -510,12 +510,12 @@ pub fn format_datetime(d: DateTime) -> String {
 
 /// The status bar: "12 items" on the left, "3 items selected  4.5 MB" next to it.
 pub fn status_text(shown: usize, selected: usize, selected_bytes: Option<u64>) -> (String, String) {
-    let items = |n: usize| if n == 1 { "1 item".to_owned() } else { format!("{} items", group_digits(n as u64)) };
+    let items = |n: usize| if n == 1 { tr("1 item").to_owned() } else { tr_fmt("{n} items", &[("n", &group_digits(n as u64))]) };
     let left = items(shown);
     let right = match (selected, selected_bytes) {
         (0, _) => String::new(),
-        (n, Some(b)) => format!("{} selected  {}", items(n), size_short(b)),
-        (n, None) => format!("{} selected", items(n)),
+        (n, Some(b)) => format!("{}  {}", tr_fmt("{items} selected", &[("items", &items(n))]), size_short(b)),
+        (n, None) => tr_fmt("{items} selected", &[("items", &items(n))]),
     };
     (left, right)
 }

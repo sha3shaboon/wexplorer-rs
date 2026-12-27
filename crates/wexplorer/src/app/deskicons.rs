@@ -416,6 +416,7 @@ impl Shell {
         };
         let scale = self.desktop.as_ref().map(|d| d.scale()).unwrap_or(1.0);
         for r in changed_areas(&before, &now) {
+            let r = self.desk_flip_rect(r);
             let px = windows::Win32::Foundation::RECT {
                 left: (r.x * scale).floor() as i32,
                 top: (r.y * scale).floor() as i32,
@@ -660,7 +661,7 @@ impl Shell {
         let desk = self.desk.as_ref()?;
         let d = self.desktop.as_ref()?;
         let i = desk.index_of(key)?;
-        let r = desk.grid.icon_rect(desk.cells[i], desk.view.size);
+        let r = self.desk_flip_rect(desk.grid.icon_rect(desk.cells[i], desk.view.size));
         let (scale, origin) = (d.scale(), d.origin());
         Some((origin.left + ((r.x + r.w / 2.0) * scale) as i32, origin.top + ((r.y + r.h / 2.0) * scale) as i32))
     }
@@ -675,17 +676,20 @@ impl Shell {
         let free = |c: &(u32, u32)| !desk.cells.contains(c);
         let dist = |c: &(u32, u32)| c.0.abs_diff(want.0) + c.1.abs_diff(want.1);
         let c = (0..g.cols).flat_map(|x| (0..g.rows).map(move |y| (x, y))).filter(free).min_by_key(dist)?;
-        let r = g.rect(c);
+        let r = self.desk_flip_rect(g.rect(c));
         let (scale, origin) = (d.scale(), d.origin());
         Some((origin.left + ((r.x + r.w / 2.0) * scale) as i32, origin.top + ((r.y + r.h / 2.0) * scale) as i32))
     }
 
     fn desk_point(&self, lp: LPARAM) -> Point {
         let scale = self.desktop.as_ref().map(|d| d.scale()).unwrap_or(1.0);
-        Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale)
+        // Where the icons have it (they are drawn mirrored right to left).
+        self.desk_flip_point(Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale))
     }
 
+    /// A point where the icons have it, on screen.
     fn desk_to_screen(&self, p: Point) -> (i32, i32) {
+        let p = self.desk_flip_point(p);
         match &self.desktop {
             Some(d) => (d.origin().left + (p.x * d.scale()) as i32, d.origin().top + (p.y * d.scale()) as i32),
             None => (0, 0),
@@ -1060,7 +1064,7 @@ impl Shell {
         }
         let has_focus = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == self.desktop.as_ref()?.hwnd;
         for (i, item) in desk.items.iter().enumerate() {
-            let r = super::a11y::to_px(origin, scale, desk.item_rect(i));
+            let r = super::a11y::to_px(origin, scale, self.desk_flip_rect(desk.item_rect(i)));
             let focused = has_focus && desk.focus == Some(i);
             t.add(
                 0,
