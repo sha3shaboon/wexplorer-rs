@@ -19,7 +19,7 @@ and the nightly *Long soak* workflow's in `soak-results`.
 ## Soak test
 - [ ] ★ `wexplorer.exe --selftest DIR --soak 4` (CI, as the shell) goes round Start and its search, quick settings, the notification center, Alt-Tab, Task View, a folder window and Settings, with Task Manager and Media cycling their own pages, and writes `soak.csv`, `soak.txt` and `report.json`.
 - [ ] ★ No process's private memory, handles, GDI or USER objects climb beyond their allowance after the warm-up; no crash reports are left; Task Manager and Media finish with exit code 0.
-- [ ] ★ The *Long soak* workflow (nightly, or run by hand with any length) passes for an hour.
+- [ ] ★ The *Long soak* workflow (nightly, or run by hand with any length) passes for two hours (one hour before M25).
 - [ ] Open `soak.csv` in a spreadsheet: each counter levels off after the warm-up.
 
 ## The taskbar on any edge

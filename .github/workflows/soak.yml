@@ -1,13 +1,13 @@
 name: Long soak
 
-# The shell, Task Manager and Media running the same actions for an hour
+# The shell, Task Manager and Media running the same actions for two hours
 # (or as long as asked), watching for leaks. Nightly, and on demand.
 on:
   workflow_dispatch:
     inputs:
       minutes:
         description: How long to soak, in minutes
-        default: '60'
+        default: '120'
   schedule:
     - cron: '17 3 * * *'
 
@@ -18,7 +18,7 @@ jobs:
   soak:
     name: Soak (Windows)
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -44,7 +44,7 @@ jobs:
       - name: Soak
         shell: pwsh
         env:
-          SOAK_MINUTES: ${{ github.event.inputs.minutes || '60' }}
+          SOAK_MINUTES: ${{ github.event.inputs.minutes || '120' }}
         run: ci\soak.ps1 -Minutes ([double]$env:SOAK_MINUTES)
       - name: Upload the soak's results
         if: always()
