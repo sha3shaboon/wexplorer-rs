@@ -46,25 +46,16 @@ pub fn bring_to_front(hwnd: HWND) {
         }
         if GetForegroundWindow() != hwnd && fg.is_invalid() {
             // Nothing in front (Explorer just stopped, a window just
-            // closed): no input state to share. A key press of ours makes
-            // us the last to give input, which lets us hand out the
-            // foreground; Alt alone reaches no window here.
-            use windows::Win32::UI::Input::KeyboardAndMouse::{
-                SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_MENU,
+            // closed): no input state to share. Input of ours makes us the
+            // last to give input, which lets us hand out the foreground. A
+            // mouse move of nothing reaches no app (a key such as Alt
+            // would open a menu bar).
+            use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT};
+            let nudge = INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: 0 } },
             };
-            let key = |up: bool| INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VK_MENU,
-                        wScan: 0,
-                        dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            };
-            SendInput(&[key(false), key(true)], std::mem::size_of::<INPUT>() as i32);
+            SendInput(&[nudge], std::mem::size_of::<INPUT>() as i32);
             let _ = SetForegroundWindow(hwnd);
         }
         if GetForegroundWindow() != hwnd {
