@@ -278,6 +278,13 @@ pub fn load_focus() -> bool {
     focus_file().exists()
 }
 
+impl Flyout {
+    /// Frames drawn since it opened.
+    pub fn frames_since_shown(&self) -> u32 {
+        self.surface.frames_since_shown()
+    }
+}
+
 impl Shell {
     pub fn flyout_is_open(&self) -> bool {
         self.flyout.is_some()

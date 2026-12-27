@@ -998,6 +998,12 @@ impl Surface {
         self.label = label;
     }
 
+    /// Frames presented since the window was last shown (the first of
+    /// them is counted as a latency, not a frame, in [`perf`]).
+    pub fn frames_since_shown(&self) -> u32 {
+        self.shown_frames.get()
+    }
+
     /// `x` (DIPs) where it is on screen, or back: the same either way.
     pub fn mirror_x(&self, x: f32) -> f32 {
         if self.mirror {

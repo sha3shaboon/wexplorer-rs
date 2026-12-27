@@ -26,7 +26,6 @@ use super::shell::{Mode, Shell};
 #[derive(Default)]
 struct Ctx {
     settings: Option<HWND>,
-    frames: u64,
 }
 
 thread_local! {
@@ -35,11 +34,6 @@ thread_local! {
 
 fn statuses(sh: &Shell) -> String {
     sh.guards.all().map(|(g, s)| format!("{} {}", g.key(), s.label())).collect::<Vec<_>>().join(", ")
-}
-
-/// Frames quick settings has drawn so far.
-fn quick_frames() -> u64 {
-    super::selftest::frame_counts().into_iter().filter(|(k, _)| k == "quick_settings").map(|(_, n)| n).sum()
 }
 
 pub fn forced_run(sh: &Shell) -> bool {
@@ -88,7 +82,6 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         // Quick settings: tiles whose piece failed are gone; it still draws.
         2 => {
-            CTX.with(|c| c.borrow_mut().frames = quick_frames());
             sh.open_quick_settings(None, Page::Main);
             st.next();
         }
@@ -97,7 +90,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let shown = |k: TileKind| kinds.contains(&k);
             let air_ok = !sh.guards.hidden(Guard::Airplane) || !shown(TileKind::Airplane);
             let night_ok = !sh.guards.hidden(Guard::NightLight) || !shown(TileKind::NightLight);
-            let drew = quick_frames().saturating_sub(CTX.with(|c| c.borrow().frames));
+            // Frames the flyout drew since it opened (a flyout without an
+            // opening animation draws just one).
+            let drew = sh.flyout.as_ref().map_or(0, |f| f.frames_since_shown());
             st.check(
                 "compat_hidden_tiles_gone",
                 air_ok && night_ok && drew > 0,

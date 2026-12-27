@@ -388,6 +388,17 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
         }
         return Some(LRESULT(0));
     }
+    if kind == Kind::Controller {
+        if let Some((wp, lp)) = replayable(msg, wp, lp) {
+            // The PC woke, was unlocked, or a screen, the time or the theme
+            // changed while we were busy: handle it once we are free, or the
+            // clock, layout and colours stay stale.
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), msg, wp, lp);
+            }
+            return Some(LRESULT(1));
+        }
+    }
     if kind != Kind::Taskbar || msg != WM_COPYDATA || lp.0 == 0 {
         return None;
     }
@@ -404,6 +415,31 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
         }
     }
     Some(LRESULT(1))
+}
+
+/// A system notice that can be posted back to be handled later, with what
+/// to post: its values, or for a setting named by a string (which belongs
+/// to the sender and is gone by then), our own copy of the name.
+fn replayable(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<(WPARAM, LPARAM)> {
+    const PBT_APMSUSPEND: usize = 0x0004;
+    const PBT_APMRESUMESUSPEND: usize = 0x0007;
+    const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
+    match msg {
+        // Suspend and resume carry nothing more; other power notices point
+        // at data of the sender's.
+        WM_POWERBROADCAST if matches!(wp.0, PBT_APMSUSPEND | PBT_APMRESUMESUSPEND | PBT_APMRESUMEAUTOMATIC) => Some((wp, LPARAM(0))),
+        WM_WTSSESSION_CHANGE | WM_DISPLAYCHANGE | WM_TIMECHANGE => Some((wp, lp)),
+        WM_SETTINGCHANGE if wp.0 != 0 => Some((wp, LPARAM(0))),
+        WM_SETTINGCHANGE if lp.0 != 0 => {
+            let name = unsafe { windows::core::PCWSTR(lp.0 as *const u16).to_string() }.unwrap_or_default();
+            let ours =
+                [windows::core::w!("ImmersiveColorSet"), windows::core::w!("ConvertibleSlateMode"), windows::core::w!("Environment")]
+                    .into_iter()
+                    .find(|n| unsafe { n.to_string() }.is_ok_and(|n| n.eq_ignore_ascii_case(&name)))?;
+            Some((WPARAM(0), LPARAM(ours.0 as isize)))
+        }
+        _ => None,
+    }
 }
 
 macro_rules! wndproc {
@@ -1367,9 +1403,13 @@ impl Shell {
                     super::motion::TIMER_RETIRE => self.retire_timer(),
                     super::weather::TIMER_WEATHER => self.refresh_weather(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
-                    // The host never took the shell window: take it ourselves.
-                    super::apphost::TIMER_APPHOST if self.apphost.tick(hwnd) => {
-                        self.claim_shell_window();
+                    super::apphost::TIMER_APPHOST => {
+                        // The host never took the shell window: take it ourselves.
+                        if self.apphost.tick(hwnd) {
+                            self.claim_shell_window();
+                        }
+                        // Ready or given up: either way the check has its answer
+                        // (it waits while the host is still starting).
                         self.guard_store_apps();
                     }
                     _ => {}
