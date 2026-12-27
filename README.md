@@ -20,11 +20,12 @@ no XAML and no UI framework.
 
 </div>
 
-> **Status:** 23 milestones done. It runs as the real shell with
-> explorer.exe gone, and a fresh Windows VM tests it on every push. Now on
-> the [road to 1.0](docs/ROADMAP.md#the-road-to-10): everyday apps, sleep,
-> monitor and theme changes, and eight languages, each checked in CI.
-> Explorer stays one click away.
+> **Status: 1.0.** Every milestone on the
+> [road to 1.0](docs/ROADMAP.md#the-road-to-10) is done: everyday apps,
+> sleep, monitor and theme changes, its own lock screen, and eight
+> languages, each checked in CI on a fresh Windows VM with explorer.exe
+> gone. New here? Read the [user guide](docs/USER-GUIDE.md). Explorer stays
+> one click away.
 
 ## Contents
 

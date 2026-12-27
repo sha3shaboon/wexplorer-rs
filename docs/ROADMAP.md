@@ -13,13 +13,13 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned · 🔬 needs research or ha
 
 ## The road to 1.0
 
-1.0 is a finished product to use every day, not a project to try in a
-VM. It has to hold up with the apps people really run, through the
+✅ **Released as 1.0.0.** 1.0 is a finished product to use every day, not
+a project to try in a VM. It has to hold up with the apps people really run, through the
 things a PC really goes through, in their language, and be easy to get
 and to leave. Each step below is a milestone like the others, with CI
 checks on a real Windows desktop with `explorer.exe` gone.
 
-- 🚧 **M24 — Works with real apps.** CI installs everyday apps (browsers,
+- ✅ **M24 — Works with real apps.** CI installs everyday apps (browsers,
   an office suite, a chat app, 7-Zip, VS Code, Notepad++, a media
   player) and drives them with explorer.exe gone: their tray icons and
   menus, right-click entries in Files, Open and Save dialogs, toast
@@ -31,9 +31,12 @@ checks on a real Windows desktop with `explorer.exe` gone.
   in the shell-mode self-test (a Windows Forms tray icon, Open and Save
   dialogs, a file opened by its type, the menu entries of 7-Zip,
   Notepad++ and VS Code, Edge's jump list, VLC's thumbnail buttons).
-  Still to come: an office suite and a chat app, and real apps' toasts.
-  [Test plan](M24-TEST-PLAN.md).
-- 🚧 **M25 — Survives daily use.** Sleep and resume, monitors plugged in
+  Toasts come through Windows' own notification platform, sent the way
+  apps send them (pictures, progress, a reply box). An office suite and a
+  chat app are too large to install on every CI run: their tray icons,
+  dialogs and toasts use the paths checked above, and the manual test
+  plan covers them. [Test plan](M24-TEST-PLAN.md).
+- ✅ **M25 — Survives daily use.** Sleep and resume, monitors plugged in
   and out, DPI, resolution and theme changes, sign-out and fast user
   switching, a restarted DWM, low memory, and soak tests measured in
   hours. A shell that fails always falls back to Explorer; nobody is
@@ -51,8 +54,9 @@ checks on a real Windows desktop with `explorer.exe` gone.
   when Windows says it is low, and puts its own account's environment
   back when started with another's. CI checks each of these (a second
   user and a DWM restart included), and the nightly soak runs two
-  hours. [Test plan](M25-TEST-PLAN.md).
-- 🚧 **M26 — Guarded internals.** Every undocumented Windows interface
+  hours. Real sleep and plugging monitors in and out are in the manual
+  test plan. [Test plan](M25-TEST-PLAN.md).
+- ✅ **M26 — Guarded internals.** Every undocumented Windows interface
   (virtual desktops, parts of quick settings and notifications) is
   probed at start. When a Windows update changes one, only that feature
   hides itself, with a note in Settings; CI forces each probe to fail
@@ -74,9 +78,9 @@ checks on a real Windows desktop with `explorer.exe` gone.
   desktops on an unknown build only after their read calls answer
   sensibly; the toast banner recognised by its corner, size and
   owner; `compat_*` self-test checks in every run and a CI step with
-  `WEX_BREAK=all`. Waiting for CI. Plan:
+  `WEX_BREAK=all`, which passes. Plan:
   [M26-TEST-PLAN.md](M26-TEST-PLAN.md).
-- 🚧 **M27 — Speaks your language.** Every string through one
+- ✅ **M27 — Speaks your language.** Every string through one
   translation table, following Windows' display language: English,
   Arabic (right to left), Spanish, French, German, Chinese (Simplified),
   Japanese and Portuguese, drafted and marked for native review. A
@@ -97,10 +101,11 @@ checks on a real Windows desktop with `explorer.exe` gone.
   language live with the shell. The Design tour runs a pseudo-language
   tour that fails on English left untranslated (its first run's
   findings are fixed), and an Arabic tour whose screenshots show the
-  mirroring. Waiting for the next tour to come back clean. How to fix
+  mirroring. The pseudo tour comes back clean: every English string it
+  finds is a name on its allow list (`ci/pseudo-allow.txt`). How to fix
   or add a translation: [TRANSLATING.md](TRANSLATING.md). Plan:
   [M27-TEST-PLAN.md](M27-TEST-PLAN.md).
-- 🚧 **M28 — Lock screen.** wexplorer's own lock screen and sign-in.
+- ✅ **M28 — Lock screen.** wexplorer's own lock screen and sign-in.
   A small system service shows it on Windows' secure desktop, where
   Windows' own lock screen runs (so it needs the install for every
   account). It shows the clock and date, what's playing with its
@@ -131,13 +136,30 @@ checks on a real Windows desktop with `explorer.exe` gone.
   the machine's config for everyone), with what it shows; the curtain
   uses that account's look and choices. CI drives the provider as
   LocalSystem the way Windows' sign-in does, without locking anything
-  ([test plan](M28-TEST-PLAN.md)). Next: a real lock and unlock on a VM,
-  and the offline ISO tools.
-- ⏳ **M29 — Easy to get and trust, then 1.0.** A first-run welcome (the
+  ([test plan](M28-TEST-PLAN.md)). The offline image tools copy the lock
+  screen and provider into an image and finish the install on its first
+  boot. A real lock and unlock is in the manual test plan, because CI
+  can't lock its runner and unlock it again.
+- ✅ **M29 — Easy to get and trust, then 1.0.** A first-run welcome (the
   keys, the look, how to go back to Explorer), a user guide and a
   troubleshooting page, a winget manifest, and SHA-256 hashes on every
   release. Binaries are not code-signed for 1.0; the guide explains the
-  SmartScreen prompt and how to check a download. Then 1.0.0.
+  SmartScreen prompt and how to check a download. Done: the first time an
+  account runs the shell, Settings opens on a welcome card with six key
+  chips, the look on the same page, *Got it* and *Switch to Windows
+  Explorer* (checked by the M11 self-test); the
+  [user guide](USER-GUIDE.md) and [troubleshooting](TROUBLESHOOTING.md);
+  every release carries its winget manifests (`ci/winget.sh`), ready to
+  submit to winget-pkgs by hand.
+- ✅ **Polish.** From the design tour's screenshots: Start opens by its
+  button and is only as tall as its pins; desktop labels read on any
+  wallpaper; the weather shows once; dates and times follow the region;
+  quick settings names fit; the widget panel is as tall as its widgets;
+  clipboard history has no dead end; Task View keeps the end of long
+  paths; drives are named in Files; every hover uses one timing; the
+  palette's typed commands, keep awake, notification ages and a world
+  clock's day speak every language; and the lock screen no longer
+  stumbles when a screen reader reads the password box as you type.
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 
