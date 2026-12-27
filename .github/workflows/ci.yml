@@ -59,7 +59,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/ffmpeg-dl/ffmpeg.zip
           key: ffmpeg-7.1-win64-lgpl-shared-v1
-      - name: One-file setup (wexplorer.exe, wex-taskmgr.exe, wex-media.exe, wex-search.exe, wex-downloads.exe and FFmpeg built into it)
+      - name: One-file setup (wexplorer.exe, wex-taskmgr.exe, wex-media.exe, wex-search.exe, wex-downloads.exe, the lock screen and FFmpeg built into it)
         shell: pwsh
         run: |
           $env:WEX_EMBED_EXE = (Resolve-Path target\release\wexplorer.exe).Path
@@ -67,6 +67,8 @@ jobs:
           $env:WEX_EMBED_MEDIA = (Resolve-Path target\release\wex-media.exe).Path
           $env:WEX_EMBED_SEARCH = (Resolve-Path target\release\wex-search.exe).Path
           $env:WEX_EMBED_DOWNLOADS = (Resolve-Path target\release\wex-downloads.exe).Path
+          $env:WEX_EMBED_LOCK = (Resolve-Path target\release\wex-lock.exe).Path
+          $env:WEX_EMBED_CREDPROV = (Resolve-Path target\release\wex_credprov.dll).Path
           $env:WEX_EMBED_FFMPEG = (Resolve-Path target\release\ffmpeg).Path
           cargo build --release -p wexplorer-setup
           Get-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wex-media.exe, target\release\wex-search.exe, target\release\wex-downloads.exe, target\release\wexplorer-setup.exe | Format-Table Name, Length
@@ -224,22 +226,37 @@ jobs:
           elseif ($svc.State -ne 'Running') { $fail += "WexLock is $($svc.State), not running" }
           elseif ($svc.StartName -ne 'LocalSystem') { $fail += "WexLock runs as $($svc.StartName)" }
           else { "WexLock running as $($svc.StartName), pid $($svc.ProcessId)" }
-          # The credential provider: registered for Windows' sign-in screen,
-          # and COM can make it (no tile shows until the lock screen sends a password).
+          # The credential provider: COM can make it; Windows' sign-in lists it
+          # (and Windows' own curtain is hidden) only while [lock] is on.
           $clsid = '{53C1C353-3F8C-489F-A088-8837D2E5EC80}'
           $prov = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$clsid"
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalization'
+          $hidden = { (Get-ItemProperty $policy -ErrorAction SilentlyContinue).NoLockScreen -eq 1 }
+          $policyBefore = & $hidden
           $inproc = (Get-ItemProperty "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32" -ErrorAction SilentlyContinue).'(default)'
-          if (-not (Test-Path $prov)) { $fail += 'the credential provider is not registered with Windows sign-in' }
           if (-not $inproc -or -not (Test-Path $inproc)) { $fail += "the credential provider's DLL is not where COM looks ($inproc)" }
           try {
             $obj = [Activator]::CreateInstance([type]::GetTypeFromCLSID([guid]$clsid))
             "credential provider made by COM: $($obj -ne $null)"
             [void][Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
           } catch { $fail += "COM couldn't make the credential provider: $($_.Exception.Message)" }
+          if (Test-Path $prov) { $fail += 'the credential provider is listed for sign-in while the lock screen is off' }
+          $cfg = "$env:ProgramData\wexplorer\config.toml"
+          $cfgBefore = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { $null }
+          New-Item -ItemType Directory -Force (Split-Path $cfg) | Out-Null
+          Set-Content $cfg "[lock]`nenabled = true`n"
+          Start-Sleep -Seconds 6
+          if (-not (Test-Path $prov)) { $fail += 'switched on, the credential provider is not listed for sign-in' }
+          if (-not (& $hidden)) { $fail += "switched on, Windows' own lock screen curtain is not hidden" }
+          Set-Content $cfg "[lock]`nenabled = false`n"
+          Start-Sleep -Seconds 6
+          if (Test-Path $prov) { $fail += 'switched off, the credential provider is still listed' }
+          if ((& $hidden) -ne $policyBefore) { $fail += "switched off, Windows' own lock screen policy is not as it was" }
+          if ($null -eq $cfgBefore) { Remove-Item $cfg } else { Set-Content $cfg $cfgBefore -NoNewline }
           & target\release\wex-lock.exe --uninstall | Out-Host
           Start-Sleep -Seconds 2
           if (Get-Service WexLock -ErrorAction SilentlyContinue) { $fail += 'WexLock is still there after --uninstall' }
-          if (Test-Path $prov) { $fail += 'the credential provider is still registered after --uninstall' }
+          if (Test-Path "HKLM:\SOFTWARE\Classes\CLSID\$clsid") { $fail += 'the credential provider is still registered after --uninstall' }
           $cplog = "$env:ProgramData\wexplorer\wex-credprov.log"
           if (Test-Path $cplog) { Get-Content $cplog }
           if (Test-Path $log) { Get-Content $log } else { $fail += 'the service wrote no log' }

@@ -102,6 +102,11 @@ Check 'native messaging host answers' ($reply -like '*"ok":true*') "$reply"
 $svc = Get-CimInstance Win32_Service -Filter "Name='WexSearch'"
 Check 'search service installed and running' ($svc -and $svc.State -eq 'Running' -and $svc.PathName -eq "`"$pf\wex-search.exe`" --service" -and $svc.StartName -eq 'LocalSystem') "$($svc.State) $($svc.PathName) $($svc.StartName)"
 Check 'search service starts with Windows' ($svc -and $svc.StartMode -eq 'Auto') "$($svc.StartMode)"
+$lockSvc = Get-CimInstance Win32_Service -Filter "Name='WexLock'"
+Check 'lock screen service installed and running' ($lockSvc -and $lockSvc.State -eq 'Running' -and $lockSvc.PathName -eq "`"$pf\wex-lock.exe`" --service" -and $lockSvc.StartName -eq 'LocalSystem') "$($lockSvc.State) $($lockSvc.PathName) $($lockSvc.StartName)"
+$credClsid = 'HKLM:\SOFTWARE\Classes\CLSID\{53C1C353-3F8C-489F-A088-8837D2E5EC80}'
+Check 'credential provider beside it' ((Get-Value "$credClsid\InprocServer32" '(default)') -eq "$pf\wex_credprov.dll")
+Check 'lock screen off until switched on' (-not (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{53C1C353-3F8C-489F-A088-8837D2E5EC80}'))
 Check 'previous shell kept' ((Get-Value 'HKLM:\SOFTWARE\wexplorer' 'PreviousShell') -eq $before)
 Check 'Settings > Apps entry' ((Get-Value $entry 'UninstallString') -eq "`"$pf\wexplorer-setup.exe`" --uninstall") (Get-Value $entry 'DisplayVersion')
 $cmd = Get-Value 'HKCU:\Software\Classes\Folder\shell\open\command' '(default)'
@@ -139,6 +144,8 @@ $taskmgrAfter = Get-Value $ifeo 'Debugger'
 Check 'Windows'' Task Manager restored' ("$taskmgrAfter" -eq "$taskmgrBefore") "before '$taskmgrBefore', after '$taskmgrAfter'"
 Check 'entry removed' (-not (Test-Path $entry))
 Check 'search service removed' (-not (Get-Service WexSearch -ErrorAction SilentlyContinue))
+Check 'lock screen service removed' (-not (Get-Service WexLock -ErrorAction SilentlyContinue))
+Check 'credential provider unregistered' (-not (Test-Path $credClsid))
 Check 'native messaging hosts removed' (-not (Test-Path 'HKLM:\SOFTWARE\Google\Chrome\NativeMessagingHosts\com.wexplorer.downloads') -and -not (Test-Path 'HKLM:\SOFTWARE\Mozilla\NativeMessagingHosts\com.wexplorer.downloads'))
 Check 'Downloads gone from Start' (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Downloads (wexplorer).lnk"))
 Check 'Media unregistered' (-not (Test-Path 'HKLM:\SOFTWARE\Classes\wexplorer.Media.Video') -and -not (Get-Value 'HKLM:\SOFTWARE\RegisteredApplications' 'wexplorer Media'))

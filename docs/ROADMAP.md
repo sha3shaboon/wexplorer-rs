@@ -124,8 +124,11 @@ checks on a real Windows desktop with `explorer.exe` gone.
   a LocalSystem-only pipe, then gives it to Windows and sends Windows'
   answer back. A PIN and the other sign-in options open Windows' own
   screen, and if the provider can't be reached the curtain steps aside
-  for it. Next: hiding Windows' own curtain, setup, and an end-to-end
-  lock test.
+  for it. Setup installs both, off until `[lock] enabled = true` in the
+  machine's config: while it is on, Windows' sign-in lists the provider
+  and Windows' own curtain is hidden (only a policy wexplorer set is ever
+  undone), and switching it off or uninstalling puts both back. Next:
+  a Settings switch, the ISO, and an end-to-end lock test.
 - ⏳ **M29 — Easy to get and trust, then 1.0.** A first-run welcome (the
   keys, the look, how to go back to Explorer), a user guide and a
   troubleshooting page, a winget manifest, and SHA-256 hashes on every

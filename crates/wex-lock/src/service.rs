@@ -22,7 +22,8 @@ use windows::Win32::Security::{
     TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY,
 };
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE,
+    REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_DWORD,
 };
 use windows::Win32::System::RemoteDesktop::{
     WTSDomainName, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName, WTSSESSION_NOTIFICATION, WTS_CURRENT_SERVER_HANDLE,
@@ -130,15 +131,28 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
     let _ = STATUS.set(h.0 as isize);
     report(SERVICE_START_PENDING, 0);
     crate::log(&format!("service running, version {}", env!("CARGO_PKG_VERSION")));
+    let mut on = lock_config().enabled;
+    sync_windows_side(on);
     report(SERVICE_RUNNING, 0);
     // Watch the curtains: one that stopped on its own while its session is
-    // still locked is started again, a couple of times at most.
+    // still locked is started again, a couple of times at most. And follow
+    // [lock] enabled, so Windows' sign-in is set up for the next lock.
+    let mut tick = 0u32;
     loop {
         if QUIT.lock().map(|q| *q).unwrap_or(true) {
             break;
         }
         std::thread::sleep(Duration::from_millis(500));
         watch();
+        tick += 1;
+        if tick % 6 == 0 {
+            let now = lock_config().enabled;
+            if now != on {
+                on = now;
+                crate::log(if on { "wexplorer's lock screen switched on" } else { "wexplorer's lock screen switched off" });
+                sync_windows_side(on);
+            }
+        }
     }
     let sessions: Vec<u32> = CURTAINS.lock().ok().and_then(|c| c.as_ref().map(|m| m.keys().copied().collect())).unwrap_or_default();
     for s in sessions {
@@ -292,11 +306,14 @@ pub fn install() -> Result<(), String> {
     wex_win::service::install(&spec)
         .and_then(|_| wex_win::service::start(SERVICE_NAME, Duration::from_secs(15)))
         .map_err(|e| e.message())?;
-    register_provider()
+    register_class()
 }
 
 pub fn uninstall() -> Result<(), String> {
-    unregister_provider();
+    let _ = wex_win::service::stop(SERVICE_NAME, Duration::from_secs(10));
+    sync_windows_side(false);
+    unregister_class();
+    reg_delete_tree(OURS);
     wex_win::service::uninstall(SERVICE_NAME).map_err(|e| e.message())
 }
 
@@ -307,9 +324,9 @@ pub fn provider_dll() -> PathBuf {
 
 const PROVIDERS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers";
 
-/// Tell Windows' sign-in screen about the credential provider. It shows
-/// no tile of its own unless wexplorer's lock screen hands it a password.
-fn register_provider() -> Result<(), String> {
+/// Make the credential provider known to COM. Windows' sign-in screen
+/// loads it only while it is also listed there (see [`sync_windows_side`]).
+fn register_class() -> Result<(), String> {
     let dll = provider_dll();
     if !dll.exists() {
         return Err(format!("{} is missing", dll.display()));
@@ -317,26 +334,29 @@ fn register_provider() -> Result<(), String> {
     let clsid = wex_core::lock::CREDPROV_CLSID;
     reg_set(&format!(r"SOFTWARE\Classes\CLSID\{clsid}"), "", "wexplorer lock screen")?;
     reg_set(&format!(r"SOFTWARE\Classes\CLSID\{clsid}\InprocServer32"), "", &dll.display().to_string())?;
-    reg_set(&format!(r"SOFTWARE\Classes\CLSID\{clsid}\InprocServer32"), "ThreadingModel", "Apartment")?;
-    reg_set(&format!(r"{PROVIDERS}\{clsid}"), "", "wexplorer lock screen")?;
-    crate::log("credential provider registered");
-    Ok(())
+    reg_set(&format!(r"SOFTWARE\Classes\CLSID\{clsid}\InprocServer32"), "ThreadingModel", "Apartment")
 }
 
-fn unregister_provider() {
-    let clsid = wex_core::lock::CREDPROV_CLSID;
-    for key in [format!(r"{PROVIDERS}\{clsid}"), format!(r"SOFTWARE\Classes\CLSID\{clsid}")] {
-        let k = wide(&key);
-        unsafe {
-            let _ = RegDeleteTreeW(HKEY_LOCAL_MACHINE, PCWSTR(k.as_ptr()));
-        }
+fn unregister_class() {
+    reg_delete_tree(&format!(r"SOFTWARE\Classes\CLSID\{}", wex_core::lock::CREDPROV_CLSID));
+}
+
+fn reg_delete_tree(path: &str) {
+    let k = wide(path);
+    unsafe {
+        let _ = RegDeleteTreeW(HKEY_LOCAL_MACHINE, PCWSTR(k.as_ptr()));
     }
 }
 
 fn reg_set(path: &str, name: &str, value: &str) -> Result<(), String> {
+    let v = wide(value);
+    let bytes: Vec<u8> = v.iter().flat_map(|u| u.to_le_bytes()).collect();
+    reg_write(path, name, REG_SZ, &bytes)
+}
+
+fn reg_write(path: &str, name: &str, kind: REG_VALUE_TYPE, bytes: &[u8]) -> Result<(), String> {
     let p = wide(path);
     let n = wide(name);
-    let v = wide(value);
     let mut key = HKEY::default();
     let fail =
         |r: windows::Win32::Foundation::WIN32_ERROR| format!(r"HKLM\{path}: {}", windows::core::Error::from(r.to_hresult()).message());
@@ -355,12 +375,73 @@ fn reg_set(path: &str, name: &str, value: &str) -> Result<(), String> {
         if r.is_err() {
             return Err(fail(r));
         }
-        let bytes = std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2);
-        let r = RegSetValueExW(key, PCWSTR(n.as_ptr()), None, REG_SZ, Some(bytes));
+        let r = RegSetValueExW(key, PCWSTR(n.as_ptr()), None, kind, Some(bytes));
         let _ = RegCloseKey(key);
         if r.is_err() {
             return Err(fail(r));
         }
     }
     Ok(())
+}
+
+/// While wexplorer's lock screen is on, Windows' sign-in screen lists its
+/// credential provider (it shows no tile until the curtain hands it a
+/// password), and Windows' own curtain is hidden by its policy, so
+/// stepping aside lands on Windows' sign-in rather than on a second
+/// curtain. While it is off, neither is there. Only a policy this service
+/// set is ever undone: one an administrator set stays as it was.
+const POLICY: &str = r"SOFTWARE\Policies\Microsoft\Windows\Personalization";
+const OURS: &str = r"SOFTWARE\wexplorer\Lock";
+
+pub fn sync_windows_side(ours_on: bool) {
+    let listed = format!(r"{PROVIDERS}\{}", wex_core::lock::CREDPROV_CLSID);
+    if ours_on && provider_dll().exists() {
+        if reg_set(&listed, "", "wexplorer lock screen").is_ok() {
+            crate::log("credential provider listed for Windows' sign-in");
+        }
+    } else {
+        reg_delete_tree(&listed);
+    }
+    let hidden = reg_dword(POLICY, "NoLockScreen") == Some(1);
+    let by_us = reg_dword(OURS, "HidWindowsLockScreen") == Some(1);
+    if ours_on && !hidden {
+        if reg_set_dword(POLICY, "NoLockScreen", 1).is_ok() && reg_set_dword(OURS, "HidWindowsLockScreen", 1).is_ok() {
+            crate::log("Windows' own lock screen curtain is hidden while wexplorer's is on");
+        }
+    } else if !ours_on && by_us {
+        reg_delete_value(POLICY, "NoLockScreen");
+        reg_delete_value(OURS, "HidWindowsLockScreen");
+        crate::log("Windows' own lock screen curtain is back");
+    }
+}
+
+fn reg_dword(path: &str, name: &str) -> Option<u32> {
+    let p = wide(path);
+    let n = wide(name);
+    let mut v = 0u32;
+    let mut size = 4u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(p.as_ptr()),
+            PCWSTR(n.as_ptr()),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut v as *mut u32 as *mut _),
+            Some(&mut size),
+        )
+    };
+    r.is_ok().then_some(v)
+}
+
+fn reg_set_dword(path: &str, name: &str, value: u32) -> Result<(), String> {
+    reg_write(path, name, REG_DWORD, &value.to_le_bytes())
+}
+
+fn reg_delete_value(path: &str, name: &str) {
+    let p = wide(path);
+    let n = wide(name);
+    unsafe {
+        let _ = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, PCWSTR(p.as_ptr()), PCWSTR(n.as_ptr()));
+    }
 }

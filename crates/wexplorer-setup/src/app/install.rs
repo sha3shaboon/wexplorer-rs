@@ -87,7 +87,44 @@ fn search_exe() -> Option<Cow<'static, [u8]>> {
     fs::read(me.with_file_name("wex-search.exe")).ok().map(Cow::Owned)
 }
 
-/// Run `wex-search.exe` with `arg` (hidden), and say how it went.
+/// A file's bytes, built in or read.
+type Bytes = Cow<'static, [u8]>;
+
+/// wex-lock.exe and wex_credprov.dll: built into this setup, or next to it.
+fn lock_files() -> Option<(Bytes, Bytes)> {
+    if let (Some(exe), Some(dll)) = (embedded::LOCK, embedded::CREDPROV) {
+        return Some((Cow::Borrowed(exe), Cow::Borrowed(dll)));
+    }
+    let me = std::env::current_exe().ok()?;
+    Some((Cow::Owned(fs::read(me.with_file_name("wex-lock.exe")).ok()?), Cow::Owned(fs::read(me.with_file_name("wex_credprov.dll")).ok()?)))
+}
+
+/// The lock screen's service and credential provider, for everyone. It
+/// stays off until `[lock] enabled = true` in the machine's config.
+fn install_lock_service(dir: &Path, out: &mut Out) {
+    let exe = dir.join("wex-lock.exe");
+    if !exe.exists() {
+        return;
+    }
+    match run_search(&exe, "--install") {
+        Ok(()) => out.note("Lock screen: installed, off until [lock] enabled = true in the machine's config.toml"),
+        Err(e) => out.warn(format!("Lock screen: not installed ({e}); Windows' own lock screen stays")),
+    }
+}
+
+fn uninstall_lock_service(dir: &Path, out: &mut Out) {
+    let exe = dir.join("wex-lock.exe");
+    if !exe.exists() {
+        return;
+    }
+    match run_search(&exe, "--uninstall") {
+        Ok(()) => out.note("Lock screen: its service and credential provider are removed; Windows' own lock screen is back"),
+        Err(e) => out.warn(format!("Lock screen: could not be fully removed: {e}")),
+    }
+}
+
+/// Run `wex-search.exe` (or another of wexplorer's programs) with `arg`
+/// (hidden), and say how it went.
 fn run_search(exe: &Path, arg: &str) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let out = Process::new(exe).arg(arg).creation_flags(0x0800_0000).output().map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
@@ -218,6 +255,13 @@ fn write_files(dir: &Path, out: &mut Out) -> Result<PathBuf, String> {
             }
         }
         None => out.warn("wex-media.exe is not built into this setup or next to it: no Media app"),
+    }
+    match lock_files() {
+        Some((exe, dll)) => {
+            files::put(&dir.join("wex-lock.exe"), &exe)?;
+            files::put(&dir.join("wex_credprov.dll"), &dll)?;
+        }
+        None => out.warn("wex-lock.exe and wex_credprov.dll are not built into this setup or next to it: Windows' own lock screen stays"),
     }
     match search_exe() {
         Some(bytes) => files::put(&dir.join("wex-search.exe"), &bytes)?,
@@ -484,6 +528,7 @@ pub fn install_machine(folders: bool, out: &mut Out) -> Result<(), String> {
     release_edges(out);
     replace_taskmgr(&dir.join("wex-taskmgr.exe"), out);
     install_search_service(&dir, out);
+    install_lock_service(&dir, out);
     match register_media(HKEY_LOCAL_MACHINE, &dir) {
         Ok(true) => {
             out.note("Media: offered for photos, videos and music (Settings > Default apps)");
@@ -699,6 +744,7 @@ pub fn uninstall_machine(out: &mut Out) -> Result<(), String> {
         .map(PathBuf::from)
         .unwrap_or_else(machine_dir);
     uninstall_search_service(&dir, out);
+    uninstall_lock_service(&dir, out);
     if files::remove_dir(&dir) {
         out.note(format!("{} is in use; what is left goes at the next restart", dir.display()));
     } else {
