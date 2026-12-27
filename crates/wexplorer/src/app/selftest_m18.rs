@@ -27,6 +27,8 @@ thread_local! {
     static PLACE: Cell<Where> = const { Cell::new(Where::Desktop) };
     /// Whether the desktop icons showed before the stage hid them.
     static ICONS: Cell<Option<bool>> = const { Cell::new(None) };
+    /// The widget settings before the stage: (desktop widgets, columns, panel).
+    static BEFORE: Cell<Option<(bool, u32, bool)>> = const { Cell::new(None) };
 }
 
 fn place() -> Where {
@@ -128,6 +130,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.close_all_toasts();
             sh.close_menu();
             let mut raw = sh.cfg_raw.clone();
+            BEFORE.with(|b| b.set(Some((raw.desktop.widgets, raw.widgets.desktop_columns, raw.widgets.panel))));
             raw.desktop.widgets = true;
             raw.widgets.desktop_columns = 2;
             raw.widgets.panel = true;
@@ -364,6 +367,15 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.wpanel = Default::default();
             if let (Some(d), Some(shown)) = (sh.desk.as_mut(), ICONS.with(|c| c.take())) {
                 d.view.show_icons = shown;
+            }
+            // The settings too: a system monitor left on the desktop would
+            // redraw it every second through every later stage.
+            if let Some((widgets, cols, panel)) = BEFORE.with(|b| b.take()) {
+                let mut raw = sh.cfg_raw.clone();
+                raw.desktop.widgets = widgets;
+                raw.widgets.desktop_columns = cols;
+                raw.widgets.panel = panel;
+                sh.set_config(raw);
             }
             sh.desk_layout();
             sh.desk_invalidate_all();

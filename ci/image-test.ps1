@@ -134,7 +134,10 @@ if (-not $haveBoot) {
     $m = Mount-DiskImage -ImagePath $iso -PassThru
     try {
         $d = ($m | Get-Volume).DriveLetter
-        Check 'ISO readable, deep paths kept' (Test-Path "${d}:\sources\deep\er\still\wexplorer.exe")
+        # A fresh mount can take a moment before its files can be read.
+        $deep = "${d}:\sources\deep\er\still\wexplorer.exe"
+        for ($i = 0; $i -lt 20 -and -not (Test-Path $deep); $i++) { Start-Sleep -Milliseconds 500 }
+        Check 'ISO readable, deep paths kept' (Test-Path $deep) "drive $d
         Check 'volume label' (($m | Get-Volume).FileSystemLabel -eq 'WEXTEST') ($m | Get-Volume).FileSystemLabel
     } finally {
         Dismount-DiskImage -ImagePath $iso | Out-Null

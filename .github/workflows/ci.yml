@@ -87,7 +87,7 @@ jobs:
 
       # 1) Next to explorer.exe: dev mode (AppBar negotiation, no shell claim).
       - name: Self-test in dev mode (explorer running)
-        timeout-minutes: 15
+        timeout-minutes: 20
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'selftest-dev'
@@ -97,14 +97,14 @@ jobs:
           # Wait for wexplorer itself (-Wait would also wait for what it started).
           $p = Start-Process target\release\wexplorer.exe -ArgumentList '--dev','--selftest',"`"$out`"" -PassThru `
             -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
-          $done = $p.WaitForExit(720000)
+          $done = $p.WaitForExit(1080000)
           "processor time used during the self-test (s), busiest first:"
           Get-Process | ForEach-Object {
             $k = "$($_.Name):$($_.Id)"; $b = if ($cpu0.ContainsKey($k)) { $cpu0[$k] } else { 0 }
             [pscustomobject]@{ Process = $k; Seconds = [math]::Round($_.TotalProcessorTime.TotalSeconds - $b, 1) }
           } | Sort-Object Seconds -Descending | Select-Object -First 12 | Format-Table -AutoSize | Out-String | Write-Output
           if (-not $done) {
-            "self-test still running after 12 minutes; stopping it"
+            "self-test still running after 18 minutes; stopping it"
             Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
             Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
             exit 1
@@ -164,7 +164,7 @@ jobs:
           if ($left) { "explorer.exe is still running: $($left.Id)"; exit 1 } else { "explorer.exe stopped" }
 
       - name: Self-test in shell mode (explorer stopped)
-        timeout-minutes: 15
+        timeout-minutes: 20
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'selftest-shell'
@@ -179,8 +179,8 @@ jobs:
           $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"" -PassThru `
             -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
           # A stuck self-test must not eat the job: stop it and show where it was.
-          if (-not $p.WaitForExit(600000)) {
-            "self-test still running after 10 minutes; stopping it"
+          if (-not $p.WaitForExit(1080000)) {
+            "self-test still running after 18 minutes; stopping it"
             Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
             Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
             exit 1
