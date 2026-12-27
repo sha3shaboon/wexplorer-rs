@@ -167,7 +167,7 @@ fn main() {
             Some(dir.join("config.toml"))
         }
         // On the secure desktop there is no account's file: the machine's decides.
-        None if args.secure => Some(service::machine_dir().join("config.toml")),
+        None if args.secure && args.config.is_none() => Some(service::machine_dir().join("config.toml")),
         None => args.config.clone(),
     };
     let opts = app::Options {

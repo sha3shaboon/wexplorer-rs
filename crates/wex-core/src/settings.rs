@@ -813,6 +813,34 @@ const SHELL: &[Group] = &[
         ],
     },
     Group {
+        title: "Lock screen",
+        settings: &[
+            toggle(
+                "lock",
+                "enabled",
+                "wexplorer's lock screen",
+                "Shown when you lock this PC, if wexplorer is installed for everyone; Windows' own sign-in is always one tap away",
+                "lock screen sign in password curtain",
+            ),
+            toggle("lock", "media", "Media on the lock screen", "What's playing, with its controls", "lock screen music media"),
+            toggle(
+                "lock",
+                "notifications",
+                "Notifications on the lock screen",
+                "Only which apps have something waiting, and how many",
+                "lock screen notifications privacy",
+            ),
+            toggle("lock", "status", "Battery and network on the lock screen", "", "lock screen battery network wifi"),
+            toggle(
+                "lock",
+                "pin_first",
+                "Start with the PIN",
+                "Open on Windows' PIN box when you have a PIN; the password is one tap away",
+                "lock screen pin hello",
+            ),
+        ],
+    },
+    Group {
         title: "Tools",
         settings: &[
             toggle(

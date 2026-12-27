@@ -1,9 +1,11 @@
 //! The lock screen service (M28c): `wex-lock --service`, run by Windows
-//! as LocalSystem. When a session locks, and the machine's config turns
-//! wexplorer's lock screen on, it starts `wex-lock --secure` in that
+//! as LocalSystem. When a session locks, and wexplorer's lock screen is
+//! on for it (`[lock] enabled = true` in that account's own config, or in
+//! the machine's for everyone), it starts `wex-lock --secure` in that
 //! session on Windows' secure desktop (`winsta0\winlogon`), where only
-//! Windows' own sign-in screens run. When the session unlocks or signs
-//! out, it ends it.
+//! Windows' own sign-in screens run, with the account's own config (its
+//! look, and what its lock screen shows). When the session unlocks or
+//! signs out, it ends it.
 //!
 //! Nothing here can keep anyone out: the curtain only ever covers
 //! Windows' own lock screen, and if it stops, crashes or is never
@@ -21,19 +23,21 @@ use windows::Win32::Security::{
     DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TokenPrimary, TokenSessionId, TOKEN_ACCESS_MASK, TOKEN_ADJUST_DEFAULT,
     TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY,
 };
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE,
     REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_DWORD,
 };
 use windows::Win32::System::RemoteDesktop::{
-    WTSDomainName, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName, WTSSESSION_NOTIFICATION, WTS_CURRENT_SERVER_HANDLE,
-    WTS_INFO_CLASS,
+    WTSActive, WTSDisconnected, WTSDomainName, WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTSQueryUserToken,
+    WTSUserName, WTSSESSION_NOTIFICATION, WTS_CURRENT_SERVER_HANDLE, WTS_INFO_CLASS, WTS_SESSION_INFOW,
 };
 use windows::Win32::System::Services::*;
 use windows::Win32::System::Threading::{
     CreateProcessAsUserW, GetCurrentProcess, OpenProcessToken, TerminateProcess, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
     PROCESS_INFORMATION, STARTUPINFOW,
 };
+use windows::Win32::UI::Shell::{FOLDERID_RoamingAppData, SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY};
 use windows::Win32::UI::WindowsAndMessaging::{WTS_SESSION_LOCK, WTS_SESSION_LOGOFF, WTS_SESSION_UNLOCK};
 
 use wex_core::lock::LockConfig;
@@ -66,11 +70,63 @@ pub fn machine_dir() -> PathBuf {
     std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData")).join("wexplorer")
 }
 
-/// The machine's `[lock]` settings, read at each lock (so turning it on
-/// or off needs no restart).
+fn read_lock(path: &std::path::Path) -> Option<LockConfig> {
+    let text = std::fs::read_to_string(path).ok()?;
+    wex_core::config::Config::from_toml(&text).ok().map(|c| c.lock.sanitized())
+}
+
+/// The machine's `[lock]` settings: on here turns it on for everyone.
 fn lock_config() -> LockConfig {
-    let text = std::fs::read_to_string(machine_dir().join("config.toml")).unwrap_or_default();
-    wex_core::config::Config::from_toml(&text).map(|c| c.lock).unwrap_or_default().sanitized()
+    read_lock(&machine_dir().join("config.toml")).unwrap_or_default()
+}
+
+/// `%APPDATA%\wexplorer\config.toml` of the account signed in to `session`.
+fn user_config(session: u32) -> Option<PathBuf> {
+    unsafe {
+        let mut token = HANDLE::default();
+        WTSQueryUserToken(session, &mut token).ok()?;
+        let dir = SHGetKnownFolderPath(&FOLDERID_RoamingAppData, KF_FLAG_DONT_VERIFY, Some(token));
+        let _ = CloseHandle(token);
+        let dir = dir.ok()?;
+        let path = PathBuf::from(from_wide(dir.as_wide()));
+        CoTaskMemFree(Some(dir.0 as *const _));
+        Some(path.join("wexplorer").join("config.toml"))
+    }
+}
+
+/// Whether wexplorer's lock screen is on for `session`, and the config the
+/// curtain is to use (the account's own, else the machine's). Read at
+/// each lock, so switching it needs no restart.
+fn session_config(session: u32) -> (bool, PathBuf) {
+    let machine = machine_dir().join("config.toml");
+    let everyone = lock_config().enabled;
+    match user_config(session).and_then(|p| read_lock(&p).map(|c| (c, p))) {
+        Some((c, p)) => (everyone || c.enabled, p),
+        None => (everyone, machine),
+    }
+}
+
+/// Whether any signed-in account (or the machine) has it on: then Windows'
+/// sign-in is kept ready for it.
+fn wanted() -> bool {
+    lock_config().enabled || sessions().into_iter().any(|s| session_config(s).0)
+}
+
+fn sessions() -> Vec<u32> {
+    let mut out = Vec::new();
+    unsafe {
+        let mut list: *mut WTS_SESSION_INFOW = std::ptr::null_mut();
+        let mut n = 0u32;
+        if WTSEnumerateSessionsW(Some(WTS_CURRENT_SERVER_HANDLE), 0, 1, &mut list, &mut n).is_ok() && !list.is_null() {
+            for info in std::slice::from_raw_parts(list, n as usize) {
+                if info.SessionId != 0 && (info.State == WTSActive || info.State == WTSDisconnected) {
+                    out.push(info.SessionId);
+                }
+            }
+            WTSFreeMemory(list as *mut _);
+        }
+    }
+    out
 }
 
 pub fn dispatch() -> Result<(), String> {
@@ -131,7 +187,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
     let _ = STATUS.set(h.0 as isize);
     report(SERVICE_START_PENDING, 0);
     crate::log(&format!("service running, version {}", env!("CARGO_PKG_VERSION")));
-    let mut on = lock_config().enabled;
+    let mut on = wanted();
     sync_windows_side(on);
     report(SERVICE_RUNNING, 0);
     // Watch the curtains: one that stopped on its own while its session is
@@ -146,7 +202,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
         watch();
         tick += 1;
         if tick % 6 == 0 {
-            let now = lock_config().enabled;
+            let now = wanted();
             if now != on {
                 on = now;
                 crate::log(if on { "wexplorer's lock screen switched on" } else { "wexplorer's lock screen switched off" });
@@ -164,13 +220,13 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
 }
 
 fn on_lock(session: u32) {
-    let cfg = lock_config();
-    if !cfg.enabled {
-        crate::log(&format!("session {session} locked; wexplorer's lock screen is off ([lock] enabled = false)"));
+    let (on, config) = session_config(session);
+    if !on {
+        crate::log(&format!("session {session} locked; wexplorer's lock screen is off for it ([lock] enabled = false)"));
         return;
     }
     crate::log(&format!("session {session} locked"));
-    match start(session) {
+    match start(session, &config) {
         Ok(p) => {
             if let Ok(mut c) = CURTAINS.lock() {
                 let map = c.get_or_insert_with(HashMap::new);
@@ -221,7 +277,7 @@ fn watch() {
     });
     for (session, n) in restart {
         crate::log(&format!("session {session}: the lock screen stopped; starting it again ({n} of {RESTARTS})"));
-        if let Ok(p) = start(session) {
+        if let Ok(p) = start(session, &session_config(session).1) {
             map.insert(session, Curtain { process: p.0 as isize, restarts: n });
         }
     }
@@ -246,11 +302,16 @@ fn session_info(session: u32, what: WTS_INFO_CLASS) -> String {
 
 /// Start `wex-lock --secure` in `session`, on its secure desktop, as
 /// LocalSystem (this service's own token, moved to that session).
-fn start(session: u32) -> windows::core::Result<HANDLE> {
+fn start(session: u32, config: &std::path::Path) -> windows::core::Result<HANDLE> {
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
     let user = session_info(session, WTSUserName);
     let domain = session_info(session, WTSDomainName);
-    let mut cmd = wide(&format!("\"{exe}\" --secure --session {session} --user {} --domain {}", quote(&user), quote(&domain)));
+    let mut cmd = wide(&format!(
+        "\"{exe}\" --secure --session {session} --user {} --domain {} --config {}",
+        quote(&user),
+        quote(&domain),
+        quote(&config.display().to_string())
+    ));
     let mut desktop = wide("winsta0\\winlogon");
     unsafe {
         let mut own = HANDLE::default();
