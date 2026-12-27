@@ -199,6 +199,25 @@ pub fn error_is_device_lost(e: &windows::core::Error) -> bool {
 }
 
 impl Gfx {
+    /// Give memory back: drop the pictures kept to draw faster (they are
+    /// drawn again when next needed) and let the graphics driver free what
+    /// it holds for us. For low memory and sleep. Returns how many
+    /// pictures were dropped.
+    pub fn trim(&self) -> usize {
+        let n = self.backdrops.borrow().len() + self.big_texts.borrow().len() + self.layers.borrow().len();
+        self.backdrops.borrow_mut().clear();
+        self.backdrops_seen.borrow_mut().clear();
+        self.big_texts.borrow_mut().clear();
+        self.layers.borrow_mut().clear();
+        unsafe {
+            self.res_ctx.Flush(None, None).ok();
+            if let Ok(dxgi) = self.d3d.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() {
+                dxgi.Trim();
+            }
+        }
+        n
+    }
+
     /// Glass shows the light-mode picture (true) or the dark-mode one.
     pub fn set_glass_light(&self, light: bool) {
         let mut glass = self.glass.borrow_mut();

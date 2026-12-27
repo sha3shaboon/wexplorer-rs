@@ -11,7 +11,11 @@
 //!   follow it back;
 //! * light and dark switched in Windows (the registry values and the
 //!   `ImmersiveColorSet` broadcast, as Settings sends them): the shell
-//!   follows, and follows back.
+//!   follows, and follows back;
+//! * unlocking (`WM_WTSSESSION_CHANGE`, as after a lock, a switch to
+//!   another user or a remote connection): the clock is fresh again;
+//! * low memory: the shell drops the pictures it keeps to draw faster and
+//!   draws again without them.
 //!
 //! Shell mode only: with Explorer there, its taskbar would answer too.
 
@@ -25,7 +29,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SendMessageTimeoutW, SendMessageW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_POWERBROADCAST, WM_SETTINGCHANGE,
+    SendMessageTimeoutW, SendMessageW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE,
 };
 
 use wex_core::config::ThemeMode;
@@ -40,6 +44,9 @@ const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Theme
 struct Ctx {
     resumes: u32,
     paints: u32,
+    returns: u32,
+    trims: u32,
+    dropped: usize,
     screen: (u32, u32),
     mode: Option<(u32, u32)>,
     theme: Option<ThemeMode>,
@@ -198,7 +205,55 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        8 => st.goto(AFTER),
+        // Unlocked (or switched back to, or connected to remotely).
+        8 => {
+            sh.taskbar.clock = ("00:00".into(), String::new());
+            CTX.with(|c| c.borrow_mut().returns = sh.stats.session_returns);
+            unsafe {
+                SendMessageW(sh.controller, WM_WTSSESSION_CHANGE, Some(WPARAM(0x7)), Some(LPARAM(0)));
+                SendMessageW(sh.controller, WM_WTSSESSION_CHANGE, Some(WPARAM(0x8)), Some(LPARAM(0)));
+            }
+            st.next();
+        }
+        9 if st.waited(400) => {
+            let returns = CTX.with(|c| c.borrow().returns);
+            let now = super::taskbar::time_text(windows::Win32::Globalization::TIME_NOSECONDS);
+            let clock = sh.taskbar.clock.0.clone();
+            st.check(
+                "daily_unlock_refreshes",
+                sh.stats.session_returns == returns + 1 && clock == now,
+                format!("returns {returns} -> {}, clock {clock:?} (now {now:?})", sh.stats.session_returns),
+            );
+            st.next();
+        }
+        // Memory runs low: what is kept to draw faster goes, and the shell
+        // draws on without it.
+        10 => {
+            let trims = sh.stats.memory_trims;
+            let dropped = sh.trim_memory("self-test");
+            CTX.with(|c| {
+                let mut c = c.borrow_mut();
+                c.trims = trims;
+                c.dropped = dropped;
+                c.paints = sh.stats.paints;
+            });
+            sh.taskbar.invalidate();
+            if let Some(h) = sh.desktop.as_ref().map(|d| d.hwnd) {
+                super::shell::invalidate(h);
+            }
+            st.next();
+        }
+        11 if st.waited(800) => {
+            let (trims, dropped, paints) = CTX.with(|c| (c.borrow().trims, c.borrow().dropped, c.borrow().paints));
+            st.check(
+                "daily_low_memory_trims",
+                sh.stats.memory_trims == trims + 1 && sh.stats.paints > paints,
+                format!("{dropped} kept pictures dropped; {} frames drawn since", sh.stats.paints - paints),
+            );
+            st.shot(sh, "m25-after-trim");
+            st.next();
+        }
+        12 => st.goto(AFTER),
         _ => {}
     }
 }

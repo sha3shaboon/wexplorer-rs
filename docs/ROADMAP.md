@@ -33,7 +33,7 @@ checks on a real Windows desktop with `explorer.exe` gone.
   Notepad++ and VS Code, Edge's jump list, VLC's thumbnail buttons).
   Still to come: an office suite and a chat app, and real apps' toasts.
   [Test plan](M24-TEST-PLAN.md).
-- ⏳ **M25 — Survives daily use.** Sleep and resume, monitors plugged in
+- 🚧 **M25 — Survives daily use.** Sleep and resume, monitors plugged in
   and out, DPI, resolution and theme changes, sign-out and fast user
   switching, a restarted DWM, low memory, and soak tests measured in
   hours. A shell that fails always falls back to Explorer; nobody is
@@ -44,6 +44,14 @@ checks on a real Windows desktop with `explorer.exe` gone.
   treats a UI thread silent for 10 seconds as a crash (a dump, a
   restart, Explorer if it repeats); CI makes a second local user and
   checks the shell starts in its session with its own settings.
+  Done so far: the supervisor dumps, ends and restarts a shell that
+  stops answering; the shell refreshes after waking, unlocking,
+  switching back and remote connections, follows resolution and
+  light/dark changes, starts afresh when DWM restarts, trims its memory
+  when Windows says it is low, and puts its own account's environment
+  back when started with another's. CI checks each of these (a second
+  user and a DWM restart included), and the nightly soak runs two
+  hours. [Test plan](M25-TEST-PLAN.md).
 - ⏳ **M26 — Guarded internals.** Every undocumented Windows interface
   (virtual desktops, parts of quick settings and notifications) is
   probed at start. When a Windows update changes one, only that feature

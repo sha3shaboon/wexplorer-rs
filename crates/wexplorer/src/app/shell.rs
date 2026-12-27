@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -126,6 +126,9 @@ pub struct Stats {
     /// Times the PC went to sleep and woke, as Windows told us.
     pub suspends: u32,
     pub resumes: u32,
+    /// Returns to this session (unlock, switching back, reconnecting).
+    pub session_returns: u32,
+    pub memory_trims: u32,
     /// Times a restarted compositor made the shell start afresh.
     pub compositor_restarts: u32,
 }
@@ -1033,6 +1036,13 @@ impl Shell {
         }
         let t0 = Instant::now();
         self.indicators = Some(Indicators::new(&self.gfx, self.controller));
+        // Locks, switches to other users and remote connections.
+        unsafe {
+            use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
+            if let Err(e) = WTSRegisterSessionNotification(self.controller, NOTIFY_FOR_THIS_SESSION) {
+                log::warn(&format!("session changes will not be heard: {e}"));
+            }
+        }
         self.taskbar.invalidate();
         if self.tray_enabled() {
             self.broadcast_taskbar_created();
@@ -1195,6 +1205,20 @@ impl Shell {
                 self.check_composition("composition changed");
                 None
             }
+            WM_WTSSESSION_CHANGE => {
+                const WTS_CONSOLE_CONNECT: usize = 0x1;
+                const WTS_REMOTE_CONNECT: usize = 0x3;
+                const WTS_SESSION_LOCK: usize = 0x7;
+                const WTS_SESSION_UNLOCK: usize = 0x8;
+                match wp.0 {
+                    WTS_SESSION_LOCK => log::info("session locked"),
+                    WTS_SESSION_UNLOCK => self.session_back("unlocked"),
+                    WTS_CONSOLE_CONNECT => self.session_back("switched back to"),
+                    WTS_REMOTE_CONNECT => self.session_back("connected remotely"),
+                    _ => {}
+                }
+                None
+            }
             WM_TIMECHANGE => {
                 log::info("system time changed");
                 self.refresh_clock();
@@ -1210,6 +1234,7 @@ impl Shell {
                     PBT_APMSUSPEND => {
                         self.stats.suspends += 1;
                         log::info("going to sleep");
+                        self.trim_memory("going to sleep");
                     }
                     // Windows sends the automatic one on every wake, and the
                     // other too when a person woke it: refresh once each.
@@ -1654,6 +1679,54 @@ impl Shell {
     pub fn resumed(&mut self) {
         self.stats.resumes += 1;
         log::info("resumed from sleep");
+        self.refresh_after_absence();
+    }
+
+    /// Back at this session after a lock, a switch to another user or a
+    /// remote connection: like a wake, the time, the screens (a remote
+    /// connection brings its own resolution) and the look may have changed.
+    pub fn session_back(&mut self, why: &str) {
+        self.stats.session_returns += 1;
+        log::info(&format!("session back: {why}"));
+        self.refresh_after_absence();
+    }
+
+    /// Windows says memory is low: give back what is only kept to draw
+    /// faster, and the pages we are not using. Returns the pictures dropped.
+    pub fn trim_memory(&mut self, why: &str) -> usize {
+        use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let n = self.gfx.trim();
+        let _ = unsafe { K32EmptyWorkingSet(GetCurrentProcess()) };
+        self.stats.memory_trims += 1;
+        log::info(&format!("memory trimmed ({why}): {n} kept pictures dropped"));
+        n
+    }
+
+    /// Once a minute: whether Windows says memory is low, and if so trim,
+    /// at most once in ten minutes.
+    pub fn check_low_memory(&mut self) {
+        use windows::Win32::System::Memory::{
+            CreateMemoryResourceNotification, LowMemoryResourceNotification, QueryMemoryResourceNotification,
+        };
+        thread_local! {
+            static NOTE: Option<windows::Win32::Foundation::HANDLE> =
+                unsafe { CreateMemoryResourceNotification(LowMemoryResourceNotification) }.ok();
+            static LAST: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+        }
+        let Some(h) = NOTE.with(|n| *n) else { return };
+        let mut low = windows::core::BOOL(0);
+        if unsafe { QueryMemoryResourceNotification(h, &mut low) }.is_err() || !low.as_bool() {
+            return;
+        }
+        if LAST.with(|l| l.get()).is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
+            return;
+        }
+        LAST.with(|l| l.set(Some(Instant::now())));
+        self.trim_memory("Windows says memory is low");
+    }
+
+    fn refresh_after_absence(&mut self) {
         self.refresh_clock();
         self.access_changed();
         if let Some(i) = self.indicators.as_mut() {

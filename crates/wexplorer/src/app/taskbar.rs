@@ -1254,6 +1254,7 @@ impl Shell {
                 if !self.check_composition_quietly() {
                     return Some(LRESULT(0));
                 }
+                self.check_low_memory();
                 if self.taskbar.update_clock(&self.gfx, &self.cfg) {
                     self.taskbar.invalidate();
                 }
