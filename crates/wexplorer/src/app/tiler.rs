@@ -129,9 +129,41 @@ pub fn win_traits(h: HWND) -> WinTraits {
     }
 }
 
+thread_local! {
+    /// Placements of our own windows, waiting for the shell's state to be
+    /// free (placing one sends it WM_SIZE, which it must handle).
+    static PENDING: std::cell::RefCell<Vec<(isize, PxRect, bool, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Place the shell's own windows tiling moved (see [`PENDING`]).
+pub fn apply_pending() {
+    let all = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
+    for (k, r, shown, raise) in all {
+        place_now(hwnd(k), r, shown, raise);
+    }
+}
+
+fn own_window(h: HWND) -> bool {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    pid == std::process::id()
+}
+
 /// Put `h`'s visible frame at `visible`; behind the others if not `shown`,
 /// raised above them if it was behind.
 pub fn place(h: HWND, visible: PxRect, shown: bool, raise: bool) {
+    if own_window(h) {
+        PENDING.with(|p| {
+            let mut p = p.borrow_mut();
+            p.retain(|x| x.0 != id(h));
+            p.push((id(h), visible, shown, raise));
+        });
+        return;
+    }
+    place_now(h, visible, shown, raise);
+}
+
+fn place_now(h: HWND, visible: PxRect, shown: bool, raise: bool) {
     unsafe {
         if IsZoomed(h).as_bool() {
             let _ = ShowWindow(h, SW_RESTORE);

@@ -353,10 +353,19 @@ fn route(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return r;
         }
     }
+    let mut outermost = false;
     let r = SHELL.with(|cell| match cell.try_borrow_mut() {
-        Ok(mut g) => g.as_mut().map(|sh| sh.handle(kind, hwnd, msg, wp, lp)),
+        Ok(mut g) => {
+            outermost = true;
+            g.as_mut().map(|sh| sh.handle(kind, hwnd, msg, wp, lp))
+        }
         Err(_) => busy(kind, hwnd, msg, wp, lp).map(Some),
     });
+    if outermost {
+        // Our own windows tiling moved: placed now the state is free, so
+        // the sizes they are told of reach them.
+        super::tiler::apply_pending();
+    }
     match r.flatten() {
         Some(v) => v,
         None => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
@@ -1034,6 +1043,16 @@ impl Shell {
         // Glass shows the wallpaper under the window: moved, it shows another piece.
         if msg == WM_MOVE && kind != Kind::Desktop && self.cfg.theme.wallpaper_glass {
             invalidate(hwnd);
+        }
+        // Our own app windows give no WinEvents: tiling hears of them here.
+        if matches!(kind, Kind::Folder | Kind::Settings) && self.tiling_on() {
+            match msg {
+                WM_ACTIVATE if (wp.0 & 0xFFFF) as u32 != WA_INACTIVE => self.tile_foreground(hwnd),
+                WM_ENTERSIZEMOVE => self.tile_drag_start(hwnd),
+                WM_EXITSIZEMOVE => self.tile_moved(hwnd),
+                WM_DESTROY => self.tile_destroyed(hwnd),
+                _ => {}
+            }
         }
         match kind {
             Kind::Controller => self.controller_message(hwnd, msg, wp, lp),

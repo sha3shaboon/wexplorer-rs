@@ -52,12 +52,16 @@ const SCENES: &[&str] = &[
     "files-details",
     "settings",
     "task-view",
+    "tiling",
+    "tiling-tabs",
 ];
 
 #[derive(Default)]
 struct Ctx {
     /// Task View waits for the windows it shows: opened on the second look.
     task_view_open: bool,
+    /// The tabbed scene turns tabs on once its windows are tiled.
+    tabs_on: bool,
 }
 
 thread_local! {
@@ -153,6 +157,9 @@ fn tools(sh: &mut Shell, st: &SelfTest, on: bool) -> (usize, usize) {
 
 pub(super) fn close_all(sh: &mut Shell) {
     close_system_popups();
+    if sh.tiling_on() {
+        sh.set_tiling_enabled(false);
+    }
     sh.close_tbpop();
     sh.hide_start();
     sh.close_flyout();
@@ -345,6 +352,15 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
             sh.open_settings(None);
             CTX.with(|c| c.borrow_mut().task_view_open = false);
         }
+        // Files twice and Settings, tiled, with the outline.
+        "tiling" | "tiling-tabs" => {
+            set_look(sh, dark, "cards");
+            sh.open_folder_window(&samples);
+            sh.open_settings(Some(PageId::Multitasking));
+            sh.open_folder_window(&samples);
+            sh.set_tiling_enabled(true);
+            CTX.with(|c| c.borrow_mut().tabs_on = false);
+        }
         _ => {}
     }
 }
@@ -382,7 +398,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let settle = match scene {
         "desktop" => 4000,
         "widgets" | "widgets-panel" | "taskbar-tools" | "stack" => 2500,
-        "files-cards" | "files-details" | "settings" | "rename" | "notes" | "downloads" => 2500,
+        "files-cards" | "files-details" | "settings" | "rename" | "notes" | "downloads" | "tiling" | "tiling-tabs" => 2500,
         _ => 1400,
     };
     if st.step_just_started() {
@@ -394,6 +410,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     if scene == "task-view" && !CTX.with(|c| c.borrow().task_view_open) {
         CTX.with(|c| c.borrow_mut().task_view_open = true);
         sh.open_task_view();
+        st.restart();
+        return;
+    }
+    if scene == "tiling-tabs" && !CTX.with(|c| c.borrow().tabs_on) {
+        CTX.with(|c| c.borrow_mut().tabs_on = true);
+        sh.tile_command(wex_core::tiling::TileCmd::Tabbed);
         st.restart();
         return;
     }
