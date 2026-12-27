@@ -89,16 +89,18 @@ checks on a real Windows desktop with `explorer.exe` gone.
   times, numbers and sizes follow Windows' regional format, not the
   display language. Done so far: the shell, Files, Settings, Task
   Manager, Media, Downloads and the setup dialog go through the tables
-  (about 1,550 strings in each language); a test keeps every table
+  (about 1,610 strings in each language); a test keeps every table
   complete; file dates use Windows' short date; Task Manager,
   Downloads and Media mirror right to left like the shell and Files
   (photos, video and the photo being cropped stay the right way round,
-  with zoom, pan and the crop frame following the picture). The Design
-  tour runs a pseudo-language tour that fails on English left
-  untranslated, and an Arabic tour whose screenshots show the
-  mirroring. Next: go through both tours' findings. How to fix or add a translation:
-  [TRANSLATING.md](TRANSLATING.md).
-- ⏳ **M28 — Lock screen.** wexplorer's own lock screen and sign-in.
+  with zoom, pan and the crop frame following the picture), and switch
+  language live with the shell. The Design tour runs a pseudo-language
+  tour that fails on English left untranslated (its first run's
+  findings are fixed), and an Arabic tour whose screenshots show the
+  mirroring. Waiting for the next tour to come back clean. How to fix
+  or add a translation: [TRANSLATING.md](TRANSLATING.md). Plan:
+  [M27-TEST-PLAN.md](M27-TEST-PLAN.md).
+- 🚧 **M28 — Lock screen.** wexplorer's own lock screen and sign-in.
   A small system service shows it on Windows' secure desktop, where
   Windows' own lock screen runs (so it needs the install for every
   account). It shows the clock and date, what's playing with its

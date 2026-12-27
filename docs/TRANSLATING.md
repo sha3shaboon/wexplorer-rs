@@ -24,9 +24,8 @@ is the most useful contribution there is.
 2. Otherwise **Settings › Shell › Language** picks one. Its default,
    *Windows' language*, follows Windows' display languages in order of
    preference, and falls back to English. The shell switches live when
-   you change it. Task Manager, Media and Downloads pick it up the next
-   time they start. The setup dialog always follows Windows' display
-   language.
+   you change it, and so do Task Manager, Media and Downloads if they
+   are open. The setup dialog always follows Windows' display language.
 
 Dates, times and numbers follow Windows' **regional format**, not the
 display language. A French interface on a machine set to the US region

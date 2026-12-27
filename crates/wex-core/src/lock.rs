@@ -6,9 +6,10 @@
 //! app and a count ("Mail · 3"), never a sender or text. [`Notice`] has no
 //! field for either, so nothing can leak by mistake.
 //!
-//! Signing in itself is Windows' job (the credential provider passes what
-//! is typed to Windows); this model only says which way of signing in is
-//! showing, and what to do next.
+//! Signing in itself is Windows' job: the credential provider passes the
+//! password typed here to Windows, and a PIN, Windows Hello or a security
+//! key go to Windows' own sign-in, one tap away. This model only says
+//! what is showing and what to do next.
 
 use serde::{Deserialize, Serialize};
 
@@ -28,7 +29,8 @@ pub struct LockConfig {
     pub notifications: bool,
     /// Battery and network.
     pub status: bool,
-    /// Open on the PIN rather than the password (the other is one tap away).
+    /// Open on Windows' PIN box rather than the password (when the account
+    /// has a PIN; the other is one tap away).
     pub pin_first: bool,
     /// Seconds without input before the sign-in goes back to the curtain.
     pub back_after_s: u32,
@@ -132,14 +134,13 @@ pub struct LockStatus {
     pub net: Net,
 }
 
-/// Which way of signing in is showing.
+/// Which of Windows' own sign-in screens takes over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Method {
-    Password,
+pub enum Handoff {
+    /// Windows' PIN box (Windows Hello PINs are checked by Windows alone).
     Pin,
-    /// Windows' own sign-in options (Hello, security key, other users):
-    /// always one tap away, whatever wexplorer offers.
-    Windows,
+    /// Windows' sign-in options: Hello, a security key, another user.
+    Options,
 }
 
 /// Why the last try did not sign in.
@@ -167,40 +168,44 @@ impl Failure {
 pub enum Stage {
     /// The clock and the rest; nothing to type.
     Curtain,
-    SignIn {
-        method: Method,
-        failure: Option<Failure>,
-        busy: bool,
-    },
+    /// wexplorer's password box.
+    Password { failure: Option<Failure>, busy: bool },
+    /// Windows' own sign-in is showing; wexplorer waits behind it.
+    Windows(Handoff),
 }
 
 /// What happened.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
-    /// A key that asks to sign in (any but media and volume keys).
-    Key,
+    /// A key that asks to sign in (any but media and volume keys);
+    /// `digit`: 0 to 9, which starts a PIN when the account has one.
+    Key {
+        digit: bool,
+    },
     Click,
     /// The curtain dragged up by this share of the screen's height, let go.
     SwipeUp(f32),
     /// Seconds since the last input.
     Idle(u32),
-    /// Enter in the field.
+    /// Enter in the password box.
     Submit,
-    /// The tap that switches to the other way of signing in.
-    Switch(Method),
+    /// The *PIN* button.
+    UsePin,
+    /// The *Sign-in options* button.
+    MoreOptions,
     /// Esc.
     Back,
-    /// Windows' answer to a try.
+    /// Windows' answer to a password, or Windows' own sign-in finished.
     Answer(Option<Failure>),
 }
 
 /// What the lock screen asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Pass what was typed to Windows (as a password or a PIN).
-    Try(Method),
-    /// Hand over to Windows' own sign-in screen.
-    WindowsOptions,
+    /// Pass the password typed to Windows.
+    Try,
+    /// Show Windows' own sign-in.
+    Windows(Handoff),
     /// Windows signed in: the curtain goes.
     Done,
 }
@@ -208,40 +213,46 @@ pub enum Action {
 /// How far the curtain must be dragged up to open the sign-in.
 pub const SWIPE_OPENS: f32 = 0.25;
 
+/// What the account offers, for [`Stage::next`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Account {
+    /// A Windows Hello PIN is set up.
+    pub has_pin: bool,
+}
+
 impl Stage {
-    fn sign_in(cfg: &LockConfig) -> Stage {
-        Stage::SignIn { method: if cfg.pin_first { Method::Pin } else { Method::Password }, failure: None, busy: false }
+    const PASSWORD: Stage = Stage::Password { failure: None, busy: false };
+
+    fn open(cfg: &LockConfig, acct: Account, digit: bool) -> (Stage, Option<Action>) {
+        if acct.has_pin && (cfg.pin_first || digit) {
+            (Stage::Windows(Handoff::Pin), Some(Action::Windows(Handoff::Pin)))
+        } else {
+            (Stage::PASSWORD, None)
+        }
     }
 
     /// The next stage, and what to do.
-    pub fn next(self, ev: Event, cfg: &LockConfig) -> (Stage, Option<Action>) {
+    pub fn next(self, ev: Event, cfg: &LockConfig, acct: Account) -> (Stage, Option<Action>) {
         match (self, ev) {
-            (Stage::Curtain, Event::Key | Event::Click) => (Stage::sign_in(cfg), None),
-            (Stage::Curtain, Event::SwipeUp(share)) if share >= SWIPE_OPENS => (Stage::sign_in(cfg), None),
+            (Stage::Curtain, Event::Key { digit }) => Stage::open(cfg, acct, digit),
+            (Stage::Curtain, Event::Click) => Stage::open(cfg, acct, false),
+            (Stage::Curtain, Event::SwipeUp(share)) if share >= SWIPE_OPENS => Stage::open(cfg, acct, false),
             (Stage::Curtain, _) => (self, None),
             // Waiting for Windows: only its answer counts.
-            (Stage::SignIn { method, busy: true, .. }, Event::Answer(answer)) => match answer {
+            (Stage::Password { busy: true, .. }, Event::Answer(answer)) => match answer {
                 None => (Stage::Curtain, Some(Action::Done)),
-                Some(Failure::Other) => {
-                    (Stage::SignIn { method: Method::Windows, failure: Some(Failure::Other), busy: false }, Some(Action::WindowsOptions))
-                }
-                Some(f) => (Stage::SignIn { method, failure: Some(f), busy: false }, None),
+                Some(Failure::Other) => (Stage::Windows(Handoff::Options), Some(Action::Windows(Handoff::Options))),
+                Some(f) => (Stage::Password { failure: Some(f), busy: false }, None),
             },
-            (Stage::SignIn { busy: true, .. }, _) => (self, None),
-            (Stage::SignIn { .. }, Event::Idle(s)) if s >= cfg.back_after_s => (Stage::Curtain, None),
-            (Stage::SignIn { .. }, Event::Back) => (Stage::Curtain, None),
-            (Stage::SignIn { method: Method::Windows, .. }, Event::Submit) => (self, Some(Action::WindowsOptions)),
-            (Stage::SignIn { method, failure: Some(Failure::LockedOut), .. }, Event::Submit) => {
-                (Stage::SignIn { method, failure: Some(Failure::LockedOut), busy: false }, None)
-            }
-            (Stage::SignIn { method, .. }, Event::Submit) => {
-                (Stage::SignIn { method, failure: None, busy: true }, Some(Action::Try(method)))
-            }
-            (Stage::SignIn { .. }, Event::Switch(Method::Windows)) => {
-                (Stage::SignIn { method: Method::Windows, failure: None, busy: false }, Some(Action::WindowsOptions))
-            }
-            (Stage::SignIn { .. }, Event::Switch(m)) => (Stage::SignIn { method: m, failure: None, busy: false }, None),
-            (Stage::SignIn { .. }, _) => (self, None),
+            (Stage::Password { busy: true, .. }, _) => (self, None),
+            (Stage::Windows(_), Event::Answer(None)) => (Stage::Curtain, Some(Action::Done)),
+            (_, Event::Idle(s)) if s >= cfg.back_after_s => (Stage::Curtain, None),
+            (_, Event::Back) => (Stage::Curtain, None),
+            (Stage::Password { failure: Some(Failure::LockedOut), .. }, Event::Submit) => (self, None),
+            (Stage::Password { .. }, Event::Submit) => (Stage::Password { failure: None, busy: true }, Some(Action::Try)),
+            (Stage::Password { .. }, Event::UsePin) if acct.has_pin => (Stage::Windows(Handoff::Pin), Some(Action::Windows(Handoff::Pin))),
+            (_, Event::MoreOptions) => (Stage::Windows(Handoff::Options), Some(Action::Windows(Handoff::Options))),
+            _ => (self, None),
         }
     }
 }
@@ -332,61 +343,74 @@ mod tests {
         assert_eq!(more_label(5).as_deref(), Some("+5 more apps"));
     }
 
+    const NO_PIN: Account = Account { has_pin: false };
+    const PIN: Account = Account { has_pin: true };
+    const KEY: Event = Event::Key { digit: false };
+
     #[test]
     fn curtain_opens_on_key_click_or_a_long_enough_swipe() {
         let cfg = LockConfig::default();
-        let pw = Stage::SignIn { method: Method::Password, failure: None, busy: false };
-        assert_eq!(Stage::Curtain.next(Event::Key, &cfg), (pw, None));
-        assert_eq!(Stage::Curtain.next(Event::Click, &cfg), (pw, None));
-        assert_eq!(Stage::Curtain.next(Event::SwipeUp(0.1), &cfg), (Stage::Curtain, None));
-        assert_eq!(Stage::Curtain.next(Event::SwipeUp(0.3), &cfg), (pw, None));
-        assert_eq!(Stage::Curtain.next(Event::Submit, &cfg), (Stage::Curtain, None));
-        let pin_first = LockConfig { pin_first: true, ..cfg };
-        assert!(matches!(Stage::Curtain.next(Event::Key, &pin_first).0, Stage::SignIn { method: Method::Pin, .. }));
+        assert_eq!(Stage::Curtain.next(KEY, &cfg, PIN), (Stage::PASSWORD, None));
+        assert_eq!(Stage::Curtain.next(Event::Click, &cfg, PIN), (Stage::PASSWORD, None));
+        assert_eq!(Stage::Curtain.next(Event::SwipeUp(0.1), &cfg, PIN), (Stage::Curtain, None));
+        assert_eq!(Stage::Curtain.next(Event::SwipeUp(0.3), &cfg, PIN), (Stage::PASSWORD, None));
+        assert_eq!(Stage::Curtain.next(Event::Submit, &cfg, PIN), (Stage::Curtain, None));
+    }
+
+    #[test]
+    fn a_digit_or_pin_first_goes_to_windows_pin_box_only_with_a_pin() {
+        let cfg = LockConfig::default();
+        let pin_box = (Stage::Windows(Handoff::Pin), Some(Action::Windows(Handoff::Pin)));
+        assert_eq!(Stage::Curtain.next(Event::Key { digit: true }, &cfg, PIN), pin_box);
+        assert_eq!(Stage::Curtain.next(Event::Key { digit: true }, &cfg, NO_PIN), (Stage::PASSWORD, None));
+        let pin_first = LockConfig { pin_first: true, ..cfg.clone() };
+        assert_eq!(Stage::Curtain.next(Event::Click, &pin_first, PIN), pin_box);
+        assert_eq!(Stage::Curtain.next(Event::Click, &pin_first, NO_PIN), (Stage::PASSWORD, None));
+        assert_eq!(Stage::PASSWORD.next(Event::UsePin, &cfg, PIN), pin_box);
+        assert_eq!(Stage::PASSWORD.next(Event::UsePin, &cfg, NO_PIN), (Stage::PASSWORD, None));
+        assert_eq!(Stage::Windows(Handoff::Pin).next(Event::Answer(None), &cfg, PIN), (Stage::Curtain, Some(Action::Done)));
     }
 
     #[test]
     fn a_try_waits_for_windows_and_its_answer() {
         let cfg = LockConfig::default();
-        let pw = Stage::SignIn { method: Method::Password, failure: None, busy: false };
-        let (busy, act) = pw.next(Event::Submit, &cfg);
-        assert_eq!(act, Some(Action::Try(Method::Password)));
-        assert!(matches!(busy, Stage::SignIn { busy: true, .. }));
-        // Keys, Esc and idle wait while Windows checks.
-        assert_eq!(busy.next(Event::Back, &cfg), (busy, None));
-        assert_eq!(busy.next(Event::Idle(999), &cfg), (busy, None));
-        let (wrong, _) = busy.next(Event::Answer(Some(Failure::Wrong)), &cfg);
-        assert_eq!(wrong, Stage::SignIn { method: Method::Password, failure: Some(Failure::Wrong), busy: false });
-        assert_eq!(busy.next(Event::Answer(None), &cfg), (Stage::Curtain, Some(Action::Done)));
-        let (other, act) = busy.next(Event::Answer(Some(Failure::Other)), &cfg);
-        assert_eq!(act, Some(Action::WindowsOptions));
-        assert!(matches!(other, Stage::SignIn { method: Method::Windows, .. }));
+        let (busy, act) = Stage::PASSWORD.next(Event::Submit, &cfg, NO_PIN);
+        assert_eq!(act, Some(Action::Try));
+        assert_eq!(busy, Stage::Password { failure: None, busy: true });
+        // Keys, Esc, idle and the other buttons wait while Windows checks.
+        for ev in [Event::Back, Event::Idle(999), Event::MoreOptions, Event::Submit] {
+            assert_eq!(busy.next(ev, &cfg, NO_PIN), (busy, None));
+        }
+        let (wrong, _) = busy.next(Event::Answer(Some(Failure::Wrong)), &cfg, NO_PIN);
+        assert_eq!(wrong, Stage::Password { failure: Some(Failure::Wrong), busy: false });
+        assert_eq!(busy.next(Event::Answer(None), &cfg, NO_PIN), (Stage::Curtain, Some(Action::Done)));
+        let other = busy.next(Event::Answer(Some(Failure::Other)), &cfg, NO_PIN);
+        assert_eq!(other, (Stage::Windows(Handoff::Options), Some(Action::Windows(Handoff::Options))));
     }
 
     #[test]
     fn locked_out_does_not_send_more_tries() {
         let cfg = LockConfig::default();
-        let out = Stage::SignIn { method: Method::Pin, failure: Some(Failure::LockedOut), busy: false };
-        assert_eq!(out.next(Event::Submit, &cfg), (out, None));
+        let out = Stage::Password { failure: Some(Failure::LockedOut), busy: false };
+        assert_eq!(out.next(Event::Submit, &cfg, NO_PIN), (out, None));
     }
 
     #[test]
-    fn switching_methods_and_windows_options_are_one_tap() {
+    fn windows_options_are_always_one_tap() {
         let cfg = LockConfig::default();
-        let pw = Stage::SignIn { method: Method::Password, failure: Some(Failure::Wrong), busy: false };
-        assert_eq!(pw.next(Event::Switch(Method::Pin), &cfg), (Stage::SignIn { method: Method::Pin, failure: None, busy: false }, None));
-        let (win, act) = pw.next(Event::Switch(Method::Windows), &cfg);
-        assert_eq!(act, Some(Action::WindowsOptions));
-        assert_eq!(win.next(Event::Submit, &cfg).1, Some(Action::WindowsOptions));
+        let options = (Stage::Windows(Handoff::Options), Some(Action::Windows(Handoff::Options)));
+        let wrong = Stage::Password { failure: Some(Failure::Wrong), busy: false };
+        assert_eq!(wrong.next(Event::MoreOptions, &cfg, NO_PIN), options);
+        assert_eq!(Stage::Windows(Handoff::Pin).next(Event::MoreOptions, &cfg, PIN), options);
     }
 
     #[test]
     fn sign_in_goes_back_to_the_curtain() {
         let cfg = LockConfig::default();
-        let pw = Stage::SignIn { method: Method::Password, failure: None, busy: false };
-        assert_eq!(pw.next(Event::Back, &cfg).0, Stage::Curtain);
-        assert_eq!(pw.next(Event::Idle(29), &cfg).0, pw);
-        assert_eq!(pw.next(Event::Idle(30), &cfg).0, Stage::Curtain);
+        assert_eq!(Stage::PASSWORD.next(Event::Back, &cfg, NO_PIN).0, Stage::Curtain);
+        assert_eq!(Stage::PASSWORD.next(Event::Idle(29), &cfg, NO_PIN).0, Stage::PASSWORD);
+        assert_eq!(Stage::PASSWORD.next(Event::Idle(30), &cfg, NO_PIN).0, Stage::Curtain);
+        assert_eq!(Stage::Windows(Handoff::Pin).next(Event::Idle(30), &cfg, PIN).0, Stage::Curtain);
     }
 
     #[test]

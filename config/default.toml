@@ -251,5 +251,5 @@ enabled = false              # show it in place of Windows' lock screen
 media = true                 # what's playing, with its controls
 notifications = true         # waiting notifications, as app and count only ("Mail · 3"), never their text
 status = true                # battery and network in the corner
-pin_first = false            # open on the PIN rather than the password
+pin_first = false            # open on Windows' PIN box rather than the password (when you have a PIN)
 back_after_s = 30            # seconds without input before the sign-in goes back to the curtain (10 to 600)
