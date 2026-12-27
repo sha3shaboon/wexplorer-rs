@@ -37,10 +37,10 @@ pub const WM_WEX_RECORDED: u32 = WM_APP + 0x62;
 const TIMER_TICK: usize = 1;
 
 /// Toolbar sizes (DIPs of the screen it is on).
-const BUTTON: f32 = 40.0;
-const GAP: f32 = 4.0;
+pub(super) const BUTTON: f32 = 40.0;
+pub(super) const GAP: f32 = 4.0;
 const SEP: f32 = 10.0;
-const BAR_TOP: f32 = 16.0;
+pub(super) const BAR_TOP: f32 = 16.0;
 /// The recording control.
 const PILL_W: f32 = 176.0;
 const PILL_H: f32 = 44.0;
@@ -58,27 +58,29 @@ enum Hit {
 /// The frozen screen and the choice being made on it.
 pub struct Snip {
     pub hwnd: HWND,
-    surface: Surface,
+    pub(super) surface: Surface,
     pub purpose: Purpose,
     pub mode: Mode,
     /// The virtual screen (physical pixels): the window covers it.
-    bounds: PxRect,
-    shot: Shot,
-    bitmap: Option<ID2D1Bitmap1>,
+    pub(super) bounds: PxRect,
+    pub(super) shot: Shot,
+    pub(super) bitmap: Option<ID2D1Bitmap1>,
     /// Windows under the overlay, top first, and the screens.
     windows: Vec<PxRect>,
-    monitors: Vec<PxRect>,
+    pub(super) monitors: Vec<PxRect>,
     /// The screen the toolbar is on, and its scale.
-    bar_monitor: PxRect,
-    bar_scale: f32,
+    pub(super) bar_monitor: PxRect,
+    pub(super) bar_scale: f32,
     /// Where a drag started and where the mouse is (screen pixels).
-    drag: Option<(i32, i32)>,
-    mouse: (i32, i32),
+    pub(super) drag: Option<(i32, i32)>,
+    pub(super) mouse: (i32, i32),
     hover: Option<Hit>,
     pressed: Option<Hit>,
     /// The colour picker's loupe as last drawn (DIPs): the next frame
     /// redraws only it and where it goes.
     loupe: Option<Rect>,
+    /// The ruler's and the colour history's state.
+    pub(super) meas: super::measure::Measure,
 }
 
 /// What a recording thread reports when it ends.
@@ -200,12 +202,12 @@ fn cursor() -> (i32, i32) {
 }
 
 impl Snip {
-    fn scale(&self) -> f32 {
+    pub(super) fn scale(&self) -> f32 {
         self.surface.scale()
     }
 
     /// Screen pixels to the overlay's drawing units.
-    fn to_dip(&self, r: PxRect) -> Rect {
+    pub(super) fn to_dip(&self, r: PxRect) -> Rect {
         let s = self.scale();
         Rect::new((r.left - self.bounds.left) as f32 / s, (r.top - self.bounds.top) as f32 / s, r.width() as f32 / s, r.height() as f32 / s)
     }
@@ -278,6 +280,7 @@ impl Shell {
     pub fn open_snip(&mut self, purpose: Purpose) {
         if let Some(s) = &mut self.snip {
             s.purpose = purpose;
+            s.meas = Default::default();
             shell::invalidate(s.hwnd);
             return;
         }
@@ -346,6 +349,7 @@ impl Shell {
             hover: None,
             pressed: None,
             loupe: None,
+            meas: Default::default(),
         });
         self.paint_snip();
         unsafe {
@@ -363,6 +367,7 @@ impl Shell {
                 Purpose::Screenshot => "picture",
                 Purpose::Text => "text",
                 Purpose::Color => "colour",
+                Purpose::Ruler => "ruler",
             },
             bounds.width(),
             bounds.height()
@@ -405,7 +410,7 @@ impl Shell {
                 drop(s);
                 self.recognize_text(pic);
             }
-            Purpose::Color => {}
+            Purpose::Color | Purpose::Ruler => {}
         }
     }
 
@@ -499,6 +504,10 @@ impl Shell {
     }
 
     pub fn paint_snip(&mut self) {
+        if self.snip.as_ref().is_some_and(|s| s.purpose == Purpose::Ruler) {
+            return self.paint_ruler();
+        }
+        let panel = self.color_panel_view();
         let theme = &self.cfg.theme;
         let t = &theme.tokens;
         let Some(s) = &mut self.snip else { return };
@@ -514,6 +523,7 @@ impl Shell {
         let hint = match purpose {
             Purpose::Text => "Drag around the text to copy \u{b7} Esc to cancel".to_owned(),
             Purpose::Color => "Click to copy a colour \u{b7} Esc to cancel".to_owned(),
+            Purpose::Ruler => String::new(),
             _ => format!("{} \u{b7} Esc to cancel", mode.hint()),
         };
         let hint_w = self.gfx.measure(&hint, &hint_st).0 + 32.0 * k;
@@ -523,7 +533,8 @@ impl Shell {
         // The colour picker's loupe: the pixels around the pointer.
         let picking = purpose == Purpose::Color;
         let mouse_dip = Point::new((s.mouse.0 - s.bounds.left) as f32 / scale, (s.mouse.1 - s.bounds.top) as f32 / scale);
-        let loupe = picking.then(|| {
+        let over_panel = panel.as_ref().is_some_and(|v| v.rect.contains(mouse_dip));
+        let loupe = (picking && !over_panel).then(|| {
             let mon = s.monitors.iter().find(|m| m.contains(s.mouse.0, s.mouse.1)).map(|m| s.to_dip(*m)).unwrap_or(full);
             let r = tools::loupe_rect(mouse_dip, mon);
             let half = tools::LOUPE_CELLS / 2;
@@ -537,10 +548,16 @@ impl Shell {
             (r, cells, picked)
         });
         let color_fmt = tools::ColorFormat::parse(&self.cfg.tools.color_format);
-        let hint_rect = Rect::new(bar.x + (bar.w - hint_w) / 2.0, bar.y, hint_w, 30.0 * k);
-        // Moving the loupe redraws only where it was and where it goes.
+        let hint_y = panel.as_ref().map_or(bar.y, |v| v.rect.bottom() + 8.0 * k);
+        let hint_rect = Rect::new(bar.x + (bar.w - hint_w) / 2.0, hint_y, hint_w, 30.0 * k);
+        // Moving the loupe redraws only where it was and where it goes
+        // (and the history panel, which shows the colour under it).
         let dirty = match (&loupe, s.loupe) {
-            (Some((now, _, _)), Some(before)) => Some(vec![grow(*now, 4.0), grow(before, 4.0), hint_rect]),
+            (Some((now, _, _)), Some(before)) => {
+                let mut d = vec![grow(*now, 4.0), grow(before, 4.0), hint_rect];
+                d.extend(panel.as_ref().map(|v| grow(v.rect, 24.0 * k)));
+                Some(d)
+            }
             _ => None,
         };
         s.loupe = loupe.as_ref().map(|l| l.0);
@@ -548,6 +565,15 @@ impl Shell {
             p.clear(Color::TRANSPARENT);
             if let Some(b) = &bitmap {
                 p.bitmap(b, full, 1.0);
+            }
+            if let Some(v) = &panel {
+                super::measure::paint_panel(p, v, t, &theme.font_family);
+                if loupe.is_none() {
+                    if !dragging {
+                        wex_win::calm::hint(p, hint_rect, &hint, &hint_st);
+                    }
+                    return;
+                }
             }
             if let Some((r, cells, picked)) = &loupe {
                 let n = tools::LOUPE_CELLS as usize;
@@ -678,6 +704,11 @@ impl Shell {
         let (px, py) = (x_of(lp), y_of(lp));
         let pt = Point::new(px as f32 / scale, py as f32 / scale);
         let screen = (px + s.bounds.left, py + s.bounds.top);
+        if s.purpose == Purpose::Ruler {
+            if let Some(r) = self.ruler_message(hwnd, msg, wp, pt, screen) {
+                return Some(r);
+            }
+        }
         match msg {
             WM_PAINT => self.paint_snip(),
             WM_ACTIVATE => {
@@ -717,7 +748,9 @@ impl Shell {
                 let s = self.snip.as_mut()?;
                 s.mouse = screen;
                 if s.purpose == Purpose::Color {
-                    self.pick_color(screen);
+                    if !self.color_panel_click(pt) {
+                        self.pick_color(screen);
+                    }
                     return Some(LRESULT(0));
                 }
                 if s.over_bar(pt) {
@@ -733,6 +766,10 @@ impl Shell {
                 let hover = s.hit(pt);
                 let before = s.lit();
                 s.mouse = screen;
+                if s.purpose == Purpose::Color {
+                    self.color_panel_hover(pt);
+                }
+                let s = self.snip.as_mut()?;
                 if hover != s.hover || s.lit() != before || s.purpose == Purpose::Color {
                     s.hover = hover;
                     shell::invalidate(hwnd);
@@ -806,6 +843,11 @@ impl Shell {
             t.add(0, Node::button(id(2, 0), "Stop recording", px(Rect::new(PILL_W - PILL_H, 0.0, PILL_H, PILL_H))));
             return Some(t);
         }
+        match self.snip.as_ref()?.purpose {
+            Purpose::Ruler => return self.ruler_a11y(),
+            Purpose::Color => return self.color_a11y(),
+            _ => {}
+        }
         let s = self.snip.as_ref()?;
         let origin = window::window_rect(s.hwnd);
         let scale = s.scale();
@@ -833,6 +875,9 @@ impl Shell {
                 self.stop_recording();
             }
             return;
+        }
+        if self.snip.as_ref().is_some_and(|s| matches!(s.purpose, Purpose::Ruler | Purpose::Color)) {
+            return self.measure_a11y_act(node, action);
         }
         match (wex_core::a11y::split_id(node), action) {
             ((2, 0), Action::Invoke | Action::Select) => self.snip_click(Hit::Purpose(Purpose::Screenshot)),

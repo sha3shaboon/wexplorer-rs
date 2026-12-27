@@ -372,6 +372,7 @@ impl Shell {
             }
             Cmd::AlwaysOnTop => self.toggle_on_top(prev),
             Cmd::ColorPicker => self.key_command(Command::ColorPicker),
+            Cmd::Ruler => self.key_command(Command::Ruler),
             Cmd::EmptyRecycleBin => sysactions::empty_recycle_bin(),
             Cmd::CheckForUpdates => self.check_for_updates(true),
             Cmd::Run => self.open_run(None, None),

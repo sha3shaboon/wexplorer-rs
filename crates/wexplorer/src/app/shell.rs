@@ -200,6 +200,8 @@ pub struct Shell {
     /// colour picked (Win+Shift+C).
     pub last_ocr: Option<Result<String, String>>,
     pub last_color: Option<String>,
+    /// The colours picked before (read on first use).
+    pub color_history: Option<wex_core::utilities::ColorHistory>,
     /// The context-menu extension host process.
     pub ext: ExtHost,
     /// A context menu waiting for the host's entries.
@@ -683,6 +685,7 @@ pub fn run(opts: Options) -> u32 {
         update: Default::default(),
         last_ocr: None,
         last_color: None,
+        color_history: None,
         ext: ExtHost::default(),
         ext_pending: None,
         ext_menu: None,

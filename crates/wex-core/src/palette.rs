@@ -80,13 +80,14 @@ pub enum Cmd {
     WindowMenu,
     AlwaysOnTop,
     ColorPicker,
+    Ruler,
     EmptyRecycleBin,
     CheckForUpdates,
     Run,
 }
 
 impl Cmd {
-    pub const ALL: [Cmd; 29] = [
+    pub const ALL: [Cmd; 30] = [
         Cmd::Lock,
         Cmd::SignOut,
         Cmd::Restart,
@@ -113,6 +114,7 @@ impl Cmd {
         Cmd::WindowMenu,
         Cmd::AlwaysOnTop,
         Cmd::ColorPicker,
+        Cmd::Ruler,
         Cmd::EmptyRecycleBin,
         Cmd::CheckForUpdates,
         Cmd::Run,
@@ -146,7 +148,8 @@ impl Cmd {
             Cmd::SnapLayouts => ("Snap layouts", "tile, arrange, split", "Win+Z", s::DASHBOARD),
             Cmd::WindowMenu => ("Window menu", "move, size, minimize, maximize, system menu", "", s::MENU),
             Cmd::AlwaysOnTop => ("Keep this window on top", "pin, always on top, float", "Win+Ctrl+T", s::PUSH_PIN),
-            Cmd::ColorPicker => ("Pick a colour", "color picker, eyedropper, hex", "Win+Shift+C", s::COLORIZE),
+            Cmd::ColorPicker => ("Pick a colour", "color picker, eyedropper, hex, colour history", "Win+Shift+C", s::COLORIZE),
+            Cmd::Ruler => ("Measure the screen", "ruler, pixels, distance, size, spacing", "Win+Shift+M", s::STRAIGHTEN),
             Cmd::EmptyRecycleBin => ("Empty the Recycle Bin", "trash, delete, bin", "", s::DELETE),
             Cmd::CheckForUpdates => ("Check for wexplorer updates", "update, upgrade, new version", "", s::SYSTEM_UPDATE),
             Cmd::Run => ("Run", "command, cmd, win+r", "Win+R", s::TERMINAL),

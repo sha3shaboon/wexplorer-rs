@@ -721,6 +721,28 @@ const SHELL: &[Group] = &[
         ],
     },
     Group {
+        title: "Tools",
+        settings: &[
+            toggle(
+                "tools",
+                "hotkeys",
+                "Tool shortcuts",
+                "Win+Shift+C colour picker, Win+Shift+M ruler, Win+Shift+T text from screen, Win+Ctrl+T keep on top",
+                "colour color picker ruler measure ocr shortcuts",
+            ),
+            choice(
+                "tools",
+                "color_format",
+                "Colour format",
+                "How the colour picker copies a colour",
+                &[("hex", "HEX"), ("rgb", "RGB"), ("hsl", "HSL")],
+                "colour color picker hex rgb hsl",
+            ),
+            toggle("tools", "palette", "Command palette", "Alt+Space opens the command palette", "palette alt space launcher"),
+            toggle("tools", "web_search", "Web search in the palette", "Offer a web search for what you type", "palette web google search"),
+        ],
+    },
+    Group {
         title: "Menus",
         settings: &[toggle(
             "shell",

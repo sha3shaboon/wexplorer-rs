@@ -12,6 +12,7 @@
 pub const VK_TAB: u32 = 0x09;
 pub const VK_SPACE: u32 = 0x20;
 pub const VK_C: u32 = 0x43;
+pub const VK_M: u32 = 0x4D;
 pub const VK_T: u32 = 0x54;
 pub const VK_RETURN: u32 = 0x0D;
 pub const VK_SHIFT: u32 = 0x10;
@@ -127,6 +128,8 @@ pub enum Command {
     ColorPicker,
     /// Win+Shift+T: copy the text in a part of the screen.
     TextFromScreen,
+    /// Win+Shift+M: the screen ruler.
+    Ruler,
     /// Win+W: the widgets panel.
     Widgets,
 }
@@ -160,6 +163,7 @@ impl Command {
             Command::ColorPicker => 112,
             Command::TextFromScreen => 113,
             Command::Widgets => 114,
+            Command::Ruler => 115,
         }
     }
 
@@ -191,6 +195,7 @@ impl Command {
             112 => Command::ColorPicker,
             113 => Command::TextFromScreen,
             114 => Command::Widgets,
+            115 => Command::Ruler,
             _ => return None,
         })
     }
@@ -360,6 +365,7 @@ impl Router {
                 (VK_T, true, false) if f.tools => Some(Command::OnTop),
                 (VK_C, false, true) if f.tools => Some(Command::ColorPicker),
                 (VK_T, false, true) if f.tools => Some(Command::TextFromScreen),
+                (VK_M, false, true) if f.tools => Some(Command::Ruler),
                 (_, false, false) if f.snap && arrow.is_some() => arrow.map(Command::Snap),
                 (VK_LEFT | VK_RIGHT, false, true) if f.snap => arrow.map(Command::MoveMonitor),
                 _ => None,
@@ -582,6 +588,7 @@ mod tests {
             Command::ColorPicker,
             Command::TextFromScreen,
             Command::Widgets,
+            Command::Ruler,
         ];
         for c in all {
             assert_eq!(Command::from_code(c.code()), Some(c));

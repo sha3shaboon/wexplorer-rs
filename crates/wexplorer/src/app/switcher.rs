@@ -231,6 +231,7 @@ impl Shell {
                 self.toggle_on_top(fg);
             }
             Command::ColorPicker => self.start_color_picker(),
+            Command::Ruler => self.start_ruler(),
             Command::TextFromScreen => self.start_text_capture(),
             Command::Widgets => self.toggle_widget_panel(),
         }

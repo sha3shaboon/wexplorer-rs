@@ -42,6 +42,7 @@ mod launch;
 mod leftover;
 mod log;
 mod mat;
+mod measure;
 mod media;
 mod motion;
 mod notify;

@@ -43,6 +43,8 @@ pub enum Purpose {
     Record,
     Text,
     Color,
+    /// The screen ruler.
+    Ruler,
 }
 
 impl Purpose {

@@ -73,11 +73,8 @@ impl Shell {
         let Some(s) = &self.snip else { return };
         let rgb = s.color_at_screen(at.0, at.1);
         self.close_snip();
-        let Some((r, g, b)) = rgb else { return };
-        let text = tools::format_color(r, g, b, tools::ColorFormat::parse(&self.cfg.tools.color_format));
-        let copied = wex_win::clipboard::set_text(self.controller, &text);
-        log::info(&format!("colour picker: {text} at {at:?}, copied {copied}"));
-        self.last_color = Some(text.clone());
-        self.show_osd(OsdKind::Note(symbols::COLORIZE, format!("Copied {text}")));
+        let Some(rgb) = rgb else { return };
+        log::info(&format!("colour picker: picked at {at:?}"));
+        self.copy_color(rgb, tools::ColorFormat::parse(&self.cfg.tools.color_format));
     }
 }
