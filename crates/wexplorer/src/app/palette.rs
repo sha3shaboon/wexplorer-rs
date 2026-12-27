@@ -394,6 +394,8 @@ impl Shell {
             Cmd::Notes => self.open_notes_list(),
             Cmd::EmptyRecycleBin => sysactions::empty_recycle_bin(),
             Cmd::CheckForUpdates => self.check_for_updates(true),
+            Cmd::Tiling => self.tile_command(wex_core::tiling::TileCmd::Exit),
+            Cmd::TilingLayout => self.tile_command(wex_core::tiling::TileCmd::NextLayout),
             Cmd::Run => self.open_run(None, None),
         }
     }

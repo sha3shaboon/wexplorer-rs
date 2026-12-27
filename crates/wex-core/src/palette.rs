@@ -87,11 +87,13 @@ pub enum Cmd {
     Notes,
     EmptyRecycleBin,
     CheckForUpdates,
+    Tiling,
+    TilingLayout,
     Run,
 }
 
 impl Cmd {
-    pub const ALL: [Cmd; 33] = [
+    pub const ALL: [Cmd; 35] = [
         Cmd::Lock,
         Cmd::SignOut,
         Cmd::Restart,
@@ -124,6 +126,8 @@ impl Cmd {
         Cmd::Notes,
         Cmd::EmptyRecycleBin,
         Cmd::CheckForUpdates,
+        Cmd::Tiling,
+        Cmd::TilingLayout,
         Cmd::Run,
     ];
 
@@ -167,6 +171,12 @@ impl Cmd {
             Cmd::Notes => (tx("All notes"), "sticky notes, list, find a note", "", s::NOTE_STACK),
             Cmd::EmptyRecycleBin => (tx("Empty the Recycle Bin"), "trash, delete, bin", "", s::DELETE),
             Cmd::CheckForUpdates => (tx("Check for wexplorer updates"), "update, upgrade, new version", "", s::SYSTEM_UPDATE),
+            Cmd::Tiling => {
+                (tx("Tiling on or off"), "tile, tiling, i3, window manager, arrange, columns", "Win+Shift+E", s::SPACE_DASHBOARD)
+            }
+            Cmd::TilingLayout => {
+                (tx("Next tiling layout"), "tiling, columns, spiral, main and stack, manual splits", "Win+Shift+W", s::DASHBOARD)
+            }
             Cmd::Run => (tx("Run"), "command, cmd, win+r", "Win+R", s::TERMINAL),
         }
     }

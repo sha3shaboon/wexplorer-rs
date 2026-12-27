@@ -82,6 +82,10 @@ fn digit(vk: u32) -> Option<u8> {
 /// stay Windows' own (Win+Ctrl+arrows switch desktops).
 pub fn bind(vk: u32, shift: bool) -> Option<TileCmd> {
     let vk = vk & 0xFF;
+    if vk == letter(b'l') {
+        // Win+L locks the PC whatever a hook does: leave it to Windows.
+        return None;
+    }
     if let Some(d) = dir_key(vk) {
         return Some(if shift { TileCmd::Move(d) } else { TileCmd::Focus(d) });
     }

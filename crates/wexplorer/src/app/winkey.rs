@@ -32,6 +32,8 @@ pub const WM_WEX_WINKEY: u32 = WM_APP + 13;
 pub const WM_WEX_KEYCMD: u32 = WM_APP + 23;
 
 static TARGET: AtomicIsize = AtomicIsize::new(0);
+/// Tiling is on: the hook's router hands Win+keys to i3's bindings.
+static TILING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
@@ -53,6 +55,11 @@ fn key_input(vk: u32, up: bool) -> INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk as u16), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT } },
     }
+}
+
+/// Tiling turned on or off.
+pub fn set_tiling(on: bool) {
+    TILING.store(on, Ordering::Relaxed);
 }
 
 /// Type `text` into the window with the keyboard (Unicode keystrokes).
@@ -99,7 +106,13 @@ unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         // Keys other programs type, and our own replays, pass untouched (the self-test's count).
         let injected_by_other = (k.flags.0 & LLKHF_INJECTED.0) != 0 && k.dwExtraInfo != 0;
         if !injected_by_other {
-            let decided = ROUTER.with(|r| r.borrow_mut().as_mut().map(|r| r.key(k.vkCode, down)));
+            let tiling = TILING.load(Ordering::Relaxed);
+            let decided = ROUTER.with(|r| {
+                r.borrow_mut().as_mut().map(|r| {
+                    r.set_tiling(tiling);
+                    r.key(k.vkCode, down)
+                })
+            });
             if let Some((verdict, cmd)) = decided {
                 if let Some(cmd) = cmd {
                     post(cmd);

@@ -121,6 +121,10 @@ impl Shell {
                 shellreg::set_monitor_work_area(area);
             }
         }
+        // Tiles follow the work area.
+        if self.tiling_on() {
+            self.tile_arrange_all();
+        }
     }
 
     /// Tell registered bars (except `skip`) about a change.

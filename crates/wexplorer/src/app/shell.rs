@@ -212,6 +212,7 @@ pub struct Shell {
     /// What each undocumented piece's check found (M26).
     pub guards: wex_core::guard::Guards,
     pub snap: super::snapping::SnapState,
+    pub tiling: super::tiler::TileState,
     pub snap_flyout: Option<super::snapping::SnapFlyout>,
     /// Snap assist's panel over an empty zone.
     pub assist: Option<super::snapassist::Assist>,
@@ -798,6 +799,7 @@ pub fn run(opts: Options) -> u32 {
         vdesk_error: None,
         guards: wex_core::guard::Guards::new(super::guards::break_spec().as_deref()),
         snap: Default::default(),
+        tiling: Default::default(),
         snap_flyout: None,
         assist: None,
         palette: None,
@@ -1149,8 +1151,13 @@ impl Shell {
                 print_screen: self.cfg.capture.screenshot && self.cfg.capture.print_screen,
                 palette: self.cfg.tools.palette,
                 tools: self.cfg.tools.hotkeys,
+                tiling: true,
             };
             self.winkey = winkey::install(self.controller, flags);
+        }
+        winkey::set_tiling(self.cfg.tiling.enabled);
+        if self.cfg.tiling.enabled {
+            self.tile_start(false);
         }
         winkey::set_shelf_triggers(self.cfg.tools.shelf_shake, self.cfg.tools.shelf_edge);
         self.shelf_count();
@@ -1492,6 +1499,7 @@ impl Shell {
                 self.desk_layout();
                 self.reload_glass();
                 self.sync_edges();
+                self.tile_displays_changed();
                 None
             }
             super::apphost::WM_WEX_APPHOST_EXIT => {
@@ -1517,8 +1525,12 @@ impl Shell {
             self.notes_window_event(hwnd);
         }
         match event {
-            EVENT_SYSTEM_FOREGROUND => self.on_foreground(hwnd),
+            EVENT_SYSTEM_FOREGROUND => {
+                self.on_foreground(hwnd);
+                self.tile_foreground(hwnd);
+            }
             EVENT_OBJECT_DESTROY => {
+                self.tile_destroyed(hwnd);
                 let id = tracker::id_of(hwnd);
                 self.window_apps.remove(&id);
                 self.mru.remove(id);
@@ -1535,6 +1547,7 @@ impl Shell {
             }
             // A window dragged to another monitor moves to that monitor's taskbar.
             EVENT_SYSTEM_MOVESIZEEND => {
+                self.tile_moved(hwnd);
                 if self.has_secondary_bars() && self.cfg.taskbar.buttons_on != wex_core::taskbar::ButtonsOn::All {
                     self.taskbar.invalidate();
                     self.invalidate_bars();
@@ -1571,7 +1584,9 @@ impl Shell {
 
     pub fn refresh_window(&mut self, hwnd: HWND) {
         let id = tracker::id_of(hwnd);
-        let changed = if tracker::eligible(hwnd, self.own_pid) {
+        let eligible = tracker::eligible(hwnd, self.own_pid);
+        self.tile_refresh(hwnd, eligible);
+        let changed = if eligible {
             let info = self.window_info(hwnd);
             if self.model.get(id).is_none() {
                 self.surface_window_opened(hwnd);
@@ -1944,7 +1959,11 @@ impl Shell {
         let tray_was = self.tray_enabled();
         let surface_was = self.cfg.surface.active;
         let awake_screen_was = self.cfg.tools.awake_screen;
+        let tiling_was = self.cfg.tiling.clone();
         self.cfg = cfg;
+        if tiling_was != self.cfg.tiling {
+            self.tiling_config_changed(&tiling_was);
+        }
         if awake_screen_was != self.cfg.tools.awake_screen {
             self.awake_config_changed();
         }

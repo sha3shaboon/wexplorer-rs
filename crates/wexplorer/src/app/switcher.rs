@@ -260,6 +260,7 @@ impl Shell {
             Command::Note => self.add_note_here(None),
             Command::TextFromScreen => self.start_text_capture(),
             Command::Widgets => self.toggle_widget_panel(),
+            Command::Tile(t) => self.tile_command(t),
         }
     }
 

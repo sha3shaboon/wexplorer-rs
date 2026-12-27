@@ -508,7 +508,8 @@ fn i3s_default_bindings_with_win_as_mod() {
     let k = |c: u8| c.to_ascii_uppercase() as u32;
     assert_eq!(bind(k(b'j'), false), Some(TileCmd::Focus(Dir::Left)));
     assert_eq!(bind(k(b'k'), false), Some(TileCmd::Focus(Dir::Down)));
-    assert_eq!(bind(k(b'l'), false), Some(TileCmd::Focus(Dir::Up)));
+    assert_eq!(bind(k(b'l'), false), None, "Win+L stays the lock");
+    assert_eq!(bind(k(b'l'), true), None);
     assert_eq!(bind(VK_SEMICOLON, false), Some(TileCmd::Focus(Dir::Right)));
     assert_eq!(bind(VK_LEFT, true), Some(TileCmd::Move(Dir::Left)));
     assert_eq!(bind(VK_RIGHT, false), Some(TileCmd::Focus(Dir::Right)));

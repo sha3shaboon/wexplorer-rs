@@ -120,6 +120,7 @@ mod tbgroups;
 mod tbmeters;
 mod tbpop;
 mod testclient;
+mod tiler;
 mod toastpop;
 mod touch;
 mod tracker;

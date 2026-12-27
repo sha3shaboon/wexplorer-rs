@@ -26,6 +26,7 @@ pub const VK_DOWN: u32 = 0x28;
 pub const VK_DELETE: u32 = 0x2E;
 pub const VK_A: u32 = 0x41;
 pub const VK_D: u32 = 0x44;
+pub const VK_E: u32 = 0x45;
 pub const VK_N: u32 = 0x4E;
 pub const VK_R: u32 = 0x52;
 pub const VK_S: u32 = 0x53;
@@ -136,6 +137,9 @@ pub enum Command {
     Shelf,
     /// Win+Shift+N: a note on the window in front.
     Note,
+    /// A tiling key (i3's bindings, Win as $mod): while tiling is on, and
+    /// Win+Shift+E to turn it on.
+    Tile(crate::tiling::TileCmd),
 }
 
 impl Command {
@@ -170,6 +174,7 @@ impl Command {
             Command::Ruler => 115,
             Command::Shelf => 116,
             Command::Note => 117,
+            Command::Tile(t) => 200 + t.code(),
         }
     }
 
@@ -204,6 +209,7 @@ impl Command {
             115 => Command::Ruler,
             116 => Command::Shelf,
             117 => Command::Note,
+            200..=299 => Command::Tile(crate::tiling::TileCmd::from_code(c - 200)?),
             _ => return None,
         })
     }
@@ -238,6 +244,8 @@ pub struct KeyFlags {
     pub palette: bool,
     /// Win+Ctrl+T, Win+Shift+C and Win+Shift+T.
     pub tools: bool,
+    /// Win+Shift+E toggles tiling; while it's on, i3's keys.
+    pub tiling: bool,
 }
 
 impl KeyFlags {
@@ -253,6 +261,7 @@ impl KeyFlags {
         print_screen: true,
         palette: true,
         tools: true,
+        tiling: true,
     };
 }
 
@@ -271,6 +280,10 @@ pub struct Router {
     mask_alt: bool,
     /// Keys whose press we swallowed: their release is swallowed too.
     swallowed: [bool; 256],
+    /// Tiling is on: Win+keys are i3's.
+    tiling: bool,
+    /// i3's resize mode: plain arrows and j k l ; resize.
+    resize: bool,
 }
 
 impl Router {
@@ -286,7 +299,21 @@ impl Router {
             mask_win: false,
             mask_alt: false,
             swallowed: [false; 256],
+            tiling: false,
+            resize: false,
         }
+    }
+
+    /// Tiling turned on or off (off ends resize mode too).
+    pub fn set_tiling(&mut self, on: bool) {
+        self.tiling = on && self.flags.tiling;
+        if !self.tiling {
+            self.resize = false;
+        }
+    }
+
+    pub fn resizing(&self) -> bool {
+        self.resize
     }
 
     pub fn switching(&self) -> bool {
@@ -340,6 +367,14 @@ impl Router {
             };
             return self.swallow(vk, cmd);
         }
+        if self.resize && !self.win && !self.ctrl && !self.alt {
+            if let Some(t) = crate::tiling::keys::bind_resize(vk) {
+                if t == crate::tiling::TileCmd::ResizeEnd {
+                    self.resize = false;
+                }
+                return self.swallow(vk, Some(Command::Tile(t)));
+            }
+        }
         if vk == VK_SNAPSHOT && !self.win && !self.alt && !self.ctrl && !self.shift && self.flags.print_screen {
             return self.swallow(vk, Some(Command::Screenshot));
         }
@@ -350,6 +385,30 @@ impl Router {
         if vk == VK_TAB && self.alt && !self.win && self.flags.alt_tab {
             self.switching = true;
             return self.swallow(vk, Some(Command::SwitcherOpen { back: self.shift }));
+        }
+        if self.win && self.flags.tiling && !self.ctrl && !self.alt {
+            use crate::tiling::TileCmd;
+            let t = if self.shift && vk == VK_E {
+                Some(TileCmd::Exit)
+            } else if self.tiling {
+                crate::tiling::keys::bind(vk, self.shift)
+            } else {
+                None
+            };
+            let t = match t {
+                Some(TileCmd::ResizeMode) if self.resize => Some(TileCmd::ResizeEnd),
+                x => x,
+            };
+            if let Some(t) = t {
+                match t {
+                    TileCmd::ResizeMode => self.resize = true,
+                    TileCmd::ResizeEnd => self.resize = false,
+                    TileCmd::Exit if self.tiling => self.resize = false,
+                    _ => {}
+                }
+                self.mask_win = true;
+                return self.swallow(vk, Some(Command::Tile(t)));
+            }
         }
         if self.win {
             let f = self.flags;
@@ -679,5 +738,64 @@ mod tests {
         let mut off = Router::new(KeyFlags { palette: false, tools: false, ..KeyFlags::ALL });
         let out = run(&mut off, &[(VK_LMENU, D), (VK_SPACE, D), (VK_SPACE, U), (VK_LMENU, U)]);
         assert!(out.iter().all(|o| o.0 == Verdict::Pass), "{out:?}");
+    }
+
+    const SHIFT: u32 = VK_LSHIFT;
+    const J: u32 = 0x4A;
+
+    #[test]
+    fn win_shift_e_turns_tiling_on_and_i3s_keys_wait_for_it() {
+        use crate::tiling::{Dir, TileCmd};
+        let mut r = Router::new(KeyFlags::ALL);
+        assert_eq!(run(&mut r, &[(VK_LWIN, D), (J, D)])[1], (Verdict::Pass, None), "tiling off: Win+J is Windows'");
+        run(&mut r, &[(J, U), (VK_LWIN, U)]);
+        let out = run(&mut r, &[(VK_LWIN, D), (SHIFT, D), (VK_E, D), (VK_E, U), (SHIFT, U), (VK_LWIN, U)]);
+        assert_eq!(out[2], (Verdict::Swallow, Some(Command::Tile(TileCmd::Exit))));
+        assert_eq!(out[3].0, Verdict::Swallow);
+        assert_eq!(out[5], (Verdict::ReplayMasked, None), "no Start after it");
+        r.set_tiling(true);
+        assert_eq!(run(&mut r, &[(VK_LWIN, D), (J, D)])[1], (Verdict::Swallow, Some(Command::Tile(TileCmd::Focus(Dir::Left)))));
+        run(&mut r, &[(J, U), (VK_LWIN, U)]);
+        // Win+Ctrl+arrows stay the desktops' even while tiling.
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_CONTROL, D), (VK_RIGHT, D)]);
+        assert_eq!(out[2].1, Some(Command::Desktop(DesktopKey::Right)));
+        run(&mut r, &[(VK_RIGHT, U), (VK_CONTROL, U), (VK_LWIN, U)]);
+        // And Win+L is never taken.
+        assert_eq!(run(&mut r, &[(VK_LWIN, D), (0x4C, D)])[1], (Verdict::Pass, None));
+        run(&mut r, &[(0x4C, U), (VK_LWIN, U)]);
+        assert!(Command::from_code(Command::Tile(TileCmd::Workspace(10)).code()) == Some(Command::Tile(TileCmd::Workspace(10))));
+    }
+
+    #[test]
+    fn resize_mode_takes_plain_keys_until_enter() {
+        use crate::tiling::{Dir, TileCmd};
+        let mut r = Router::new(KeyFlags::ALL);
+        r.set_tiling(true);
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_R, D), (VK_R, U), (VK_LWIN, U)]);
+        assert_eq!(out[1].1, Some(Command::Tile(TileCmd::ResizeMode)));
+        assert!(r.resizing());
+        assert_eq!(r.key(J, D), (Verdict::Swallow, Some(Command::Tile(TileCmd::Resize(Dir::Left)))));
+        assert_eq!(r.key(J, U).0, Verdict::Swallow);
+        assert_eq!(r.key(0x51, D), (Verdict::Pass, None), "unbound keys still type");
+        r.key(0x51, U);
+        assert_eq!(r.key(VK_RETURN, D).1, Some(Command::Tile(TileCmd::ResizeEnd)));
+        r.key(VK_RETURN, U);
+        assert!(!r.resizing());
+        assert_eq!(r.key(J, D), (Verdict::Pass, None), "typing again");
+        // $mod+r leaves it too, and turning tiling off ends it.
+        run(&mut r, &[(J, U), (VK_LWIN, D), (VK_R, D), (VK_R, U)]);
+        assert_eq!(r.key(VK_R, D).1, Some(Command::Tile(TileCmd::ResizeEnd)));
+        run(&mut r, &[(VK_R, U), (VK_LWIN, U)]);
+        run(&mut r, &[(VK_LWIN, D), (VK_R, D), (VK_R, U), (VK_LWIN, U)]);
+        r.set_tiling(false);
+        assert!(!r.resizing());
+    }
+
+    #[test]
+    fn tiling_keys_can_be_turned_off() {
+        let mut r = Router::new(KeyFlags { tiling: false, ..KeyFlags::ALL });
+        r.set_tiling(true);
+        assert_eq!(run(&mut r, &[(VK_LWIN, D), (J, D)])[1], (Verdict::Pass, None));
+        assert_eq!(run(&mut r, &[(J, U), (SHIFT, D), (VK_E, D)])[2], (Verdict::Pass, None));
     }
 }
