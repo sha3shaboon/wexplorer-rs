@@ -91,9 +91,9 @@ pub fn fmt_time(secs: f64) -> String {
 pub fn fmt_total(secs: f64) -> String {
     let m = if secs.is_finite() && secs > 0.0 { (secs / 60.0).round() as u64 } else { 0 };
     if m >= 60 {
-        format!("{} hr {} min", m / 60, m % 60)
+        crate::i18n::tr_fmt("{h} hr {m} min", &[("h", &(m / 60)), ("m", &(m % 60))])
     } else {
-        format!("{m} min")
+        crate::i18n::tr_fmt("{n} min", &[("n", &m)])
     }
 }
 

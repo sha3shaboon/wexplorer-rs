@@ -7,7 +7,7 @@
 //! Without one everything is mixed, best match first, a few of each kind.
 
 use crate::calc;
-use crate::i18n::{tr, tx};
+use crate::i18n::{tr, tr_fmt, tx};
 use crate::search::{self, Candidate};
 use crate::settings::{self, Found, PageId};
 use crate::symbols as s;
@@ -567,24 +567,29 @@ fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
         .find_map(|p| lower.strip_prefix(p).map(|_| &q.trim()[p.len()..]));
     if let Some(name) = save.map(str::trim) {
         let name = if name.is_empty() {
-            (1..).map(|i| format!("Workspace {i}")).find(|n| !workspaces.iter().any(|w| w.eq_ignore_ascii_case(n))).unwrap_or_default()
+            (1..)
+                .map(|i| tr_fmt("Workspace {n}", &[("n", &i)]))
+                .find(|n| !workspaces.iter().any(|w| w.eq_ignore_ascii_case(n)))
+                .unwrap_or_default()
         } else {
             name.to_owned()
         };
         let over = workspaces.iter().any(|w| w.eq_ignore_ascii_case(&name));
         out.push(item(
-            format!("Save the open windows as \u{201C}{name}\u{201D}"),
-            if over { "Workspace \u{b7} replaces the one saved before" } else { "Workspace \u{b7} apps, places and folders" },
+            tr_fmt("Save the open windows as \u{201C}{name}\u{201D}", &[("name", &name)]),
+            if over { tr("Workspace \u{b7} replaces the one saved before") } else { tr("Workspace \u{b7} apps, places and folders") },
             s::BOOKMARK_ADD,
             Action::SaveWorkspace(name),
             2100,
         ));
     } else if lower == "save workspace" || lower == "workspace save" {
-        let name =
-            (1..).map(|i| format!("Workspace {i}")).find(|n| !workspaces.iter().any(|w| w.eq_ignore_ascii_case(n))).unwrap_or_default();
+        let name = (1..)
+            .map(|i| tr_fmt("Workspace {n}", &[("n", &i)]))
+            .find(|n| !workspaces.iter().any(|w| w.eq_ignore_ascii_case(n)))
+            .unwrap_or_default();
         out.push(item(
-            "Save the open windows as a workspace".into(),
-            "Workspace \u{b7} or type a name after it",
+            tr("Save the open windows as a workspace").into(),
+            tr("Workspace \u{b7} or type a name after it"),
             s::BOOKMARK_ADD,
             Action::SaveWorkspace(name),
             2100,
@@ -598,8 +603,8 @@ fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
             let sc = if asked && named.is_empty() { Some(1500) } else { search::score(named, w).map(|s| s + if asked { 600 } else { 0 }) };
             if let Some(sc) = sc {
                 out.push(item(
-                    format!("Open the \u{201C}{w}\u{201D} workspace"),
-                    "Workspace \u{b7} starts its apps and puts them in place",
+                    tr_fmt("Open the \u{201C}{name}\u{201D} workspace", &[("name", w)]),
+                    tr("Workspace \u{b7} starts its apps and puts them in place"),
                     s::WORKSPACES,
                     Action::Workspace(w.clone()),
                     sc,
@@ -614,19 +619,25 @@ fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
         if let Some((h, m, ..)) = until {
             let at = h as u32 * 60 + m as u32;
             out.push(item(
-                format!("Keep awake until {}", crate::utilities::clock_label(at)),
-                "Keep awake \u{b7} the PC won't sleep until then",
+                tr_fmt("Keep awake until {time}", &[("time", &crate::utilities::clock_label(at))]),
+                tr("Keep awake \u{b7} the PC won't sleep until then"),
                 s::COFFEE,
                 Action::AwakeUntil(at),
                 2100,
             ));
         } else if rest.is_empty() {
-            out.push(item("Keep awake until turned off".into(), "Keep awake \u{b7} the PC won't sleep", s::COFFEE, Action::Awake(0), 2000));
+            out.push(item(
+                tr("Keep awake until turned off").into(),
+                tr("Keep awake \u{b7} the PC won't sleep"),
+                s::COFFEE,
+                Action::Awake(0),
+                2000,
+            ));
         } else if let Some(secs) = crate::timers::parse_duration(rest) {
             let min = secs.div_ceil(60).max(1);
             out.push(item(
-                format!("Keep awake for {}", crate::utilities::awake_choice_label(min)),
-                "Keep awake \u{b7} the PC won't sleep until then",
+                tr_fmt("Keep awake for {time}", &[("time", &crate::utilities::awake_choice_label(min))]),
+                tr("Keep awake \u{b7} the PC won't sleep until then"),
                 s::COFFEE,
                 Action::Awake(min),
                 2100,
@@ -640,8 +651,8 @@ fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
         Some(link) if crate::downloads::can_fetch(link) => {
             let name = crate::downloads::name_from_url(link);
             out.push(item(
-                format!("Download {name}"),
-                "Downloads \u{b7} saves it in your Downloads folder",
+                tr_fmt("Download {name}", &[("name", &name)]),
+                tr("Downloads \u{b7} saves it in your Downloads folder"),
                 s::DOWNLOAD,
                 Action::Download(link.to_owned()),
                 2200,
@@ -650,8 +661,8 @@ fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
         None if crate::downloads::can_fetch(t) && !t.contains(char::is_whitespace) => {
             let name = crate::downloads::name_from_url(t);
             out.push(item(
-                format!("Download {name}"),
-                "Downloads \u{b7} saves it in your Downloads folder",
+                tr_fmt("Download {name}", &[("name", &name)]),
+                tr("Downloads \u{b7} saves it in your Downloads folder"),
                 s::DOWNLOAD,
                 Action::Download(t.to_owned()),
                 700,
@@ -661,8 +672,8 @@ fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
     }
     if matches!(lower.as_str(), "downloads" | "download manager" | "download") {
         out.push(item(
-            "Open Downloads".into(),
-            "Downloads \u{b7} what you are downloading",
+            tr("Open Downloads").into(),
+            tr("Downloads \u{b7} what you are downloading"),
             s::DOWNLOAD,
             Action::Download(String::new()),
             1400,
@@ -680,7 +691,7 @@ fn note_items(q: &str, notes: &[NoteRef]) -> Vec<Item> {
     let new = ["note ", "sticky ", "add note ", "add a note "].iter().find_map(|p| lower.strip_prefix(p).map(|_| t[p.len()..].trim()));
     if let Some(words) = new.filter(|w| !w.is_empty()) {
         out.push(Item {
-            title: format!("Add a note: \u{201C}{words}\u{201D}"),
+            title: tr_fmt("Add a note: \u{201C}{words}\u{201D}", &[("words", &words)]),
             subtitle: tr("Note \u{b7} on this window's document, folder, app or website").into(),
             symbol: s::ADD_NOTES,
             kind: Kind::Command,
@@ -693,10 +704,10 @@ fn note_items(q: &str, notes: &[NoteRef]) -> Vec<Item> {
         for n in notes {
             let hit = listing || n.text.to_lowercase().contains(&lower) || n.on.to_lowercase().contains(&lower);
             if hit {
-                let first = n.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Empty note");
+                let first = n.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(tr("Empty note"));
                 out.push(Item {
                     title: first.chars().take(70).collect(),
-                    subtitle: crate::i18n::tr_fmt("Note on {what}", &[("what", &n.on)]),
+                    subtitle: tr_fmt("Note on {what}", &[("what", &n.on)]),
                     symbol: s::STICKY_NOTE_2,
                     kind: Kind::Command,
                     action: Action::OpenNote(n.id),
@@ -729,23 +740,27 @@ fn clock_items(q: &str) -> Vec<Item> {
             (1..=words.len()).rev().find_map(|n| timers::parse_duration(&words[..n].join(" ")).map(|secs| (secs, words[n..].join(" "))));
         if let Some((secs, label)) = found {
             let len = timers::clock(secs as i64 * 1000, false);
-            let title = if label.is_empty() { format!("Start a {len} timer") } else { format!("Start a {len} timer: {label}") };
-            out.push(item(title, "Counts down in the island", s::TIMER, Action::Timer(secs, label)));
+            let title = if label.is_empty() {
+                tr_fmt("Start a {time} timer", &[("time", &len)])
+            } else {
+                tr_fmt("Start a {time} timer: {label}", &[("time", &len), ("label", &label)])
+            };
+            out.push(item(title, tr("Counts down in the island"), s::TIMER, Action::Timer(secs, label)));
         }
     }
     if word == "alarm" && !rest.is_empty() {
         if let Some((h, m, days, label)) = timers::parse_alarm(rest) {
             let a = timers::Alarm { id: 0, hour: h, minute: m, days, label: label.clone(), enabled: true, snoozed: None };
             out.push(item(
-                format!("Set an alarm for {}, {}", a.time_text(false), a.days_text().to_lowercase()),
-                "Rings in the island",
+                tr_fmt("Set an alarm for {time}, {days}", &[("time", &a.time_text(false)), ("days", &a.days_text().to_lowercase())]),
+                tr("Rings in the island"),
                 s::ALARM,
                 Action::Alarm(timers::alarm_text(h, m, days, &label)),
             ));
         }
     }
     if lower.len() >= 4 && "stopwatch".starts_with(&lower) {
-        out.push(item("Stopwatch".into(), "Start or stop it in the island", s::AVG_PACE, Action::Stopwatch));
+        out.push(item(tr("Stopwatch").into(), tr("Start or stop it in the island"), s::AVG_PACE, Action::Stopwatch));
     }
     out
 }

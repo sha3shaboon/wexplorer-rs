@@ -177,11 +177,11 @@ pub fn offset_text(minutes: i32) -> String {
 
 /// Its day beside yours: "Today", "Tomorrow", "Yesterday".
 pub fn day_word(days: i32) -> &'static str {
-    match days.signum() {
+    crate::i18n::tr(match days.signum() {
         1 => "Tomorrow",
         -1 => "Yesterday",
         _ => "Today",
-    }
+    })
 }
 
 /// Night there (for a moon instead of a sun).

@@ -583,15 +583,17 @@ pub fn group_by_app(list: &[Notification]) -> Vec<(String, Vec<&Notification>)> 
 
 pub const FILETIME_PER_SEC: i64 = 10_000_000;
 
-/// "Now", "5m", "3h", "Yesterday" or "N days ago".
+/// "Just now", "5 min ago", "3 h ago", "Yesterday" or "N days ago", in the
+/// shell's language (the same words as Start's and the stacks').
 pub fn age_text(now: i64, arrival: i64) -> String {
+    use crate::i18n::{tr, tr_fmt};
     let secs = ((now - arrival) / FILETIME_PER_SEC).max(0);
     match secs {
-        0..=59 => "Now".to_owned(),
-        60..=3599 => format!("{}m ago", secs / 60),
-        3600..=86_399 => format!("{}h ago", secs / 3600),
-        86_400..=172_799 => "Yesterday".to_owned(),
-        _ => format!("{} days ago", secs / 86_400),
+        0..=59 => tr("Just now").into(),
+        60..=3599 => tr_fmt("{n} min ago", &[("n", &(secs / 60))]),
+        3600..=86_399 => tr_fmt("{n} h ago", &[("n", &(secs / 3600))]),
+        86_400..=172_799 => tr("Yesterday").into(),
+        _ => tr_fmt("{n} days ago", &[("n", &(secs / 86_400))]),
     }
 }
 
@@ -739,9 +741,9 @@ mod tests {
         assert_eq!(g[0].1.iter().map(|n| n.id).collect::<Vec<_>>(), vec![2, 4]);
         assert_eq!(g[1].1.iter().map(|n| n.id).collect::<Vec<_>>(), vec![3, 1]);
         let s = FILETIME_PER_SEC;
-        assert_eq!(age_text(100 * s, 90 * s), "Now");
-        assert_eq!(age_text(1000 * s, 100 * s), "15m ago");
-        assert_eq!(age_text(10_000 * s, 0), "2h ago");
+        assert_eq!(age_text(100 * s, 90 * s), "Just now");
+        assert_eq!(age_text(1000 * s, 100 * s), "15 min ago");
+        assert_eq!(age_text(10_000 * s, 0), "2 h ago");
         assert_eq!(age_text(100_000 * s, 0), "Yesterday");
         assert_eq!(age_text(400_000 * s, 0), "4 days ago");
         assert_eq!(fresh(&list, &[2], 10), vec![1, 3]);

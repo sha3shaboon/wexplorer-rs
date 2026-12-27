@@ -2,7 +2,7 @@
 //! picker's history, the screen ruler's edge finding, keep awake, and
 //! workspaces (which apps were open, and where).
 
-use crate::i18n::tx;
+use crate::i18n::{tr, tr_fmt, tx};
 use serde::{Deserialize, Serialize};
 
 use crate::tools::{format_color, ColorFormat};
@@ -283,10 +283,10 @@ pub const AWAKE_CHOICES: [u32; 4] = [30, 60, 120, 0];
 
 pub fn awake_choice_label(min: u32) -> String {
     match min {
-        0 => "Until turned off".into(),
-        m if m < 60 => format!("{m} minutes"),
-        60 => "1 hour".into(),
-        m => format!("{} hours", m / 60),
+        0 => tr("Until turned off").into(),
+        m if m < 60 => tr_fmt("{n} minutes", &[("n", &m)]),
+        60 => tr("1 hour").into(),
+        m => tr_fmt("{n} hours", &[("n", &(m / 60))]),
     }
 }
 
@@ -341,16 +341,16 @@ impl Awake {
     /// The tile's and island's short text: "Off", "On", "1:24 left".
     pub fn label(self, now: u64) -> String {
         match self.at(now) {
-            Awake::Off => "Off".into(),
-            Awake::On => "On".into(),
+            Awake::Off => tr("Off").into(),
+            Awake::On => tr("On").into(),
             Awake::Until(t) => {
                 let s = t - now;
                 let (h, m) = (s / 3600, (s % 3600).div_ceil(60));
                 let (h, m) = if m == 60 { (h + 1, 0) } else { (h, m) };
                 if h > 0 {
-                    format!("{h}:{m:02} left")
+                    tr_fmt("{time} left", &[("time", &format!("{h}:{m:02}"))])
                 } else {
-                    format!("{m} min left")
+                    tr_fmt("{n} min left", &[("n", &m)])
                 }
             }
         }

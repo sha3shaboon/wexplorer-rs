@@ -29,6 +29,7 @@ const SCENES: &[&str] = &[
     "notifications",
     "toast",
     "palette",
+    "palette-command",
     "clipboard",
     "menu",
     "widgets",
@@ -212,6 +213,8 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
             &[("Open", "tour:open".to_owned()), ("Share", "tour:share".to_owned())],
         ),
         "palette" => sh.open_palette("not"),
+        // A typed command, so the pseudo tour sees the palette's own words.
+        "palette-command" => sh.open_palette("timer 10m"),
         "clipboard" => {
             for text in ["https://example.com/roadmap", "Meet at the north entrance, 13:00", "#7C6CF2"] {
                 wex_win::clipboard::set_text(sh.controller, text);
