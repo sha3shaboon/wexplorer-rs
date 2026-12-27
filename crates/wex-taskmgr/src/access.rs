@@ -54,7 +54,7 @@ fn build(a: &App) -> Tree {
     let s = a.scale();
     let h = a.hwnd;
     let f = &a.frame;
-    let r = |x: Rect| px(h, s, x);
+    let r = |x: Rect| px(h, s, a.surface.mirror_rect(x));
     let mut t = Tree::new(Role::Window, tr("Task Manager"), r(Rect::new(0.0, 0.0, f.w, f.h)));
     let current = a.nav_index(a.view);
     for (i, (page, rect)) in Page::ALL.iter().zip(&f.nav).enumerate() {

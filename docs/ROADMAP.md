@@ -90,9 +90,12 @@ checks on a real Windows desktop with `explorer.exe` gone.
   display language. Done so far: the shell, Files, Settings, Task
   Manager, Media, Downloads and the setup dialog go through the tables
   (about 1,550 strings in each language); a test keeps every table
-  complete; file dates use Windows' short date. Next: the
-  pseudo-language tour in the Design tour workflow, then mirroring in
-  the other apps. How to fix or add a translation:
+  complete; file dates use Windows' short date; Task Manager and
+  Downloads mirror right to left like the shell and Files. The Design
+  tour runs a pseudo-language tour that fails on English left
+  untranslated. Next: Media's mirroring (its photo editor maps the
+  pointer to image pixels, so its canvas needs care), then a check of
+  the pseudo-language screenshots for clipped text. How to fix or add a translation:
   [TRANSLATING.md](TRANSLATING.md).
 - ⏳ **M28 — Lock screen.** wexplorer's own lock screen and sign-in.
   A small system service shows it on Windows' secure desktop, where

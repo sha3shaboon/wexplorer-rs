@@ -52,7 +52,7 @@ fn build(a: &App) -> Tree {
     let s = a.scale();
     let h = a.hwnd;
     let f = &a.frame;
-    let r = |x: Rect| px(h, s, x);
+    let r = |x: Rect| px(h, s, a.surface.mirror_rect(x));
     let mut t = Tree::new(Role::Window, tr("Downloads"), r(Rect::new(0.0, 0.0, f.w, f.h)));
     for (i, name) in [tr("Minimize"), tr("Maximize"), tr("Close")].iter().enumerate() {
         t.add(0, Node::button(CAPTION + i as u32, *name, r(f.caption[i])));

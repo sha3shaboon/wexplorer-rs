@@ -218,6 +218,8 @@ impl App {
         let (cw, ch) = window::client_size(hwnd);
         let mut surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
         surface.set_label("downloads");
+        // Right to left (Arabic, or the setting): the whole window mirrored.
+        surface.set_mirror(cfg.theme.rtl);
         wex_win::backdrop::apply_window(hwnd, backdrop(&cfg), th.tokens.dark);
         let post_to = hwnd.0 as isize;
         let notify = Box::new(move |e: Event| {
@@ -354,6 +356,7 @@ impl App {
         let (cfg, th) = theme::resolve(&self.raw);
         wex_win::backdrop::apply_window(self.hwnd, backdrop(&cfg), th.tokens.dark);
         self.engine.set_settings(engine_settings(&cfg));
+        self.surface.set_mirror(cfg.theme.rtl);
         self.cfg = cfg;
         self.theme = th;
         self.field.style = text(&self.theme, self.theme.font_size + 1.0);
@@ -922,7 +925,7 @@ impl App {
             return LRESULT(ht as isize);
         }
         let s = self.scale();
-        let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
+        let p = Point::new(self.surface.mirror_x(pt.x as f32 / s), pt.y as f32 / s);
         if p.y < lay::TITLE_H && self.menu.is_none() && self.hit(p) == Hit::None {
             LRESULT(HTCAPTION as isize)
         } else {
@@ -1081,7 +1084,7 @@ impl App {
             return Some(self.nc_hit(lp));
         }
         let scale = self.scale();
-        let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
+        let pt = Point::new(self.surface.mirror_x(x_of(lp) as f32 / scale), y_of(lp) as f32 / scale);
         match msg {
             WM_PAINT => crate::paint::paint(self),
             WM_ENGINE => self.engine_events(),

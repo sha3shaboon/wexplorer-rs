@@ -314,6 +314,8 @@ impl App {
         let (cw, ch) = window::client_size(hwnd);
         let mut surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
         surface.set_label("taskmgr");
+        // Right to left (Arabic, or the setting): the whole window mirrored.
+        surface.set_mirror(cfg.theme.rtl);
         wex_win::backdrop::apply_window(hwnd, backdrop(&cfg), th.tokens.dark);
         let speed = Speed::parse(&raw.taskmgr.update_speed);
         let page = opts.page.unwrap_or_else(|| Page::parse(&raw.taskmgr.start_page));
@@ -1149,6 +1151,7 @@ impl App {
         self.raw = theme::load(self.cfg_path.as_deref());
         let (cfg, th) = theme::resolve(&self.raw);
         wex_win::backdrop::apply_window(self.hwnd, backdrop(&cfg), th.tokens.dark);
+        self.surface.set_mirror(cfg.theme.rtl);
         self.cfg = cfg;
         self.theme = th;
         self.search.style = text(&self.theme, self.theme.font_size + 0.5);
@@ -1601,7 +1604,7 @@ impl App {
             return LRESULT(ht as isize);
         }
         let s = self.scale();
-        let p = Point::new(pt.x as f32 / s, pt.y as f32 / s);
+        let p = Point::new(self.surface.mirror_x(pt.x as f32 / s), pt.y as f32 / s);
         let in_title = p.y < tm::TOP_H || (p.y < self.frame.nav.first().map(|r| r.y).unwrap_or(70.0) && p.x < self.frame.panel.x);
         if in_title && self.dialog.is_none() && self.menu.is_none() && self.hit(p) == Hit::None {
             LRESULT(HTCAPTION as isize)
@@ -1615,7 +1618,7 @@ impl App {
             return Some(self.nc_hit(lp));
         }
         let scale = self.scale();
-        let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
+        let pt = Point::new(self.surface.mirror_x(x_of(lp) as f32 / scale), y_of(lp) as f32 / scale);
         match msg {
             WM_PAINT => crate::paint::paint(self),
             sys::WM_TICK => self.on_tick(),
