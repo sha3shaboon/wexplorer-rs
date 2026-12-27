@@ -629,7 +629,7 @@ impl Shell {
             mat::group(p, cal, wex_core::design::shape::CARD + 2.0, t, 0.0);
             p.fill_round(date_header, 12.0, layer(m.on_surface, CPart::DateHeader));
             p.text(
-                &format_date(today, "dddd, MMMM d"),
+                &format_date(today, &mat::weekday_date_picture(false)),
                 Rect::new(date_header.x + 6.0, date_header.y, date_header.w, date_header.h),
                 &medium,
                 m.on_surface,
@@ -1003,12 +1003,16 @@ impl Shell {
         );
         t.add(
             cal,
-            Node::button(id(ax::DATE_HEADER, 0), tr_fmt("Today, {date}", &[("date", &format_date(c.today, "dddd, MMMM d"))]), px(dh)),
+            Node::button(
+                id(ax::DATE_HEADER, 0),
+                tr_fmt("Today, {date}", &[("date", &format_date(c.today, &mat::weekday_date_picture(false)))]),
+                px(dh),
+            ),
         );
         t.add(cal, Node::button(id(ax::PREV, 0), tr("Previous month"), px(prev)));
         t.add(cal, Node::button(id(ax::NEXT, 0), tr("Next month"), px(next)));
         for (i, (r, cell)) in c.day_cells().into_iter().enumerate() {
-            let mut name = format_date(cell.date, "dddd, MMMM d, yyyy");
+            let mut name = format_date(cell.date, &mat::long_date_picture());
             if cell.date == c.today {
                 name.push_str(", today");
             }

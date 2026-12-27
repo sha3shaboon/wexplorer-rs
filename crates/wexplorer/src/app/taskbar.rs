@@ -267,7 +267,7 @@ impl Taskbar {
         let date = match (cfg.taskbar.show_date && !hidden, vertical) {
             (false, _) => String::new(),
             // A narrow bar: the day and the month's short name.
-            (true, true) => date_text_as("d MMM"),
+            (true, true) => date_text_as(&mat::month_day_picture().replace("MMMM", "MMM")),
             (true, false) => date_text(DATE_SHORTDATE),
         };
         let changed = self.clock != (time.clone(), date.clone());
@@ -425,6 +425,11 @@ impl Shell {
             );
         }
         v
+    }
+
+    /// The main taskbar shows the weather in an island of its own.
+    pub fn taskbar_shows_weather(&self) -> bool {
+        self.taskbar.look.style == TaskbarStyle::Islands && !self.taskbar.collapsed && self.weather_lines().is_some()
     }
 
     fn layout_input(&self, groups: &[Group], tray: usize, views: &[IndicatorView], w: f32, h: f32) -> LayoutInput {

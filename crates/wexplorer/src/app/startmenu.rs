@@ -331,7 +331,11 @@ impl Shell {
         }
         let margin = (12.0 * s).round() as i32;
         let w = ((self.cfg.start.width * s).round() as i32).min(work.width() - 2 * margin).max(100);
-        let h = ((self.cfg.start.height * s).round() as i32).min(work.height() - 2 * margin).max(100);
+        // No taller than the pins need: no empty rows under them.
+        let apps = &self.catalog.apps;
+        let pins = self.start_state.effective_pins(apps).iter().filter(|id| apps.iter().any(|a| &a.id == *id)).count();
+        let need = wex_core::start::natural_height(w as f32 / s, self.cfg.start.columns as usize, pins);
+        let h = ((self.cfg.start.height.min(need) * s).round() as i32).min(work.height() - 2 * margin).max(100);
         let (x, y) = if edge.vertical() {
             // Beside a side taskbar: at its top by the Start button, or centred.
             let x = if edge == Edge::Left { work.left + margin } else { work.right - margin - w };
@@ -341,16 +345,39 @@ impl Shell {
             };
             (x, y)
         } else {
+            let lo = work.left + margin;
+            let hi = (work.right - margin - w).max(lo);
             let x = match self.cfg.start.align {
-                // "Left" is the reading direction's start: the right edge right to left.
-                StartAlign::Left if self.cfg.theme.rtl => work.right - margin - w,
-                StartAlign::Left => work.left + margin,
+                // By the Start button: centred over a dock that holds it,
+                // else lined up with the button from the reading direction's
+                // start (its right edge right to left).
+                StartAlign::Left => match self.start_anchor() {
+                    Some((_, Some(dock))) if dock.width() * 10 < work.width() * 6 => (dock.left + dock.right) / 2 - w / 2,
+                    Some((button, _)) if self.cfg.theme.rtl => button.right + margin / 2 - w,
+                    Some((button, _)) => button.left - margin / 2,
+                    None if self.cfg.theme.rtl => hi,
+                    None => lo,
+                }
+                .clamp(lo, hi),
                 StartAlign::Center => work.left + (work.width() - w) / 2,
             };
             let y = if edge == Edge::Top { work.top + margin } else { work.bottom - margin - h };
             (x, y)
         };
         Some((PxRect::new(x, y, x + w, y + h), mon.dpi))
+    }
+
+    /// The Start button on screen, and the taskbar island holding it.
+    fn start_anchor(&self) -> Option<(PxRect, Option<PxRect>)> {
+        if self.taskbar.collapsed {
+            return None;
+        }
+        let l = self.taskbar.last_layout.clone().unwrap_or_else(|| self.current_layout());
+        if l.launcher.w <= 0.0 {
+            return None;
+        }
+        let dock = l.islands.iter().copied().find(|r| r.contains(wex_core::Point::new(l.launcher.x + 1.0, l.launcher.y + 1.0)));
+        Some((self.taskbar.to_screen(l.launcher), dock.map(|d| self.taskbar.to_screen(d))))
     }
 
     /// Start fills the screen (surface mode, the main taskbar's Start).
@@ -900,7 +927,7 @@ impl Shell {
         let weather = self.weather_lines();
         let focus_label = self.focus_timer.label();
         let focus_running = self.focus_timer.running();
-        let date = mat::date_as("dddd, d MMMM");
+        let date = mat::weekday_date();
         let hello = wex_core::start::greeting(mat::local_hour());
         let now_unix = unix_now();
         let animations = self.animations;
@@ -1186,12 +1213,16 @@ impl Shell {
                 p.text(&s(icon), burst, &mat::sym_filled(34.0), t.warm.with_alpha(card_in));
                 match &weather {
                     Some((now_line, outlook, _)) => {
-                        p.text(
-                            now_line,
-                            Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0),
-                            &mat::text(family, 22.0, Weight::SemiBold),
-                            on,
-                        );
+                        // As large as fits beside the symbol, never cut off.
+                        let room = c.w - 92.0;
+                        let mut style = mat::text(family, 22.0, Weight::SemiBold);
+                        for size in [22.0, 20.0, 18.0, 16.0] {
+                            style = mat::text(family, size, Weight::SemiBold);
+                            if p.gfx.measure(now_line, &style).0 <= room {
+                                break;
+                            }
+                        }
+                        p.text(now_line, Rect::new(c.x + 16.0, c.y + 38.0, room, 32.0), &style, on);
                         p.text(
                             outlook,
                             Rect::new(c.x + 16.0, c.y + 70.0, c.w - 92.0, 18.0),

@@ -503,8 +503,25 @@ pub fn civil(filetime: u64, utc_offset_min: i64) -> DateTime {
     DateTime { year, month, day, hour: rem / 3600, minute: rem % 3600 / 60, second: rem % 60 }
 }
 
-/// "2026-12-17 14:05" (the platform may format it for the user's locale instead).
+static DATETIME_FORMAT: std::sync::OnceLock<fn(DateTime) -> String> = std::sync::OnceLock::new();
+
+/// Format dates and times the platform's way (Windows' regional format)
+/// from now on, everywhere [`format_datetime`] is used.
+pub fn set_datetime_format(f: fn(DateTime) -> String) {
+    let _ = DATETIME_FORMAT.set(f);
+}
+
+/// A date and time in the platform's regional format, once one is set;
+/// until then "2026-12-17 14:05".
 pub fn format_datetime(d: DateTime) -> String {
+    match DATETIME_FORMAT.get() {
+        Some(f) => f(d),
+        None => iso_datetime(d),
+    }
+}
+
+/// "2026-12-17 14:05".
+pub fn iso_datetime(d: DateTime) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year, d.month, d.day, d.hour, d.minute)
 }
 
@@ -679,7 +696,7 @@ mod tests {
         let t = UNIX_EPOCH_TICKS + 1_709_249_415 * 10_000_000;
         let d = civil(t, 60);
         assert_eq!((d.year, d.month, d.day, d.hour, d.minute, d.second), (2024, 3, 1, 0, 30, 15));
-        assert_eq!(format_datetime(civil(t, -300)), "2024-02-29 18:30");
+        assert_eq!(iso_datetime(civil(t, -300)), "2024-02-29 18:30");
         assert_eq!(civil(0, 0).year, 1601);
     }
 

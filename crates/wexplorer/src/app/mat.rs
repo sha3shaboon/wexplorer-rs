@@ -174,6 +174,61 @@ pub fn date_as(picture: &str) -> String {
     String::from_utf16_lossy(&buf[..(n.max(1) as usize - 1).min(buf.len())])
 }
 
+fn locale_info(what: u32) -> Option<String> {
+    use windows::Win32::Globalization::GetLocaleInfoEx;
+    let mut buf = [0u16; 96];
+    let n = unsafe { GetLocaleInfoEx(windows::core::PCWSTR::null(), what, Some(&mut buf)) };
+    let s = String::from_utf16_lossy(&buf[..(n.max(1) as usize - 1).min(buf.len())]);
+    (!s.trim().is_empty()).then_some(s)
+}
+
+/// The region's picture for a month and day: "MMMM d" (US), "d MMMM"
+/// (UK), "d. MMMM" (Germany), "M月d日" (China)...
+pub fn month_day_picture() -> String {
+    locale_info(windows::Win32::Globalization::LOCALE_SMONTHDAY).unwrap_or_else(|| "MMMM d".into())
+}
+
+/// The region's long date picture ("dddd, MMMM d, yyyy" in the US).
+pub fn long_date_picture() -> String {
+    locale_info(windows::Win32::Globalization::LOCALE_SLONGDATE).unwrap_or_else(|| "dddd, MMMM d, yyyy".into())
+}
+
+/// The weekday and the date the region's way: "Sunday, December 27",
+/// "Sunday, 27 December", "Sonntag, 27. Dezember"; with `short`,
+/// "Sun Dec 27".
+pub fn weekday_date_picture(short: bool) -> String {
+    let md = month_day_picture();
+    if short {
+        format!("ddd {}", md.replace("MMMM", "MMM"))
+    } else {
+        format!("dddd, {md}")
+    }
+}
+
+/// Today's weekday and date, the region's way ("Sunday, December 27").
+pub fn weekday_date() -> String {
+    date_as(&weekday_date_picture(false))
+}
+
+/// A date and time in Windows' regional short formats ("12/27/2026
+/// 1:58 PM", "27/12/2026 13:58"), as Explorer's details show them.
+pub fn short_datetime(d: wex_core::files::entry::DateTime) -> String {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::SYSTEMTIME;
+    use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
+    let (Ok(year), Ok(month), Ok(day)) = (u16::try_from(d.year), u16::try_from(d.month), u16::try_from(d.day)) else {
+        return wex_core::files::entry::iso_datetime(d);
+    };
+    let st = SYSTEMTIME { wYear: year, wMonth: month, wDay: day, wHour: d.hour as u16, wMinute: d.minute as u16, ..Default::default() };
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetTimeFormatEx(PCWSTR::null(), TIME_NOSECONDS, Some(&st), PCWSTR::null(), Some(&mut buf)) };
+    if n <= 1 {
+        return wex_core::files::entry::iso_datetime(d);
+    }
+    let time = String::from_utf16_lossy(&buf[..(n as usize - 1).min(buf.len())]);
+    format!("{} {time}", short_date(year, month, day))
+}
+
 /// A date in Windows' regional short format ("27/12/2026", "2026/12/27",
 /// "12/27/2026"...), as Explorer shows it.
 pub fn short_date(year: u16, month: u16, day: u16) -> String {

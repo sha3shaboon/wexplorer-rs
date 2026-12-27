@@ -604,8 +604,11 @@ impl Shell {
         let view = self.quick_view();
         let theme = self.cfg.theme.clone();
         let animations = self.animations;
-        let today =
-            format!("{} \u{00B7} {}", mat::date_as("dddd d MMM"), super::taskbar::time_text(windows::Win32::Globalization::TIME_NOSECONDS));
+        let today = format!(
+            "{} \u{00B7} {}",
+            mat::date_as(&mat::weekday_date_picture(true)),
+            super::taskbar::time_text(windows::Win32::Globalization::TIME_NOSECONDS)
+        );
         let Some(f) = &mut self.flyout else { return };
         shell::validate_paint(f.hwnd);
         // Hover lifts, tiles turning on and off, play and pause: springs.

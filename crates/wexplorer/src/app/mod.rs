@@ -143,6 +143,9 @@ pub fn main() -> u32 {
     // Before anything reads a folder from the environment (or a thread
     // starts): it must be this account's, not whoever started us.
     let foreign_env = wex_win::userenv::make_own();
+    // Dates and times in Files, Properties and the conflict dialog the
+    // region's way, as everywhere else.
+    wex_core::files::entry::set_datetime_format(mat::short_datetime);
     let opts = match args::parse(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(msg) => {

@@ -171,7 +171,7 @@ impl Shell {
         let t = &theme.tokens;
         let family = theme.font_family.clone();
         let time = super::taskbar::time_text(windows::Win32::Globalization::TIME_NOSECONDS);
-        let date = mat::date_as("dddd, d MMMM");
+        let date = mat::weekday_date();
         let host = &mut self.wpanel.host;
         let Some(w) = &mut self.wpanel.win else { return };
         let (pw, ph) = w.surface.size_dip();

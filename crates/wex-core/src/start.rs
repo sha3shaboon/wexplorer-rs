@@ -290,6 +290,19 @@ impl StartLayout {
     }
 }
 
+/// The height Start needs for `pins` pinned apps, no more: as many rows
+/// of pins as there are pins (up to [`PIN_ROWS`]), and room for today's
+/// card and three recent files beside them.
+pub fn natural_height(width: f32, columns: usize, pins: usize) -> f32 {
+    let columns = columns.clamp(3, 10);
+    let rows = pins.div_ceil(columns).clamp(1, PIN_ROWS);
+    // Greeting, name, search and the Pinned header, as `layout` stacks them.
+    let grid_y = PAD + 58.0 + 14.0 + SEARCH_H + 16.0 + HEADER_H + 6.0;
+    let main = grid_y + rows as f32 * CELL_H + 4.0 + FOOTER_H;
+    let side = if width >= SIDE_MIN_WIDTH { 24.0 + CARD_H + 14.0 + HEADER_H + 4.0 + 3.0 * RECENT_H + 8.0 + BUTTON + 26.0 } else { 0.0 };
+    main.max(side).ceil()
+}
+
 pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
     let columns = columns.clamp(3, 10);
     let side_w = if width >= SIDE_MIN_WIDTH { (width * 0.36).round().clamp(220.0, 320.0) } else { 0.0 };
@@ -531,6 +544,21 @@ pub fn list_move(sel: Option<usize>, is_header: &[bool], down: bool) -> Option<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_is_as_tall_as_its_pins_need() {
+        let two = natural_height(760.0, 5, 8);
+        let four = natural_height(760.0, 5, 40);
+        assert!(two < four && two < 620.0, "{two} {four}");
+        // Every pin fits, and the footer stays clear of the last row.
+        for n in [1, 5, 6, 12, 20] {
+            let h = natural_height(760.0, 5, n);
+            let l = layout(760.0, h, 5);
+            assert!(l.pins.len() >= n.min(PIN_ROWS * 5), "{n}: {}", l.pins.len());
+            assert!(l.pins.last().unwrap().bottom() <= l.footer.y, "{n}");
+            assert!(l.recent.len() >= 3, "{n}: {}", l.recent.len());
+        }
+    }
 
     #[test]
     fn full_screen_start_centres_its_content() {

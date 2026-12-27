@@ -634,10 +634,12 @@ impl Shell {
                 } else {
                     p.push_clip(Rect::new(x - 2.0, label.y - 2.0, w + 4.0, max_h + 4.0));
                 }
-                // A soft halo under the text keeps names readable on any wallpaper.
-                p.text_layout(&layout, x, label.y + 1.0, halo);
-                p.text_layout(&layout, x + 0.6, label.y + 1.4, halo.with_alpha(halo.a * 0.55));
-                p.text_layout(&layout, x - 0.6, label.y + 1.4, halo.with_alpha(halo.a * 0.55));
+                // A soft halo all round the text, and a drop below it, keep
+                // names readable on any wallpaper, busy or bright.
+                for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)] {
+                    p.text_layout(&layout, x + dx, label.y + dy, halo.with_alpha(halo.a * 0.42));
+                }
+                p.text_layout(&layout, x, label.y + 1.6, halo.with_alpha(halo.a * 0.8));
                 p.text_layout(&layout, x, label.y, if faded { ink.with_alpha(0.6) } else { ink });
                 if !full {
                     p.pop_clip();

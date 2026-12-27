@@ -323,12 +323,14 @@ impl Shell {
         Some(WidgetView {
             layout,
             time: super::taskbar::time_text(windows::Win32::Globalization::TIME_NOSECONDS),
-            date: mat::date_as("dddd, d MMMM"),
+            date: mat::weekday_date(),
             weather: self
                 .weather
                 .forecast
                 .as_ref()
-                .filter(|_| self.cfg.weather.enabled)
+                // Once on screen is enough: not here when the taskbar's
+                // weather island already shows it.
+                .filter(|_| self.cfg.weather.enabled && !self.taskbar_shows_weather())
                 .map(|w| (format!("{} {}", w.degrees(), w.word()), w.outlook(), w.symbol(), w.range())),
             focus_running: f.running(),
             focus_label: f.label(),
