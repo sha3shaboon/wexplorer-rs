@@ -21,6 +21,7 @@ use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
 use wex_core::motion::{Easing, Tweens};
 use wex_core::taskbar::{self, group_click, ClickAction, Group, GroupAction, Hit, Layout, LayoutInput, WindowId};
+use wex_core::tasklist::{Bar, Tone};
 use wex_core::tray::TrayMouse;
 use wex_core::{Point, Rect};
 use wex_win::gfx::{Align, Gfx, Painter, Surface, TextStyle, Weight};
@@ -727,10 +728,11 @@ impl Shell {
             })
             .collect();
         let drag = self.drag_view();
-        // The download manager's button fills up as it downloads.
+        // Progress on a button (the download manager's, or any app's through
+        // ITaskbarList3), and an app's overlay badge.
         let now = mat::now();
-        let dl_bars: Vec<Option<(Option<f32>, bool)>> =
-            shown.iter().map(|g| g.windows.iter().find_map(|&w| self.downloads.bar_for(w, now))).collect();
+        let bars: Vec<Option<Bar>> = shown.iter().map(|g| g.windows.iter().find_map(|&w| self.button_bar(w, now))).collect();
+        let badges: Vec<Option<ID2D1Bitmap1>> = shown.iter().map(|g| g.windows.iter().find_map(|&w| self.button_badge(w))).collect();
         let t_now = now;
 
         let cfg = &self.cfg;
@@ -807,6 +809,9 @@ impl Shell {
                 meters,
                 quads: &quads,
                 drag: drag.as_ref(),
+                bars: &bars,
+                badges: &badges,
+                now: t_now,
             };
             let r = tb.surface.draw(|p| paint_islands(p, &view));
             moving = tb.tweens.running(now);
@@ -919,23 +924,11 @@ impl Shell {
                         };
                         p.fill_round(mark, ih / 2.0, color);
                     }
-                    if let Some(Some((f, paused))) = dl_bars.get(i) {
-                        // A progress line across the button, inside the edge it faces.
-                        let bw = (r.w - 14.0).max(8.0);
-                        let by = match edge {
-                            Edge::Top => r.y + 6.0,
-                            _ => r.bottom() - 9.0,
-                        };
-                        let track = Rect::new((r.x + 7.0).round(), by, bw, 3.0);
-                        let ink = if *paused { theme.foreground_dim } else { tc.indicator };
-                        p.fill_round(track, 1.5, theme.foreground_dim.with_alpha(0.25));
-                        match f {
-                            Some(f) => p.fill_round(Rect::new(track.x, track.y, track.w * f.clamp(0.0, 1.0), track.h), 1.5, ink),
-                            None => {
-                                let x = ((t_now * 0.5).fract() as f32) * track.w * 0.75;
-                                p.fill_round(Rect::new(track.x + x, track.y, track.w * 0.25, track.h), 1.5, ink);
-                            }
-                        }
+                    if let Some(Some(b)) = bars.get(i) {
+                        paint_button_bar(p, *r, edge, b, &theme.tokens, tc.indicator, t_now);
+                    }
+                    if let Some(Some(bmp)) = badges.get(i) {
+                        paint_badge(p, ir, bmp, tc.background.with_alpha(1.0));
                     }
                 }
 
@@ -1037,6 +1030,8 @@ impl Shell {
                 }
             })
         };
+        // A bar whose end isn't known keeps moving.
+        moving |= bars.iter().any(|b| b.is_some_and(|b| b.fraction.is_none()));
         if moving {
             // Keep drawing frames (each waits for the display) until it settles.
             shell::invalidate(self.taskbar.hwnd);
@@ -1899,6 +1894,52 @@ struct Islands<'a> {
     meters: &'a wex_core::meters::Meters,
     quads: &'a [Option<Quad>],
     drag: Option<&'a super::tbgroups::DragView>,
+    /// Each button's progress line and overlay badge.
+    bars: &'a [Option<Bar>],
+    badges: &'a [Option<ID2D1Bitmap1>],
+    now: f64,
+}
+
+/// A progress line across a button, inside the side that faces the screen
+/// edge: the app's colour for normal progress, amber paused, red in error;
+/// a moving stretch when the end isn't known.
+fn paint_button_bar(p: &mut Painter, r: Rect, edge: Edge, b: &Bar, t: &wex_core::design::Tokens, ink: wex_core::Color, now: f64) {
+    let vertical = edge.vertical();
+    let ink = match b.tone {
+        Tone::Normal => ink,
+        Tone::Paused => t.caution,
+        Tone::Error => t.critical,
+    };
+    let track = if vertical {
+        let x = if edge == Edge::Left { r.right() - 9.0 } else { r.x + 6.0 };
+        Rect::new(x, (r.y + 7.0).round(), 3.0, (r.h - 14.0).max(8.0))
+    } else {
+        let y = if edge == Edge::Top { r.y + 6.0 } else { r.bottom() - 9.0 };
+        Rect::new((r.x + 7.0).round(), y, (r.w - 14.0).max(8.0), 3.0)
+    };
+    p.fill_round(track, 1.5, t.m.on_surface_variant.with_alpha(0.22));
+    let len = if vertical { track.h } else { track.w };
+    let (from, part) = match b.fraction {
+        Some(f) => (0.0, len * f.clamp(0.0, 1.0)),
+        None => (((now * 0.5).fract() as f32) * len * 0.75, len * 0.25),
+    };
+    if part > 0.0 {
+        let fill = if vertical {
+            // Up from the bottom, like a level.
+            Rect::new(track.x, track.bottom() - from - part, track.w, part)
+        } else {
+            Rect::new(track.x + from, track.y, part, track.h)
+        };
+        p.fill_round(fill, 1.5, ink);
+    }
+}
+
+/// An app's overlay badge on the corner of its icon, on a ring of the bar's colour.
+fn paint_badge(p: &mut Painter, icon: Rect, bmp: &ID2D1Bitmap1, ring: wex_core::Color) {
+    let s = (icon.w * 0.55).round().clamp(10.0, 20.0);
+    let r = Rect::new((icon.right() - s * 0.75).round(), (icon.bottom() - s * 0.75).round(), s, s);
+    p.fill_circle(r.x + s / 2.0, r.y + s / 2.0, s / 2.0 + 1.5, ring);
+    p.icon(bmp, r, 1.0);
 }
 
 /// A group button's small icons and names.
@@ -2002,6 +2043,12 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         }
         if g.is_flashing(v.model) {
             p.stroke_round(rr.inset(-2.0, -2.0), rr.h / 2.0 + 2.0, t.tints[5].fill, 2.0);
+        }
+        if let Some(Some(b)) = v.bars.get(i) {
+            paint_button_bar(p, rr, v.edge, b, t, t.accent, v.now);
+        }
+        if let Some(Some(bmp)) = v.badges.get(i) {
+            paint_badge(p, mat::scaled(rr, 0.72), bmp, m.surface_container);
         }
         if g.windows.len() > 1 || (quad.is_some() && !g.windows.is_empty()) {
             let (bx, by) = (rr.right() - 2.0, rr.y + 3.0);

@@ -561,6 +561,8 @@ pub(super) const M21: u32 = 2000;
 pub(super) const M22: u32 = 2100;
 /// The download manager in the shell (M23).
 pub(super) const M23: u32 = 2200;
+/// Other apps on the taskbar: ITaskbarList3 progress, badges, buttons (M24).
+pub(super) const M24: u32 = 2300;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1278,6 +1280,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             );
             finish(sh, st);
         }
+        n if n >= M24 => super::selftest_m24::step(sh, st),
         n if n >= M23 => super::selftest_m23::step(sh, st),
         n if n >= M22 => super::selftest_m22::step(sh, st),
         n if n >= M21 => super::selftest_m21::step(sh, st),

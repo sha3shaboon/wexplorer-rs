@@ -220,6 +220,9 @@ pub fn run(kind: &str, dir: &Path) -> u32 {
     if kind == "uia" {
         return super::uiaclient::run(dir);
     }
+    if kind == "taskband" {
+        return super::taskbandclient::run(dir);
+    }
     let log = dir.join(format!("{kind}-client.txt"));
     let _ = std::fs::remove_file(&log);
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };

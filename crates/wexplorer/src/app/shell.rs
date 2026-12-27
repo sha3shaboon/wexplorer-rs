@@ -211,6 +211,8 @@ pub struct Shell {
     pub awake: wex_core::utilities::Awake,
     /// What the download manager last told us.
     pub downloads: super::downloads::State,
+    /// Other apps' ITaskbarList calls: progress, badges, thumbnail buttons.
+    pub taskband: super::taskband::Taskband,
     /// The context-menu extension host process.
     pub ext: ExtHost,
     /// A context menu waiting for the host's entries.
@@ -718,6 +720,7 @@ pub fn run(opts: Options) -> u32 {
         restoring: None,
         awake: Default::default(),
         downloads: Default::default(),
+        taskband: Default::default(),
         ext: ExtHost::default(),
         ext_pending: None,
         ext_menu: None,
@@ -876,6 +879,10 @@ impl Shell {
             shellreg::register_hotkeys(self.controller);
         }
         self.shellhook_msg = shellreg::register_shell_hook(self.controller);
+        if self.mode == Mode::Shell {
+            // Apps' ITaskbarList calls come to the controller.
+            super::taskband::install(self.taskbar.hwnd, self.controller);
+        }
         step("hotkeys");
         if self.mode == Mode::Dev {
             self.taskbar.register_appbar(WM_WEX_APPBAR);
@@ -912,6 +919,9 @@ impl Shell {
 
     pub fn quit(&mut self, code: u32) {
         log::info(&format!("quit requested: 0x{code:08X}"));
+        if self.mode == Mode::Shell {
+            super::taskband::uninstall(self.taskbar.hwnd);
+        }
         self.exit_code = Some(code);
         unsafe { PostQuitMessage(code as i32) };
     }
@@ -1060,6 +1070,9 @@ impl Shell {
     }
 
     fn controller_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if let Some(r) = self.taskband_message(msg, wp, lp) {
+            return Some(r);
+        }
         match msg {
             WM_COPYDATA if lp.0 != 0 => {
                 let cds = unsafe { &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT) };
@@ -1348,6 +1361,7 @@ impl Shell {
                 let id = tracker::id_of(hwnd);
                 self.window_apps.remove(&id);
                 self.mru.remove(id);
+                self.taskband_forget(id);
                 if self.model.remove(id) {
                     self.icons.retain(|k, _| k.0 != id);
                     self.taskbar.invalidate();
@@ -1400,6 +1414,7 @@ impl Shell {
             let info = self.window_info(hwnd);
             if self.model.get(id).is_none() {
                 self.surface_window_opened(hwnd);
+                self.announce_button(hwnd);
             }
             self.model.upsert(&info)
         } else {
@@ -1422,6 +1437,9 @@ impl Shell {
             self.taskbar.invalidate();
         }
         self.window_apps.retain(|id, _| current.iter().any(|c| c.id == *id));
+        for c in &current {
+            self.announce_button(tracker::hwnd_of(c.id));
+        }
     }
 
     pub fn on_foreground(&mut self, hwnd: HWND) {
@@ -1487,7 +1505,8 @@ impl Shell {
             return false;
         }
         let Some(mon) = window::monitor_of_window(hwnd) else { return false };
-        mon.primary && window::window_rect(hwnd).covers(&mon.bounds)
+        // An app may say so itself (ITaskbarList2::MarkFullscreenWindow).
+        mon.primary && (self.marked_full_screen(hwnd) || window::window_rect(hwnd).covers(&mon.bounds))
     }
 
     fn on_shell_hook(&mut self, code: u32, lp: LPARAM) -> Option<LRESULT> {

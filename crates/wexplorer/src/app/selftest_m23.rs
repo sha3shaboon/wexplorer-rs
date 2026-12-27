@@ -17,7 +17,7 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use wex_core::downloads::{self as dl, Finished, Progress};
 use wex_core::island::Kind;
 
-use super::selftest::{SelfTest, AFTER, M23};
+use super::selftest::{SelfTest, M23, M24};
 use super::shell::Shell;
 use super::sysactions;
 
@@ -175,7 +175,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 sysactions::close(h);
             }
             sh.downloads = Default::default();
-            st.goto(AFTER);
+            st.goto(M24);
         }
         _ => {}
     }

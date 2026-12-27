@@ -58,6 +58,7 @@ pub mod sticky;
 pub mod switcher;
 pub mod symbols;
 pub mod taskbar;
+pub mod tasklist;
 pub mod taskmgr;
 pub mod tbtools;
 pub mod textedit;
