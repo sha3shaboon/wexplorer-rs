@@ -177,6 +177,11 @@ impl SelfTest {
         self.checks.push(Check { name: name.to_owned(), ok, detail });
     }
 
+    /// Whether check `name` has been made.
+    pub(super) fn has(&self, name: &str) -> bool {
+        self.checks.iter().any(|c| c.name == name)
+    }
+
     pub(super) fn next(&mut self) {
         log::info(&format!("selftest step {} -> {}", self.step, self.step + 1));
         self.step += 1;

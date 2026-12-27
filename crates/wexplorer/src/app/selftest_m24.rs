@@ -6,7 +6,10 @@
 //! (normal, paused, error, moving, none), an overlay badge with its text,
 //! thumbnail toolbar buttons and a tooltip, updates a button, and marks
 //! itself full screen. Each change must arrive through `TaskbandHWND` and
-//! show on its button; a thumbnail button click must reach the app.
+//! show on its button; a thumbnail button click must reach the app. Its
+//! hover preview must show its window and buttons, and its jump list (a
+//! category and a task written with `ICustomDestinationList`) must head its
+//! button's menu, with the task running when chosen.
 //!
 //! Shell mode only: in dev mode Explorer's taskbar answers these calls.
 
@@ -16,11 +19,12 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
 use windows_core::PCWSTR;
 
+use wex_core::menu::MenuItem;
 use wex_core::tasklist::{Bar, Tone};
 
 use super::selftest::{SelfTest, AFTER, M24};
 use super::shell::{Mode, Shell};
-use super::taskbandclient::{CLASS, STEP};
+use super::taskbandclient::{CATEGORY, CLASS, NOTE_TITLE, STEP, TASK_TITLE};
 use super::{sysactions, tracker};
 
 #[derive(Default)]
@@ -197,12 +201,50 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         12 if st.waited(500) => {
             let marked = app().is_some_and(|h| sh.marked_full_screen(h));
             st.check("taskband_full_screen_unmarked", !marked, "");
-            if let Some(h) = app() {
-                sysactions::close(h);
+            // Its jump list, in its button's right-click menu.
+            let id = app().map(tracker::id_of).unwrap_or(0);
+            match sh.taskbar.last_groups.iter().position(|g| g.windows.contains(&id)) {
+                Some(i) => {
+                    let at = sh.button_rect(i).map(|r| (r.left + r.width() / 2, r.top + r.height() / 2)).unwrap_or_default();
+                    sh.open_group_menu(i, at);
+                }
+                None => st.check("jump_list_in_menu", false, "no button"),
             }
             st.next();
         }
-        13 if st.waited(1200) => {
+        13 if st.waited(600) => {
+            let items = sh.menu.as_ref().map(|m| m.view.items.clone()).unwrap_or_default();
+            let labels = super::selftest_desk::menu_labels(&items);
+            let header = |name: &str| items.iter().position(|m| *m == MenuItem::Header(name.into()));
+            let action = |name: &str| items.iter().position(|m| m.id().is_some() && m.display_label() == name);
+            let (cat, note, tasks, task) = (header(CATEGORY), action(NOTE_TITLE), header("Tasks"), action(TASK_TITLE));
+            let ordered = matches!((cat, note, tasks, task), (Some(a), Some(b), Some(c), Some(d)) if a < b && b < c && c < d);
+            let log = st.client_log("taskband");
+            st.check("jump_list_in_menu", ordered, format!("{labels}; client: {}", log.replace('\n', " | ")));
+            st.shot(sh, "m24-jump-list");
+            // Its task chosen: it runs.
+            let purpose = sh.menu.as_ref().map(|m| m.purpose.clone());
+            let cmd = task.and_then(|k| items[k].id());
+            sh.close_menu();
+            match (purpose, cmd) {
+                (Some(p), Some(cmd)) => sh.menu_command(p, cmd),
+                _ => st.check("jump_task_runs", false, "no task in the menu"),
+            }
+            st.next();
+        }
+        14 => {
+            let ran = st.dir.join("taskband-task.txt").exists();
+            if ran || st.waited(8000) {
+                if !st.has("jump_task_runs") {
+                    st.check("jump_task_runs", ran, "");
+                }
+                if let Some(h) = app() {
+                    sysactions::close(h);
+                }
+                st.next();
+            }
+        }
+        15 if st.waited(1200) => {
             // Closed: nothing of it is left behind.
             let id = app().map(tracker::id_of).unwrap_or(0);
             let left =

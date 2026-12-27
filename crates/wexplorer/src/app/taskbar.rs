@@ -1532,7 +1532,10 @@ impl Shell {
             return;
         }
         let name = self.group_name(&g);
-        let mut items = vec![MenuItem::action(GROUP_NEW, if name.is_empty() { "New window".to_owned() } else { name.replace('&', "&&") })];
+        // The app's jump list first: its recent files, its own lists, its tasks.
+        self.jump = self.group_app(&g).map(|a| super::jumplist::load(&a)).unwrap_or_default();
+        let mut items = self.jump.menu();
+        items.push(MenuItem::action(GROUP_NEW, if name.is_empty() { "New window".to_owned() } else { name.replace('&', "&&") }));
         match g.windows.as_slice() {
             [] => {}
             [one] => {
@@ -1567,6 +1570,19 @@ impl Shell {
         items.extend(self.pin_app_items(&g));
         let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
         self.show_menu(Purpose::Group(g), items, (ax, ay), kind);
+    }
+
+    /// The app behind a button: its windows' app, else its pinned entry's.
+    pub(super) fn group_app(&self, g: &Group) -> Option<super::apps::AppInfo> {
+        if let Some(a) = g.windows.iter().find_map(|w| self.window_apps.get(w)) {
+            return Some(a.clone());
+        }
+        let entry = self.cfg.taskbar.pinned.get(g.pinned?)?;
+        let aumid = entry.app_id.clone().filter(|s| !s.trim().is_empty());
+        let cmd = wex_win::util::expand_env(entry.command.trim());
+        let exe = if cmd.contains('\\') || cmd.contains('/') { Some(cmd) } else { wex_win::icons::resolve_program(&cmd) };
+        let exe = exe.filter(|p| p.to_ascii_lowercase().ends_with(".exe"));
+        (aumid.is_some() || exe.is_some()).then(|| super::apps::AppInfo { key: String::new(), exe, aumid })
     }
 
     /// The windows of a multi-window button, to pick one.

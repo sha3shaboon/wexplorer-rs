@@ -223,6 +223,12 @@ pub fn run(kind: &str, dir: &Path) -> u32 {
     if kind == "taskband" {
         return super::taskbandclient::run(dir);
     }
+    if kind == "taskband-task" {
+        return super::taskbandclient::run_task(dir);
+    }
+    if kind == "taskband-note" {
+        return 0;
+    }
     let log = dir.join(format!("{kind}-client.txt"));
     let _ = std::fs::remove_file(&log);
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };

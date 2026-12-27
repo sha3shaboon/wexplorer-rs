@@ -32,6 +32,7 @@ pub mod glass;
 pub mod history;
 pub mod ics;
 pub mod island;
+pub mod jumplist;
 pub mod keys;
 pub mod leftovers;
 pub mod material;

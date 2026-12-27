@@ -520,6 +520,10 @@ impl Shell {
             Purpose::NoteTarget => return self.note_menu_command(id),
             Purpose::PinMember(pin, member) => return self.member_menu_command(*pin, *member, id),
             Purpose::Group(g) => {
+                if let Some(item) = (id < super::jumplist::JUMP_BASE + 1000).then(|| self.jump.item(id)).flatten() {
+                    super::jumplist::open(item);
+                    return;
+                }
                 if self.pin_menu_command(g, id) {
                     return;
                 }
@@ -700,6 +704,7 @@ impl Shell {
             let rect = super::a11y::to_px(m.rect, s, r);
             let node = match item {
                 MenuItem::Separator => continue,
+                MenuItem::Header(text) => Node::item(i as u32 + 1, Role::Header, text.clone(), rect),
                 MenuItem::Action { enabled, checked, hint, .. } => {
                     let n =
                         Node::item(i as u32 + 1, Role::MenuItem, item.display_label(), rect).disabled(!enabled).with_shortcut(hint.clone());

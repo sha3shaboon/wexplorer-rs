@@ -158,6 +158,8 @@ pub struct Shell {
     pub tbpop: Option<super::tbpop::TbPop>,
     /// The hover previews of a taskbar button's windows.
     pub peek: Option<super::peek::Peek>,
+    /// The jump list of the button whose menu is open.
+    pub jump: super::jumplist::Jump,
     /// Which app each tracked window belongs to (looked up once per window).
     pub window_apps: HashMap<WindowId, AppInfo>,
     pub app_names: AppNames,
@@ -691,6 +693,7 @@ pub fn run(opts: Options) -> u32 {
         pins,
         tbpop: None,
         peek: None,
+        jump: Default::default(),
         window_apps: HashMap::new(),
         app_names: AppNames::default(),
         tray: TrayHost::new(),

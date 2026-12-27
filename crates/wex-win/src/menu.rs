@@ -43,6 +43,7 @@ impl MenuView {
                 // Room for the chevron.
                 MenuItem::Submenu { .. } => gfx.measure(&i.display_label(), &label).0 + 24.0,
                 MenuItem::Separator => 0.0,
+                MenuItem::Header(_) => gfx.measure(&i.display_label(), &label).0,
             })
             .collect();
         let hw: Vec<f32> = items
@@ -78,6 +79,11 @@ impl MenuView {
                 MenuItem::Separator => {
                     let y = (row.y + row.h / 2.0).floor() + 0.5;
                     p.line(row.x + 8.0, y, row.right() - 8.0, y, theme.menu_border, 1.0);
+                }
+                MenuItem::Header(text) => {
+                    let r = m(Rect::new(row.x + 12.0, row.y + 4.0, row.w - 24.0, row.h - 4.0));
+                    let style = self.hint.clone().align(Align::Leading).weight(crate::gfx::Weight::SemiBold);
+                    p.text(text, r, &style, theme.foreground_dim);
                 }
                 MenuItem::Action { enabled, checked, hint, .. } => {
                     if self.hover == Some(i) && *enabled {

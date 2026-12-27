@@ -2,16 +2,28 @@
 //! a window that waits for `TaskbarButtonCreated` and then calls Windows'
 //! own `ITaskbarList3`, step by step, as the self-test asks (`WM_APP + 10 + n`
 //! posted to it). It logs each call's result, and each thumbnail button
-//! click, to `DIR\taskband-client.txt`.
+//! click, to `DIR\taskband-client.txt`. It also writes a jump list with
+//! `ICustomDestinationList` (a "Pinned notes" category and a task that
+//! runs `--test-client taskband-task DIR`, which leaves
+//! `DIR\taskband-task.txt`), under its own AppUserModelID.
 
 use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use windows::core::{w, PCWSTR};
+use windows::core::{w, Interface, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
+use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PROPVARIANT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Variant::VT_LPWSTR;
+use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+use windows::Win32::UI::Shell::{
+    DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, SHStrDupW, SetCurrentProcessExplicitAppUserModelID,
+    ShellLink,
+};
 use windows::Win32::UI::Shell::{
     ITaskbarList3, TaskbarList, TBPFLAG, TBPF_ERROR, TBPF_INDETERMINATE, TBPF_NOPROGRESS, TBPF_NORMAL, TBPF_PAUSED, THBF_ENABLED,
     THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON,
@@ -23,6 +35,57 @@ pub const CLASS: &str = "WexTestTaskband";
 pub const TITLE: &str = "Taskbar list test";
 /// Steps the self-test asks for.
 pub const STEP: u32 = WM_APP + 10;
+/// Its AppUserModelID, which its jump list is filed under.
+pub const APP_ID: &str = "Wexplorer.Test.Taskband";
+pub const TASK_TITLE: &str = "Write a mark";
+pub const NOTE_TITLE: &str = "Note one";
+pub const CATEGORY: &str = "Pinned notes";
+
+/// A shell link to this program with `args`, titled `title`.
+fn link_to_self(args: &str, title: &str) -> windows::core::Result<IShellLinkW> {
+    use windows::core::HSTRING;
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let exe = std::env::current_exe().unwrap_or_default();
+        link.SetPath(&HSTRING::from(exe.as_os_str()))?;
+        link.SetArguments(&HSTRING::from(args))?;
+        let store: IPropertyStore = link.cast()?;
+        let mut pv = PROPVARIANT::default();
+        (*pv.Anonymous.Anonymous).vt = VT_LPWSTR;
+        (*pv.Anonymous.Anonymous).Anonymous.pwszVal = SHStrDupW(&HSTRING::from(title))?;
+        let r = store.SetValue(&PKEY_Title, &pv).and_then(|_| store.Commit());
+        let _ = PropVariantClear(&mut pv);
+        r?;
+        Ok(link)
+    }
+}
+
+/// Write the jump list: a category with one note, and one task.
+fn write_jump_list(dir: &Path) -> windows::core::Result<()> {
+    use windows::core::HSTRING;
+    unsafe {
+        let list: ICustomDestinationList = CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
+        list.SetAppID(&HSTRING::from(APP_ID))?;
+        let mut slots = 0u32;
+        let _removed: IObjectArray = list.BeginList(&mut slots)?;
+        let task_args = format!("--test-client taskband-task \"{}\"", dir.display());
+        let notes: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+        notes.AddObject(&link_to_self("--test-client taskband-note", NOTE_TITLE)?)?;
+        list.AppendCategory(&HSTRING::from(CATEGORY), &notes.cast::<IObjectArray>()?)?;
+        let tasks: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+        tasks.AddObject(&link_to_self(&task_args, TASK_TITLE)?)?;
+        list.AddUserTasks(&tasks.cast::<IObjectArray>()?)?;
+        list.CommitList()
+    }
+}
+
+/// `--test-client taskband-task DIR`: what the jump list's task runs.
+pub fn run_task(dir: &Path) -> u32 {
+    match std::fs::write(dir.join("taskband-task.txt"), "ran") {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
 
 struct Client {
     log: PathBuf,
@@ -155,6 +218,10 @@ pub fn run(dir: &Path) -> u32 {
     }
     let created = unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) };
     CLIENT.with(|c| *c.borrow_mut() = Some(Client { log, created, list: None }));
+    let _ = std::fs::remove_file(dir.join("taskband-task.txt"));
+    // Its own id, as apps with jump lists have, then the list.
+    result("app id", unsafe { SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(APP_ID)) });
+    result("jump list", write_jump_list(dir));
     let class = wex_win::util::wide(CLASS);
     let title = wex_win::util::wide(TITLE);
     unsafe {

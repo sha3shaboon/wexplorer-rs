@@ -20,6 +20,8 @@ pub enum MenuItem {
         items: Vec<MenuItem>,
     },
     Separator,
+    /// A section's name, such as an app's "Recent" files or "Tasks".
+    Header(String),
 }
 
 impl MenuItem {
@@ -64,7 +66,7 @@ impl MenuItem {
         match self {
             MenuItem::Action { enabled, .. } => *enabled,
             MenuItem::Submenu { enabled, items, .. } => *enabled && !items.is_empty(),
-            MenuItem::Separator => false,
+            MenuItem::Separator | MenuItem::Header(_) => false,
         }
     }
 
@@ -82,13 +84,16 @@ impl MenuItem {
     fn label(&self) -> &str {
         match self {
             MenuItem::Action { label, .. } | MenuItem::Submenu { label, .. } => label,
-            MenuItem::Separator => "",
+            MenuItem::Separator | MenuItem::Header(_) => "",
         }
     }
 
     /// Label without mnemonic markers.
     pub fn display_label(&self) -> String {
-        strip_mnemonic(self.label()).0
+        match self {
+            MenuItem::Header(text) => text.clone(),
+            _ => strip_mnemonic(self.label()).0,
+        }
     }
 
     pub fn mnemonic(&self) -> Option<char> {
@@ -96,20 +101,28 @@ impl MenuItem {
     }
 }
 
-/// Drop separators at the ends and in runs, and empty submenus (recursively).
+/// Drop separators at the ends and in runs, headers with nothing under
+/// them, and empty submenus (recursively).
 pub fn tidy(items: Vec<MenuItem>) -> Vec<MenuItem> {
-    let mut out: Vec<MenuItem> = Vec::with_capacity(items.len());
-    for it in items {
-        let it = match it {
+    let mut items: Vec<MenuItem> = items
+        .into_iter()
+        .filter_map(|it| match it {
             MenuItem::Submenu { label, enabled, items } => {
                 let items = tidy(items);
-                if items.is_empty() {
-                    continue;
-                }
-                MenuItem::Submenu { label, enabled, items }
+                (!items.is_empty()).then_some(MenuItem::Submenu { label, enabled, items })
             }
-            other => other,
-        };
+            other => Some(other),
+        })
+        .collect();
+    // A header followed by nothing, a separator or another header heads
+    // nothing; from the end, so a run of them all goes.
+    for i in (0..items.len()).rev() {
+        if matches!(items[i], MenuItem::Header(_)) && matches!(items.get(i + 1), None | Some(MenuItem::Separator | MenuItem::Header(_))) {
+            items.remove(i);
+        }
+    }
+    let mut out: Vec<MenuItem> = Vec::with_capacity(items.len());
+    for it in items {
         if it == MenuItem::Separator && matches!(out.last(), None | Some(MenuItem::Separator)) {
             continue;
         }
@@ -199,6 +212,7 @@ pub fn layout(items: &[MenuItem], label_widths: &[f32], hint_widths: &[f32], m: 
         .map(|it| {
             let h = match it {
                 MenuItem::Separator => m.separator_height,
+                MenuItem::Header(_) => (m.row_height * 0.85).round(),
                 _ => m.row_height,
             };
             let r = Rect::new(m.padding, y, width - 2.0 * m.padding, h);
@@ -270,6 +284,27 @@ mod tests {
             MenuItem::action(3, "&Close window"),
             MenuItem::action(4, "Save && &quit"),
         ]
+    }
+
+    #[test]
+    fn headers_need_items_under_them() {
+        let h = |s: &str| MenuItem::Header(s.into());
+        let tidied = tidy(vec![
+            h("Empty"),
+            MenuItem::Separator,
+            h("Tasks"),
+            MenuItem::action(1, "Write & mark"),
+            h("Also empty"),
+            h("Recent"),
+            MenuItem::action(2, "a.txt"),
+            MenuItem::Separator,
+            h("Trailing"),
+        ]);
+        assert_eq!(tidied, vec![h("Tasks"), MenuItem::action(1, "Write & mark"), h("Recent"), MenuItem::action(2, "a.txt")]);
+        // A header is read as written and never selected.
+        assert_eq!(h("Q&A").display_label(), "Q&A");
+        assert!(!h("x").is_selectable());
+        assert_eq!(next_selectable(&tidied, None, 1), Some(1));
     }
 
     #[test]
