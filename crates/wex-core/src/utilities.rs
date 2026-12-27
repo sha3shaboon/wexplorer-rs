@@ -289,6 +289,24 @@ pub fn awake_choice_label(min: u32) -> String {
     }
 }
 
+/// Minutes from `now` to the next `target` (both minutes since local
+/// midnight): 1 to 1440, so a time that has passed today means tomorrow.
+pub fn minutes_until(now: u32, target: u32) -> u32 {
+    let d = (target as i64 - now as i64).rem_euclid(1440) as u32;
+    if d == 0 {
+        1440
+    } else {
+        d
+    }
+}
+
+/// "5:30 PM" for minutes since midnight.
+pub fn clock_label(min: u32) -> String {
+    let (h, m) = ((min / 60) % 24, min % 60);
+    let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+    format!("{h12}:{m:02} {}", if h < 12 { "AM" } else { "PM" })
+}
+
 impl Awake {
     /// After `min` minutes from `now` (0: no end).
     pub fn for_minutes(min: u32, now: u64) -> Awake {
@@ -454,7 +472,8 @@ pub enum Step {
     Launch { saved: usize },
 }
 
-fn same_app(a: &str, b: &str) -> bool {
+/// Whether two app names are the same app (exe paths by file name).
+pub fn same_app(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b) || (a.contains('\\') && b.contains('\\') && file_name(a).eq_ignore_ascii_case(file_name(b)))
 }
 
@@ -607,6 +626,11 @@ mod tests {
             assert_eq!(Awake::from_saved(&s.to_saved()), s);
         }
         assert_eq!(Awake::from_saved("junk"), Awake::Off);
+        assert_eq!(minutes_until(9 * 60, 17 * 60 + 30), 8 * 60 + 30);
+        assert_eq!(minutes_until(18 * 60, 7 * 60), 13 * 60);
+        assert_eq!(minutes_until(600, 600), 1440);
+        assert_eq!(clock_label(17 * 60 + 5), "5:05 PM");
+        assert_eq!(clock_label(0), "12:00 AM");
         assert_eq!(awake_choice_label(30), "30 minutes");
         assert_eq!(awake_choice_label(120), "2 hours");
     }

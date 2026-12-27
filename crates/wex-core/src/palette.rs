@@ -180,6 +180,14 @@ pub enum Action {
     Alarm(String),
     /// Start or stop the island's stopwatch.
     Stopwatch,
+    /// Put a saved workspace back, by name.
+    Workspace(String),
+    /// Save the open windows as a workspace of this name.
+    SaveWorkspace(String),
+    /// Keep the PC awake for this many minutes (0: until turned off).
+    Awake(u32),
+    /// Keep awake until this time of day (minutes since local midnight).
+    AwakeUntil(u32),
 }
 
 /// What kind of result a row is (shown on its right).
@@ -259,6 +267,8 @@ pub struct Sources<'a> {
     /// Most recently used first.
     pub windows: &'a [WindowRef],
     pub files: &'a [FileRef],
+    /// The saved workspaces' names.
+    pub workspaces: &'a [String],
 }
 
 /// The address `q` names, if it looks like one (`example.com`,
@@ -452,6 +462,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
         return out;
     }
     let mut all: Vec<Item> = clock_items(q);
+    all.extend(utility_items(q, src.workspaces));
     if calc::looks_like_math(q) {
         all.extend(answer(q));
     }
@@ -488,6 +499,93 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
     });
     all.push(web(q));
     all
+}
+
+/// "workspace writing", "save workspace writing", "awake 2h": workspaces
+/// and keep awake.
+fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
+    let item = |title: String, subtitle: &str, symbol: char, action: Action, score: i32| Item {
+        title,
+        subtitle: subtitle.into(),
+        symbol,
+        kind: Kind::Command,
+        action,
+        score,
+    };
+    let lower = q.trim().to_lowercase();
+    let mut out = Vec::new();
+    let save = ["save workspace ", "workspace save ", "save as workspace "]
+        .iter()
+        .find_map(|p| lower.strip_prefix(p).map(|_| &q.trim()[p.len()..]));
+    if let Some(name) = save.map(str::trim) {
+        let name = if name.is_empty() {
+            (1..).map(|i| format!("Workspace {i}")).find(|n| !workspaces.iter().any(|w| w.eq_ignore_ascii_case(n))).unwrap_or_default()
+        } else {
+            name.to_owned()
+        };
+        let over = workspaces.iter().any(|w| w.eq_ignore_ascii_case(&name));
+        out.push(item(
+            format!("Save the open windows as \u{201C}{name}\u{201D}"),
+            if over { "Workspace \u{b7} replaces the one saved before" } else { "Workspace \u{b7} apps, places and folders" },
+            s::BOOKMARK_ADD,
+            Action::SaveWorkspace(name),
+            2100,
+        ));
+    } else if lower == "save workspace" || lower == "workspace save" {
+        let name =
+            (1..).map(|i| format!("Workspace {i}")).find(|n| !workspaces.iter().any(|w| w.eq_ignore_ascii_case(n))).unwrap_or_default();
+        out.push(item(
+            "Save the open windows as a workspace".into(),
+            "Workspace \u{b7} or type a name after it",
+            s::BOOKMARK_ADD,
+            Action::SaveWorkspace(name),
+            2100,
+        ));
+    }
+    // "workspace writing", or just "writing", finds a saved one.
+    let asked = lower.starts_with("workspace");
+    let named = if asked { lower.trim_start_matches("workspaces").trim_start_matches("workspace").trim() } else { lower.as_str() };
+    if save.is_none() {
+        for w in workspaces {
+            let sc = if asked && named.is_empty() { Some(1500) } else { search::score(named, w).map(|s| s + if asked { 600 } else { 0 }) };
+            if let Some(sc) = sc {
+                out.push(item(
+                    format!("Open the \u{201C}{w}\u{201D} workspace"),
+                    "Workspace \u{b7} starts its apps and puts them in place",
+                    s::WORKSPACES,
+                    Action::Workspace(w.clone()),
+                    sc,
+                ));
+            }
+        }
+    }
+    // "awake", "awake 2h", "keep awake 30m".
+    let rest = lower.strip_prefix("keep awake").or_else(|| lower.strip_prefix("awake")).map(str::trim);
+    if let Some(rest) = rest {
+        let until = rest.strip_prefix("until").map(str::trim).and_then(crate::timers::parse_alarm);
+        if let Some((h, m, ..)) = until {
+            let at = h as u32 * 60 + m as u32;
+            out.push(item(
+                format!("Keep awake until {}", crate::utilities::clock_label(at)),
+                "Keep awake \u{b7} the PC won't sleep until then",
+                s::COFFEE,
+                Action::AwakeUntil(at),
+                2100,
+            ));
+        } else if rest.is_empty() {
+            out.push(item("Keep awake until turned off".into(), "Keep awake \u{b7} the PC won't sleep", s::COFFEE, Action::Awake(0), 2000));
+        } else if let Some(secs) = crate::timers::parse_duration(rest) {
+            let min = secs.div_ceil(60).max(1);
+            out.push(item(
+                format!("Keep awake for {}", crate::utilities::awake_choice_label(min)),
+                "Keep awake \u{b7} the PC won't sleep until then",
+                s::COFFEE,
+                Action::Awake(min),
+                2100,
+            ));
+        }
+    }
+    out
 }
 
 /// "timer 10m tea", "alarm 7:30 weekdays", "stopwatch": the island's clocks.
@@ -536,6 +634,25 @@ fn clock_items(q: &str) -> Vec<Item> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn workspaces_and_keep_awake_from_the_palette() {
+        let ws = vec!["Writing".to_string(), "Coding".to_string()];
+        let src = Sources { apps: &[], windows: &[], files: &[], workspaces: &ws };
+        let r = results("save workspace Mail", &src);
+        assert_eq!(r[0].action, Action::SaveWorkspace("Mail".into()));
+        let r = results("save workspace", &src);
+        assert_eq!(r[0].action, Action::SaveWorkspace("Workspace 1".into()));
+        let r = results("workspace writ", &src);
+        assert_eq!(r[0].action, Action::Workspace("Writing".into()));
+        let r = results("workspaces", &src);
+        assert_eq!(r.iter().filter(|i| matches!(i.action, Action::Workspace(_))).count(), 2);
+        let r = results("coding", &src);
+        assert!(r.iter().any(|i| i.action == Action::Workspace("Coding".into())));
+        assert_eq!(results("awake 2h", &src)[0].action, Action::Awake(120));
+        assert_eq!(results("keep awake", &src)[0].action, Action::Awake(0));
+        assert_eq!(results("keep awake until 5:30pm", &src)[0].action, Action::AwakeUntil(17 * 60 + 30));
+    }
+
     fn apps() -> Vec<AppRef> {
         ["Notepad", "Paint", "Visual Studio Code", "Calculator"]
             .iter()
@@ -557,7 +674,7 @@ mod tests {
     fn mixed_results_rank_and_end_with_the_web() {
         let apps = apps();
         let wins = [WindowRef { title: "notes.txt - Notepad".into(), app: "Notepad".into(), hwnd: 42 }];
-        let src = Sources { apps: &apps, windows: &wins, files: &[] };
+        let src = Sources { apps: &apps, windows: &wins, files: &[], workspaces: &[] };
         let r = results("notepad", &src);
         assert_eq!(r[0].action, Action::App(0), "{r:#?}");
         assert!(r.iter().any(|i| i.action == Action::Window(42)));
@@ -571,7 +688,7 @@ mod tests {
 
     #[test]
     fn sums_addresses_and_prefixes() {
-        let src = Sources { apps: &[], windows: &[], files: &[] };
+        let src = Sources { apps: &[], windows: &[], files: &[], workspaces: &[] };
         let r = results("2*21", &src);
         assert_eq!(r[0].action, Action::Copy("42".into()));
         let r = results("timer 10m tea", &src);
@@ -592,7 +709,7 @@ mod tests {
     #[test]
     fn empty_query_shows_windows_then_commands() {
         let wins: Vec<WindowRef> = (0..8).map(|i| WindowRef { title: format!("w{i}"), app: String::new(), hwnd: i as isize }).collect();
-        let src = Sources { apps: &[], windows: &wins, files: &[] };
+        let src = Sources { apps: &[], windows: &wins, files: &[], workspaces: &[] };
         let r = results("", &src);
         assert_eq!(r.iter().filter(|i| i.kind == Kind::Window).count(), 6);
         assert_eq!(r[0].action, Action::Window(0));
@@ -602,7 +719,7 @@ mod tests {
     #[test]
     fn caps_keep_kinds_mixed() {
         let many: Vec<AppRef> = (0..20).map(|i| AppRef { name: format!("Tool {i}"), keywords: String::new(), boost: 0 }).collect();
-        let src = Sources { apps: &many, windows: &[], files: &[] };
+        let src = Sources { apps: &many, windows: &[], files: &[], workspaces: &[] };
         let r = results("tool", &src);
         assert_eq!(r.iter().filter(|i| i.kind == Kind::App).count(), 6);
     }

@@ -8,6 +8,7 @@ mod apphost;
 mod apps;
 mod archives;
 mod args;
+mod awake;
 mod bars;
 mod bluetooth;
 mod board;
@@ -116,6 +117,7 @@ mod widgets;
 mod winkey;
 mod wintools;
 mod wlan;
+mod workspaces;
 mod wpanel;
 
 pub use args::Options;

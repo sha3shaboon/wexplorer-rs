@@ -16,10 +16,12 @@ pub enum TileKind {
     Project,
     Accessibility,
     Surface,
+    /// Keep awake: the PC doesn't sleep (a menu of durations behind the chevron).
+    Awake,
 }
 
 impl TileKind {
-    pub const ALL: [TileKind; 10] = [
+    pub const ALL: [TileKind; 11] = [
         TileKind::Wifi,
         TileKind::Bluetooth,
         TileKind::Airplane,
@@ -30,6 +32,7 @@ impl TileKind {
         TileKind::Project,
         TileKind::Accessibility,
         TileKind::Surface,
+        TileKind::Awake,
     ];
 
     /// The name used in the config's `[quick] tiles` list.
@@ -45,6 +48,7 @@ impl TileKind {
             TileKind::Project => "project",
             TileKind::Accessibility => "accessibility",
             TileKind::Surface => "surface",
+            TileKind::Awake => "keep_awake",
         }
     }
 
@@ -64,6 +68,7 @@ impl TileKind {
             TileKind::Project => "Project",
             TileKind::Accessibility => "Accessibility",
             TileKind::Surface => "Surface mode",
+            TileKind::Awake => "Keep awake",
         }
     }
 
@@ -74,7 +79,7 @@ impl TileKind {
 
     /// Tiles with a page behind a chevron.
     pub fn has_page(self) -> bool {
-        matches!(self, TileKind::Wifi | TileKind::Bluetooth)
+        matches!(self, TileKind::Wifi | TileKind::Bluetooth | TileKind::Awake)
     }
 
     /// Its Material symbol.
@@ -91,6 +96,7 @@ impl TileKind {
             TileKind::Project => s::CAST,
             TileKind::Accessibility => s::ACCESSIBILITY_NEW,
             TileKind::Surface => s::TOUCH_APP,
+            TileKind::Awake => s::COFFEE,
         }
     }
 
@@ -112,6 +118,7 @@ impl TileKind {
             TileKind::Project => 0xEBC6,
             TileKind::Accessibility => 0xE776,
             TileKind::Surface => 0xEBFC,
+            TileKind::Awake => 0xEC32,
         }
     }
 }
@@ -121,12 +128,18 @@ impl TileKind {
 /// file with exactly this list gets the Surface mode tile too.
 pub const TILES_BEFORE_SURFACE: [&str; 9] =
     ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility"];
+/// The default tiles list before keep awake.
+pub const TILES_BEFORE_AWAKE: [&str; 10] =
+    ["wifi", "bluetooth", "airplane", "night_light", "dark_mode", "focus", "energy_saver", "project", "accessibility", "surface"];
 
 pub fn tiles_from_config(names: &[String]) -> Vec<TileKind> {
     let mut out = Vec::new();
-    if names.iter().map(String::as_str).eq(TILES_BEFORE_SURFACE) {
+    // The old default lists get the tiles added since.
+    let names = names.iter().map(String::as_str);
+    if names.clone().eq(TILES_BEFORE_SURFACE) || names.clone().eq(TILES_BEFORE_AWAKE) {
         out.extend(TILES_BEFORE_SURFACE.iter().filter_map(|n| TileKind::from_key(n)));
         out.push(TileKind::Surface);
+        out.push(TileKind::Awake);
         return out;
     }
     for n in names {
@@ -436,11 +449,14 @@ mod tests {
     fn old_default_tiles_get_surface_mode() {
         let old: Vec<String> = TILES_BEFORE_SURFACE.iter().map(|s| s.to_string()).collect();
         let tiles = tiles_from_config(&old);
-        assert_eq!(tiles.len(), 10);
-        assert_eq!(tiles.last(), Some(&TileKind::Surface));
+        assert_eq!(tiles.len(), 11);
+        assert_eq!(tiles[9], TileKind::Surface);
+        assert_eq!(tiles.last(), Some(&TileKind::Awake));
+        let before: Vec<String> = TILES_BEFORE_AWAKE.iter().map(|s| s.to_string()).collect();
+        assert_eq!(tiles_from_config(&before).len(), 11);
         let mine = vec!["wifi".to_string(), "dark_mode".to_string()];
         assert_eq!(tiles_from_config(&mine), vec![TileKind::Wifi, TileKind::DarkMode]);
         let new = crate::config::QuickConfig::default().tiles;
-        assert_eq!(tiles_from_config(&new).len(), 10);
+        assert_eq!(tiles_from_config(&new).len(), 11);
     }
 }

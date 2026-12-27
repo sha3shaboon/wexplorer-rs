@@ -25,6 +25,7 @@ pub const RED: Color = Color::rgba(1.0, 0.27, 0.23, 1.0);
 pub const GREEN: Color = Color::rgba(0.2, 0.82, 0.4, 1.0);
 pub const PURPLE: Color = Color::rgba(0.69, 0.52, 1.0, 1.0);
 pub const CYAN: Color = Color::rgba(0.35, 0.78, 1.0, 1.0);
+pub const COFFEE: Color = Color::rgba(0.88, 0.68, 0.47, 1.0);
 pub const BLUE: Color = Color::rgba(0.32, 0.6, 1.0, 1.0);
 
 /// What can be pressed on the island.
@@ -50,6 +51,8 @@ pub enum Part {
     NoteClose,
     Cancel,
     StopRecording,
+    AwakeMore,
+    AwakeStop,
 }
 
 impl Part {
@@ -73,6 +76,8 @@ impl Part {
             Part::NoteClose => "Dismiss notification".into(),
             Part::Cancel => "Cancel".into(),
             Part::StopRecording => "Stop recording".into(),
+            Part::AwakeMore => "Half an hour more".into(),
+            Part::AwakeStop => "Turn off keep awake".into(),
         }
     }
 
@@ -96,6 +101,8 @@ impl Part {
             Part::NoteClose => 14,
             Part::Cancel => 15,
             Part::StopRecording => 16,
+            Part::AwakeMore => 17,
+            Part::AwakeStop => 18,
             Part::NoteAction(i) => 20 + i,
         }
     }
@@ -151,6 +158,9 @@ pub struct View {
     pub power: Option<(Option<u8>, bool)>,
     pub device: Option<String>,
     pub ring: Option<Ring>,
+    /// Keep awake: seconds left (`None`: until turned off), and whether
+    /// the screen stays on too.
+    pub awake: Option<(Option<u64>, bool)>,
 }
 
 impl View {
@@ -169,6 +179,7 @@ impl View {
             Kind::Focus => PURPLE,
             Kind::Stopwatch => CYAN,
             Kind::Transfer | Kind::Device => BLUE,
+            Kind::Awake => COFFEE,
             Kind::Media => self.accent.mix(WHITE, 0.35),
         }
     }
@@ -194,6 +205,7 @@ impl View {
             Kind::Power if self.power.is_some_and(|p| p.1) => symbols::BATTERY_CHARGING_FULL,
             Kind::Power => symbols::BATTERY_FULL,
             Kind::Device => symbols::BLUETOOTH_CONNECTED,
+            Kind::Awake => symbols::COFFEE,
         }
     }
 
@@ -244,6 +256,7 @@ impl View {
                 Some(r) => (r.title.clone(), String::new()),
                 None => ("Alarm".into(), String::new()),
             },
+            Kind::Awake => ("Awake".into(), self.awake_left(true)),
             Kind::Osd | Kind::Notification | Kind::Power | Kind::Device => (k.name().into(), String::new()),
         }
     }
@@ -279,6 +292,7 @@ impl View {
             },
             Kind::Power => self.power_text(),
             Kind::Device => format!("{} connected", self.device.clone().unwrap_or_else(|| "A device".into())),
+            Kind::Awake => format!("Keep awake, {}", self.awake_left(false)),
             Kind::Privacy if !self.privacy.2.is_empty() => format!("{what} in use by {}", self.privacy.2),
             Kind::Privacy => format!("{what} in use"),
             _ => what,
@@ -287,6 +301,23 @@ impl View {
             s = format!("{s}, {value}");
         }
         s
+    }
+
+    /// Keep awake's time left: "1:30" (short) or "1 h 30 min left".
+    fn awake_left(&self, short: bool) -> String {
+        match self.awake {
+            Some((Some(s), _)) if short => format!("{}:{:02}", s / 3600, (s % 3600).div_ceil(60).min(59)),
+            Some((Some(s), _)) => {
+                let m = s.div_ceil(60);
+                if m >= 60 {
+                    format!("{} h {} min left", m / 60, m % 60)
+                } else {
+                    format!("{m} min left")
+                }
+            }
+            _ if short => "On".into(),
+            _ => "until turned off".into(),
+        }
     }
 
     fn power_text(&self) -> String {
@@ -673,6 +704,24 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             );
             let by = if app.is_empty() { "By an app" } else { app.as_str() };
             p.text(by, Rect::new(x + 6.0, cy, inner.right() - x - 6.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+        }
+        Kind::Awake => {
+            let cy = r.y + r.h / 2.0;
+            let s = 52.0;
+            p.fill_circle(inner.x + s / 2.0, cy, s / 2.0, COFFEE.with_alpha(0.18 * a));
+            p.text(&symbols::COFFEE.to_string(), Rect::new(inner.x, cy - s / 2.0, s, s), &mat::sym_filled(24.0), COFFEE.with_alpha(a));
+            let x = inner.x + s + 14.0;
+            let screen = v.awake.is_some_and(|w| w.1);
+            let what = if screen { "Keep awake \u{00B7} screen on" } else { "Keep awake" };
+            p.text(what, Rect::new(x, cy - 28.0, 200.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            let big = match v.awake {
+                Some((Some(_), _)) => v.awake_left(false),
+                _ => "Until turned off".into(),
+            };
+            p.text(&big, Rect::new(x, cy - 10.0, 220.0, 32.0), &v.text(22.0, Weight::Light), COFFEE.with_alpha(a));
+            let b = |i: f32| Rect::new(inner.right() - 44.0 - i * 52.0, cy - 22.0, 44.0, 44.0);
+            button(p, hot, b(0.0), Part::AwakeStop, symbols::CLOSE, FAINT, WHITE, 22.0);
+            button(p, hot, b(1.0), Part::AwakeMore, symbols::MORE_TIME, COFFEE.with_alpha(0.25), COFFEE, 22.0);
         }
         Kind::Power | Kind::Device => {
             let cy = r.y + r.h / 2.0;

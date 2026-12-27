@@ -748,7 +748,7 @@ impl IslandConfig {
                 K::Osd => self.osd,
                 K::Notification => self.notifications,
                 K::Alarm | K::Timer | K::Focus | K::Stopwatch => self.timers,
-                K::Recording | K::Privacy | K::Transfer | K::Power | K::Device => self.activities,
+                K::Recording | K::Privacy | K::Transfer | K::Power | K::Device | K::Awake => self.activities,
             }
     }
 }
@@ -969,6 +969,7 @@ impl Default for QuickConfig {
                 "project",
                 "accessibility",
                 "surface",
+                "keep_awake",
             ]
             .iter()
             .map(|s| s.to_string())
@@ -1023,11 +1024,20 @@ pub struct ToolsConfig {
     pub ocr_language: String,
     /// How a picked colour is copied: hex, rgb or hsl.
     pub color_format: String,
+    /// Keep awake keeps the screen on too, not only the PC.
+    pub awake_screen: bool,
 }
 
 impl Default for ToolsConfig {
     fn default() -> Self {
-        Self { palette: true, web_search: true, hotkeys: true, ocr_language: String::new(), color_format: "hex".into() }
+        Self {
+            palette: true,
+            web_search: true,
+            hotkeys: true,
+            ocr_language: String::new(),
+            color_format: "hex".into(),
+            awake_screen: false,
+        }
     }
 }
 

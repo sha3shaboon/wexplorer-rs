@@ -738,6 +738,13 @@ const SHELL: &[Group] = &[
                 &[("hex", "HEX"), ("rgb", "RGB"), ("hsl", "HSL")],
                 "colour color picker hex rgb hsl",
             ),
+            toggle(
+                "tools",
+                "awake_screen",
+                "Keep awake keeps the screen on",
+                "While keep awake is on, the screen doesn't turn off either",
+                "keep awake coffee caffeine sleep screen display",
+            ),
             toggle("tools", "palette", "Command palette", "Alt+Space opens the command palette", "palette alt space launcher"),
             toggle("tools", "web_search", "Web search in the palette", "Offer a web search for what you type", "palette web google search"),
         ],

@@ -522,6 +522,7 @@ impl Shell {
             (Kind::Stopwatch, c.timers && self.island.clocks.stopwatch.active()),
             (Kind::Transfer, c.activities && transfer),
             (Kind::Media, media_on),
+            (Kind::Awake, c.activities && self.awake_on()),
         ]
     }
 
@@ -844,6 +845,7 @@ impl Shell {
             power: self.island.power,
             device: self.island.device.clone(),
             ring: self.island.ring.clone(),
+            awake: self.awake_view(),
         }
     }
 
@@ -1190,6 +1192,8 @@ impl Shell {
                 self.island.model.open(None);
                 clocks_changed = true;
             }
+            Part::AwakeMore => self.keep_awake_more(),
+            Part::AwakeStop => self.keep_awake_for_off(),
             Part::FocusStop => {
                 self.focus_timer.ends = None;
                 self.focus_changed();
@@ -1299,6 +1303,7 @@ impl Shell {
             MenuItem::submenu("Timer", timers),
             MenuItem::action(M_STOPWATCH, if sw.running() { "Stop the stopwatch" } else { "Start the stopwatch" }),
             MenuItem::action(M_FOCUS, if self.focus_timer.running() { "End focus" } else { "Focus for 25 minutes" }),
+            self.awake_menu(),
             MenuItem::Separator,
             MenuItem::submenu("Position", places),
             MenuItem::action(M_SETTINGS, "Island settings"),
@@ -1307,6 +1312,9 @@ impl Shell {
     }
 
     pub fn island_menu_command(&mut self, id: u32) {
+        if self.awake_menu_command(id) {
+            return;
+        }
         let ms = now_ms();
         match id {
             M_STOPWATCH => {

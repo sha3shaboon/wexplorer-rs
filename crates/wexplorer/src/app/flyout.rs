@@ -547,6 +547,10 @@ impl Shell {
                     TileKind::EnergySaver => (sys.saver, true, None),
                     TileKind::Project | TileKind::Accessibility => (false, true, None),
                     TileKind::Surface => (self.cfg.surface.active, true, None),
+                    TileKind::Awake => {
+                        let left = self.awake_view().and_then(|v| v.0);
+                        (self.awake_on(), true, left.map(|_| self.awake.label(super::startmenu::unix_now())))
+                    }
                 };
                 TileState { kind, on, available, detail }
             })
@@ -1289,6 +1293,10 @@ impl Shell {
                 self.toggle_surface_mode();
                 return;
             }
+            TileKind::Awake => {
+                self.toggle_awake();
+                return;
+            }
         }
         self.refresh_sys_state();
         self.refresh_flyout();
@@ -1306,6 +1314,11 @@ impl Shell {
             Part::TileChevron(i) => match kinds.get(i) {
                 Some(TileKind::Wifi) => self.quick_page(Page::Wifi),
                 Some(TileKind::Bluetooth) => self.quick_page(Page::Bluetooth),
+                Some(TileKind::Awake) => {
+                    let at = super::taskbar::cursor_pos();
+                    self.close_flyout();
+                    self.open_awake_menu(at);
+                }
                 _ => {}
             },
             Part::VolumeIcon => self.toggle_mute(),

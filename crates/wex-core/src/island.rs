@@ -51,9 +51,11 @@ pub enum Kind {
     Power,
     /// A Bluetooth device connected or gone.
     Device,
+    /// Keep awake is on.
+    Awake,
 }
 
-pub const ALL: [Kind; 12] = [
+pub const ALL: [Kind; 13] = [
     Kind::Alarm,
     Kind::Osd,
     Kind::Notification,
@@ -66,6 +68,7 @@ pub const ALL: [Kind; 12] = [
     Kind::Media,
     Kind::Power,
     Kind::Device,
+    Kind::Awake,
 ];
 
 impl Kind {
@@ -83,6 +86,7 @@ impl Kind {
             Kind::Media => "Now playing",
             Kind::Power => "Power",
             Kind::Device => "Bluetooth",
+            Kind::Awake => "Keep awake",
         }
     }
 
@@ -108,7 +112,7 @@ impl Kind {
             Kind::Media => 300.0,
             Kind::Transfer => 260.0,
             Kind::Timer | Kind::Focus | Kind::Stopwatch | Kind::Alarm => 220.0,
-            Kind::Recording => 200.0,
+            Kind::Recording | Kind::Awake => 200.0,
             Kind::Privacy => 168.0,
             Kind::Osd | Kind::Notification | Kind::Power | Kind::Device => 240.0,
         }
@@ -124,7 +128,7 @@ impl Kind {
             Kind::Stopwatch => 140.0,
             Kind::Focus => 120.0,
             Kind::Transfer => 116.0,
-            Kind::Recording => 100.0,
+            Kind::Recording | Kind::Awake => 100.0,
             Kind::Privacy => 88.0,
             Kind::Power | Kind::Device => 72.0,
             Kind::Osd => 60.0,

@@ -202,6 +202,10 @@ pub struct Shell {
     pub last_color: Option<String>,
     /// The colours picked before (read on first use).
     pub color_history: Option<wex_core::utilities::ColorHistory>,
+    /// A workspace being put back (windows still to place).
+    pub restoring: Option<super::workspaces::Restoring>,
+    /// Keep awake's state.
+    pub awake: wex_core::utilities::Awake,
     /// The context-menu extension host process.
     pub ext: ExtHost,
     /// A context menu waiting for the host's entries.
@@ -686,6 +690,8 @@ pub fn run(opts: Options) -> u32 {
         last_ocr: None,
         last_color: None,
         color_history: None,
+        restoring: None,
+        awake: Default::default(),
         ext: ExtHost::default(),
         ext_pending: None,
         ext_menu: None,
@@ -1009,6 +1015,7 @@ impl Shell {
         self.quick.start_notifications(self.controller, state_dir.as_deref());
         self.apply_leftovers();
         self.island_init();
+        self.awake_restore();
         let (setup, apps) = (self.cfg.shell.active_setup, self.cfg.shell.run_startup_apps);
         if self.mode == Mode::Shell && (setup || apps) && self.selftest.is_none() && startup::first_run_this_session() {
             startup::spawn(None, setup, apps);
@@ -1199,6 +1206,8 @@ impl Shell {
                     }
                     TIMER_SELFTEST => super::selftest::tick(self),
                     TIMER_EXTMENU => self.ext_timer(),
+                    super::workspaces::TIMER_WORKSPACE => self.workspace_timer(),
+                    super::awake::TIMER_AWAKE => self.awake_timer(),
                     super::motion::TIMER_RETIRE => self.retire_timer(),
                     super::weather::TIMER_WEATHER => self.refresh_weather(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
@@ -1548,7 +1557,11 @@ impl Shell {
         }
         let tray_was = self.tray_enabled();
         let surface_was = self.cfg.surface.active;
+        let awake_screen_was = self.cfg.tools.awake_screen;
         self.cfg = cfg;
+        if awake_screen_was != self.cfg.tools.awake_screen {
+            self.awake_config_changed();
+        }
         self.gfx.set_glass_light(!self.cfg.theme.tokens.dark);
         self.apply_leftovers();
         let zoom = self.cfg.surface.zoom();

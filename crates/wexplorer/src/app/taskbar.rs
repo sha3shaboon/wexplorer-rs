@@ -1554,6 +1554,7 @@ impl Shell {
         let items = vec![
             MenuItem::action(TASK_MANAGER, "&Task Manager"),
             MenuItem::action(SHOW_DESKTOP, "Show &desktop").hint("Win+D"),
+            self.workspace_menu(),
             MenuItem::Separator,
             MenuItem::action(EDIT_CONFIG, "Edit wexplorer &configuration"),
             MenuItem::action(RELOAD_CONFIG, "Re&load configuration"),

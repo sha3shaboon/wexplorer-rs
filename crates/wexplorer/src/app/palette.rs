@@ -51,6 +51,7 @@ pub struct Palette {
     apps: Vec<AppRef>,
     windows: Vec<WindowRef>,
     files: Vec<FileRef>,
+    workspaces: Vec<String>,
     file_query: String,
     dpi: u32,
     work: PxRect,
@@ -166,6 +167,7 @@ impl Shell {
             apps,
             windows,
             files: Vec::new(),
+            workspaces: self.workspace_names(),
             file_query: String::new(),
             dpi: mon.dpi,
             work,
@@ -213,7 +215,7 @@ impl Shell {
         let web = self.cfg.tools.web_search;
         let Some(p) = &mut self.palette else { return };
         let text = p.search.edit.text().to_owned();
-        let src = Sources { apps: &p.apps, windows: &p.windows, files: &p.files };
+        let src = Sources { apps: &p.apps, windows: &p.windows, files: &p.files, workspaces: &p.workspaces };
         let mut items = palette::results(&text, &src);
         if !web {
             items.retain(|i| !matches!(i.action, Action::Web(_)));
@@ -307,6 +309,14 @@ impl Shell {
                 self.island_save_clocks();
                 self.island_sync();
             }
+            Action::Workspace(name) => {
+                self.open_workspace(&name);
+            }
+            Action::SaveWorkspace(name) => {
+                self.save_workspace(&name);
+            }
+            Action::Awake(min) => self.keep_awake_for(min),
+            Action::AwakeUntil(at) => self.keep_awake_until(at),
         }
     }
 
@@ -582,7 +592,7 @@ impl Shell {
                     p.files = got.hits.iter().map(|h| FileRef { name: h.name().to_owned(), path: h.path.clone(), folder: h.dir }).collect();
                     let sel_action = p.items.get(p.sel).map(|i| i.action.clone());
                     let text = p.search.edit.text().to_owned();
-                    let src = Sources { apps: &p.apps, windows: &p.windows, files: &p.files };
+                    let src = Sources { apps: &p.apps, windows: &p.windows, files: &p.files, workspaces: &p.workspaces };
                     let mut items = palette::results(&text, &src);
                     if !self.cfg.tools.web_search {
                         items.retain(|i| !matches!(i.action, Action::Web(_)));

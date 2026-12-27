@@ -117,6 +117,8 @@ pub enum Purpose {
     Island,
     /// An app in a taskbar group's pop-up: (pinned entry, app).
     PinMember(usize, usize),
+    /// Keep awake's choices (the quick settings tile's chevron).
+    Awake,
 }
 
 impl Purpose {
@@ -504,6 +506,10 @@ impl Shell {
             Purpose::Widget(place, w) => return self.widget_menu_command(*place, Some(*w), id),
             Purpose::WidgetBoard(place) => return self.widget_menu_command(*place, None, id),
             Purpose::Island => return self.island_menu_command(id),
+            Purpose::Awake => {
+                self.awake_menu_command(id);
+                return;
+            }
             Purpose::PinMember(pin, member) => return self.member_menu_command(*pin, *member, id),
             Purpose::Group(g) => {
                 if self.pin_menu_command(g, id) {
@@ -594,6 +600,7 @@ impl Shell {
                 }
                 return;
             }
+            Purpose::Taskbar | Purpose::StartPower if self.workspace_menu_command(id) => return,
             _ => {}
         }
         match id {

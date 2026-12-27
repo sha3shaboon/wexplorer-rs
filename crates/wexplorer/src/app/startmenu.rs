@@ -1604,6 +1604,8 @@ impl Shell {
         use super::popup::ids::*;
         let items = if user {
             vec![
+                self.workspace_menu(),
+                MenuItem::Separator,
                 MenuItem::action(ACCOUNT_SETTINGS, "Change account &settings"),
                 MenuItem::action(LOCK, "&Lock"),
                 MenuItem::action(SIGN_OUT, "Sign &out"),
