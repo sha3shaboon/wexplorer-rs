@@ -1,0 +1,404 @@
+//! Self-test stage: real apps with Explorer gone (M24).
+//!
+//! The stand-in clients test each protocol on its own; this stage runs
+//! software that ships on Windows, or with it on the test machine, and
+//! checks it works with wexplorer as the only shell:
+//!
+//! * a Windows Forms tray icon (PowerShell's `NotifyIcon`): it shows with
+//!   its picture and tip, its balloon shows, and a click reaches it;
+//! * a file opened by its type: the app Windows has for `.txt` opens it
+//!   and its window gets a taskbar button;
+//! * a Windows Forms Open dialog (the common item dialog): it opens with
+//!   its folder view, and closes with Cancel;
+//! * 7-Zip's context menu handler, when 7-Zip is installed, appears in
+//!   the context menu of a file;
+//! * Microsoft Edge, when installed: its window gets a button with its
+//!   own app id, and its jump list (its tasks) heads the button's menu.
+//!
+//! Shell mode only: with Explorer running these prove nothing.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+
+use windows::core::{BOOL, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible, PostMessageW, SW_SHOWNORMAL, WM_CLOSE,
+};
+
+use wex_core::exthost::Target;
+use wex_core::menu::MenuItem;
+
+use super::popup::Purpose;
+use super::selftest::{click_at, SelfTest, AFTER, REAL};
+use super::shell::{Mode, Shell};
+use super::{log, tracker};
+
+const TRAY_TIP: &str = "Wex real tray";
+const DIALOG_TITLE: &str = "Wex real open";
+const TEXT_FILE: &str = "readme-wex.txt";
+
+#[derive(Default)]
+struct Ctx {
+    children: Vec<Child>,
+    windows: Vec<HWND>,
+    edge: Option<HWND>,
+}
+
+thread_local! {
+    static CTX: RefCell<Ctx> = RefCell::new(Ctx::default());
+}
+
+fn work(st: &SelfTest) -> PathBuf {
+    st.dir.join("realapps")
+}
+
+const TRAY_PS1: &str = r#"
+Add-Type -AssemblyName System.Windows.Forms
+$dir = $args[0]
+$n = New-Object System.Windows.Forms.NotifyIcon
+$n.Icon = [System.Drawing.SystemIcons]::Information
+$n.Text = 'Wex real tray'
+$n.add_MouseClick({ param($s, $e) Set-Content -Path (Join-Path $dir 'tray-clicked.txt') -Value $e.Button })
+$n.Visible = $true
+$n.ShowBalloonTip(8000, 'Real app', 'Hello from Windows Forms', [System.Windows.Forms.ToolTipIcon]::Info)
+$t = New-Object System.Windows.Forms.Timer
+$t.Interval = 90000
+$t.add_Tick({ [System.Windows.Forms.Application]::Exit() })
+$t.Start()
+[System.Windows.Forms.Application]::Run()
+$n.Dispose()
+"#;
+
+const DIALOG_PS1: &str = r#"
+Add-Type -AssemblyName System.Windows.Forms
+$dir = $args[0]
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Title = 'Wex real open'
+$d.InitialDirectory = $dir
+$r = $d.ShowDialog()
+Set-Content -Path (Join-Path $dir 'dialog-result.txt') -Value $r
+"#;
+
+fn powershell(script: &Path, dir: &Path) -> std::io::Result<Child> {
+    Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-STA", "-File"])
+        .arg(script)
+        .arg(dir)
+        .spawn()
+}
+
+fn text_of(hwnd: HWND) -> String {
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd, &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
+fn class_of(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
+/// The visible top-level windows whose title has `part`.
+fn windows_titled(part: &str) -> Vec<HWND> {
+    unsafe extern "system" fn cb(hwnd: HWND, lp: LPARAM) -> BOOL {
+        let v = unsafe { &mut *(lp.0 as *mut Vec<HWND>) };
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            v.push(hwnd);
+        }
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut all as *mut _ as isize));
+    }
+    let part = part.to_lowercase();
+    all.into_iter().filter(|&h| text_of(h).to_lowercase().contains(&part)).collect()
+}
+
+/// Whether `hwnd` has a descendant of window class `class`.
+fn has_child_class(hwnd: HWND, class: &str) -> bool {
+    struct Find<'a> {
+        class: &'a str,
+        found: bool,
+    }
+    unsafe extern "system" fn cb(h: HWND, lp: LPARAM) -> BOOL {
+        let f = unsafe { &mut *(lp.0 as *mut Find) };
+        if class_of(h) == f.class {
+            f.found = true;
+            return false.into();
+        }
+        true.into()
+    }
+    let mut f = Find { class, found: false };
+    unsafe {
+        let _ = EnumChildWindows(Some(hwnd), Some(cb), LPARAM(&mut f as *mut _ as isize));
+    }
+    f.found
+}
+
+fn edge_exe() -> Option<PathBuf> {
+    [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.exists())
+}
+
+fn seven_zip() -> bool {
+    Path::new(r"C:\Program Files\7-Zip\7-zip.dll").exists()
+}
+
+fn has_label(items: &[MenuItem], part: &str) -> bool {
+    items.iter().any(|m| m.display_label().contains(part) || m.children().is_some_and(|c| has_label(c, part)))
+}
+
+fn close_all() {
+    CTX.with(|c| {
+        let mut c = c.borrow_mut();
+        let edge = c.edge.take();
+        for h in c.windows.drain(..).chain(edge) {
+            unsafe {
+                let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+        for mut child in c.children.drain(..) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    });
+}
+
+pub fn step(sh: &mut Shell, st: &mut SelfTest) {
+    let n = st.step - REAL;
+    match n {
+        0 => {
+            if sh.mode != Mode::Shell {
+                st.goto(AFTER);
+                return;
+            }
+            sh.close_flyout();
+            sh.hide_start();
+            let dir = work(st);
+            let _ = std::fs::create_dir_all(&dir);
+            for f in ["tray-clicked.txt", "dialog-result.txt"] {
+                let _ = std::fs::remove_file(dir.join(f));
+            }
+            let written = std::fs::write(dir.join("tray.ps1"), TRAY_PS1)
+                .and_then(|_| std::fs::write(dir.join("dialog.ps1"), DIALOG_PS1))
+                .and_then(|_| std::fs::write(dir.join(TEXT_FILE), "Opened by its type, with Explorer gone.\r\n"));
+            if let Err(e) = written {
+                st.check("realapp_setup", false, e.to_string());
+                st.goto(AFTER);
+                return;
+            }
+            match powershell(&dir.join("tray.ps1"), &dir) {
+                Ok(c) => CTX.with(|x| x.borrow_mut().children.push(c)),
+                Err(e) => st.check("realapp_tray_icon", false, format!("powershell: {e}")),
+            }
+            st.next();
+        }
+        // A Windows Forms tray icon.
+        1 => {
+            let found = sh.tray.model.icons().iter().position(|i| i.tip == TRAY_TIP);
+            if let Some(i) = found {
+                let ic = sh.tray.model.icons()[i].clone();
+                st.check("realapp_tray_icon", true, format!("version {}", ic.version));
+                st.check("realapp_tray_icon_picture", sh.tray_bitmap(ic.hwnd, ic.uid).is_some(), "");
+                st.check("realapp_tray_balloon", sh.balloon.is_some(), "");
+                st.shot(sh, "m24-real-tray");
+                match sh.tray_icon_screen_rect(i) {
+                    Some(r) => click_at((r.left + r.right) / 2, (r.top + r.bottom) / 2),
+                    None => st.check("realapp_tray_click", false, "icon not on screen"),
+                }
+                st.next();
+            } else if st.waited(30_000) {
+                if !st.has("realapp_tray_icon") {
+                    let tips: Vec<String> = sh.tray.model.icons().iter().map(|i| i.tip.clone()).collect();
+                    st.check("realapp_tray_icon", false, format!("icons: {tips:?}"));
+                }
+                st.goto(REAL + 3);
+            }
+        }
+        2 => {
+            let got = std::fs::read_to_string(work(st).join("tray-clicked.txt")).unwrap_or_default();
+            if got.contains("Left") || st.waited(6000) {
+                if !st.has("realapp_tray_click") {
+                    st.check("realapp_tray_click", got.contains("Left"), got.trim().to_owned());
+                }
+                st.next();
+            }
+        }
+        // A file opened by its type.
+        3 => {
+            let file = work(st).join(TEXT_FILE);
+            let r = unsafe {
+                ShellExecuteW(None, &HSTRING::from("open"), &HSTRING::from(file.as_os_str()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+            };
+            if (r.0 as isize) <= 32 {
+                st.check("realapp_file_association", false, format!("ShellExecute {}", r.0 as isize));
+                st.goto(REAL + 5);
+                return;
+            }
+            st.next();
+        }
+        4 => {
+            let found = windows_titled("readme-wex");
+            if let Some(&h) = found.first() {
+                st.check("realapp_file_association", true, format!("{:?} ({})", text_of(h), class_of(h)));
+                let id = tracker::id_of(h);
+                let button = sh.model.get(id).is_some() && sh.taskbar.last_groups.iter().any(|g| g.windows.contains(&id));
+                st.check("realapp_window_on_taskbar", button, "");
+                st.shot(sh, "m24-real-file");
+                CTX.with(|c| c.borrow_mut().windows.extend(found));
+                st.next();
+            } else if st.waited(25_000) {
+                st.check("realapp_file_association", false, "no window titled readme-wex");
+                st.next();
+            }
+        }
+        // The common Open dialog.
+        5 => {
+            let dir = work(st);
+            match powershell(&dir.join("dialog.ps1"), &dir) {
+                Ok(c) => CTX.with(|x| x.borrow_mut().children.push(c)),
+                Err(e) => {
+                    st.check("realapp_open_dialog", false, format!("powershell: {e}"));
+                    st.goto(REAL + 8);
+                    return;
+                }
+            }
+            st.next();
+        }
+        6 => {
+            let found = windows_titled(DIALOG_TITLE);
+            if let Some(&h) = found.first() {
+                if !st.waited(1500) {
+                    return; // Let its folder view fill.
+                }
+                st.check("realapp_open_dialog", true, class_of(h));
+                st.check("realapp_open_dialog_folder_view", has_child_class(h, "SHELLDLL_DefView"), "");
+                st.shot(sh, "m24-real-open-dialog");
+                unsafe {
+                    let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+                st.next();
+            } else if st.waited(30_000) {
+                st.check("realapp_open_dialog", false, "no dialog");
+                st.goto(REAL + 8);
+            }
+        }
+        7 => {
+            let got = std::fs::read_to_string(work(st).join("dialog-result.txt")).unwrap_or_default();
+            if !got.is_empty() || st.waited(8000) {
+                st.check("realapp_open_dialog_closes", got.contains("Cancel"), got.trim().to_owned());
+                st.next();
+            }
+        }
+        // 7-Zip's context menu handler.
+        8 => {
+            if !seven_zip() {
+                log::info("selftest: 7-Zip is not installed; its menu is not checked");
+                st.goto(REAL + 10);
+                return;
+            }
+            let file = work(st).join(TEXT_FILE).to_string_lossy().into_owned();
+            sh.open_context_menu(Purpose::DeskItems(vec![file.clone()]), Vec::new(), Some(Target::Items(vec![file])), (400, 300));
+            st.next();
+        }
+        9 => {
+            let items = sh.menu.as_ref().map(|m| m.view.items.clone()).unwrap_or_default();
+            let ok = has_label(&items, "7-Zip");
+            if ok || st.waited(8000) {
+                st.check("realapp_7zip_menu", ok, super::selftest_desk::menu_labels(&items));
+                st.shot(sh, "m24-real-7zip");
+                sh.close_menu();
+                st.next();
+            }
+        }
+        // Microsoft Edge: its button and its jump list.
+        10 => {
+            let Some(exe) = edge_exe() else {
+                log::info("selftest: Edge is not installed; its jump list is not checked");
+                st.goto(REAL + 13);
+                return;
+            };
+            let profile = work(st).join("edge-profile");
+            let spawned = Command::new(exe)
+                .arg("--no-first-run")
+                .arg("--no-default-browser-check")
+                .arg("--disable-sync")
+                .arg(format!("--user-data-dir={}", profile.display()))
+                .arg("about:blank")
+                .spawn();
+            match spawned {
+                Ok(c) => CTX.with(|x| x.borrow_mut().children.push(c)),
+                Err(e) => {
+                    st.check("realapp_browser_on_taskbar", false, e.to_string());
+                    st.goto(REAL + 13);
+                    return;
+                }
+            }
+            st.next();
+        }
+        11 => {
+            let found = sh
+                .model
+                .items()
+                .iter()
+                .map(|i| tracker::hwnd_of(i.id))
+                .find(|&h| class_of(h) == "Chrome_WidgetWin_1" && text_of(h).contains("Edge"));
+            if let Some(h) = found {
+                CTX.with(|c| c.borrow_mut().edge = Some(h));
+                let app = sh.window_apps.get(&tracker::id_of(h)).cloned();
+                st.check("realapp_browser_on_taskbar", true, format!("{:?}", app.as_ref().and_then(|a| a.aumid.clone())));
+                st.next();
+            } else if st.waited(40_000) {
+                st.check("realapp_browser_on_taskbar", false, "no Edge window");
+                st.goto(REAL + 13);
+            }
+        }
+        12 => {
+            // Edge writes its tasks a little after it starts.
+            let Some(h) = CTX.with(|c| c.borrow().edge) else {
+                st.goto(REAL + 13);
+                return;
+            };
+            if st.counter % 10 == 0 {
+                let app = sh.window_apps.get(&tracker::id_of(h)).cloned();
+                let jump = app.map(|a| super::jumplist::load(&a)).unwrap_or_default();
+                let tasks: Vec<String> =
+                    jump.sections.iter().filter(|(n, _)| n == "Tasks").flat_map(|(_, i)| i.iter().map(|i| i.title.clone())).collect();
+                if !tasks.is_empty() {
+                    st.check("realapp_browser_jump_list", true, tasks.join(", "));
+                    let id = tracker::id_of(h);
+                    if let Some(i) = sh.taskbar.last_groups.iter().position(|g| g.windows.contains(&id)) {
+                        let at = sh.button_rect(i).map(|r| (r.left + r.width() / 2, r.top + r.height() / 2)).unwrap_or_default();
+                        sh.open_group_menu(i, at);
+                        st.shot(sh, "m24-real-edge-jump-list");
+                        sh.close_menu();
+                    }
+                    st.next();
+                    return;
+                }
+            }
+            st.counter += 1;
+            if st.waited(45_000) {
+                st.check("realapp_browser_jump_list", false, "no tasks in Edge's jump list");
+                st.next();
+            }
+        }
+        13 => {
+            close_all();
+            st.next();
+        }
+        14 if st.waited(1500) => st.goto(AFTER),
+        90 => {
+            close_all();
+            st.goto(AFTER);
+        }
+        _ => {}
+    }
+}

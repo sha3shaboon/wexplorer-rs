@@ -87,6 +87,7 @@ mod selftest_m23;
 mod selftest_m24;
 mod selftest_m8;
 mod selftest_quick;
+mod selftest_real;
 mod selftest_search;
 mod selftest_soak;
 mod selftest_surface;

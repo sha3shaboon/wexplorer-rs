@@ -22,7 +22,7 @@ use windows_core::PCWSTR;
 use wex_core::menu::MenuItem;
 use wex_core::tasklist::{Bar, Tone};
 
-use super::selftest::{SelfTest, AFTER, M24};
+use super::selftest::{SelfTest, M24, REAL as AFTER};
 use super::shell::{Mode, Shell};
 use super::taskbandclient::{CATEGORY, CLASS, NOTE_TITLE, STEP, TASK_TITLE};
 use super::{sysactions, tracker};
