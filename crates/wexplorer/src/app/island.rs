@@ -521,6 +521,7 @@ impl Shell {
             (Kind::Focus, c.timers && self.focus_timer.running()),
             (Kind::Stopwatch, c.timers && self.island.clocks.stopwatch.active()),
             (Kind::Transfer, c.activities && transfer),
+            (Kind::Download, c.activities && self.downloads.live(now)),
             (Kind::Media, media_on),
             (Kind::Awake, c.activities && self.awake_on()),
         ]
@@ -639,7 +640,7 @@ impl Shell {
     }
 
     /// The shape for now, and a morph to it if it changed.
-    fn island_morph(&mut self, now: f64) {
+    pub(super) fn island_morph(&mut self, now: f64) {
         self.island_place();
         let placement = self.island.win.as_ref().map(|w| w.placement).unwrap_or(self.cfg.island.placement);
         let stays = self.cfg.island.idle.stays(placement);
@@ -697,7 +698,8 @@ impl Shell {
             || self.focus_timer.running()
             || self.recording.is_some()
             || self.island.ring.is_some()
-            || self.island.model.has(Kind::Transfer);
+            || self.island.model.has(Kind::Transfer)
+            || self.island.model.has(Kind::Download);
         unsafe {
             if ticking {
                 let fast = self.island.model.opened(now) == Some(Kind::Stopwatch) && c.stopwatch.running();
@@ -797,7 +799,7 @@ impl Shell {
     }
 
     /// What there is to draw.
-    fn island_view(&mut self) -> View {
+    pub(super) fn island_view(&mut self) -> View {
         let theme = &self.cfg.theme;
         let ms = now_ms();
         let media = self.quick.backends.as_ref().and_then(|b| b.media.as_ref()).and_then(|m| m.snapshot());
@@ -840,6 +842,7 @@ impl Shell {
             stopwatch: c.stopwatch.clone(),
             focus,
             transfer: self.island_transfer(),
+            download: self.downloads.progress.clone(),
             recording: self.recording.as_ref().map(|r| r.elapsed().as_millis() as i64),
             privacy: (self.island.privacy.mic, self.island.privacy.camera, self.island.privacy.app.clone()),
             power: self.island.power,
@@ -1217,6 +1220,11 @@ impl Shell {
                 }
             }
             Part::StopRecording => self.stop_recording(),
+            Part::DownloadsToggle => {
+                let paused = self.downloads.progress.as_ref().is_some_and(|p| p.paused && p.active == 0);
+                self.downloads_pause_all(!paused);
+            }
+            Part::DownloadsOpen => self.open_downloads(None),
         }
         if clocks_changed {
             self.island_save_clocks();

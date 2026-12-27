@@ -320,6 +320,7 @@ impl Shell {
             Action::Awake(min) => self.keep_awake_for(min),
             Action::AwakeUntil(at) => self.keep_awake_until(at),
             Action::Note(text) => self.add_note_here(Some((prev, text))),
+            Action::Download(link) => self.open_downloads((!link.is_empty()).then_some(link.as_str())),
             Action::OpenNote(id) => self.open_note(id),
         }
     }

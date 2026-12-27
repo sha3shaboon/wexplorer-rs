@@ -24,7 +24,7 @@ use wex_core::shelf::ItemKind;
 use wex_core::sticky::Target;
 
 use super::launch::{self, Origin};
-use super::selftest::{SelfTest, AFTER, M22};
+use super::selftest::{SelfTest, M22, M23};
 use super::selftest_desk::{play, In};
 use super::shelfwin::{Dropped, Opened};
 use super::shell::Shell;
@@ -456,7 +456,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             if let Some(f) = ctx(|c| c.folder.take()) {
                 sysactions::close(f);
             }
-            st.goto(AFTER);
+            st.goto(M23);
         }
         _ => {}
     }

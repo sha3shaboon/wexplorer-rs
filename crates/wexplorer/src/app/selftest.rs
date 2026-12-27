@@ -553,6 +553,8 @@ pub(super) const M20: u32 = 1900;
 pub(super) const M21: u32 = 2000;
 /// The drop shelf and notes that stick to things (M22).
 pub(super) const M22: u32 = 2100;
+/// The download manager in the shell (M23).
+pub(super) const M23: u32 = 2200;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1230,6 +1232,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= M23 => super::selftest_m23::step(sh, st),
         n if n >= M22 => super::selftest_m22::step(sh, st),
         n if n >= M21 => super::selftest_m21::step(sh, st),
         n if n >= M20 => super::selftest_m20::step(sh, st),

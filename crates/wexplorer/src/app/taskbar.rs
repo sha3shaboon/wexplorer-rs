@@ -727,6 +727,11 @@ impl Shell {
             })
             .collect();
         let drag = self.drag_view();
+        // The download manager's button fills up as it downloads.
+        let now = mat::now();
+        let dl_bars: Vec<Option<(Option<f32>, bool)>> =
+            shown.iter().map(|g| g.windows.iter().find_map(|&w| self.downloads.bar_for(w, now))).collect();
+        let t_now = now;
 
         let cfg = &self.cfg;
         let model = &self.model;
@@ -913,6 +918,24 @@ impl Shell {
                             Edge::Right => Rect::new(r.right() - ih - 0.5, (r.y + (r.h - iw) / 2.0).round(), ih, iw),
                         };
                         p.fill_round(mark, ih / 2.0, color);
+                    }
+                    if let Some(Some((f, paused))) = dl_bars.get(i) {
+                        // A progress line across the button, inside the edge it faces.
+                        let bw = (r.w - 14.0).max(8.0);
+                        let by = match edge {
+                            Edge::Top => r.y + 6.0,
+                            _ => r.bottom() - 9.0,
+                        };
+                        let track = Rect::new((r.x + 7.0).round(), by, bw, 3.0);
+                        let ink = if *paused { theme.foreground_dim } else { tc.indicator };
+                        p.fill_round(track, 1.5, theme.foreground_dim.with_alpha(0.25));
+                        match f {
+                            Some(f) => p.fill_round(Rect::new(track.x, track.y, track.w * f.clamp(0.0, 1.0), track.h), 1.5, ink),
+                            None => {
+                                let x = ((t_now * 0.5).fract() as f32) * track.w * 0.75;
+                                p.fill_round(Rect::new(track.x + x, track.y, track.w * 0.25, track.h), 1.5, ink);
+                            }
+                        }
                     }
                 }
 

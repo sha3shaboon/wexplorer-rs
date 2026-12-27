@@ -206,6 +206,8 @@ pub enum Action {
     Note(String),
     /// Show a note (by id) on its window, opening the window if need be.
     OpenNote(u64),
+    /// Download a link in the download manager (empty: just open it).
+    Download(String),
 }
 
 /// What kind of result a row is (shown on its right).
@@ -615,6 +617,41 @@ fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
             ));
         }
     }
+    // "download https://…", "dl https://…", a pasted link; "downloads".
+    let t = q.trim();
+    let asked = ["download ", "dl ", "get "].iter().find(|p| lower.starts_with(**p)).map(|p| t[p.len()..].trim());
+    match asked {
+        Some(link) if crate::downloads::can_fetch(link) => {
+            let name = crate::downloads::name_from_url(link);
+            out.push(item(
+                format!("Download {name}"),
+                "Downloads \u{b7} saves it in your Downloads folder",
+                s::DOWNLOAD,
+                Action::Download(link.to_owned()),
+                2200,
+            ));
+        }
+        None if crate::downloads::can_fetch(t) && !t.contains(char::is_whitespace) => {
+            let name = crate::downloads::name_from_url(t);
+            out.push(item(
+                format!("Download {name}"),
+                "Downloads \u{b7} saves it in your Downloads folder",
+                s::DOWNLOAD,
+                Action::Download(t.to_owned()),
+                700,
+            ));
+        }
+        _ => {}
+    }
+    if matches!(lower.as_str(), "downloads" | "download manager" | "download") {
+        out.push(item(
+            "Open Downloads".into(),
+            "Downloads \u{b7} what you are downloading",
+            s::DOWNLOAD,
+            Action::Download(String::new()),
+            1400,
+        ));
+    }
     out
 }
 
@@ -724,6 +761,14 @@ mod tests {
         assert!(results("shelf", &src).iter().any(|i| i.action == Action::Cmd(Cmd::Shelf)));
         assert_eq!(results("keep awake", &src)[0].action, Action::Awake(0));
         assert_eq!(results("keep awake until 5:30pm", &src)[0].action, Action::AwakeUntil(17 * 60 + 30));
+        let r = results("download https://example.com/files/setup.exe?x=1", &src);
+        assert_eq!(r[0].action, Action::Download("https://example.com/files/setup.exe?x=1".into()));
+        assert_eq!(r[0].title, "Download setup.exe");
+        assert!(results("https://example.com/a.zip", &src)
+            .iter()
+            .any(|i| i.action == Action::Download("https://example.com/a.zip".into())));
+        assert!(results("download ftp://x/y", &src).iter().all(|i| !matches!(i.action, Action::Download(_))));
+        assert!(results("downloads", &src).iter().any(|i| i.action == Action::Download(String::new())));
     }
 
     fn apps() -> Vec<AppRef> {

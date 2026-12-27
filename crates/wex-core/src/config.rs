@@ -751,7 +751,7 @@ impl IslandConfig {
                 K::Osd => self.osd,
                 K::Notification => self.notifications,
                 K::Alarm | K::Timer | K::Focus | K::Stopwatch => self.timers,
-                K::Recording | K::Privacy | K::Transfer | K::Power | K::Device | K::Awake => self.activities,
+                K::Recording | K::Privacy | K::Transfer | K::Download | K::Power | K::Device | K::Awake => self.activities,
             }
     }
 }

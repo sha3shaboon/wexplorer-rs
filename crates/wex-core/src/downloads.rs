@@ -948,6 +948,16 @@ pub fn answer(req: &Request, enabled: bool, exclude: &str) -> Reply {
 pub const COPYDATA_PROGRESS: usize = 0x5744_0001;
 /// `COPYDATASTRUCT::dwData` for a finished download.
 pub const COPYDATA_FINISHED: usize = 0x5744_0002;
+/// The download manager's window class, for the shell and a second start.
+pub const WINDOW_CLASS: &str = "WexDownloads";
+/// `WM_COPYDATA` to the download manager: a link to add (JSON, UTF-8).
+pub const COPYDATA_ADD: usize = 0x5744_0010;
+/// `WM_COPYDATA` to the download manager: show the window.
+pub const COPYDATA_SHOW: usize = 0x5744_0011;
+/// `WM_COPYDATA` to the download manager: pause everything.
+pub const COPYDATA_PAUSE_ALL: usize = 0x5744_0012;
+/// `WM_COPYDATA` to the download manager: resume everything.
+pub const COPYDATA_RESUME_ALL: usize = 0x5744_0013;
 const NAME_CHARS: usize = 260;
 const PATH_CHARS: usize = 520;
 

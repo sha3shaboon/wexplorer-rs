@@ -45,6 +45,8 @@ pub enum Kind {
     Stopwatch,
     /// Files being copied or moved.
     Transfer,
+    /// The download manager at work.
+    Download,
     /// Music or video playing.
     Media,
     /// Plugged in or unplugged.
@@ -55,7 +57,7 @@ pub enum Kind {
     Awake,
 }
 
-pub const ALL: [Kind; 13] = [
+pub const ALL: [Kind; 14] = [
     Kind::Alarm,
     Kind::Osd,
     Kind::Notification,
@@ -65,6 +67,7 @@ pub const ALL: [Kind; 13] = [
     Kind::Focus,
     Kind::Stopwatch,
     Kind::Transfer,
+    Kind::Download,
     Kind::Media,
     Kind::Power,
     Kind::Device,
@@ -83,6 +86,7 @@ impl Kind {
             Kind::Focus => "Focus",
             Kind::Stopwatch => "Stopwatch",
             Kind::Transfer => "Copying",
+            Kind::Download => "Downloading",
             Kind::Media => "Now playing",
             Kind::Power => "Power",
             Kind::Device => "Bluetooth",
@@ -110,7 +114,7 @@ impl Kind {
     pub fn compact_w(self) -> f32 {
         match self {
             Kind::Media => 300.0,
-            Kind::Transfer => 260.0,
+            Kind::Transfer | Kind::Download => 260.0,
             Kind::Timer | Kind::Focus | Kind::Stopwatch | Kind::Alarm => 220.0,
             Kind::Recording | Kind::Awake => 200.0,
             Kind::Privacy => 168.0,
@@ -127,7 +131,7 @@ impl Kind {
             Kind::Timer => 100.0,
             Kind::Stopwatch => 140.0,
             Kind::Focus => 120.0,
-            Kind::Transfer => 116.0,
+            Kind::Transfer | Kind::Download => 116.0,
             Kind::Recording | Kind::Awake => 100.0,
             Kind::Privacy => 88.0,
             Kind::Power | Kind::Device => 72.0,

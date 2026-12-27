@@ -31,11 +31,11 @@ use crate::layout::{self as lay, Filter, Frame};
 use crate::native::AddMsg;
 use crate::{shellmsg, theme};
 
-pub const CLASS: &str = "WexDownloads";
+pub const CLASS: &str = dl::WINDOW_CLASS;
 /// `WM_COPYDATA` kind: an [`AddMsg`] as JSON (UTF-8).
-pub const COPY_ADD: usize = 0x5744_0010;
+pub const COPY_ADD: usize = dl::COPYDATA_ADD;
 /// `WM_COPYDATA` kind: show the window.
-pub const COPY_SHOW: usize = 0x5744_0011;
+pub const COPY_SHOW: usize = dl::COPYDATA_SHOW;
 const WM_ENGINE: u32 = WM_APP + 1;
 const TIMER_TICK: usize = 1;
 const TIMER_CARET: usize = 2;
@@ -441,11 +441,11 @@ impl App {
             total: total.unwrap_or(0),
             speed: self.speed_total() as u64,
             name,
-            paused: false,
+            paused,
         };
         let changed = self.reported.as_ref() != Some(&p);
         if changed {
-            if active > 0 || self.reported.as_ref().is_some_and(|r| r.active > 0) {
+            if active > 0 || paused || self.reported.as_ref().is_some_and(|r| r.active > 0 || r.paused) {
                 shellmsg::progress(&p);
             }
             if let Some(tb) = &self.taskbar {
@@ -1047,6 +1047,17 @@ impl App {
             }
             COPY_SHOW => {
                 self.show();
+                LRESULT(1)
+            }
+            // From the island's buttons.
+            dl::COPYDATA_PAUSE_ALL => {
+                self.engine.pause_all();
+                self.tick();
+                LRESULT(1)
+            }
+            dl::COPYDATA_RESUME_ALL => {
+                self.engine.resume_all();
+                self.tick();
                 LRESULT(1)
             }
             _ => LRESULT(0),

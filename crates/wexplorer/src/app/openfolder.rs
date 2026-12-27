@@ -185,6 +185,12 @@ impl Shell {
             return self.open_settings(wex_core::settings::PageId::from_slug(&loc)).is_some();
         }
         log::info(&format!("asked to open {loc:?}"));
+        // "select:PATH": its folder, with it selected (the download manager's
+        // Show in folder).
+        if let Some(path) = loc.strip_prefix("select:") {
+            let dir = std::path::Path::new(path).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+            return self.open_folder_window_selecting(&dir, Some(path.to_owned())).is_some();
+        }
         // Always our own window here, whatever `open_folders` says: whoever
         // asked chose wexplorer, and explorer.exe might send it right back.
         let req = launch::request("explorer.exe", &format!("\"{loc}\""), Origin::Menu);

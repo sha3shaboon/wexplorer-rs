@@ -405,6 +405,8 @@ impl Shell {
         let ms = n.toast.popup_ms();
         let app = if n.app == super::snip::LOCAL_APP {
             "Screen capture".to_owned()
+        } else if n.app == super::downloads::LOCAL_APP {
+            "Downloads".to_owned()
         } else {
             notify::app_display_name(&n.app, &self.catalog.apps)
         };
@@ -451,6 +453,19 @@ impl Shell {
     /// body does, each action a (label, arguments) pair, both handled by
     /// [`Shell::local_toast_action`].
     pub fn show_local_toast(&mut self, title: &str, body: &str, image: Option<String>, launch: &str, actions: &[(&str, String)]) {
+        self.show_local_toast_from(super::snip::LOCAL_APP, title, body, image, launch, actions)
+    }
+
+    /// One of ours, shown as `app` (capture or downloads).
+    pub fn show_local_toast_from(
+        &mut self,
+        app: &str,
+        title: &str,
+        body: &str,
+        image: Option<String>,
+        launch: &str,
+        actions: &[(&str, String)],
+    ) {
         if !self.toasts_enabled() {
             log::info(&format!("capture toast not shown (toasts are off): {title}"));
             return;
@@ -475,7 +490,7 @@ impl Shell {
         };
         let n = Notification {
             id: self.quick.local_toast_id,
-            app: super::snip::LOCAL_APP.to_owned(),
+            app: app.to_owned(),
             arrival: 0,
             tag: String::new(),
             group: String::new(),
@@ -972,7 +987,7 @@ impl Shell {
             return;
         };
         self.close_toast(hwnd);
-        if n.app == super::snip::LOCAL_APP {
+        if n.app == super::snip::LOCAL_APP || n.app == super::downloads::LOCAL_APP {
             // Ours: nothing to tell an app, nothing in the store.
             let args = match part {
                 Some(TPart::Body) => Some(n.toast.launch.clone()),

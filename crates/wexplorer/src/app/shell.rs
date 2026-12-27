@@ -209,6 +209,8 @@ pub struct Shell {
     pub restoring: Option<super::workspaces::Restoring>,
     /// Keep awake's state.
     pub awake: wex_core::utilities::Awake,
+    /// What the download manager last told us.
+    pub downloads: super::downloads::State,
     /// The context-menu extension host process.
     pub ext: ExtHost,
     /// A context menu waiting for the host's entries.
@@ -715,6 +717,7 @@ pub fn run(opts: Options) -> u32 {
         color_history: None,
         restoring: None,
         awake: Default::default(),
+        downloads: Default::default(),
         ext: ExtHost::default(),
         ext_pending: None,
         ext_menu: None,
@@ -1060,6 +1063,9 @@ impl Shell {
         match msg {
             WM_COPYDATA if lp.0 != 0 => {
                 let cds = unsafe { &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT) };
+                if let Some(ok) = self.downloads_copydata(cds) {
+                    return Some(LRESULT(ok as isize));
+                }
                 Some(LRESULT(self.open_copydata(cds) as isize))
             }
             WM_WEX_LATE_INIT => {

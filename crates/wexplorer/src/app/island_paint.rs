@@ -53,6 +53,8 @@ pub enum Part {
     StopRecording,
     AwakeMore,
     AwakeStop,
+    DownloadsToggle,
+    DownloadsOpen,
 }
 
 impl Part {
@@ -78,6 +80,8 @@ impl Part {
             Part::StopRecording => "Stop recording".into(),
             Part::AwakeMore => "Half an hour more".into(),
             Part::AwakeStop => "Turn off keep awake".into(),
+            Part::DownloadsToggle => "Pause or resume downloads".into(),
+            Part::DownloadsOpen => "Open downloads".into(),
         }
     }
 
@@ -103,6 +107,8 @@ impl Part {
             Part::StopRecording => 16,
             Part::AwakeMore => 17,
             Part::AwakeStop => 18,
+            Part::DownloadsToggle => 40,
+            Part::DownloadsOpen => 41,
             Part::NoteAction(i) => 20 + i,
         }
     }
@@ -150,6 +156,8 @@ pub struct View {
     /// Focus: (left, whole) in ms.
     pub focus: Option<(i64, i64)>,
     pub transfer: Option<(String, f32)>,
+    /// The download manager's progress.
+    pub download: Option<wex_core::downloads::Progress>,
     /// Recording for this long (ms).
     pub recording: Option<i64>,
     /// Microphone and camera in use, and by what.
@@ -179,6 +187,7 @@ impl View {
             Kind::Focus => PURPLE,
             Kind::Stopwatch => CYAN,
             Kind::Transfer | Kind::Device => BLUE,
+            Kind::Download => GREEN,
             Kind::Awake => COFFEE,
             Kind::Media => self.accent.mix(WHITE, 0.35),
         }
@@ -201,6 +210,7 @@ impl View {
             Kind::Focus => symbols::HOURGLASS_TOP,
             Kind::Stopwatch => symbols::AVG_PACE,
             Kind::Transfer => symbols::CONTENT_COPY,
+            Kind::Download => symbols::DOWNLOAD,
             Kind::Media => symbols::MUSIC_NOTE,
             Kind::Power if self.power.is_some_and(|p| p.1) => symbols::BATTERY_CHARGING_FULL,
             Kind::Power => symbols::BATTERY_FULL,
@@ -215,6 +225,7 @@ impl View {
             Kind::Timer => self.timer.as_ref().map(|t| t.progress(self.now_ms)),
             Kind::Focus => self.focus.map(|(left, all)| 1.0 - left as f32 / all.max(1) as f32),
             Kind::Transfer => self.transfer.as_ref().map(|t| t.1),
+            Kind::Download => self.download.as_ref().and_then(|d| d.fraction()),
             _ => None,
         }
     }
@@ -242,6 +253,25 @@ impl View {
             Kind::Transfer => match &self.transfer {
                 Some((t, f)) => (t.clone(), format!("{}%", (f * 100.0).round() as u32)),
                 None => ("Copying".into(), String::new()),
+            },
+            Kind::Download => match &self.download {
+                Some(d) => {
+                    let what = if d.active == 0 && d.paused {
+                        "Downloads paused".to_string()
+                    } else if d.name.is_empty() {
+                        "Downloading".to_string()
+                    } else if d.active > 1 {
+                        format!("{} +{}", d.name, d.active - 1)
+                    } else {
+                        d.name.clone()
+                    };
+                    let value = match d.fraction() {
+                        Some(f) => format!("{}%", (f * 100.0).round() as u32),
+                        None => wex_core::downloads::fmt_speed(d.speed as f64),
+                    };
+                    (what, value)
+                }
+                None => ("Downloading".into(), String::new()),
             },
             Kind::Recording => ("Recording".into(), timers::clock(self.recording.unwrap_or(0), false)),
             Kind::Privacy => {
@@ -664,6 +694,69 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let b = Rect::new(inner.right() - 100.0, r.bottom() - pad - 30.0, 100.0, 30.0);
             pill_button(p, v, b, "Cancel", FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::Cancel));
             hot.push((b, Part::Cancel));
+        }
+        Kind::Download => {
+            let d = v.download.clone().unwrap_or_default();
+            let paused = d.paused && d.active == 0;
+            let f = d.fraction();
+            p.text(
+                &symbols::DOWNLOAD.to_string(),
+                Rect::new(inner.x, inner.y - 4.0, 28.0, 28.0),
+                &mat::sym_filled(20.0),
+                GREEN.with_alpha(a),
+            );
+            let (title, _) = v.compact_text(k);
+            p.text(
+                &title,
+                Rect::new(inner.x + 34.0, inner.y - 4.0, inner.w - 110.0, 28.0),
+                &v.text(14.0, Weight::SemiBold),
+                WHITE.with_alpha(a),
+            );
+            if let Some(f) = f {
+                p.text(
+                    &format!("{}%", (f * 100.0).round() as u32),
+                    Rect::new(inner.right() - 70.0, inner.y - 4.0, 70.0, 28.0),
+                    &v.text(14.0, Weight::SemiBold).align(Align::Trailing),
+                    GREEN.with_alpha(a),
+                );
+            }
+            let bar = Rect::new(inner.x, inner.y + 30.0, inner.w, 6.0);
+            p.fill_round(bar, 3.0, FAINT.with_alpha(FAINT.a * a));
+            match f {
+                Some(f) => p.fill_round(Rect::new(bar.x, bar.y, bar.w * f.clamp(0.0, 1.0), bar.h), 3.0, GREEN.with_alpha(a)),
+                None if !paused => {
+                    // A stretch moving along: the size isn't known.
+                    let x = ((v.t * 0.6).fract() as f32) * (bar.w + 80.0) - 80.0;
+                    let left = bar.x + x.max(0.0);
+                    let right = (bar.x + x + 80.0).min(bar.right());
+                    if right > left {
+                        p.fill_round(Rect::new(left, bar.y, right - left, bar.h), 3.0, GREEN.with_alpha(a));
+                    }
+                }
+                None => {}
+            }
+            let mut line = vec![if d.active == 1 { "1 download".to_string() } else { format!("{} downloads", d.active) }];
+            if paused {
+                line = vec!["Paused".into()];
+            } else if d.speed > 0 {
+                line.push(wex_core::downloads::fmt_speed(d.speed as f64));
+                if d.total > d.done {
+                    line.push(wex_core::downloads::fmt_eta((d.total - d.done) as f64 / d.speed as f64));
+                }
+            }
+            p.text(
+                &line.join(" \u{b7} "),
+                Rect::new(inner.x, r.bottom() - pad - 30.0, inner.w - 200.0, 30.0),
+                &v.text(12.5, Weight::Normal),
+                DIM.with_alpha(DIM.a * a),
+            );
+            let open = Rect::new(inner.right() - 84.0, r.bottom() - pad - 30.0, 84.0, 30.0);
+            let toggle = Rect::new(open.x - 8.0 - 96.0, open.y, 96.0, 30.0);
+            let label = if paused { "Resume" } else { "Pause" };
+            pill_button(p, v, toggle, label, FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::DownloadsToggle));
+            pill_button(p, v, open, "Open", GREEN.with_alpha(0.25 * a), GREEN.with_alpha(a), hv(Part::DownloadsOpen));
+            hot.push((toggle, Part::DownloadsToggle));
+            hot.push((open, Part::DownloadsOpen));
         }
         Kind::Recording => {
             let cy = r.y + r.h / 2.0;
