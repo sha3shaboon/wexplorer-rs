@@ -574,7 +574,7 @@ impl Engine {
             }
             self.spawn_rest(id, first);
             if let Some(i) = first {
-                self.pump(id, i, body);
+                self.pump(id, i, from, body);
                 self.part(id, i);
             }
             return Ok(());
@@ -646,7 +646,7 @@ impl Engine {
             return Ok(());
         }
         self.spawn_rest(id, Some(0));
-        self.pump(id, 0, body);
+        self.pump(id, 0, 0, body);
         // Carries on as a part's connection: a new one if this broke, else
         // the next part or a split.
         self.part(id, 0);
@@ -666,8 +666,9 @@ impl Engine {
             if have >= connections {
                 break;
             }
-            have += 1;
-            self.spawn_part(id, i);
+            if self.spawn_part(id, i) {
+                have += 1;
+            }
         }
         // Fewer unfinished parts than connections: split the largest.
         if d.ranges {
@@ -677,7 +678,10 @@ impl Engine {
         }
     }
 
-    /// Split the busiest part and start a connection on the new half.
+    /// Split the busiest part and start a connection on the new half. The
+    /// half is claimed under the same lock that makes it, so a connection
+    /// that frees up meanwhile can't take it too (two connections on one
+    /// part write each other's bytes at the wrong place).
     fn split_for_new(&self, id: u64) -> bool {
         let new = {
             let mut jobs = lock(&self.s.jobs);
@@ -686,30 +690,45 @@ impl Engine {
             let Some(d) = l.get_mut(id) else { return false };
             let Some(i) = dl::steal(&mut d.segments, &j.busy) else { return false };
             j.busy.resize(d.segments.len(), false);
+            j.busy[i] = true;
+            j.workers += 1;
             i
         };
-        self.spawn_part(id, new);
+        self.launch(id, new);
         true
     }
 
-    fn spawn_part(&self, id: u64, i: usize) {
+    /// A connection for part `i`, unless one already has it.
+    fn spawn_part(&self, id: u64, i: usize) -> bool {
         {
             let mut jobs = lock(&self.s.jobs);
-            let Some(j) = jobs.get_mut(&id) else { return };
+            let Some(j) = jobs.get_mut(&id) else { return false };
             if j.busy.len() <= i {
                 j.busy.resize(i + 1, false);
+            }
+            if j.busy[i] {
+                return false;
             }
             j.busy[i] = true;
             j.workers += 1;
         }
+        self.launch(id, i);
+        true
+    }
+
+    /// The thread for a part already claimed (busy, counted in workers).
+    fn launch(&self, id: u64, i: usize) {
         let e = self.clone();
-        std::thread::Builder::new()
-            .name(format!("download {id} part {i}"))
-            .spawn(move || {
-                e.part(id, i);
-                e.worker_gone(id);
-            })
-            .ok();
+        let spawned = std::thread::Builder::new().name(format!("download {id} part {i}")).spawn(move || {
+            e.part(id, i);
+            e.worker_gone(id);
+        });
+        if spawned.is_err() {
+            if let Some(b) = lock(&self.s.jobs).get_mut(&id).and_then(|j| j.busy.get_mut(i)) {
+                *b = false;
+            }
+            self.worker_gone(id);
+        }
     }
 
     /// A part's own connection, retried when it fails.
@@ -737,7 +756,7 @@ impl Engine {
                 Ok((h, body)) if h.status == 206 => match h.content_range.as_deref().and_then(dl::parse_content_range) {
                     Some((a, _, total)) if a == s.at() && (total.is_none() || total == d.size) => {
                         let before = self.get(id).and_then(|d| d.segments.get(i).map(|s| s.done)).unwrap_or(0);
-                        let err = self.pump(id, i, body);
+                        let err = self.pump(id, i, a, body);
                         let after = self.get(id).and_then(|d| d.segments.get(i).map(|s| s.done)).unwrap_or(0);
                         if after > before {
                             tries = 0;
@@ -817,7 +836,9 @@ impl Engine {
     /// Read a part's answer into its place until the part ends (it may be
     /// shortened meanwhile by a split). `Some(error)` when the connection
     /// broke.
-    fn pump(&self, id: u64, i: usize, mut body: Box<dyn Body>) -> Option<String> {
+    /// Copy part `i`'s answer, which starts at byte `pos` of the file, into
+    /// place until the part is done.
+    fn pump(&self, id: u64, i: usize, mut pos: u64, mut body: Box<dyn Body>) -> Option<String> {
         let file = lock(&self.s.jobs).get(&id).and_then(|j| j.file.clone())?;
         let mut buf = vec![0u8; CHUNK];
         loop {
@@ -838,6 +859,12 @@ impl Engine {
                 let s = l.get(id).and_then(|d| d.segments.get(i))?;
                 (s.at(), (s.left() as usize).min(n))
             };
+            if at != pos {
+                // These bytes belong elsewhere: never write them out of
+                // place; a new connection carries on from the part's end.
+                return Some(format!("out of step at byte {at} (the answer is at {pos})"));
+            }
+            pos += n as u64;
             if take > 0 {
                 if let Err(e) = write_at(&file, at, &buf[..take]) {
                     self.give_up(id, format!("couldn't write the file: {e}"));
@@ -899,9 +926,16 @@ impl Engine {
             if j.workers > 0 {
                 return;
             }
-            jobs.remove(&id)
+            Ended { file: j.file.take(), error: j.error.take(), stopped: j.stop.load(Ordering::SeqCst), then: j.then }
         };
-        let Some(job) = job else { return };
+        // The job stays listed until its end is written down, so a resume
+        // (or anyone waiting for it) can't slip in between and have its
+        // state overwritten.
+        self.settle(id, job);
+        lock(&self.s.jobs).remove(&id);
+    }
+
+    fn settle(&self, id: u64, job: Ended) {
         let file = job.file;
         let d = self.get(id);
         let Some(d) = d else { return };
@@ -916,7 +950,7 @@ impl Engine {
         drop(file);
         let (state, err) = match job.error {
             Some(e) => (State::Failed, e),
-            None if job.stop.load(Ordering::SeqCst) => (job.then, String::new()),
+            None if job.stopped => (job.then, String::new()),
             None => (State::Failed, "the download stopped".into()),
         };
         if let Some(d) = lock(&self.s.list).get_mut(id) {
@@ -960,6 +994,14 @@ impl Engine {
         self.save();
         self.emit(Event::Finished { id, path: to.to_string_lossy().into_owned(), size });
     }
+}
+
+/// What the last connection leaves behind.
+struct Ended {
+    file: Option<Arc<File>>,
+    error: Option<String>,
+    stopped: bool,
+    then: State,
 }
 
 enum Probe {
