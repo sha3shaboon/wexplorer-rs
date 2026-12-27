@@ -19,6 +19,27 @@ pub fn bitmap_from_hicon(gfx: &Gfx, icon: HICON) -> Option<ID2D1Bitmap1> {
     }
 }
 
+/// An icon as a bitmap of `size_px` pixels: a bigger icon is shrunk here,
+/// once and smoothly, so it is then drawn pixel for pixel; one that is not
+/// bigger is kept at its own size.
+pub fn bitmap_at(gfx: &Gfx, icon: HICON, size_px: u32) -> Option<ID2D1Bitmap1> {
+    use windows::Win32::Graphics::Imaging::*;
+    let bigger = icon_size(icon).is_some_and(|(w, h)| w > size_px || h > size_px);
+    if !bigger || size_px == 0 {
+        return bitmap_from_hicon(gfx, icon);
+    }
+    unsafe {
+        let wic = gfx.wic.CreateBitmapFromHICON(icon).ok()?;
+        // Premultiplied first, so the transparent edge doesn't bleed its
+        // (often black) colour into the shrunk picture.
+        let pm = gfx.wic.CreateFormatConverter().ok()?;
+        pm.Initialize(&wic, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).ok()?;
+        let scaler = gfx.wic.CreateBitmapScaler().ok()?;
+        scaler.Initialize(&pm, size_px, size_px, WICBitmapInterpolationModeHighQualityCubic).ok()?;
+        gfx.bitmap_from_wic(&windows::core::Interface::cast(&scaler).ok()?).ok()
+    }
+}
+
 /// An owned `HICON` that is destroyed on drop.
 pub struct OwnedIcon(pub HICON);
 
@@ -95,7 +116,7 @@ pub fn window_icon(gfx: &Gfx, hwnd: HWND, size_px: u32) -> Option<ID2D1Bitmap1> 
                 return Some(sharper);
             }
         }
-        if let Some(b) = bitmap_from_hicon(gfx, h) {
+        if let Some(b) = bitmap_at(gfx, h, size_px) {
             return Some(b);
         }
     }
@@ -110,7 +131,7 @@ fn exe_icon_like(gfx: &Gfx, exe: &str, like: HICON, size_px: u32) -> Option<ID2D
     if w < size_px.min(256) || !same_picture(gfx, icon.0, like, 32) {
         return None;
     }
-    bitmap_from_hicon(gfx, icon.0)
+    bitmap_at(gfx, icon.0, size_px)
 }
 
 /// The icon `path` shows (its own, or its type's) at `size_px`.
@@ -134,7 +155,8 @@ fn extract_icon(path: &str, size_px: u32) -> Option<OwnedIcon> {
         let mut icon = HICON::default();
         // Ask for a size the icon was drawn at: for any other size Windows
         // shrinks or grows the nearest one by dropping or doubling pixels,
-        // which leaves jagged edges. The renderer resizes it smoothly.
+        // which leaves jagged edges. A bigger one is shrunk smoothly by
+        // `bitmap_at`.
         let want = native_sizes(&loc, sfi.iIcon).map_or(size_px.min(256), |sizes| pick_size(&sizes, size_px));
         let size = (want & 0xffff) | (16 << 16);
         if SHDefExtractIconW(PCWSTR(lw.as_ptr()), sfi.iIcon, 0, Some(&mut icon), None, size).is_ok() && !icon.is_invalid() {
@@ -302,7 +324,7 @@ pub fn file_icon(gfx: &Gfx, path: &str, size_px: u32) -> Option<ID2D1Bitmap1> {
     unsafe {
         if let Some(full) = &full {
             // Where the icon lives (often the file itself, index 0), at the size asked.
-            if let Some(b) = extract_icon(full, size_px).and_then(|icon| bitmap_from_hicon(gfx, icon.0)) {
+            if let Some(b) = extract_icon(full, size_px).and_then(|icon| bitmap_at(gfx, icon.0, size_px)) {
                 return Some(b);
             }
             if let Some(b) = shell_icon(gfx, full, SHGFI_FLAGS(0), size_px) {
@@ -344,7 +366,7 @@ unsafe fn shell_icon(gfx: &Gfx, path: &str, extra: SHGFI_FLAGS, size_px: u32) ->
     };
     let images: IImageList = unsafe { SHGetImageList(list as i32) }.ok()?;
     let icon = OwnedIcon(unsafe { images.GetIcon(sfi.iIcon, ILD_TRANSPARENT.0) }.ok()?);
-    bitmap_from_hicon(gfx, icon.0)
+    bitmap_at(gfx, icon.0, size_px)
 }
 
 #[cfg(test)]
