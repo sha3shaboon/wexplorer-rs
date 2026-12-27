@@ -193,6 +193,23 @@ awake_screen = false         # keep awake keeps the screen on too, not only the 
 shelf_shake = true           # shake the pointer while dragging to open the drop shelf (Win+Shift+D opens it too)
 shelf_edge = true            # dragging into the screen's right edge opens the drop shelf
 
+[tiling]                     # i3-style tiling of every window, on every desktop and monitor (Win+Shift+E turns it on and off)
+enabled = false              # windows tile as they open; Win+J/K/L/; or the arrows move the focus, Win+Shift+those move windows
+layout = "tree"              # tree (i3's manual splits), columns (a scrolling strip), master (main and stack) or spiral
+gaps_inner = 8               # pixels between windows (0 to 64)
+gaps_outer = 8               # pixels round the edge of the screen (0 to 64)
+outline = true               # an accent outline round the focused window
+animate = true               # windows slide to their new places (off with Windows' animations off)
+terminal = "wt.exe"          # Win+Enter opens it (PowerShell when Windows Terminal isn't installed)
+column_width = 0.5           # columns: a new column's share of the screen (0.1 to 1)
+master_ratio = 0.55          # master: the main window's share (0.1 to 0.9)
+resize_step = 0.05           # how much one resize key moves a split (0.01 to 0.25)
+# Rules: windows that float rather than tile (or tile with float = false). Everything given must match, in any case:
+# exe and class exactly, title any part of it.
+# [[tiling.rule]]
+# exe = "calc.exe"
+# float = true
+
 [update]                     # new versions from the project's GitHub releases
 check = true                 # look once a day, and when asked in Settings or the palette
 repo = "sha3shaboon/wexplorer-rs"

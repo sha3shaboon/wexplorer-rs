@@ -78,7 +78,7 @@ pub(super) fn play(script: Vec<In>) {
 }
 
 /// Press at `from`, move in steps, release at `to`.
-fn drag(from: (i32, i32), to: (i32, i32)) -> Vec<In> {
+pub(super) fn drag(from: (i32, i32), to: (i32, i32)) -> Vec<In> {
     let mut s = vec![In::Move(from.0, from.1), In::Wait(80), In::Down, In::Wait(150)];
     let steps = 16;
     for k in 1..=steps {

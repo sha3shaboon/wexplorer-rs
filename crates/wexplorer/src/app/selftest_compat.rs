@@ -20,7 +20,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 use super::flyout::Page;
-use super::selftest::{SelfTest, AFTER, COMPAT};
+use super::selftest::{SelfTest, COMPAT, TILING as AFTER};
 use super::shell::{Mode, Shell};
 
 #[derive(Default)]

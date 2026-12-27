@@ -9,6 +9,8 @@
 //! `wexplorer --test-client uia DIR` is a UI Automation client: see [`super::uiaclient`].
 //! `wexplorer --test-client popup DIR` shows a stand-in for one of Windows'
 //! own shell pop-ups, and logs every second whether it is still visible.
+//! `wexplorer --test-client tile DIR` is a plain resizable window with a
+//! standard caption, for tiling to arrange and the mouse to drag.
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -269,10 +271,47 @@ pub fn run(kind: &str, dir: &Path) -> u32 {
                 SetTimer(Some(hwnd), 1, 1000, None);
             }
         }
+        "tile" => {
+            let Some(hwnd) = create(w!("WexTestTile"), Some(tile_proc), WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0)) else { return 1 };
+            log_line(&format!("hwnd {:#x}", hwnd.0 as usize));
+            let off = (std::process::id() % 7) as i32 * 40;
+            unsafe {
+                let _ = SetWindowTextW(hwnd, w!("Wex tile test"));
+                let _ = SetWindowPos(hwnd, None, 120 + off, 90 + off, 520, 380, SWP_NOZORDER);
+                let _ = ShowWindow(hwnd, SW_SHOW);
+            }
+        }
         _ => return 2,
     }
     pump();
     0
+}
+
+unsafe extern "system" fn tile_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let dc = BeginPaint(hwnd, &mut ps);
+                // A colour of its own, so a screenshot tells the windows apart.
+                let c = 0x00_60_90_C0u32 ^ ((std::process::id() * 2_654_435_761) & 0x00_3F_3F_3F);
+                let brush = CreateSolidBrush(COLORREF(c));
+                FillRect(dc, &ps.rcPaint, brush);
+                let _ = DeleteObject(brush.into());
+                let _ = EndPaint(hwnd, &ps);
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
 }
 
 unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

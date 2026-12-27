@@ -95,6 +95,7 @@ mod selftest_search;
 mod selftest_soak;
 mod selftest_surface;
 mod selftest_switch;
+mod selftest_tiling;
 mod selftest_tour;
 mod settings;
 mod settings_paint;

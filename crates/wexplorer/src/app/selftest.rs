@@ -577,6 +577,8 @@ pub(super) const DAILY: u32 = 2500;
 /// Guarded internals: the compatibility page and each feature's fallback
 /// (M26). A run with `WEX_BREAK` set comes straight here.
 pub(super) const COMPAT: u32 = 2600;
+/// Tiling with real windows: every layout, the keys, the mouse (M30).
+pub(super) const TILING: u32 = 2700;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1345,6 +1347,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             );
             finish(sh, st);
         }
+        n if n >= TILING => super::selftest_tiling::step(sh, st),
         n if n >= COMPAT => super::selftest_compat::step(sh, st),
         n if n >= DAILY => super::selftest_daily::step(sh, st),
         n if n >= REAL => super::selftest_real::step(sh, st),

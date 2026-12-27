@@ -50,6 +50,8 @@ pub struct TileState {
     pub last: Option<SpaceKey>,
     /// In i3's resize mode.
     pub resize: bool,
+    /// The desktop in view, as last seen (asking Windows is a COM call).
+    pub cur_desk: u128,
     /// Title bars of tabbed and stacked containers, by space.
     pub decos: HashMap<SpaceKey, Vec<Deco>>,
     /// Windows placed so far (the self-test's count).
@@ -170,7 +172,9 @@ impl Shell {
     }
 
     fn current_desk(&mut self) -> u128 {
-        self.vdesks().and_then(|v| v.current()).map(|d| d.id.to_u128()).unwrap_or(0)
+        let d = self.vdesks().and_then(|v| v.current()).map(|d| d.id.to_u128()).unwrap_or(0);
+        self.tiling.cur_desk = d;
+        d
     }
 
     /// The desktop a window is on (the current one if Windows won't say).
@@ -221,6 +225,7 @@ impl Shell {
     pub fn tile_start(&mut self, announce: bool) {
         self.tile_view_clear();
         self.tiling = TileState::default();
+        self.current_desk();
         let mut hs = tracker::enumerate(self.own_pid);
         hs.reverse();
         let fg = unsafe { GetForegroundWindow() };
@@ -351,6 +356,11 @@ impl Shell {
     /// Place every window again, even those that seem in place.
     pub fn tile_forget_placed(&mut self) {
         self.tiling.placed.clear();
+    }
+
+    /// Whether `k` was last placed behind the others (out of view).
+    pub fn tiling_behind(&self, k: isize) -> bool {
+        self.tiling.behind.contains(&k)
     }
 
     pub fn tile_current_desk(&mut self) -> u128 {
@@ -660,6 +670,15 @@ impl Shell {
         let cloaked = alive(h) && backdrop::is_cloaked(h);
         match self.tiling.homes.get(&k).copied() {
             Some(key) => {
+                // Shown on the desktop in view though filed under another
+                // (moved back by Task View or a key): it tiles here now.
+                if !cloaked && eligible && key.desk != self.tiling.cur_desk {
+                    let desk = self.current_desk();
+                    if desk != key.desk && self.window_desk(h) == desk {
+                        self.tile_rehome(h, SpaceKey { desk, mon: key.mon });
+                        return;
+                    }
+                }
                 if cloaked && !unsafe { IsIconic(h).as_bool() } {
                     // On another desktop now: keep it (with that desktop).
                     let desk = self.window_desk(h);
@@ -696,6 +715,7 @@ impl Shell {
             return;
         }
         let k = id(h);
+        self.current_desk();
         match self.tiling.homes.get(&k).copied() {
             Some(key) => {
                 // Task View may have moved it to another desktop.
