@@ -32,6 +32,10 @@ pub struct Options {
     pub config: Option<PathBuf>,
     /// Sample notifications and media (the self-test, and screenshots).
     pub sample: bool,
+    /// On the secure desktop of a locked session, started by the service.
+    pub secure: bool,
+    /// The locked session's account (from the service).
+    pub user: Option<String>,
 }
 
 /// What is under the pointer.
@@ -70,6 +74,10 @@ pub fn now() -> f64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
     Preview,
+    /// Over Windows' own lock screen. Until the credential provider
+    /// (M28d) takes the password, signing in is Windows' own: leaving the
+    /// curtain closes this one, and Windows' sign-in is underneath.
+    Secure,
 }
 
 pub struct App {
@@ -144,10 +152,10 @@ impl App {
             gfx,
             lock: raw.lock.clone().sanitized(),
             theme: th,
-            backend: Backend::Preview,
+            backend: if opts.secure { Backend::Secure } else { Backend::Preview },
             stage: Stage::Curtain,
             account: Account { has_pin: true },
-            user: crate::sys::user_name(),
+            user: opts.user.clone().filter(|u| !u.is_empty()).unwrap_or_else(crate::sys::user_name),
             notices,
             media,
             status: crate::sys::status(),
@@ -212,6 +220,13 @@ impl App {
                 self.password.edit.set_text("");
             }
             wex_win::uia::invalidate(self.hwnd);
+            if self.backend == Backend::Secure && next != Stage::Curtain {
+                crate::log("to Windows' own sign-in");
+                unsafe {
+                    let _ = DestroyWindow(self.hwnd);
+                }
+                return;
+            }
         }
         match action {
             Some(Action::Try) => {
@@ -223,6 +238,7 @@ impl App {
                     Backend::Preview => unsafe {
                         SetTimer(Some(self.hwnd), TIMER_ANSWER, 500, None);
                     },
+                    Backend::Secure => {}
                 }
             }
             Some(Action::Windows(h)) => match self.backend {
@@ -235,6 +251,7 @@ impl App {
                         SetTimer(Some(self.hwnd), TIMER_NOTE, 2500, None);
                     }
                 }
+                Backend::Secure => {}
             },
             Some(Action::Done) => crate::log("signed in"),
             None => {}

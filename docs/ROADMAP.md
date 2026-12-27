@@ -116,9 +116,12 @@ checks on a real Windows desktop with `explorer.exe` gone.
   Done so far: the model in `wex_core::lock` (what shows, notifications
   as app and count, the curtain-to-sign-in stages, the layout); the
   `wex-lock` program with `--preview` (on your own desktop: nothing
-  locks and no password is checked) and a CI self-test. Next: the
-  system service that shows it on the secure desktop, then the
-  credential provider.
+  locks and no password is checked) and a CI self-test; the `WexLock`
+  service (`wex-lock --install`), which shows it over Windows' own
+  lock screen when a session locks and `[lock] enabled` is on in the
+  machine's config. Until the credential provider comes, leaving the
+  curtain hands over to Windows' own sign-in. Next: the credential
+  provider.
 - ⏳ **M29 — Easy to get and trust, then 1.0.** A first-run welcome (the
   keys, the look, how to go back to Explorer), a user guide and a
   troubleshooting page, a winget manifest, and SHA-256 hashes on every

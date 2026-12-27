@@ -210,6 +210,28 @@ jobs:
           "exit code: $($p.ExitCode)"
           exit $p.ExitCode
 
+      - name: Lock screen service (install, runs as LocalSystem, remove)
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $log = "$env:ProgramData\wexplorer\wex-lockd.log"
+          Remove-Item $log -ErrorAction SilentlyContinue
+          & target\release\wex-lock.exe --install | Out-Host
+          Start-Sleep -Seconds 2
+          $svc = Get-CimInstance Win32_Service -Filter "Name='WexLock'"
+          $fail = @()
+          if (-not $svc) { $fail += 'the WexLock service is not installed' }
+          elseif ($svc.State -ne 'Running') { $fail += "WexLock is $($svc.State), not running" }
+          elseif ($svc.StartName -ne 'LocalSystem') { $fail += "WexLock runs as $($svc.StartName)" }
+          else { "WexLock running as $($svc.StartName), pid $($svc.ProcessId)" }
+          & target\release\wex-lock.exe --uninstall | Out-Host
+          Start-Sleep -Seconds 2
+          if (Get-Service WexLock -ErrorAction SilentlyContinue) { $fail += 'WexLock is still there after --uninstall' }
+          if (Test-Path $log) { Get-Content $log } else { $fail += 'the service wrote no log' }
+          if ((Test-Path $log) -and -not (Select-String -Path $log -Pattern 'service running' -Quiet)) { $fail += 'the service never said it was running' }
+          if ($fail) { $fail; exit 1 }
+          'the lock screen service installs, runs and goes away'
+
       - name: Media self-test (photos and editing, video, subtitles, speed, music library, Quick Look, YouTube through a stand-in yt-dlp; light and dark)
         timeout-minutes: 13
         shell: pwsh

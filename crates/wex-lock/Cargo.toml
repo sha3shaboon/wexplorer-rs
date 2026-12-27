@@ -21,6 +21,9 @@ wex-win.workspace = true
 version = "0.101"
 features = [
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Services",
     "Win32_Globalization",
     "Win32_Graphics_Direct2D",
     "Win32_Graphics_Dwm",

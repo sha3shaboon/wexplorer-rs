@@ -6,9 +6,15 @@
 //! - `wex-lock --selftest DIR` goes through the curtain and the sign-in
 //!   with sample data, takes screenshots and writes `report.json`.
 //!
-//! On a locked PC, a small system service starts it on Windows' secure
-//! desktop, and the password typed goes to Windows through wexplorer's
-//! credential provider (later steps of M28).
+//! - `wex-lock --install` / `--uninstall` (as administrator) set up or
+//!   remove the lock screen service, `WexLock`.
+//! - `wex-lock --service` is that service: when a session locks and the
+//!   machine's config has `[lock] enabled = true`, it starts
+//!   `wex-lock --secure` on that session's secure desktop, over Windows'
+//!   own lock screen, and ends it on unlock.
+//!
+//! The password typed will go to Windows through wexplorer's credential
+//! provider (M28d); until then signing in is Windows' own.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 // Off Windows only the logic is built (for its tests).
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -22,6 +28,8 @@ mod paint;
 #[cfg(windows)]
 mod selftest;
 #[cfg(windows)]
+mod service;
+#[cfg(windows)]
 mod sys;
 #[cfg(windows)]
 mod theme;
@@ -31,6 +39,12 @@ struct Args {
     preview: bool,
     selftest: Option<std::path::PathBuf>,
     config: Option<std::path::PathBuf>,
+    secure: bool,
+    session: Option<u32>,
+    user: Option<String>,
+    service: bool,
+    install: bool,
+    uninstall: bool,
 }
 
 fn parse_args(args: &[String]) -> Args {
@@ -41,6 +55,12 @@ fn parse_args(args: &[String]) -> Args {
             "--preview" => a.preview = true,
             "--selftest" => a.selftest = it.next().map(Into::into),
             "--config" => a.config = it.next().map(Into::into),
+            "--secure" => a.secure = true,
+            "--session" => a.session = it.next().and_then(|s| s.parse().ok()),
+            "--user" => a.user = it.next().cloned(),
+            "--service" => a.service = true,
+            "--install" => a.install = true,
+            "--uninstall" => a.uninstall = true,
             _ => {}
         }
     }
@@ -82,6 +102,12 @@ fn main() {
             let _ = std::fs::create_dir_all(dir);
             dir.join("wex-lock.log")
         }
+        // The service and the curtain it starts run as LocalSystem.
+        None if args.service || args.secure => {
+            let dir = service::machine_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            dir.join(if args.service { "wex-lockd.log" } else { "wex-lock.log" })
+        }
         None => std::env::temp_dir().join("wex-lock.log"),
     };
     let _ = std::fs::remove_file(&log_path);
@@ -89,10 +115,44 @@ fn main() {
         *p = Some(log_path);
     }
     log(&format!("wex-lock {} starting: {} argument(s)", env!("CARGO_PKG_VERSION"), raw.len()));
-    wex_win::crash::install("wex-lock", if args.selftest.is_some() { "selftest" } else { "app" }, log);
-    if !args.preview && args.selftest.is_none() {
+    let role = if args.selftest.is_some() {
+        "selftest"
+    } else if args.service {
+        "service"
+    } else if args.secure {
+        "secure"
+    } else {
+        "app"
+    };
+    wex_win::crash::install("wex-lock", role, log);
+    if args.install || args.uninstall {
+        let (r, done) = if args.install { (service::install(), "installed and started") } else { (service::uninstall(), "removed") };
+        match r {
+            Ok(()) => {
+                log(&format!("{done} {}", service::SERVICE_NAME));
+                println!("{done} {}", service::SERVICE_NAME);
+                std::process::exit(0);
+            }
+            Err(e) => {
+                log(&format!("{}: {e}", service::SERVICE_NAME));
+                eprintln!("{}: {e}", service::SERVICE_NAME);
+                std::process::exit(1);
+            }
+        }
+    }
+    if args.service {
+        if let Err(e) = service::dispatch() {
+            log(&format!("not started by Windows as a service: {e}"));
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
+    if !args.preview && !args.secure && args.selftest.is_none() {
         log("nothing to do: wex-lock --preview shows the lock screen, --selftest DIR tests it");
         return;
+    }
+    if args.secure {
+        log(&format!("on the secure desktop of session {}", args.session.map(|s| s.to_string()).unwrap_or_else(|| "?".into())));
     }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -102,9 +162,11 @@ fn main() {
             let _ = std::fs::write(dir.join("config.toml"), "[theme]\nmode = \"dark\"\n");
             Some(dir.join("config.toml"))
         }
+        // On the secure desktop there is no account's file: the machine's decides.
+        None if args.secure => Some(service::machine_dir().join("config.toml")),
         None => args.config.clone(),
     };
-    let opts = app::Options { config, sample: args.selftest.is_some() };
+    let opts = app::Options { config, sample: args.selftest.is_some(), secure: args.secure, user: args.user.clone() };
     let hwnd = match app::App::create(&opts) {
         Ok(h) => h,
         Err(e) => {
@@ -157,5 +219,10 @@ mod tests {
         assert!(parse_args(&s(&["--preview"])).preview);
         assert_eq!(parse_args(&s(&["--selftest", "C:\\t"])).selftest, Some("C:\\t".into()));
         assert_eq!(parse_args(&s(&["--other"])), Args::default());
+        let a = parse_args(&s(&["--secure", "--session", "3", "--user", "Sam"]));
+        assert!(a.secure);
+        assert_eq!((a.session, a.user.as_deref()), (Some(3), Some("Sam")));
+        assert!(parse_args(&s(&["--service"])).service);
+        assert!(parse_args(&s(&["--install"])).install && parse_args(&s(&["--uninstall"])).uninstall);
     }
 }
