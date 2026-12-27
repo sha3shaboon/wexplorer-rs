@@ -59,8 +59,11 @@ thread_local! {
     pub static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
+/// Runs `f` on the app, or not at all while it is already in use: a UI
+/// Automation event raised from inside a handler (a text box announcing a
+/// key) reads the tree back synchronously, and then gets the cached one.
 pub fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
-    APP.with(|a| a.borrow_mut().as_mut().map(f))
+    APP.with(|a| a.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
 }
 
 thread_local! {
