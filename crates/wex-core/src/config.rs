@@ -402,7 +402,7 @@ pub enum Indicator {
     Battery,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct PinnedApp {
     pub name: String,
     /// File, program name on PATH / App Paths, URL or shell: URI.
@@ -416,6 +416,65 @@ pub struct PinnedApp {
     /// come from `command` itself (packaged apps, launchers).
     #[serde(default)]
     pub app_id: Option<String>,
+    /// A folder stack: `command` is a folder, and the button shows its
+    /// newest files instead of opening it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stack: bool,
+    /// A taskbar group: one button named `name` that pops up these apps
+    /// (and holds their windows). `command` is unused then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub group: Vec<PinnedApp>,
+}
+
+/// What a pinned entry is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PinKind {
+    App,
+    Stack,
+    Group,
+}
+
+impl PinnedApp {
+    pub fn kind(&self) -> PinKind {
+        if !self.group.is_empty() {
+            PinKind::Group
+        } else if self.stack {
+            PinKind::Stack
+        } else {
+            PinKind::App
+        }
+    }
+
+    /// A pinned app.
+    pub fn app(name: &str, command: &str) -> PinnedApp {
+        PinnedApp { name: name.into(), command: command.into(), ..Default::default() }
+    }
+
+    /// A folder stack for `folder`, named after its last part.
+    pub fn stack_of(folder: &str) -> PinnedApp {
+        let trimmed = folder.trim_end_matches(['\\', '/']);
+        let name = trimmed.rsplit(['\\', '/']).next().filter(|n| !n.is_empty()).unwrap_or(trimmed);
+        PinnedApp { name: name.into(), command: folder.into(), stack: true, ..Default::default() }
+    }
+}
+
+/// The taskbar's live meters: a capsule beside the tray with a tiny graph
+/// and the reading of each meter shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskbarMeters {
+    pub show: bool,
+    pub cpu: bool,
+    pub memory: bool,
+    pub network: bool,
+    pub gpu: bool,
+    pub disk: bool,
+}
+
+impl Default for TaskbarMeters {
+    fn default() -> Self {
+        TaskbarMeters { show: false, cpu: true, memory: true, network: true, gpu: false, disk: false }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -459,6 +518,8 @@ pub struct TaskbarConfig {
     pub clock_on_all: bool,
     pub indicators: Vec<Indicator>,
     pub pinned: Vec<PinnedApp>,
+    /// Live meters beside the tray.
+    pub meters: TaskbarMeters,
     /// Monitors whose taskbar sits on another edge than `position`, by
     /// [`display_key`]: `DISPLAY2 = "left"`.
     pub edges: std::collections::BTreeMap<String, String>,
@@ -598,10 +659,8 @@ impl Default for TaskbarConfig {
             buttons_on: crate::taskbar::ButtonsOn::All,
             clock_on_all: true,
             indicators: vec![Indicator::Language, Indicator::Network, Indicator::Volume, Indicator::Battery],
-            pinned: vec![
-                PinnedApp { name: "Terminal".into(), command: "cmd.exe".into(), args: String::new(), icon: None, app_id: None },
-                PinnedApp { name: "Notepad".into(), command: "notepad.exe".into(), args: String::new(), icon: None, app_id: None },
-            ],
+            pinned: vec![PinnedApp::app("Terminal", "cmd.exe"), PinnedApp::app("Notepad", "notepad.exe")],
+            meters: TaskbarMeters::default(),
             edges: Default::default(),
             monitors: Default::default(),
         }
@@ -1320,6 +1379,26 @@ mod tests {
     fn bad_color_is_an_error() {
         let err = Config::from_toml("[theme]\naccent = \"blue\"\n").unwrap_err();
         assert!(err.contains("invalid color"), "{err}");
+    }
+
+    #[test]
+    fn pinned_stacks_and_groups() {
+        let toml = "[taskbar]\n[[taskbar.pinned]]\nname = \"Downloads\"\ncommand = \"C:\\\\Users\\\\me\\\\Downloads\"\nstack = true\n\
+                    [[taskbar.pinned]]\nname = \"Dev\"\ncommand = \"\"\n\
+                    [[taskbar.pinned.group]]\nname = \"Terminal\"\ncommand = \"cmd.exe\"\n\
+                    [[taskbar.pinned.group]]\nname = \"Notepad\"\ncommand = \"notepad.exe\"\n\
+                    [taskbar.meters]\nshow = true\ngpu = true\n";
+        let c = Config::from_toml(toml).unwrap();
+        let p = &c.taskbar.pinned;
+        assert_eq!((p[0].kind(), p[1].kind()), (PinKind::Stack, PinKind::Group));
+        assert_eq!(p[1].group.len(), 2);
+        assert!(c.taskbar.meters.show && c.taskbar.meters.gpu && c.taskbar.meters.cpu && !c.taskbar.meters.disk);
+        assert_eq!(PinnedApp::stack_of(r"C:\Users\me\Downloads\").name, "Downloads");
+        assert_eq!(PinnedApp::stack_of("D:\\").name, "D:");
+        assert_eq!(PinnedApp::app("X", "x.exe").kind(), PinKind::App);
+        // A plain app saves without the new keys.
+        let saved = toml::to_string(&PinnedApp::app("X", "x.exe")).unwrap();
+        assert!(!saved.contains("stack") && !saved.contains("group"), "{saved}");
     }
 
     #[test]

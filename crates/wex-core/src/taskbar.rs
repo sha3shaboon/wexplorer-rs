@@ -244,15 +244,63 @@ impl Group {
     }
 }
 
+/// What a pinned entry's button holds: the app keys whose windows it
+/// carries (one for an app, several for a taskbar group, none for a folder
+/// stack), and whether they stay on its one button even when the taskbar
+/// shows a button per window.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Pin {
+    pub keys: Vec<String>,
+    pub whole: bool,
+}
+
+impl Pin {
+    /// A pinned app (an empty key, unresolved, never matches).
+    pub fn app(key: &str) -> Pin {
+        Pin { keys: if key.is_empty() { Vec::new() } else { vec![key.to_string()] }, whole: false }
+    }
+
+    /// A taskbar group of these apps.
+    pub fn group(keys: Vec<String>) -> Pin {
+        Pin { keys: keys.into_iter().filter(|k| !k.is_empty()).collect(), whole: true }
+    }
+
+    /// A folder stack: no windows.
+    pub fn stack() -> Pin {
+        Pin { keys: Vec::new(), whole: true }
+    }
+}
+
 /// Build the buttons: pinned apps first, in their configured order, each
 /// carrying its running windows; then the other apps in the order their
 /// first window appeared. `pinned_apps` holds the app key of each pinned
 /// entry (empty when it could not be resolved; it then never matches).
 pub fn build_groups(model: &TaskbarModel, pinned_apps: &[String], combine: Combine) -> Vec<Group> {
-    let mut groups: Vec<Group> =
-        pinned_apps.iter().enumerate().map(|(i, app)| Group { app: app.clone(), pinned: Some(i), windows: Vec::new() }).collect();
+    let pins: Vec<Pin> = pinned_apps.iter().map(|k| Pin::app(k)).collect();
+    build_pinned(model, &pins, combine)
+}
+
+/// [`build_groups`] for pinned entries that may be taskbar groups or
+/// folder stacks.
+pub fn build_pinned(model: &TaskbarModel, pins: &[Pin], combine: Combine) -> Vec<Group> {
+    let mut groups: Vec<Group> = pins
+        .iter()
+        .enumerate()
+        .map(|(i, pin)| {
+            let app = match pin.keys.as_slice() {
+                [one] if !pin.whole => one.clone(),
+                _ => format!("#pin{i}"),
+            };
+            Group { app, pinned: Some(i), windows: Vec::new() }
+        })
+        .collect();
     for item in model.items() {
-        let existing = if item.app.is_empty() { None } else { groups.iter_mut().find(|g| g.app == item.app) };
+        let pinned = if item.app.is_empty() { None } else { pins.iter().position(|p| p.keys.contains(&item.app)) };
+        let existing = match pinned {
+            Some(i) => groups.get_mut(i),
+            None if item.app.is_empty() => None,
+            None => groups.iter_mut().find(|g| g.pinned.is_none() && g.app == item.app),
+        };
         match existing {
             Some(g) => g.windows.push(item.id),
             None => groups.push(Group { app: item.app.clone(), pinned: None, windows: vec![item.id] }),
@@ -263,7 +311,7 @@ pub fn build_groups(model: &TaskbarModel, pinned_apps: &[String], combine: Combi
         groups = groups
             .into_iter()
             .flat_map(|g| {
-                if g.windows.len() <= 1 {
+                if g.windows.len() <= 1 || g.pinned.and_then(|i| pins.get(i)).is_some_and(|p| p.whole) {
                     return vec![g];
                 }
                 g.windows
@@ -365,6 +413,8 @@ pub struct LayoutInput {
     pub vertical: bool,
     /// Height the clock's lines need (vertical only; measured by the renderer).
     pub clock_height: f32,
+    /// Length the live meters need along the bar (0: no meters).
+    pub meters_len: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -388,6 +438,8 @@ pub struct Layout {
     pub bell: Option<Rect>,
     pub status: Option<Rect>,
     pub islands: Vec<Rect>,
+    /// The live meters capsule.
+    pub meters: Option<Rect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -405,6 +457,7 @@ pub enum Hit {
     Bell,
     /// The status pill around the indicators (quick settings).
     Status,
+    Meters,
     Empty,
 }
 
@@ -471,6 +524,11 @@ pub fn layout(input: &LayoutInput) -> Layout {
             x += TRAY_SLOT;
         }
         right = start - GAP;
+    }
+    if input.meters_len > 0.0 {
+        let m = Rect::new(right - input.meters_len, y, input.meters_len, h);
+        out.meters = Some(m);
+        right = m.x - GAP;
     }
 
     // Buttons fill the space between the launcher and the tray.
@@ -569,6 +627,16 @@ fn islands(input: &LayoutInput) -> Layout {
     x += clock_w + ISLAND_GAP;
     out.bell = Some(Rect::new(x, y, s, s));
     out.show_desktop = Rect::new(input.width, 0.0, 0.0, 0.0);
+    // The meters: an island of their own before the end island.
+    let mut meters_island = None;
+    let mut end_start = end.x;
+    if input.meters_len > 0.0 {
+        let w = input.meters_len + 2.0 * ISLAND_PAD;
+        let r = Rect::new(end.x - ISLAND_GAP * 2.0 - w, y0, w, ih);
+        out.meters = Some(Rect::new(r.x + ISLAND_PAD, y, input.meters_len, s));
+        meters_island = Some(r);
+        end_start = r.x;
+    }
 
     // Start island: the weather.
     let mut start_end = margin;
@@ -581,7 +649,7 @@ fn islands(input: &LayoutInput) -> Layout {
 
     // The dock, centred between them if it can be.
     let avail_l = start_end + ISLAND_GAP * 2.0;
-    let avail_r = end.x - ISLAND_GAP * 2.0;
+    let avail_r = end_start - ISLAND_GAP * 2.0;
     let fixed = ISLAND_PAD + s + if input.search { ISLAND_GAP + SEARCH_PILL_W } else { 0.0 } + ISLAND_PAD;
     let n = input.buttons.len();
     let per = s + ISLAND_GAP;
@@ -607,7 +675,7 @@ fn islands(input: &LayoutInput) -> Layout {
     if overflow {
         out.overflow = Some(Rect::new(x + ISLAND_GAP, y, s, s));
     }
-    out.islands = out.weather.into_iter().chain([dock, end]).collect();
+    out.islands = out.weather.into_iter().chain([dock]).chain(meters_island).chain([end]).collect();
     out
 }
 
@@ -667,6 +735,11 @@ fn vertical(input: &LayoutInput) -> Layout {
             y += TRAY_ROW;
         }
         bottom = top - GAP;
+    }
+    if input.meters_len > 0.0 {
+        let m = Rect::new(x, bottom - input.meters_len, s, input.meters_len);
+        out.meters = Some(m);
+        bottom = m.y - GAP;
     }
 
     let area_start = start_end + SECTION_GAP;
@@ -746,6 +819,15 @@ fn vertical_islands(input: &LayoutInput) -> Layout {
     y += clock_h + ISLAND_GAP;
     out.bell = Some(Rect::new(x, y, s, s));
     out.show_desktop = Rect::new(0.0, input.height, 0.0, 0.0);
+    let mut meters_island = None;
+    let mut end_start = end.y;
+    if input.meters_len > 0.0 {
+        let h = input.meters_len + 2.0 * ISLAND_PAD;
+        let r = Rect::new(x0, end.y - ISLAND_GAP * 2.0 - h, iw, h);
+        out.meters = Some(Rect::new(x, r.y + ISLAND_PAD, s, input.meters_len));
+        meters_island = Some(r);
+        end_start = r.y;
+    }
 
     // Start island: the weather, its icon over its temperature.
     let mut start_end = margin;
@@ -758,7 +840,7 @@ fn vertical_islands(input: &LayoutInput) -> Layout {
 
     // The dock, centred between them if it can be.
     let avail_t = start_end + ISLAND_GAP * 2.0;
-    let avail_b = end.y - ISLAND_GAP * 2.0;
+    let avail_b = end_start - ISLAND_GAP * 2.0;
     let fixed = ISLAND_PAD + s + if input.search { ISLAND_GAP + s } else { 0.0 } + ISLAND_PAD;
     let n = input.buttons.len();
     let per = s + ISLAND_GAP;
@@ -784,7 +866,7 @@ fn vertical_islands(input: &LayoutInput) -> Layout {
     if overflow {
         out.overflow = Some(Rect::new(x, y + ISLAND_GAP, s, s));
     }
-    out.islands = out.weather.into_iter().chain([dock, end]).collect();
+    out.islands = out.weather.into_iter().chain([dock]).chain(meters_island).chain([end]).collect();
     out
 }
 
@@ -827,6 +909,9 @@ pub fn natural_length(input: &LayoutInput) -> f32 {
     if ind > 0.0 {
         h += ind + GAP;
     }
+    if input.meters_len > 0.0 {
+        h += input.meters_len + GAP;
+    }
     h + GAP + input.clock_height.max(s * 0.75) + PAD + 1.0
 }
 
@@ -848,6 +933,9 @@ pub fn natural_width(input: &LayoutInput) -> f32 {
     let ind: f32 = input.indicators.iter().map(|w| w.max(0.0)).sum();
     if ind > 0.0 {
         w += ind + GAP;
+    }
+    if input.meters_len > 0.0 {
+        w += input.meters_len + GAP;
     }
     // Slack for rounding to whole pixels.
     w + GAP + input.clock_width + 2.0 * 3.0 * PAD + PAD + 1.0
@@ -872,6 +960,7 @@ impl Layout {
             bell: self.bell.map(m),
             status: self.status.map(m),
             islands: self.islands.iter().map(|r| m(*r)).collect(),
+            meters: self.meters.map(m),
         }
     }
 
@@ -901,6 +990,8 @@ impl Layout {
             Hit::Bell
         } else if self.status.is_some_and(|r| r.contains(p)) {
             Hit::Status
+        } else if self.meters.is_some_and(|r| r.contains(p)) {
+            Hit::Meters
         } else {
             Hit::Empty
         }
@@ -1033,6 +1124,7 @@ mod tests {
             top: false,
             vertical: false,
             clock_height: 0.0,
+            meters_len: 0.0,
         });
         let m = l.mirrored(1000.0);
         assert!(m.launcher.right() > 990.0 - PAD, "Start at the right end: {:?}", m.launcher);
@@ -1231,6 +1323,7 @@ mod tests {
             top: false,
             vertical: false,
             clock_height: 0.0,
+            meters_len: 0.0,
         }
     }
 
@@ -1239,6 +1332,7 @@ mod tests {
         all.extend(l.search);
         all.extend(&l.buttons);
         all.extend(l.overflow);
+        all.extend(l.meters);
         all.extend(l.tray_chevron);
         all.extend(&l.tray);
         all.extend(&l.indicators);
@@ -1523,5 +1617,54 @@ mod tests {
         assert_eq!(d, PxRect::new(8, 340, 56, 740));
         let d = dock_rect(bottom, Edge::Bottom, 400, 40, 8);
         assert_eq!(d, PxRect::new(760, 1032, 1160, 1072));
+    }
+
+    #[test]
+    fn groups_hold_their_apps_windows_and_stacks_none() {
+        let mut m = TaskbarModel::default();
+        for (id, app) in [(1, "cmd"), (2, "notepad"), (3, "cmd"), (4, "paint")] {
+            m.upsert(&win(id, app));
+        }
+        let pins = vec![Pin::app("paint"), Pin::group(vec!["cmd".into(), "notepad".into(), String::new()]), Pin::stack()];
+        let g = build_pinned(&m, &pins, Combine::Always);
+        assert_eq!(g.len(), 3, "{g:?}");
+        assert_eq!(g[0].windows, vec![4]);
+        assert_eq!(g[1].windows, vec![1, 2, 3], "the group carries every member's windows");
+        assert!(g[2].windows.is_empty() && g[2].pinned == Some(2));
+        // Per-window buttons split apps, not groups.
+        let never = build_pinned(&m, &[Pin::group(vec!["cmd".into(), "notepad".into()]), Pin::app("paint")], Combine::Never);
+        assert_eq!(never[0].windows.len(), 3);
+        // An app that is not pinned still gets its own button.
+        let only = build_pinned(&m, &[Pin::group(vec!["notepad".into()])], Combine::Always);
+        assert_eq!(only.iter().map(|g| g.windows.len()).collect::<Vec<_>>(), vec![1, 2, 1]);
+        // The plain form is unchanged.
+        assert_eq!(build_groups(&m, &["cmd".to_string()], Combine::Always)[0].windows, vec![1, 3]);
+    }
+
+    #[test]
+    fn meters_get_a_place_in_every_style() {
+        let base = LayoutInput { meters_len: 120.0, ..input(vec![true; 3]) };
+        let bar = layout(&base);
+        let m = bar.meters.expect("bar meters");
+        assert_ordered(&bar, 1000.0);
+        assert!(m.right() <= bar.tray_chevron.or(bar.tray.first().copied()).unwrap().x + 0.01);
+        assert_eq!(bar.hit(Point::new(m.x + m.w / 2.0, m.y + m.h / 2.0)), Hit::Meters);
+        assert!(natural_width(&base) >= natural_width(&input(vec![true; 3])) + 120.0);
+
+        let isl = layout(&LayoutInput { islands: true, margin: 8.0, ..base.clone() });
+        let m = isl.meters.expect("island meters");
+        assert_eq!(isl.islands.len(), 3, "dock, meters, end");
+        assert!(isl.buttons.iter().all(|b| b.right() < m.x), "{:?} {m:?}", isl.buttons);
+        assert!(m.right() < isl.status.unwrap().x);
+
+        let v = layout(&LayoutInput { meters_len: 90.0, ..vertical_input(4) });
+        let m = v.meters.expect("vertical meters");
+        assert!((m.h - 90.0).abs() < 0.01 && v.buttons.iter().all(|b| b.bottom() <= m.y));
+        let vi = layout(&LayoutInput { meters_len: 90.0, islands: true, margin: 8.0, ..vertical_input(4) });
+        assert!(vi.meters.is_some() && vi.islands.len() == 3);
+
+        let mirrored = bar.mirrored(1000.0);
+        assert!(mirrored.meters.unwrap().x < 500.0);
+        assert!(layout(&input(vec![true])).meters.is_none());
     }
 }

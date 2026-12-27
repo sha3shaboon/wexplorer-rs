@@ -434,6 +434,7 @@ impl Shell {
             top: edge.near(),
             vertical: edge.vertical(),
             clock_height: self.taskbar.clock_h,
+            meters_len: 0.0,
         }
     }
 
@@ -1210,6 +1211,7 @@ impl Shell {
             Hit::Weather => (self.weather_tip(), layout.weather.map(rect_of)),
             Hit::Bell => ("Notifications".into(), layout.bell.map(rect_of)),
             Hit::Status => ("Quick settings".into(), layout.status.map(rect_of)),
+            Hit::Meters => ("Live meters".into(), layout.meters.map(rect_of)),
             Hit::Empty => return,
         };
         if let Some(a) = anchor {
@@ -1703,6 +1705,7 @@ impl Shell {
                 Hit::Weather => l.weather,
                 Hit::Bell => l.bell,
                 Hit::Status => l.status,
+                Hit::Meters => l.meters,
                 Hit::Empty => None,
             })
             .map(|r| center_of(self.taskbar.to_screen(r)))
@@ -1727,6 +1730,7 @@ fn hit_key(h: Hit) -> u32 {
         Hit::Bell => 8,
         Hit::Status => 9,
         Hit::Empty => 10,
+        Hit::Meters => 11,
         Hit::Button(i) => 100 + i as u32,
         Hit::Tray(i) => 400 + i as u32,
         Hit::Indicator(i) => 700 + i as u32,
