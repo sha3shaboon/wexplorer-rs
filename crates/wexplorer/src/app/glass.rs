@@ -30,6 +30,8 @@ pub struct Made {
     /// The left of the picture is bright: text on the desktop goes dark.
     light: bool,
     image: DecodedImage,
+    /// The same, lifted for light mode.
+    bright: DecodedImage,
     background: Color,
     pieces: Vec<Piece>,
     note: String,
@@ -40,6 +42,14 @@ fn flat(c: Color) -> DecodedImage {
     let a = c.a.clamp(0.0, 1.0);
     let ch = |v: f32| (v.clamp(0.0, 1.0) * a * 255.0).round() as u8;
     DecodedImage { width: 1, height: 1, stride: 4, pixels: vec![ch(c.b), ch(c.g), ch(c.r), (a * 255.0).round() as u8], source_size: (1, 1) }
+}
+
+/// The light-mode copy of a glass picture.
+fn bright(img: &DecodedImage) -> DecodedImage {
+    let mut b =
+        DecodedImage { width: img.width, height: img.height, stride: img.stride, pixels: img.pixels.clone(), source_size: img.source_size };
+    core_glass::brighten(&mut b.pixels, b.width as usize, b.height as usize, b.stride as usize);
+    b
 }
 
 /// Decode, blur and brighten the wallpaper at `path` for glass.
@@ -124,14 +134,17 @@ impl Shell {
         let mode = cfg.desktop.mode;
         // Until the wallpaper is ready, glass shows the desktop colour.
         if glass && self.gfx.glass.borrow().is_none() {
-            self.set_glass(flat(background), background, core_glass::pieces(&monitors, screen, mode, (1, 1)));
+            let f = flat(background);
+            let b = bright(&f);
+            self.set_glass(f, b, background, core_glass::pieces(&monitors, screen, mode, (1, 1)));
         }
         let generation = self.glass_generation;
         let to = self.controller.0 as isize;
         std::thread::spawn(move || {
             let (image, pieces, note, color, light) = make(&path, background, &monitors, screen, mode);
+            let bright = bright(&image);
             log::info(&format!("glass picture {generation} made: {note}"));
-            let msg = Box::into_raw(Box::new(Made { generation, color, light, image, background, pieces, note }));
+            let msg = Box::into_raw(Box::new(Made { generation, color, light, image, bright, background, pieces, note }));
             unsafe {
                 if PostMessageW(Some(HWND(to as *mut _)), WM_WEX_GLASS, WPARAM(0), LPARAM(msg as isize)).is_err() {
                     drop(Box::from_raw(msg));
@@ -151,7 +164,7 @@ impl Shell {
             return;
         }
         log::info(&format!("glass picture {} in use ({})", made.generation, made.note));
-        self.set_glass(made.image, made.background, made.pieces);
+        self.set_glass(made.image, made.bright, made.background, made.pieces);
         self.glass_ready = true;
         self.wallpaper_color_found(made.color, made.light);
     }
@@ -177,13 +190,15 @@ impl Shell {
         self.apply_config(raw, true);
     }
 
-    fn set_glass(&mut self, image: DecodedImage, background: Color, pieces: Vec<Piece>) {
-        match self.gfx.bitmap_from_pixels(&image) {
-            Ok(bitmap) => {
-                *self.gfx.glass.borrow_mut() = Some(GlassPicture { bitmap, background, pieces });
+    fn set_glass(&mut self, image: DecodedImage, bright: DecodedImage, background: Color, pieces: Vec<Piece>) {
+        match (self.gfx.bitmap_from_pixels(&image), self.gfx.bitmap_from_pixels(&bright)) {
+            (Ok(dark), Ok(light_bitmap)) => {
+                let light = !self.cfg.theme.tokens.dark;
+                let (bitmap, other) = if light { (light_bitmap, dark) } else { (dark, light_bitmap) };
+                *self.gfx.glass.borrow_mut() = Some(GlassPicture { bitmap, other: Some(other), light, background, pieces });
                 repaint_all();
             }
-            Err(e) => log::warn(&format!("glass picture upload failed: {e}")),
+            (Err(e), _) | (_, Err(e)) => log::warn(&format!("glass picture upload failed: {e}")),
         }
     }
 }

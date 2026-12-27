@@ -1534,6 +1534,7 @@ impl Shell {
         let tray_was = self.tray_enabled();
         let surface_was = self.cfg.surface.active;
         self.cfg = cfg;
+        self.gfx.set_glass_light(!self.cfg.theme.tokens.dark);
         self.apply_leftovers();
         let zoom = self.cfg.surface.zoom();
         let zoomed = zoom != wex_win::gfx::ui_zoom();

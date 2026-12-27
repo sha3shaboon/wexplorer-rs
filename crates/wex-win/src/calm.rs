@@ -346,16 +346,37 @@ pub fn symbol_tile(p: &mut Painter, r: Rect, glyph: char, t: &Tokens) {
 pub fn window(p: &mut Painter, r: Rect, t: &Tokens) {
     p.clear(Color::TRANSPARENT);
     if !t.high_contrast && p.backdrop(r, 0.0) {
-        p.fill_rect(r, t.chrome.with_alpha(0.86));
+        p.fill_rect(r, window_tint(t));
     } else {
         p.fill_rect(r, t.chrome);
+    }
+}
+
+/// The tint a window's frame lays over the backdrop: smoky and nearly solid
+/// in dark mode; in light mode a thin white frost over the brightened
+/// wallpaper, so the frame reads as glass rather than a pale panel.
+pub fn window_tint(t: &Tokens) -> Color {
+    if t.dark {
+        t.chrome.with_alpha(0.86)
+    } else {
+        t.chrome.with_alpha(0.52)
+    }
+}
+
+/// The panel a window's content sits in, over its frame: solid in dark
+/// mode, a dense white frost in light mode (the glass still shows faintly).
+pub fn panel_tint(t: &Tokens, solid: Color) -> Color {
+    if t.dark || t.high_contrast {
+        solid
+    } else {
+        solid.with_alpha(0.80)
     }
 }
 
 /// One soft shadow under a rounded shape: a few faint layers, each wider
 /// and lower than the last, so it reads as a single blur below the shape.
 pub fn shadow(p: &mut Painter, r: Rect, radius: f32, dark: bool, strength: f32) {
-    let total = if dark { 0.30 } else { 0.10 } * strength;
+    let total = if dark { 0.30 } else { 0.13 } * strength;
     const LAYERS: [(f32, f32, f32); 4] = [(2.0, 1.0, 0.34), (6.0, 3.0, 0.28), (12.0, 7.0, 0.22), (20.0, 12.0, 0.16)];
     for (spread, drop, share) in LAYERS {
         let rr = Rect::new(r.x - spread * 0.5, r.y + drop - spread * 0.25, r.w + spread, r.h + spread * 0.75);

@@ -95,6 +95,35 @@ pub fn left_luminance(px: &[u8], w: usize, h: usize, stride: usize, share: f32) 
     }
 }
 
+/// Light mode's glass: how bright the lifted picture is at its darkest and
+/// brightest (sRGB, 0..1), and how much colour it keeps.
+pub const BRIGHT_FLOOR: f32 = 0.70;
+pub const BRIGHT_CEIL: f32 = 0.93;
+pub const BRIGHT_COLOUR: f32 = 1.2;
+
+/// The picture light glass shows: every colour lifted into a bright band
+/// ([`BRIGHT_FLOOR`] to [`BRIGHT_CEIL`]) while its colourfulness is kept
+/// (and a little boosted), so light glass glows with the wallpaper's colours
+/// instead of washing them out under a white veil, and dark text stays
+/// readable over any wallpaper (premultiplied BGRA, in place).
+pub fn brighten(px: &mut [u8], w: usize, h: usize, stride: usize) {
+    for y in 0..h {
+        for p in px[y * stride..y * stride + w * 4].chunks_exact_mut(4) {
+            let a = p[3] as f32 / 255.0;
+            if a <= 0.0 {
+                continue;
+            }
+            let (b, g, r) = (p[0] as f32 / 255.0 / a, p[1] as f32 / 255.0 / a, p[2] as f32 / 255.0 / a);
+            let luma = 0.0722 * b + 0.7152 * g + 0.2126 * r;
+            let target = BRIGHT_FLOOR + (BRIGHT_CEIL - BRIGHT_FLOOR) * luma.clamp(0.0, 1.0);
+            for (i, v) in [b, g, r].into_iter().enumerate() {
+                let c = (target + (v - luma) * BRIGHT_COLOUR).clamp(0.0, 1.0);
+                p[i] = (c * a * 255.0).round() as u8;
+            }
+        }
+    }
+}
+
 /// Text straight on a picture this bright reads better dark than white.
 pub const LIGHT_PICTURE: f32 = 0.42;
 
@@ -146,6 +175,22 @@ pub fn decode_size(monitors: &[PxRect], screen: PxRect, mode: WallpaperMode) -> 
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn brighten_lifts_dark_pictures_and_keeps_colour() {
+        // Near black, a saturated red and white.
+        let mut px = vec![10, 10, 10, 255, 20, 20, 200, 255, 255, 255, 255, 255];
+        brighten(&mut px, 3, 1, 12);
+        let lum = |p: &[u8]| (0.0722 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.2126 * p[2] as f32) / 255.0;
+        assert!(lum(&px[0..4]) >= BRIGHT_FLOOR - 0.02, "black lifts: {:?}", &px[0..4]);
+        assert!(lum(&px[8..12]) <= BRIGHT_CEIL + 0.02 && lum(&px[8..12]) > 0.9, "white stays bright: {:?}", &px[8..12]);
+        let red = &px[4..8];
+        assert!(red[2] as i32 - red[1] as i32 > 90, "red stays red: {red:?}");
+        assert!(lum(red) > 0.5, "and gets bright: {red:?}");
+        // Dark text reads on the darkest result.
+        let black_text = (lum(&px[0..4]) + 0.05) / 0.05;
+        assert!(black_text > 7.0, "{black_text}");
+    }
 
     #[test]
     fn left_luminance_tells_light_from_dark() {

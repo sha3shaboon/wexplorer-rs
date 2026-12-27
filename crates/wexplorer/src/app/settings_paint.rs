@@ -213,12 +213,12 @@ fn paint(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     let key = format!("settings|{:?}|{:?}|{:?}|{:?}|{}", f.panel, l.chrome(), l.panel(), (f.w, f.h), l.dark);
     p.cached_layer(&key, full, |p| {
         if p.backdrop(full, 0.0) {
-            p.fill_rect(full, l.chrome().with_alpha(0.86));
+            p.fill_rect(full, wex_win::calm::window_tint(l.tk()));
         } else {
             p.fill_rect(full, l.chrome());
         }
         mat::shadow(p, f.panel, PANEL_R, l.dark, 0.8);
-        p.fill_round(f.panel, PANEL_R, l.panel());
+        p.fill_round(f.panel, PANEL_R, wex_win::calm::panel_tint(l.tk(), l.panel()));
         p.stroke_round(f.panel.inset(0.5, 0.5), PANEL_R - 0.5, l.th.tokens.stroke, 1.0);
     });
     paint_account(p, sw, l);

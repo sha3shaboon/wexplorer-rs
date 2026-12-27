@@ -199,6 +199,20 @@ pub fn error_is_device_lost(e: &windows::core::Error) -> bool {
 }
 
 impl Gfx {
+    /// Glass shows the light-mode picture (true) or the dark-mode one.
+    pub fn set_glass_light(&self, light: bool) {
+        let mut glass = self.glass.borrow_mut();
+        if let Some(g) = glass.as_mut() {
+            if g.light != light {
+                if let Some(other) = g.other.take() {
+                    g.other = Some(std::mem::replace(&mut g.bitmap, other));
+                    g.light = light;
+                    self.backdrops.borrow_mut().clear();
+                }
+            }
+        }
+    }
+
     pub fn new() -> Result<Rc<Gfx>> {
         unsafe {
             let (d3d, software) = match create_d3d(D3D_DRIVER_TYPE_HARDWARE) {
@@ -501,7 +515,12 @@ impl Gfx {
 
 /// The blurred wallpaper behind glass, with where it lies on screen.
 pub struct GlassPicture {
+    /// The picture glass draws now: the dark-mode or the light-mode one.
     pub bitmap: ID2D1Bitmap1,
+    /// The other mode's picture, swapped in by [`Gfx::set_glass_light`].
+    pub other: Option<ID2D1Bitmap1>,
+    /// `bitmap` is the light-mode picture (brighter, see `wex_core::glass::brighten`).
+    pub light: bool,
     /// Shown where the wallpaper does not reach (the desktop's colour).
     pub background: Color,
     pub pieces: Vec<wex_core::glass::Piece>,

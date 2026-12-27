@@ -274,12 +274,12 @@ fn paint(p: &mut Painter, fw: &mut FolderWindow, l: &Look, crumbs: &[Crumb]) {
     p.clear(Color::TRANSPARENT);
     let full = Rect::new(0.0, 0.0, f.w, h);
     if p.backdrop(full, 0.0) {
-        p.fill_rect(full, l.chrome().with_alpha(0.86));
+        p.fill_rect(full, wex_win::calm::window_tint(l.tk()));
     } else {
         p.fill_rect(full, l.chrome());
     }
     mat::shadow(p, f.panel, PANEL_R, l.dark, 0.8);
-    p.fill_round(f.panel, PANEL_R, l.panel());
+    p.fill_round(f.panel, PANEL_R, wex_win::calm::panel_tint(l.tk(), l.panel()));
     p.stroke_round(f.panel.inset(0.5, 0.5), PANEL_R - 0.5, l.th.tokens.stroke, 1.0);
     paint_rail_header(p, fw, l);
     paint_new(p, fw, l);

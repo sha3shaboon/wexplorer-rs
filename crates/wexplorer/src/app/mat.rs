@@ -54,7 +54,7 @@ pub fn island(p: &mut Painter, r: Rect, radius: f32, tint: Color, t: &Tokens) {
     if !t.high_contrast {
         shadow(p, r, radius, t.dark, 1.0);
     }
-    p.glass(r, radius, tint, t.rim, t.stroke, 0.0);
+    p.glass(r, radius, tint, t.rim, t.stroke, t.sheen);
 }
 
 /// A group of controls on glass: a soft veil, lighter on hover.

@@ -197,12 +197,14 @@ impl Tokens {
             accent: m.primary,
             accent_hover: m.primary.mix(m.on_primary, 0.08),
             accent_pressed: m.primary.mix(m.on_primary, 0.14),
-            base: m.surface_container,
-            flyout: m.surface_container,
+            // Light glass is a white frost over the brightened wallpaper;
+            // dark glass a smoky one.
+            base: if dark { m.surface_container } else { m.surface_bright },
+            flyout: if dark { m.surface_container } else { m.surface_bright },
             content: m.surface,
-            chrome: m.surface_container,
+            chrome: if dark { m.surface_container } else { m.surface_bright },
             toolbar: m.surface_container_low,
-            pane: m.surface_container,
+            pane: if dark { m.surface_container } else { m.surface_bright },
             card: m.surface_container_high,
             card_hover: state(m.surface_container_high, 0.06),
             smoke: Color::BLACK.with_alpha(if dark { 0.40 } else { 0.22 }),
@@ -212,12 +214,13 @@ impl Tokens {
             control: if dark { Color::WHITE.with_alpha(0.07) } else { Color::WHITE.with_alpha(0.75) },
             control_hover: if dark { Color::WHITE.with_alpha(0.10) } else { Color::WHITE.with_alpha(0.9) },
             control_stroke: ink.with_alpha(if dark { 0.12 } else { 0.10 }),
-            stroke: ink.with_alpha(if dark { 0.10 } else { 0.07 }),
+            stroke: ink.with_alpha(if dark { 0.10 } else { 0.09 }),
             divider: ink.with_alpha(if dark { 0.08 } else { 0.07 }),
             focus: m.on_surface,
-            shadow: Color::BLACK.with_alpha(if dark { 0.36 } else { 0.12 }),
-            rim: Color::WHITE.with_alpha(if dark { 0.12 } else { 0.65 }),
-            sheen: 0.0,
+            shadow: Color::BLACK.with_alpha(if dark { 0.36 } else { 0.14 }),
+            rim: Color::WHITE.with_alpha(if dark { 0.12 } else { 0.95 }),
+            // Light catches the top of light glass.
+            sheen: if dark { 0.0 } else { 0.22 },
             group: if dark { Color::WHITE.with_alpha(0.055) } else { Color::WHITE.with_alpha(0.55) },
             group_hover: if dark { Color::WHITE.with_alpha(0.085) } else { Color::WHITE.with_alpha(0.75) },
             group_pressed: if dark { Color::WHITE.with_alpha(0.04) } else { Color::WHITE.with_alpha(0.40) },
@@ -332,10 +335,13 @@ impl Tokens {
         let g = amount.clamp(0.0, 1.0);
         let thin = |c: &mut Color, drop: f32| *c = c.with_alpha((c.a - drop * g).max(0.0));
         // The outer surfaces turn to tinted glass; cards on them stay solid.
-        thin(&mut self.base, 0.42);
-        thin(&mut self.flyout, if self.dark { 0.42 } else { 0.40 });
-        thin(&mut self.pane, 0.45);
-        thin(&mut self.chrome, 0.40);
+        // Light glass can be thinner: what shows through it is the
+        // brightened wallpaper (`glass::brighten`), so dark text still reads.
+        let light = if self.dark { 0.0 } else { 0.18 };
+        thin(&mut self.base, 0.42 + light);
+        thin(&mut self.flyout, 0.42 + light);
+        thin(&mut self.pane, 0.45 + light);
+        thin(&mut self.chrome, 0.40 + light);
         thin(&mut self.content, 0.15);
         thin(&mut self.toolbar, 0.10);
         self
