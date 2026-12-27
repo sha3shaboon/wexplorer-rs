@@ -3,6 +3,7 @@
 //! drawn and hit-tested the same way whatever the page.
 
 use std::collections::{HashMap, HashSet};
+use wex_core::i18n::{tr, tr_fmt};
 
 use wex_core::taskmgr::{self as tm, ColSpec, Key, Line, Page, ProcCol, Section};
 
@@ -93,8 +94,8 @@ pub fn title_of(p: &tm::ProcSample, info: Option<&ProcInfo>, services: &HashMap<
     if p.name.eq_ignore_ascii_case("svchost.exe") {
         if let Some(names) = services.get(&p.pid) {
             return match names.len() {
-                1 => format!("Service Host: {}", names[0]),
-                n => format!("Service Host: {} (+{})", names[0], n - 1),
+                1 => tr_fmt("Service Host: {name}", &[("name", &names[0])]),
+                n => tr_fmt("Service Host: {name} (+{more})", &[("name", &names[0]), ("more", &(n - 1))]),
             };
         }
     }
@@ -151,11 +152,11 @@ pub fn processes(t: &Tick, groups: &[tm::Group], i: &Inputs) -> Table {
     let disk: f64 = t.stats.iter().map(|s| s.disk).sum();
     let gpu = t.gpus.iter().map(|g| g.util).fold(0.0, f32::max);
     let mut cols = vec![
-        col("Name", 260.0, true, false),
-        col("Status", 120.0, false, false),
+        col(tr("Name"), 260.0, true, false),
+        col(tr("Status"), 120.0, false, false),
         col("CPU", 84.0, false, true),
-        col("Memory", 104.0, false, true),
-        col("Disk", 96.0, false, true),
+        col(tr("Memory"), 104.0, false, true),
+        col(tr("Disk"), 96.0, false, true),
         col("GPU", 76.0, false, true),
     ];
     cols[2].total = tm::fmt_pct(t.cpu);
@@ -181,9 +182,9 @@ pub fn processes(t: &Tick, groups: &[tm::Group], i: &Inputs) -> Table {
                 let info = t.info.get(&(root.pid, root.created));
                 let hung = t.windows.get(&root.pid).is_some_and(|w| w.hung);
                 let status = if hung {
-                    "Not responding"
+                    tr("Not responding")
                 } else if g.suspended {
-                    "Suspended"
+                    tr("Suspended")
                 } else {
                     ""
                 };
@@ -212,7 +213,7 @@ pub fn processes(t: &Tick, groups: &[tm::Group], i: &Inputs) -> Table {
                     item: Item::Proc { pid: s.p.pid, created: s.p.created },
                     cells: vec![
                         cell(title_of(&s.p, info, &services)),
-                        cell(if s.p.suspended { "Suspended" } else { "" }),
+                        cell(if s.p.suspended { tr("Suspended") } else { "" }),
                         hot(tm::fmt_pct(s.cpu), tm::heat(s.cpu as f64)),
                         hot(tm::fmt_mem(s.p.private_ws), mem_heat(s.p.private_ws, total_mem)),
                         hot(tm::fmt_disk(s.disk), disk_heat(s.disk)),
@@ -247,14 +248,14 @@ fn finish(cols: Vec<Col>, mut rows: Vec<Built>, i: &Inputs, pid_col: Option<usiz
 
 pub fn details(t: &Tick, i: &Inputs) -> Table {
     let cols = vec![
-        col("Name", 200.0, true, false),
+        col(tr("Name"), 200.0, true, false),
         col("PID", 76.0, false, true),
-        col("Status", 112.0, false, false),
-        col("User name", 140.0, false, false),
+        col(tr("Status"), 112.0, false, false),
+        col(tr("User name"), 140.0, false, false),
         col("CPU", 70.0, false, true),
-        col("Memory", 112.0, false, true),
-        col("Architecture", 108.0, false, false),
-        col("Description", 200.0, true, false),
+        col(tr("Memory"), 112.0, false, true),
+        col(tr("Architecture"), 108.0, false, false),
+        col(tr("Description"), 200.0, true, false),
     ];
     let rows = t
         .stats
@@ -262,11 +263,11 @@ pub fn details(t: &Tick, i: &Inputs) -> Table {
         .map(|s| {
             let info = t.info.get(&(s.p.pid, s.p.created)).cloned().unwrap_or_default();
             let status = if t.windows.get(&s.p.pid).is_some_and(|w| w.hung) {
-                "Not responding"
+                tr("Not responding")
             } else if s.p.suspended {
-                "Suspended"
+                tr("Suspended")
             } else {
-                "Running"
+                tr("Running")
             };
             let row = Row {
                 item: Item::Proc { pid: s.p.pid, created: s.p.created },
@@ -304,12 +305,12 @@ pub fn details(t: &Tick, i: &Inputs) -> Table {
 
 pub fn services(t: &Tick, i: &Inputs) -> Table {
     let cols = vec![
-        col("Name", 180.0, true, false),
+        col(tr("Name"), 180.0, true, false),
         col("PID", 76.0, false, true),
-        col("Description", 260.0, true, false),
-        col("Status", 104.0, false, false),
-        col("Startup", 104.0, false, false),
-        col("Group", 150.0, false, false),
+        col(tr("Description"), 260.0, true, false),
+        col(tr("Status"), 104.0, false, false),
+        col(tr("Startup"), 104.0, false, false),
+        col(tr("Group"), 150.0, false, false),
     ];
     let rows = t
         .services
@@ -318,7 +319,7 @@ pub fn services(t: &Tick, i: &Inputs) -> Table {
             let pid = if s.pid != 0 { s.pid.to_string() } else { String::new() };
             let row = Row {
                 item: Item::Service(s.name.clone()),
-                cells: vec![cell(&s.name), cell(pid), cell(&s.display), cell(s.state), cell(s.start), cell(&s.group)],
+                cells: vec![cell(&s.name), cell(pid), cell(&s.display), cell(tr(s.state)), cell(tr(s.start)), cell(&s.group)],
                 depth: 0,
                 expander: None,
                 icon: String::new(),
@@ -340,20 +341,20 @@ pub fn services(t: &Tick, i: &Inputs) -> Table {
 
 pub fn startup(i: &Inputs) -> Table {
     let cols = vec![
-        col("Name", 240.0, true, false),
-        col("Publisher", 200.0, true, false),
-        col("Status", 104.0, false, false),
-        col("Started from", 210.0, false, false),
+        col(tr("Name"), 240.0, true, false),
+        col(tr("Publisher"), 200.0, true, false),
+        col(tr("Status"), 104.0, false, false),
+        col(tr("Started from"), 210.0, false, false),
     ];
     let rows = i
         .startup
         .iter()
         .map(|a| {
             let source = a.source.map(tm::source_label).unwrap_or("");
-            let status = if a.enabled { "Enabled" } else { "Disabled" };
+            let status = if a.enabled { tr("Enabled") } else { tr("Disabled") };
             let row = Row {
                 item: Item::Startup(source.to_string(), a.name.clone()),
-                cells: vec![cell(&a.title), cell(&a.publisher), cell(status), cell(source)],
+                cells: vec![cell(&a.title), cell(&a.publisher), cell(status), cell(tr(source))],
                 depth: 0,
                 expander: None,
                 icon: a.program.clone(),
@@ -368,12 +369,12 @@ pub fn startup(i: &Inputs) -> Table {
 
 pub fn users(t: &Tick, i: &Inputs) -> Table {
     let cols = vec![
-        col("User", 240.0, true, false),
-        col("Status", 130.0, false, false),
+        col(tr("User"), 240.0, true, false),
+        col(tr("Status"), 130.0, false, false),
         col("CPU", 84.0, false, true),
-        col("Memory", 110.0, false, true),
-        col("Disk", 96.0, false, true),
-        col("Processes", 100.0, false, true),
+        col(tr("Memory"), 110.0, false, true),
+        col(tr("Disk"), 96.0, false, true),
+        col(tr("Processes"), 100.0, false, true),
     ];
     let total = t.mem.total;
     let rows = tm::users(&t.stats, &t.sessions)
@@ -382,8 +383,8 @@ pub fn users(t: &Tick, i: &Inputs) -> Table {
             let row = Row {
                 item: Item::User(u.session),
                 cells: vec![
-                    cell(format!("{} (session {})", u.name, u.session)),
-                    cell(&u.state),
+                    cell(tr_fmt("{name} (session {n})", &[("name", &u.name), ("n", &u.session)])),
+                    cell(user_state(&u.state)),
                     hot(tm::fmt_pct(u.totals.cpu), tm::heat(u.totals.cpu as f64)),
                     hot(tm::fmt_mem(u.totals.memory), mem_heat(u.totals.memory, total)),
                     hot(tm::fmt_disk(u.totals.disk), disk_heat(u.totals.disk)),
@@ -423,4 +424,15 @@ pub fn build(page: Page, t: &Tick, groups: &[tm::Group], i: &Inputs) -> Option<T
 /// Which way a column sorts first: numbers biggest first, text A to Z.
 pub fn first_descending(t: &Table, c: usize) -> bool {
     t.cols.get(c).is_some_and(|c| c.spec.right)
+}
+
+/// A session's state as the person reads it (kept in English for sorting
+/// and dimming).
+fn user_state(s: &str) -> &str {
+    match s {
+        "Active" => tr("Active"),
+        "Connected" => tr("Connected"),
+        "Disconnected" => tr("Disconnected"),
+        other => other,
+    }
 }

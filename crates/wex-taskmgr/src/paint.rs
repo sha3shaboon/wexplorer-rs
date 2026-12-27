@@ -4,6 +4,7 @@
 //! with a soft fill under the line.
 
 use std::time::Instant;
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
@@ -163,7 +164,7 @@ fn paint_rail(p: &mut Painter, app: &App, l: &Look) {
     p.fill_round(mark, 10.0, l.tk().accent);
     p.text(&s(symbols::MONITORING), mark, &sym_filled(20.0), l.tk().text_on_accent);
     if b.w > 80.0 {
-        p.text("Task Manager", Rect::new(mark.right() + 12.0, b.y, b.w - 48.0, b.h), &l.t(15.0, Weight::SemiBold), m.on_surface);
+        p.text(tr("Task Manager"), Rect::new(mark.right() + 12.0, b.y, b.w - 48.0, b.h), &l.t(15.0, Weight::SemiBold), m.on_surface);
     }
     // The current page's veil, with its accent bar, slides to it.
     let current = app.nav_index(app.view);
@@ -176,7 +177,8 @@ fn paint_rail(p: &mut Painter, app: &App, l: &Look) {
     calm::nav_back(p, Rect::new(rows[a].x, y, rows[a].w, h), true, State::default(), l.tk());
     let wide = b.w > 80.0;
     for (i, r) in rows.iter().enumerate() {
-        let (icon, title) = if i < Page::ALL.len() { (Page::ALL[i].icon(), Page::ALL[i].title()) } else { (symbols::SETTINGS, "Settings") };
+        let (icon, title) =
+            if i < Page::ALL.len() { (Page::ALL[i].icon(), Page::ALL[i].title()) } else { (symbols::SETTINGS, tr("Settings")) };
         let hit = if i < Page::ALL.len() { Hit::Nav(i) } else { Hit::Settings };
         let on = i == current;
         state(p, *r, wex_core::design::shape::CONTROL, m.on_surface, !on && app.hover == hit, app.press == Some(hit));
@@ -213,7 +215,7 @@ fn paint_top(p: &mut Painter, app: &mut App, l: &Look) {
     // Run new task (quiet), the page's action (the accent), Run as administrator (quiet).
     let run = f.actions[0];
     let st = State::new(app.hover == Hit::Action(0), app.press == Some(Hit::Action(0)));
-    calm::button_with(p, run, symbols::ADD, "Run new task", &l.label(), Kind::Secondary, st, l.tk());
+    calm::button_with(p, run, symbols::ADD, tr("Run new task"), &l.label(), Kind::Secondary, st, l.tk());
     if let Some((label, _)) = app.main_action() {
         let r = f.actions[1];
         let enabled = app.selected_item().is_some();
@@ -226,11 +228,11 @@ fn paint_top(p: &mut Painter, app: &mut App, l: &Look) {
             _ => symbols::LOGOUT,
         };
         let st = State::new(app.hover == Hit::Action(1), app.press == Some(Hit::Action(1))).off(!enabled);
-        calm::button_with(p, r, icon, label, &l.label(), Kind::Primary, st, l.tk());
+        calm::button_with(p, r, icon, tr(label), &l.label(), Kind::Primary, st, l.tk());
     }
     if f.elevate.w > 0.0 {
         let st = State::new(app.hover == Hit::Elevate, app.press == Some(Hit::Elevate));
-        calm::button_with(p, f.elevate, symbols::SHIELD, "Run as administrator", &l.label(), Kind::Secondary, st, l.tk());
+        calm::button_with(p, f.elevate, symbols::SHIELD, tr("Run as administrator"), &l.label(), Kind::Secondary, st, l.tk());
     }
     // Window buttons.
     let zoomed = unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(app.hwnd).as_bool() };
@@ -258,26 +260,26 @@ fn paint_head(p: &mut Painter, app: &App, l: &Look, title: &str, right: &str) {
 }
 
 fn page_summary(app: &App, page: Page) -> String {
-    let Some(t) = &app.tick else { return "Reading…".into() };
+    let Some(t) = &app.tick else { return tr("Reading…").into() };
     match page {
-        Page::Processes | Page::Details => {
-            format!(
-                "{} processes · CPU {} · Memory {}",
-                t.sample.procs.len(),
-                tm::fmt_pct(t.cpu),
-                tm::fmt_pct(t.mem.used() as f32 / t.mem.total.max(1) as f32)
-            )
-        }
+        Page::Processes | Page::Details => tr_fmt(
+            "{n} processes · CPU {cpu} · Memory {memory}",
+            &[
+                ("n", &t.sample.procs.len()),
+                ("cpu", &tm::fmt_pct(t.cpu)),
+                ("memory", &tm::fmt_pct(t.mem.used() as f32 / t.mem.total.max(1) as f32)),
+            ],
+        ),
         Page::Services => {
             let running = t.services.iter().filter(|s| s.running).count();
-            format!("{} services · {running} running", t.services.len())
+            tr_fmt("{n} services · {running} running", &[("n", &t.services.len()), ("running", &running)])
         }
         Page::Startup => {
             let on = app.startup.iter().filter(|a| a.enabled).count();
-            format!("{} apps · {on} start with Windows", app.startup.len())
+            tr_fmt("{n} apps · {on} start with Windows", &[("n", &app.startup.len()), ("on", &on)])
         }
-        Page::Users => format!("{} signed in", app.table.rows.len()),
-        Page::Performance => format!("Up {}", tm::fmt_uptime(t.uptime)),
+        Page::Users => tr_fmt("{n} signed in", &[("n", &app.table.rows.len())]),
+        Page::Performance => tr_fmt("Up {time}", &[("time", &tm::fmt_uptime(t.uptime))]),
     }
 }
 
@@ -380,7 +382,7 @@ fn paint_table(p: &mut Painter, app: &App, l: &Look, page: Page, icons: &[Option
             } else {
                 let pad = Rect::new(cr.x + 12.0, r.y, (cr.w - 24.0).max(0.0), r.h);
                 let style = l.t(13.0, Weight::Normal).align(if right { Align::Trailing } else { Align::Leading });
-                let c = if cell.text == "Not responding" || cell.text == "Suspended" {
+                let c = if cell.text == tr("Not responding") || cell.text == tr("Suspended") {
                     m.error
                 } else if ci == 1 {
                     sub_c
@@ -393,11 +395,11 @@ fn paint_table(p: &mut Painter, app: &App, l: &Look, page: Page, icons: &[Option
     }
     if table.rows.is_empty() {
         let msg = if app.tick.is_none() && page != Page::Startup {
-            "Reading…".to_string()
+            tr("Reading…").to_string()
         } else if app.search.edit.text().is_empty() {
-            "Nothing to show".to_string()
+            tr("Nothing to show").to_string()
         } else {
-            format!("Nothing matches \u{201C}{}\u{201D}", app.search.edit.text())
+            tr_fmt("Nothing matches “{q}”", &[("q", &app.search.edit.text())])
         };
         p.text(&msg, Rect::new(body.x, body.y + 40.0, body.w, 30.0), &l.t(15.0, Weight::Normal).align(Align::Center), m.on_surface_variant);
     }
@@ -453,7 +455,7 @@ fn device_text(app: &App, d: Device) -> (String, String) {
     match d {
         Device::Cpu => ("CPU".into(), format!("{}  {}", tm::fmt_pct(t.cpu), tm::fmt_mhz(t.mhz))),
         Device::Memory => (
-            "Memory".into(),
+            tr("Memory").into(),
             format!(
                 "{}/{} ({})",
                 tm::fmt_size(t.mem.used()),
@@ -486,7 +488,7 @@ fn net_title(n: &crate::sys::perf::NetInfo) -> String {
     } else if n.wifi {
         "Wi-Fi".into()
     } else {
-        "Ethernet".into()
+        tr("Ethernet").into()
     }
 }
 
@@ -570,37 +572,37 @@ fn paint_performance(p: &mut Painter, app: &App, l: &Look) {
         p.text(&sub, Rect::new(tx, r.y + r.h / 2.0 + 1.0, tw, 18.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
     }
     let Some(t) = &app.tick else {
-        p.text("Reading…", lay.title, &l.t(15.0, Weight::Normal), m.on_surface_variant);
+        p.text(tr("Reading…"), lay.title, &l.t(15.0, Weight::Normal), m.on_surface_variant);
         return;
     };
     let d = app.device;
     let c = l.device(d);
     let (title, model) = match d {
         Device::Cpu => ("CPU".to_string(), app.cpu.name.clone()),
-        Device::Memory => ("Memory".into(), format!("{} in all", tm::fmt_size(t.mem.total))),
+        Device::Memory => ("Memory".into(), tr_fmt("{size} in all", &[("size", &tm::fmt_size(t.mem.total))])),
         Device::Disk(i) => t.disks.get(i).map(|x| (x.title.clone(), x.model.clone())).unwrap_or_default(),
         Device::Net(i) => t.nets.get(i).map(|x| (net_title(x), x.description.clone())).unwrap_or_default(),
         Device::Gpu(i) => t.gpus.get(i).map(|x| (format!("GPU {i}"), x.name.clone())).unwrap_or_default(),
     };
-    let tr = lay.title;
-    p.text(&title, Rect::new(tr.x, tr.y, tr.w * 0.45, tr.h), &l.t(24.0, Weight::SemiBold), m.on_surface);
+    let title_r = lay.title;
+    p.text(&title, Rect::new(title_r.x, title_r.y, title_r.w * 0.45, title_r.h), &l.t(24.0, Weight::SemiBold), m.on_surface);
     p.text(
         &model,
-        Rect::new(tr.x + tr.w * 0.3, tr.y, tr.w * 0.7, tr.h),
+        Rect::new(title_r.x + title_r.w * 0.3, title_r.y, title_r.w * 0.7, title_r.h),
         &l.t(14.0, Weight::Normal).align(Align::Trailing),
         m.on_surface_variant,
     );
     let g = lay.graph;
     let caption = match d {
         Device::Cpu => "% Utilization over 60 seconds",
-        Device::Memory => "Memory in use",
-        Device::Disk(_) => "Active time",
-        Device::Net(_) => "Throughput (send dashed above receive)",
-        Device::Gpu(_) => "Utilization (busiest engine)",
+        Device::Memory => tr("Memory in use"),
+        Device::Disk(_) => tr("Active time"),
+        Device::Net(_) => tr("Throughput (send dashed above receive)"),
+        Device::Gpu(_) => tr("Utilization (busiest engine)"),
     };
     p.text(caption, Rect::new(g.x, g.y - 30.0, g.w * 0.6, 24.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
     if d == Device::Cpu {
-        for (i, (r, label)) in lay.mode.iter().zip(["Overall", "Each core"]).enumerate() {
+        for (i, (r, label)) in lay.mode.iter().zip([tr("Overall"), tr("Each core")]).enumerate() {
             let on = app.cores_graph == (i == 1);
             let st = State::new(app.hover == Hit::CpuMode(i), false);
             calm::chip(p, *r, label, &l.t(12.5, Weight::Medium), None, on, st, l.tk());
@@ -646,7 +648,7 @@ fn paint_performance(p: &mut Painter, app: &App, l: &Look) {
                 graph(p, sec.inset(1.0, 1.0), &h.1, top, c, true);
                 graph(p, sec.inset(1.0, 1.0), &h.2, top, l.th.tokens.tints[5 % l.th.tokens.tints.len()].fill, false);
                 p.text(
-                    &format!("Transfer rate · {}", tm::fmt_disk(top)),
+                    &tr_fmt("Transfer rate · {rate}", &[("rate", &tm::fmt_disk(top))]),
                     Rect::new(sec.x + 10.0, sec.y + 4.0, sec.w - 20.0, 18.0),
                     &l.t(11.5, Weight::Normal),
                     m.on_surface_variant,
@@ -701,7 +703,7 @@ fn memory_bar(p: &mut Painter, r: Rect, t: &crate::sys::Tick, c: Color, l: &Look
     let used = t.mem.used() as f32 / total;
     let cached = (t.mem.cached as f32 / total).min(1.0 - used);
     let bar = Rect::new(r.x, r.y + 22.0, r.w, (r.h - 22.0).clamp(14.0, 36.0));
-    p.text("Memory composition", Rect::new(r.x, r.y, r.w, 18.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
+    p.text(tr("Memory composition"), Rect::new(r.x, r.y, r.w, 18.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
     p.fill_round(bar, 10.0, l.card());
     p.push_round_clip(bar, 10.0, 1.0);
     p.fill_rect(Rect::new(bar.x, bar.y, bar.w * used, bar.h), c);
@@ -717,37 +719,37 @@ fn perf_stats(app: &App, t: &crate::sys::Tick, d: Device) -> Vec<(String, String
             let threads: u64 = t.sample.procs.iter().map(|p| p.threads as u64).sum();
             let handles: u64 = t.sample.procs.iter().map(|p| p.handles as u64).sum();
             vec![
-                v("Utilization", tm::fmt_pct(t.cpu)),
-                v("Speed", tm::fmt_mhz(t.mhz)),
-                v("Processes", tm::fmt_count(procs)),
-                v("Threads", tm::fmt_count(threads)),
-                v("Handles", tm::fmt_count(handles)),
-                v("Up time", tm::fmt_uptime(t.uptime)),
-                v("Base speed", tm::fmt_mhz(app.cpu.base_mhz)),
-                v("Sockets", app.cpu.sockets.to_string()),
-                v("Cores", app.cpu.cores.to_string()),
-                v("Logical processors", app.cpu.logical.to_string()),
+                v(tr("Utilization"), tm::fmt_pct(t.cpu)),
+                v(tr("Speed"), tm::fmt_mhz(t.mhz)),
+                v(tr("Processes"), tm::fmt_count(procs)),
+                v(tr("Threads"), tm::fmt_count(threads)),
+                v(tr("Handles"), tm::fmt_count(handles)),
+                v(tr("Up time"), tm::fmt_uptime(t.uptime)),
+                v(tr("Base speed"), tm::fmt_mhz(app.cpu.base_mhz)),
+                v(tr("Sockets"), app.cpu.sockets.to_string()),
+                v(tr("Cores"), app.cpu.cores.to_string()),
+                v(tr("Logical processors"), app.cpu.logical.to_string()),
             ]
         }
         Device::Memory => vec![
-            v("In use", tm::fmt_size(t.mem.used())),
-            v("Available", tm::fmt_size(t.mem.available)),
-            v("Committed", format!("{}/{}", tm::fmt_size(t.mem.commit), tm::fmt_size(t.mem.commit_limit))),
-            v("Cached", tm::fmt_size(t.mem.cached)),
-            v("Paged pool", tm::fmt_size(t.mem.paged)),
-            v("Non-paged pool", tm::fmt_size(t.mem.nonpaged)),
+            v(tr("In use"), tm::fmt_size(t.mem.used())),
+            v(tr("Available"), tm::fmt_size(t.mem.available)),
+            v(tr("Committed"), format!("{}/{}", tm::fmt_size(t.mem.commit), tm::fmt_size(t.mem.commit_limit))),
+            v(tr("Cached"), tm::fmt_size(t.mem.cached)),
+            v(tr("Paged pool"), tm::fmt_size(t.mem.paged)),
+            v(tr("Non-paged pool"), tm::fmt_size(t.mem.nonpaged)),
         ],
         Device::Disk(i) => t
             .disks
             .get(i)
             .map(|x| {
                 vec![
-                    v("Active time", tm::fmt_pct(x.active)),
-                    v("Average response", format!("{:.1} ms", x.response_ms)),
-                    v("Read speed", tm::fmt_disk(x.read)),
-                    v("Write speed", tm::fmt_disk(x.write)),
-                    v("Capacity", if x.capacity > 0 { tm::fmt_size(x.capacity) } else { "—".into() }),
-                    v("Type", x.ssd.map(|s| if s { "SSD" } else { "HDD" }).unwrap_or("Unknown").into()),
+                    v(tr("Active time"), tm::fmt_pct(x.active)),
+                    v(tr("Average response"), format!("{:.1} ms", x.response_ms)),
+                    v(tr("Read speed"), tm::fmt_disk(x.read)),
+                    v(tr("Write speed"), tm::fmt_disk(x.write)),
+                    v(tr("Capacity"), if x.capacity > 0 { tm::fmt_size(x.capacity) } else { "—".into() }),
+                    v(tr("Type"), x.ssd.map(|s| if s { "SSD" } else { "HDD" }).unwrap_or(tr("Unknown")).into()),
                 ]
             })
             .unwrap_or_default(),
@@ -756,10 +758,10 @@ fn perf_stats(app: &App, t: &crate::sys::Tick, d: Device) -> Vec<(String, String
             .get(i)
             .map(|x| {
                 vec![
-                    v("Send", tm::fmt_bits(x.sent)),
-                    v("Receive", tm::fmt_bits(x.received)),
-                    v("Adapter", x.alias.clone()),
-                    v("Link speed", if x.link_bps > 0 { tm::fmt_bits(x.link_bps as f64 / 8.0) } else { "—".into() }),
+                    v(tr("Send"), tm::fmt_bits(x.sent)),
+                    v(tr("Receive"), tm::fmt_bits(x.received)),
+                    v(tr("Adapter"), x.alias.clone()),
+                    v(tr("Link speed"), if x.link_bps > 0 { tm::fmt_bits(x.link_bps as f64 / 8.0) } else { "—".into() }),
                 ]
             })
             .unwrap_or_default(),
@@ -768,9 +770,9 @@ fn perf_stats(app: &App, t: &crate::sys::Tick, d: Device) -> Vec<(String, String
             .get(i)
             .map(|x| {
                 vec![
-                    v("Utilization", tm::fmt_pct(x.util)),
-                    v("Dedicated memory", format!("{}/{}", tm::fmt_size(x.dedicated_used), tm::fmt_size(x.dedicated_total))),
-                    v("Shared memory", format!("{}/{}", tm::fmt_size(x.shared_used), tm::fmt_size(x.shared_total))),
+                    v(tr("Utilization"), tm::fmt_pct(x.util)),
+                    v(tr("Dedicated memory"), format!("{}/{}", tm::fmt_size(x.dedicated_used), tm::fmt_size(x.dedicated_total))),
+                    v(tr("Shared memory"), format!("{}/{}", tm::fmt_size(x.shared_used), tm::fmt_size(x.shared_total))),
                 ]
             })
             .unwrap_or_default(),
@@ -807,7 +809,7 @@ pub fn settings_layout(f: &Frame, rows: &[(&'static str, Vec<&'static str>, usiz
 fn paint_settings(p: &mut Painter, app: &App, l: &Look) {
     let m = l.m;
     let f = &app.frame;
-    paint_head(p, app, l, "Settings", "Saved in wexplorer's config.toml");
+    paint_head(p, app, l, tr("Settings"), tr("Saved in wexplorer's config.toml"));
     let rows = app.settings_rows();
     let lay = settings_layout(f, &rows);
     let mut y = f.head.bottom() + 20.0;
@@ -872,7 +874,7 @@ fn paint_snack(p: &mut Painter, app: &App, l: &Look) {
     if sn.elevate {
         let a = snack_action(r);
         let st = State::new(app.hover == Hit::SnackAction, app.press == Some(Hit::SnackAction));
-        calm::button(p, a, "Run as administrator", &l.label(), Kind::Secondary, st, l.tk());
+        calm::button(p, a, tr("Run as administrator"), &l.label(), Kind::Secondary, st, l.tk());
     }
 }
 

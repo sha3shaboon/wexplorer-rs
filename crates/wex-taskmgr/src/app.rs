@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use wex_core::i18n::{tr, tr_fmt, tx};
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -300,7 +301,7 @@ impl App {
         }
         let hwnd = window::create_window(&CreateSpec {
             class: CLASS,
-            title: "Task Manager",
+            title: tr("Task Manager"),
             style: WS_OVERLAPPEDWINDOW,
             ex_style: ex,
             rect: PxRect::new(left, top, left + w, top + h),
@@ -317,7 +318,7 @@ impl App {
         let speed = Speed::parse(&raw.taskmgr.update_speed);
         let page = opts.page.unwrap_or_else(|| Page::parse(&raw.taskmgr.start_page));
         let mut search = TextBox::new(text(&th, th.font_size + 0.5));
-        search.placeholder = "Search by name, publisher or PID".into();
+        search.placeholder = tr("Search by name, publisher or PID").into();
         search.a11y = Some((hwnd, crate::access::SEARCH));
         let elevated = sys::is_elevated();
         let animations = wex_core::access::animations(&raw, &wex_win::access::system());
@@ -601,19 +602,19 @@ impl App {
         let page = self.page()?;
         let sel = self.selected_item();
         match page {
-            Page::Processes | Page::Details => Some(("End task", Cmd::EndTask)),
+            Page::Processes | Page::Details => Some((tx("End task"), Cmd::EndTask)),
             Page::Services => {
                 let running = sel.as_ref().and_then(|i| match i {
                     Item::Service(n) => self.tick.as_ref()?.services.iter().find(|s| &s.name == n).map(|s| s.running),
                     _ => None,
                 });
-                Some(if running == Some(true) { ("Stop", Cmd::ServiceStop) } else { ("Start", Cmd::ServiceStart) })
+                Some(if running == Some(true) { (tx("Stop"), Cmd::ServiceStop) } else { (tx("Start"), Cmd::ServiceStart) })
             }
             Page::Startup => {
                 let on = sel.as_ref().and_then(|i| self.startup_app(i)).map(|a| a.enabled);
-                Some(if on == Some(false) { ("Enable", Cmd::Enable) } else { ("Disable", Cmd::Disable) })
+                Some(if on == Some(false) { (tx("Enable"), Cmd::Enable) } else { (tx("Disable"), Cmd::Disable) })
             }
-            Page::Users => Some(("Sign out", Cmd::SignOut)),
+            Page::Users => Some((tx("Sign out"), Cmd::SignOut)),
             Page::Performance => None,
         }
     }
@@ -650,9 +651,9 @@ impl App {
                     self.confirm(
                         cmd,
                         item,
-                        &format!("End {name}?"),
-                        "This is part of Windows. Ending it can make Windows unstable or shut it down, and unsaved work may be lost.",
-                        "End process",
+                        &tr_fmt("End {name}?", &[("name", &name)]),
+                        tr("This is part of Windows. Ending it can make Windows unstable or shut it down, and unsaved work may be lost."),
+                        tr("End process"),
                     );
                     return;
                 }
@@ -664,7 +665,7 @@ impl App {
                     }
                 }
                 if let Some(e) = failed {
-                    self.error(format!("Couldn't end it: {}", sys::describe(&e)), sys::access_denied(&e));
+                    self.error(tr_fmt("Couldn't end it: {error}", &[("error", &sys::describe(&e))]), sys::access_denied(&e));
                 }
                 self.done();
             }
@@ -674,23 +675,23 @@ impl App {
                     self.confirm(
                         cmd,
                         item,
-                        &format!("End {name} and what it started?"),
-                        "Every process it started ends too. Unsaved work in them is lost.",
-                        "End process tree",
+                        &tr_fmt("End {name} and what it started?", &[("name", &name)]),
+                        tr("Every process it started ends too. Unsaved work in them is lost."),
+                        tr("End process tree"),
                     );
                     return;
                 }
                 let Some(pid) = self.root_pid(&item) else { return };
                 let all = self.tick.as_ref().map(|t| t.sample.procs.clone()).unwrap_or_default();
                 if let Err(e) = sys::end_tree(pid, &all) {
-                    self.error(format!("Couldn't end it: {}", sys::describe(&e)), sys::access_denied(&e));
+                    self.error(tr_fmt("Couldn't end it: {error}", &[("error", &sys::describe(&e))]), sys::access_denied(&e));
                 }
                 self.done();
             }
             Cmd::Restart => {
                 let all = self.tick.as_ref().map(|t| t.sample.procs.clone()).unwrap_or_default();
                 if let Err(e) = sys::restart_shell(&all) {
-                    self.error(format!("Couldn't restart it: {e}"), false);
+                    self.error(tr_fmt("Couldn't restart it: {error}", &[("error", &e)]), false);
                 }
                 self.done();
             }
@@ -698,20 +699,20 @@ impl App {
             Cmd::SetPriority(c) => {
                 let Some(pid) = self.root_pid(&item) else { return };
                 if let Err(e) = sys::set_priority(pid, windows::Win32::System::Threading::PROCESS_CREATION_FLAGS(c)) {
-                    self.error(format!("Couldn't change its priority: {}", sys::describe(&e)), sys::access_denied(&e));
+                    self.error(tr_fmt("Couldn't change its priority: {error}", &[("error", &sys::describe(&e))]), sys::access_denied(&e));
                 }
             }
             Cmd::Affinity => {
                 let Some(pid) = self.root_pid(&item) else { return };
                 match sys::affinity(pid) {
                     Some((mask, system)) => self.affinity_dialog(pid, mask, system),
-                    None => self.error("Couldn't read which processors it may use (try as administrator).", true),
+                    None => self.error(tr("Couldn't read which processors it may use (try as administrator)."), true),
                 }
             }
             Cmd::OpenLocation => {
                 let p = self.path_of(&item);
                 if p.is_empty() {
-                    self.error("Its file's location isn't known.", true);
+                    self.error(tr("Its file's location isn't known."), true);
                 } else {
                     sys::open_location(&p);
                 }
@@ -762,8 +763,12 @@ impl App {
                 };
                 match r {
                     Ok(()) => {}
-                    Err(sys::services::Refused::NeedsAdmin) => self.error(format!("Only an administrator can change {name}."), true),
-                    Err(sys::services::Refused::Other(e)) => self.error(format!("Couldn't change {name}: {e}"), false),
+                    Err(sys::services::Refused::NeedsAdmin) => {
+                        self.error(tr_fmt("Only an administrator can change {name}.", &[("name", &name)]), true)
+                    }
+                    Err(sys::services::Refused::Other(e)) => {
+                        self.error(tr_fmt("Couldn't change {name}: {error}", &[("name", &name), ("error", &e)]), false)
+                    }
                 }
                 self.done();
             }
@@ -777,7 +782,7 @@ impl App {
                     Err(sys::services::Refused::NeedsAdmin) => {
                         self.error(format!("{} starts for everyone: only an administrator can change it.", app.title), true)
                     }
-                    Err(sys::services::Refused::Other(e)) => self.error(format!("Couldn't change it: {e}"), false),
+                    Err(sys::services::Refused::Other(e)) => self.error(tr_fmt("Couldn't change it: {error}", &[("error", &e)]), false),
                 }
             }
             Cmd::Disconnect | Cmd::SignOut => {
@@ -785,18 +790,18 @@ impl App {
                 if !matches!(self.dialog.as_ref().map(|d| &d.kind), Some(DialogKind::Confirm(..))) {
                     let own = session == sys::users::own_session();
                     let (title, body, button) = if cmd == Cmd::SignOut && own {
-                        ("Sign out?", "This is you: your apps close, and unsaved work is lost.", "Sign out")
+                        (tr("Sign out?"), tr("This is you: your apps close, and unsaved work is lost."), tr("Sign out"))
                     } else if cmd == Cmd::SignOut {
-                        ("Sign out this user?", "Their apps close, and unsaved work is lost.", "Sign out")
+                        (tr("Sign out this user?"), tr("Their apps close, and unsaved work is lost."), tr("Sign out"))
                     } else {
-                        ("Disconnect this user?", "Their apps keep running; they can sign in again to carry on.", "Disconnect")
+                        (tr("Disconnect this user?"), tr("Their apps keep running; they can sign in again to carry on."), tr("Disconnect"))
                     };
                     self.confirm(cmd, item, title, body, button);
                     return;
                 }
                 let r = if cmd == Cmd::SignOut { sys::users::sign_out(session) } else { sys::users::disconnect(session) };
                 if let Err(e) = r {
-                    self.error(format!("Couldn't do that: {}", sys::describe(&e)), sys::access_denied(&e));
+                    self.error(tr_fmt("Couldn't do that: {error}", &[("error", &sys::describe(&e))]), sys::access_denied(&e));
                 }
                 self.done();
             }
@@ -817,7 +822,7 @@ impl App {
             body: body.into(),
             field: None,
             checks: Vec::new(),
-            buttons: vec!["Cancel".into(), button.into()],
+            buttons: vec![tr("Cancel").into(), button.into()],
             error: String::new(),
         });
         self.focus = Focus::Dialog;
@@ -826,14 +831,14 @@ impl App {
 
     pub fn run_dialog(&mut self) {
         let mut field = TextBox::new(text(&self.theme, self.theme.font_size + 1.0));
-        field.placeholder = "Program, folder, document or website".into();
+        field.placeholder = tr("Program, folder, document or website").into();
         self.dialog = Some(Dialog {
             kind: DialogKind::Run,
-            title: "Run new task".into(),
-            body: "Type the name of a program, folder, document or website, and Windows opens it.".into(),
+            title: tr("Run new task").into(),
+            body: tr("Type the name of a program, folder, document or website, and Windows opens it.").into(),
             field: Some(field),
-            checks: vec![("Create this task as an administrator".into(), false)],
-            buttons: vec!["Cancel".into(), "Run".into()],
+            checks: vec![(tr("Create this task as an administrator").into(), false)],
+            buttons: vec![tr("Cancel").into(), tr("Run").into()],
             error: String::new(),
         });
         self.focus = Focus::Dialog;
@@ -847,12 +852,12 @@ impl App {
 
     fn affinity_dialog(&mut self, pid: u32, mask: usize, system: usize) {
         let n = (usize::BITS - system.leading_zeros()) as usize;
-        let mut checks = vec![("All processors".to_string(), mask & system == system)];
+        let mut checks = vec![(tr("All processors").to_string(), mask & system == system)];
         checks.extend((0..n).map(|i| (format!("CPU {i}"), mask & (1 << i) != 0)));
         self.dialog = Some(Dialog {
             kind: DialogKind::Affinity(pid),
-            title: "Processor affinity".into(),
-            body: "Which processors may it run on?".into(),
+            title: tr("Processor affinity").into(),
+            body: tr("Which processors may it run on?").into(),
             field: None,
             checks,
             buttons: vec!["Cancel".into(), "OK".into()],
@@ -925,7 +930,7 @@ impl App {
                 let mask = d.checks.iter().skip(1).enumerate().filter(|(_, c)| c.1).fold(0usize, |m, (i, _)| m | (1 << i));
                 if mask == 0 {
                     if let Some(d) = self.dialog.as_mut() {
-                        d.error = "Choose at least one processor.".into();
+                        d.error = tr("Choose at least one processor.").into();
                     }
                     return;
                 }
@@ -934,7 +939,7 @@ impl App {
                     Err(e) => {
                         let msg = sys::describe(&e);
                         if let Some(d) = self.dialog.as_mut() {
-                            d.error = format!("Couldn't change it: {msg}");
+                            d.error = tr_fmt("Couldn't change it: {error}", &[("error", &msg)]);
                         }
                     }
                 }
@@ -972,59 +977,59 @@ impl App {
                     t.and_then(|t| t.sample.procs.iter().find(|p| p.pid == pid)).map(|p| p.name.to_ascii_lowercase()).unwrap_or_default();
                 let has_services = t.is_some_and(|t| t.services.iter().any(|s| s.pid == pid));
                 if page == Page::Processes && expander.is_some() {
-                    items.push(e(if expander == Some(true) { "Collapse" } else { "Expand" }, Cmd::Expand));
+                    items.push(e(if expander == Some(true) { tr("Collapse") } else { tr("Expand") }, Cmd::Expand));
                 }
                 if let Some(title) = window {
                     let label = if title.is_empty() {
-                        "Switch to".to_string()
+                        tr("Switch to").to_string()
                     } else {
-                        format!("Switch to \u{201C}{}\u{201D}", title.chars().take(28).collect::<String>())
+                        tr_fmt("Switch to “{title}”", &[("title", &title.chars().take(28).collect::<String>())])
                     };
                     items.push(MenuEntry { label, ..e("", Cmd::SwitchTo) });
                 }
                 if name == "wexplorer.exe" {
-                    items.push(e("Restart", Cmd::Restart));
+                    items.push(e(tr("Restart"), Cmd::Restart));
                 }
-                items.push(e("End task", Cmd::EndTask));
-                items.push(e("End process tree", Cmd::EndTree));
+                items.push(e(tr("End task"), Cmd::EndTask));
+                items.push(e(tr("End process tree"), Cmd::EndTree));
                 items.push(sep());
-                items.push(e("Set priority", Cmd::Priority));
-                items.push(e("Set affinity…", Cmd::Affinity));
+                items.push(e(tr("Set priority"), Cmd::Priority));
+                items.push(e(tr("Set affinity…"), Cmd::Affinity));
                 items.push(sep());
-                items.push(e("Open file location", Cmd::OpenLocation));
-                items.push(e("Properties", Cmd::Properties));
+                items.push(e(tr("Open file location"), Cmd::OpenLocation));
+                items.push(e(tr("Properties"), Cmd::Properties));
                 items.push(sep());
                 if page != Page::Details {
-                    items.push(e("Go to details", Cmd::GoToDetails));
+                    items.push(e(tr("Go to details"), Cmd::GoToDetails));
                 }
                 if has_services {
-                    items.push(e("Go to services", Cmd::GoToServices));
+                    items.push(e(tr("Go to services"), Cmd::GoToServices));
                 }
-                items.push(e("Copy", Cmd::Copy));
+                items.push(e(tr("Copy"), Cmd::Copy));
             }
             Item::Service(name) => {
                 let running =
                     self.tick.as_ref().and_then(|t| t.services.iter().find(|s| &s.name == name)).map(|s| s.running).unwrap_or(false);
-                items.push(MenuEntry { enabled: !running, ..e("Start", Cmd::ServiceStart) });
-                items.push(MenuEntry { enabled: running, ..e("Stop", Cmd::ServiceStop) });
-                items.push(MenuEntry { enabled: running, ..e("Restart", Cmd::ServiceRestart) });
+                items.push(MenuEntry { enabled: !running, ..e(tr("Start"), Cmd::ServiceStart) });
+                items.push(MenuEntry { enabled: running, ..e(tr("Stop"), Cmd::ServiceStop) });
+                items.push(MenuEntry { enabled: running, ..e(tr("Restart"), Cmd::ServiceRestart) });
                 items.push(sep());
-                items.push(MenuEntry { enabled: self.root_pid(&item).is_some(), ..e("Go to details", Cmd::GoToDetails) });
-                items.push(e("Open Services", Cmd::OpenServices));
-                items.push(e("Copy", Cmd::Copy));
+                items.push(MenuEntry { enabled: self.root_pid(&item).is_some(), ..e(tr("Go to details"), Cmd::GoToDetails) });
+                items.push(e(tr("Open Services"), Cmd::OpenServices));
+                items.push(e(tr("Copy"), Cmd::Copy));
             }
             Item::Startup(..) => {
                 let on = self.startup_app(&item).map(|a| a.enabled).unwrap_or(true);
-                items.push(if on { e("Disable", Cmd::Disable) } else { e("Enable", Cmd::Enable) });
+                items.push(if on { e(tr("Disable"), Cmd::Disable) } else { e(tr("Enable"), Cmd::Enable) });
                 items.push(sep());
-                items.push(e("Open file location", Cmd::OpenLocation));
-                items.push(e("Properties", Cmd::Properties));
-                items.push(e("Copy", Cmd::Copy));
+                items.push(e(tr("Open file location"), Cmd::OpenLocation));
+                items.push(e(tr("Properties"), Cmd::Properties));
+                items.push(e(tr("Copy"), Cmd::Copy));
             }
             Item::User(_) => {
-                items.push(e("Disconnect", Cmd::Disconnect));
-                items.push(e("Sign out", Cmd::SignOut));
-                items.push(e("Copy", Cmd::Copy));
+                items.push(e(tr("Disconnect"), Cmd::Disconnect));
+                items.push(e(tr("Sign out"), Cmd::SignOut));
+                items.push(e(tr("Copy"), Cmd::Copy));
             }
             Item::Section(_) => return,
         }
@@ -1111,11 +1116,11 @@ impl App {
         let speed = Speed::ALL.iter().position(|s| *s == self.speed).unwrap_or(1);
         let start = Page::ALL.iter().position(|p| *p == Page::parse(&self.raw.taskmgr.start_page)).unwrap_or(0);
         vec![
-            ("Update speed", vec!["High", "Normal", "Low", "Paused"], speed),
-            ("Start page", Page::ALL.iter().map(|p| p.title()).collect(), start),
-            ("Always on top", vec!["Off", "On"], self.on_top as usize),
-            ("Group processes by type", vec!["Off", "On"], self.by_type as usize),
-            ("Processor graph", vec!["Overall", "Each processor"], self.cores_graph as usize),
+            (tr("Update speed"), vec![tr("High"), tr("Normal"), tr("Low"), tr("Paused")], speed),
+            (tr("Start page"), Page::ALL.iter().map(|p| p.title()).collect(), start),
+            (tr("Always on top"), vec![tr("Off"), "On"], self.on_top as usize),
+            (tr("Group processes by type"), vec![tr("Off"), "On"], self.by_type as usize),
+            (tr("Processor graph"), vec![tr("Overall"), tr("Each processor")], self.cores_graph as usize),
         ]
     }
 

@@ -1,6 +1,7 @@
 //! Windows services: listing them, and starting, stopping and restarting.
 
 use std::collections::HashMap;
+use wex_core::i18n::tx;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
@@ -38,13 +39,13 @@ fn manager(access: u32) -> windows::core::Result<Handle> {
 
 fn state_label(s: SERVICE_STATUS_CURRENT_STATE) -> &'static str {
     match s.0 {
-        1 => "Stopped",
-        2 => "Starting",
-        3 => "Stopping",
-        4 => "Running",
-        5 => "Resuming",
-        6 => "Pausing",
-        7 => "Paused",
+        1 => tx("Stopped"),
+        2 => tx("Starting"),
+        3 => tx("Stopping"),
+        4 => tx("Running"),
+        5 => tx("Resuming"),
+        6 => tx("Pausing"),
+        7 => tx("Paused"),
         _ => "",
     }
 }
@@ -81,9 +82,9 @@ fn read_config(scm: &Handle, name: &str) -> Option<(String, &'static str)> {
         let path = c.lpBinaryPathName.to_string().unwrap_or_default();
         let group = path.split_once(" -k ").map(|(_, g)| g.split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default();
         let start = match c.dwStartType {
-            SERVICE_AUTO_START => "Automatic",
-            SERVICE_DEMAND_START => "Manual",
-            SERVICE_DISABLED => "Disabled",
+            SERVICE_AUTO_START => tx("Automatic"),
+            SERVICE_DEMAND_START => tx("Manual"),
+            SERVICE_DISABLED => tx("Disabled"),
             _ => "",
         };
         Some((group, start))

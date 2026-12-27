@@ -6,6 +6,7 @@
 //! The Windows side (`wex-taskmgr`) reads the system and draws; everything
 //! that can be worked out without the OS is here, and tested.
 
+use crate::i18n::{tr, tx};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::Rect;
@@ -121,9 +122,9 @@ impl Section {
 
     pub fn title(self) -> &'static str {
         match self {
-            Section::Apps => "Apps",
-            Section::Background => "Background processes",
-            Section::Windows => "Windows processes",
+            Section::Apps => tr("Apps"),
+            Section::Background => tr("Background processes"),
+            Section::Windows => tr("Windows processes"),
         }
     }
 }
@@ -686,11 +687,11 @@ pub fn approved_value(enabled: bool, when: u64) -> [u8; 12] {
 pub fn source_label(s: crate::startup::Source) -> &'static str {
     use crate::startup::Source::*;
     match s {
-        MachineRunOnce | UserRunOnce => "Runs once",
-        MachineRun | MachineRun32 => "Registry (all users)",
-        UserRun => "Registry (you)",
-        CommonStartupFolder => "Startup folder (all users)",
-        UserStartupFolder => "Startup folder (you)",
+        MachineRunOnce | UserRunOnce => tx("Runs once"),
+        MachineRun | MachineRun32 => tx("Registry (all users)"),
+        UserRun => tx("Registry (you)"),
+        CommonStartupFolder => tx("Startup folder (all users)"),
+        UserStartupFolder => tx("Startup folder (you)"),
     }
 }
 
@@ -743,10 +744,10 @@ impl Speed {
 
     pub fn label(self) -> &'static str {
         match self {
-            Speed::High => "High (twice a second)",
-            Speed::Normal => "Normal (every second)",
-            Speed::Low => "Low (every 4 seconds)",
-            Speed::Paused => "Paused",
+            Speed::High => tr("High (twice a second)"),
+            Speed::Normal => tr("Normal (every second)"),
+            Speed::Low => tr("Low (every 4 seconds)"),
+            Speed::Paused => tr("Paused"),
         }
     }
 
@@ -779,12 +780,12 @@ impl Page {
 
     pub fn title(self) -> &'static str {
         match self {
-            Page::Processes => "Processes",
-            Page::Performance => "Performance",
-            Page::Startup => "Startup apps",
-            Page::Users => "Users",
-            Page::Details => "Details",
-            Page::Services => "Services",
+            Page::Processes => tr("Processes"),
+            Page::Performance => tr("Performance"),
+            Page::Startup => tr("Startup apps"),
+            Page::Users => tr("Users"),
+            Page::Details => tr("Details"),
+            Page::Services => tr("Services"),
         }
     }
 

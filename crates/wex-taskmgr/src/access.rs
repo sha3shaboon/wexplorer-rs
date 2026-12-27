@@ -1,6 +1,7 @@
 //! UI Automation: the window's tree for screen readers and test clients,
 //! and what their requests do.
 
+use wex_core::i18n::{tr, tr_fmt};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 
@@ -54,28 +55,28 @@ fn build(a: &App) -> Tree {
     let h = a.hwnd;
     let f = &a.frame;
     let r = |x: Rect| px(h, s, x);
-    let mut t = Tree::new(Role::Window, "Task Manager", r(Rect::new(0.0, 0.0, f.w, f.h)));
+    let mut t = Tree::new(Role::Window, tr("Task Manager"), r(Rect::new(0.0, 0.0, f.w, f.h)));
     let current = a.nav_index(a.view);
     for (i, (page, rect)) in Page::ALL.iter().zip(&f.nav).enumerate() {
         t.add(0, Node::item(NAV + i as u32, Role::TabItem, page.title(), r(*rect)).with_selected(i == current));
     }
-    t.add(0, Node::item(SETTINGS, Role::TabItem, "Settings", r(f.settings)).with_selected(a.view == View::Settings));
+    t.add(0, Node::item(SETTINGS, Role::TabItem, tr("Settings"), r(f.settings)).with_selected(a.view == View::Settings));
     if f.search.w > 60.0 {
         t.add(
             0,
-            Node { focusable: true, ..Node::new(SEARCH, Role::Edit, "Search", r(f.search)) }
+            Node { focusable: true, ..Node::new(SEARCH, Role::Edit, tr("Search"), r(f.search)) }
                 .with_text(a.search.edit.text(), true, a.search.sel_chars())
                 .with_focus(a.focus == crate::app::Focus::Search),
         );
     }
-    t.add(0, Node::button(ACTION, "Run new task", r(f.actions[0])));
+    t.add(0, Node::button(ACTION, tr("Run new task"), r(f.actions[0])));
     if let Some((label, _)) = a.main_action() {
-        t.add(0, Node::button(ACTION + 1, label, r(f.actions[1])).disabled(a.selected_item().is_none()));
+        t.add(0, Node::button(ACTION + 1, tr(label), r(f.actions[1])).disabled(a.selected_item().is_none()));
     }
     if f.elevate.w > 0.0 {
-        t.add(0, Node::button(ELEVATE, "Run as administrator", r(f.elevate)));
+        t.add(0, Node::button(ELEVATE, tr("Run as administrator"), r(f.elevate)));
     }
-    for (i, name) in ["Minimize", "Maximize", "Close"].iter().enumerate() {
+    for (i, name) in [tr("Minimize"), tr("Maximize"), tr("Close")].iter().enumerate() {
         t.add(0, Node::button(CAPTION + i as u32, *name, r(f.caption[i])));
     }
     match a.view {
@@ -92,12 +93,12 @@ fn build(a: &App) -> Tree {
         View::Page(Page::Performance) => {
             let devices = a.devices();
             let lay = crate::paint::perf_layout(f, devices.len(), crate::paint::uses_second(a.device));
-            let list = t.add(0, Node::new(TABLE, Role::List, "Devices", r(lay.list)));
+            let list = t.add(0, Node::new(TABLE, Role::List, tr("Devices"), r(lay.list)));
             for (i, (d, rect)) in devices.iter().zip(&lay.devices).enumerate() {
                 let name = device_name(a, *d);
                 t.add(list, Node::item(DEVICE + i as u32, Role::ListItem, name, r(*rect)).with_selected(*d == a.device));
             }
-            t.add(0, Node::new(TABLE + 1, Role::Image, "Graph", r(lay.graph)));
+            t.add(0, Node::new(TABLE + 1, Role::Image, tr("Graph"), r(lay.graph)));
         }
         View::Page(page) => {
             let table = t.add(0, Node::new(TABLE, Role::List, page.title(), r(f.body)));
@@ -108,7 +109,8 @@ fn build(a: &App) -> Tree {
                 }
                 t.add(
                     0,
-                    Node::button(HEADER + i as u32, c.title, r(Rect::new(x, f.header.y, w, f.header.h))).with_help("Sort by this column"),
+                    Node::button(HEADER + i as u32, c.title, r(Rect::new(x, f.header.y, w, f.header.h)))
+                        .with_help(tr("Sort by this column")),
                 );
             }
             let (first, n) = tm::visible(a.table.rows.len(), a.row_h(), a.scroll(), f.body.h);
@@ -128,7 +130,7 @@ fn build(a: &App) -> Tree {
         }
     }
     if let Some(m) = &a.menu {
-        let menu = t.add(0, Node::new(MENU + 999, Role::Menu, "Menu", r(m.rect)));
+        let menu = t.add(0, Node::new(MENU + 999, Role::Menu, tr("Menu"), r(m.rect)));
         for (i, e) in m.items.iter().enumerate() {
             if e.cmd.is_none() {
                 continue;
@@ -146,7 +148,8 @@ fn build(a: &App) -> Tree {
         if let Some(field) = &d.field {
             t.add(
                 g,
-                Node { focusable: true, ..Node::new(DIALOG_FIELD, Role::Edit, "Open", r(lay.field)) }.with_value(field.edit.text(), true),
+                Node { focusable: true, ..Node::new(DIALOG_FIELD, Role::Edit, tr("Open"), r(lay.field)) }
+                    .with_value(field.edit.text(), true),
             );
         }
         for (i, ((label, on), rect)) in d.checks.iter().zip(&lay.checks).enumerate() {
@@ -163,7 +166,7 @@ fn build(a: &App) -> Tree {
         let sr = crate::paint::snack_rect(f);
         let g = t.add(0, Node::new(SNACK, Role::StatusBar, sn.text.clone(), r(sr)));
         if sn.elevate {
-            t.add(g, Node::button(SNACK + 1, "Run as administrator", r(crate::paint::snack_action(sr))));
+            t.add(g, Node::button(SNACK + 1, tr("Run as administrator"), r(crate::paint::snack_action(sr))));
         }
     }
     t
@@ -173,8 +176,10 @@ fn device_name(a: &App, d: tm::Device) -> String {
     let Some(t) = &a.tick else { return String::new() };
     match d {
         tm::Device::Cpu => format!("CPU {}", tm::fmt_pct(t.cpu)),
-        tm::Device::Memory => format!("Memory {}", tm::fmt_size(t.mem.used())),
-        tm::Device::Disk(i) => t.disks.get(i).map(|x| format!("Disk {} {}", x.title, tm::fmt_pct(x.active))).unwrap_or_default(),
+        tm::Device::Memory => tr_fmt("Memory {size}", &[("size", &tm::fmt_size(t.mem.used()))]),
+        tm::Device::Disk(i) => {
+            t.disks.get(i).map(|x| tr_fmt("Disk {name} {pct}", &[("name", &x.title), ("pct", &tm::fmt_pct(x.active))])).unwrap_or_default()
+        }
         tm::Device::Net(i) => t.nets.get(i).map(|x| format!("{} {}", x.alias, tm::fmt_bits(x.received))).unwrap_or_default(),
         tm::Device::Gpu(i) => t.gpus.get(i).map(|x| format!("GPU {i} {}", x.name)).unwrap_or_default(),
     }
