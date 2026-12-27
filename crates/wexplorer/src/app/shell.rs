@@ -105,6 +105,7 @@ pub enum Kind {
     WidgetPanel,
     Island,
     TbPop,
+    FileTool,
 }
 
 #[derive(Debug, Default)]
@@ -235,6 +236,10 @@ pub struct Shell {
     pub next_sheet: u64,
     /// The paste conflict dialog.
     pub conflict: Option<super::conflict::ConflictBox>,
+    /// Files' tools dialog (rename, resize, what's using it, duplicates).
+    pub file_tool: Option<super::filetool::FileTool>,
+    /// The last batch rename (folder, old → new), for Ctrl+Z in Files.
+    pub rename_undo: Option<(String, Vec<(String, String)>)>,
     pub history: History,
     /// Installed apps (Start Menu shortcuts and packaged apps).
     pub catalog: Catalog,
@@ -344,6 +349,7 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
                 || msg == super::update::WM_WEX_UPDATE
                 || msg == super::props::WM_WEX_PROPS
                 || msg == super::conflict::WM_WEX_CONFLICT
+                || msg == super::filework::WM_WEX_FILETOOL
         }
         _ => false,
     };
@@ -403,6 +409,7 @@ wndproc!(assist_proc, Kind::Assist);
 wndproc!(palette_proc, Kind::Palette);
 wndproc!(wpanel_proc, Kind::WidgetPanel);
 wndproc!(tbpop_proc, Kind::TbPop);
+wndproc!(filetool_proc, Kind::FileTool);
 wndproc!(island_proc, Kind::Island);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
@@ -451,9 +458,10 @@ pub const CLASS_PALETTE: &str = "WexPalette";
 pub const CLASS_WPANEL: &str = "WexWidgets";
 pub const CLASS_ISLAND: &str = "WexIsland";
 pub const CLASS_TBPOP: &str = "WexTaskbarPop";
+pub const CLASS_FILETOOL: &str = "WexFileTool";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 30] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 31] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -484,6 +492,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_WPANEL, Some(wpanel_proc), CS_DBLCLKS),
         (CLASS_ISLAND, Some(island_proc), WNDCLASS_STYLES(0)),
         (CLASS_TBPOP, Some(tbpop_proc), CS_DBLCLKS | CS_DROPSHADOW),
+        (CLASS_FILETOOL, Some(filetool_proc), CS_DROPSHADOW),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -710,6 +719,8 @@ pub fn run(opts: Options) -> u32 {
         sheets: Vec::new(),
         next_sheet: 1,
         conflict: None,
+        file_tool: None,
+        rename_undo: None,
         history,
         catalog: Catalog::default(),
         start: None,
@@ -929,6 +940,7 @@ impl Shell {
             Kind::WidgetPanel => self.widget_panel_message(hwnd, msg, wp, lp),
             Kind::Island => self.island_message(hwnd, msg, wp, lp),
             Kind::TbPop => self.tbpop_message(hwnd, msg, wp, lp),
+            Kind::FileTool => self.file_tool_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -1036,6 +1048,11 @@ impl Shell {
             super::glass::WM_WEX_GLASS => {
                 let made = unsafe { Box::from_raw(lp.0 as *mut super::glass::Made) };
                 self.glass_made(*made);
+                Some(LRESULT(0))
+            }
+            super::filework::WM_WEX_FILETOOL => {
+                let m = unsafe { Box::from_raw(lp.0 as *mut super::filework::Msg) };
+                self.file_tool_news(*m);
                 Some(LRESULT(0))
             }
             super::conflict::WM_WEX_CONFLICT => {

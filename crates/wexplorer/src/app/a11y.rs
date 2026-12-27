@@ -90,6 +90,7 @@ impl Shell {
             Kind::WidgetPanel => self.widget_panel_a11y(),
             Kind::Island => self.island_a11y(),
             Kind::TbPop => self.tbpop_a11y(),
+            Kind::FileTool => self.file_tool_a11y(),
             Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => None,
         }
     }
@@ -130,6 +131,7 @@ impl Shell {
             Kind::WidgetPanel => self.widget_panel_a11y_act(id, action),
             Kind::Island => self.island_a11y_act(id, action),
             Kind::TbPop => self.tbpop_a11y_act(id, action),
+            Kind::FileTool => self.file_tool_a11y_act(id, action),
             Kind::Osd | Kind::Bubble | Kind::Snap | Kind::Controller | Kind::Edge => {}
         }
     }

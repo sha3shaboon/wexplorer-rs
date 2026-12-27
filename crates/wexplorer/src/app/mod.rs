@@ -29,6 +29,8 @@ mod envrefresh;
 mod exthost;
 mod fileops;
 mod filesearch;
+mod filetool;
+mod filework;
 mod flyout;
 mod fm;
 mod fm_paint;

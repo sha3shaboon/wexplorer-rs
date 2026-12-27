@@ -27,6 +27,7 @@ use wex_core::files::nav::{self, parse_address, Address, THIS_PC};
 use wex_core::files::select::find_prefix;
 use wex_core::files::view::HeaderHit;
 use wex_core::files::{Column, Columns, Entry, Filter, Kind, Layout, NavHistory, NavKey, Remembered, Selection, Sort, Tabs, ViewMode};
+use wex_core::filetools;
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
 use wex_core::{Point, Rect};
@@ -84,6 +85,11 @@ pub mod cmd {
     pub const COMPRESS_ZIP: u32 = 134;
     pub const COMPRESS_7Z: u32 = 135;
     pub const PIN_STACK: u32 = 136;
+    pub const BATCH_RENAME: u32 = 160;
+    pub const RESIZE: u32 = 161;
+    pub const HOLDERS: u32 = 162;
+    pub const DUPLICATES: u32 = 163;
+    pub const UNDO_RENAME: u32 = 164;
     pub const COLUMN_BASE: u32 = 140; // + index in Column::ALL: show/hide
 }
 
@@ -1857,6 +1863,34 @@ impl Shell {
                 let sel: Vec<usize> = fw.tab().sel.iter().filter(|&i| fw.tab().entry(i).is_some_and(|e| e.folder)).collect();
                 self.fm_open_items(hwnd, sel, true);
             }
+            BATCH_RENAME | RESIZE | HOLDERS | DUPLICATES => {
+                use super::filetool::Tool;
+                let dir = fw.tab().loc.clone();
+                let tool = match id {
+                    BATCH_RENAME => Tool::Rename,
+                    RESIZE => Tool::Resize,
+                    HOLDERS => Tool::Holders,
+                    _ => Tool::Duplicates,
+                };
+                let sel = fw.tab().selected_entries();
+                let mut paths: Vec<String> = match tool {
+                    Tool::Resize => sel.iter().filter(|e| !e.folder && filetools::resizable(&e.file_name)).map(|e| e.key.clone()).collect(),
+                    Tool::Holders => sel.iter().filter(|e| !e.folder).map(|e| e.key.clone()).collect(),
+                    Tool::Duplicates => sel.iter().filter(|e| e.folder).map(|e| e.key.clone()).collect(),
+                    Tool::Rename => keys.clone(),
+                };
+                if tool == Tool::Duplicates && paths.is_empty() {
+                    paths.push(dir.clone());
+                }
+                if !paths.is_empty() {
+                    self.open_file_tool(hwnd, tool, dir, paths);
+                }
+                return true;
+            }
+            UNDO_RENAME => {
+                self.undo_batch_rename();
+                return true;
+            }
             PIN_STACK => {
                 if let Some(folder) = fw.tab().selected_entries().iter().find(|e| e.folder).map(|e| e.key.clone()) {
                     self.pin_stack(&folder);
@@ -2091,6 +2125,11 @@ impl Shell {
         }
     }
 
+    /// Duplicates the person chose to delete: to the Recycle Bin.
+    pub fn fm_delete_keys(&mut self, hwnd: HWND, keys: Vec<String>) {
+        self.fm_fileop(hwnd, FileOp::Delete { keys, permanent: false });
+    }
+
     fn fm_fileop(&mut self, hwnd: HWND, op: FileOp) {
         log::info(&format!("folder {}: {op:?}", op.name()));
         let ui = if self.selftest.is_some() { Ui::Quiet } else { Ui::OwnProgress };
@@ -2234,6 +2273,8 @@ impl Shell {
             let sel = fw.tab().selected_entries();
             let keys: Vec<String> = sel.iter().map(|e| e.key.clone()).collect();
             let any_folder = sel.iter().any(|e| e.folder);
+            let any_file = sel.iter().any(|e| !e.folder);
+            let pictures = sel.iter().any(|e| !e.folder && filetools::resizable(&e.file_name));
             let one = sel.len() == 1;
             let virt = keys.iter().any(|k| k.starts_with("::"));
             let mut items = vec![MenuItem::action(dcmd::OPEN, "&Open").hint("Enter")];
@@ -2270,6 +2311,17 @@ impl Shell {
                     items.push(MenuItem::action(EXTRACT_ALL, "Extract &all"));
                 }
                 if !shell_loc {
+                    let mut tools = vec![MenuItem::action(BATCH_RENAME, "&Rename\u{2026}").hint(if one { "" } else { "F2" })];
+                    if pictures {
+                        tools.push(MenuItem::action(RESIZE, "Resize &pictures\u{2026}"));
+                    }
+                    if any_file {
+                        tools.push(MenuItem::action(HOLDERS, "What's &using this?"));
+                    }
+                    if any_folder {
+                        tools.push(MenuItem::action(DUPLICATES, "Find &duplicates\u{2026}"));
+                    }
+                    items.push(MenuItem::submenu("Too&ls", tools));
                     items.push(MenuItem::submenu(
                         "Compress t&o",
                         vec![MenuItem::action(COMPRESS_ZIP, "&ZIP file"), MenuItem::action(COMPRESS_7Z, "&7z file")],
@@ -2309,6 +2361,10 @@ impl Shell {
                 builtin.push(MenuItem::action(dcmd::PASTE, "&Paste").hint("Ctrl+V").enabled(can_paste));
                 builtin.push(MenuItem::Separator);
                 builtin.push(MenuItem::action(TERMINAL_HERE, "Open in &Terminal"));
+                builtin.push(MenuItem::action(DUPLICATES, "Find d&uplicates here\u{2026}"));
+                if self.rename_undo.is_some() {
+                    builtin.push(MenuItem::action(UNDO_RENAME, "&Undo the rename").hint("Ctrl+Z"));
+                }
             }
             builtin.push(MenuItem::action(SELECT_ALL, "Select &all").hint("Ctrl+A"));
             builtin.push(MenuItem::Separator);
@@ -3288,6 +3344,7 @@ impl Shell {
     /// Keys. Returns false to let Windows handle it (Alt+F4, Alt+Space...).
     fn fm_key(&mut self, hwnd: HWND, vk: VIRTUAL_KEY, sys: bool) -> bool {
         let (ctrl, shift, alt) = (key_down(VK_CONTROL), key_down(VK_SHIFT), sys || key_down(VK_MENU));
+        let can_undo = self.rename_undo.is_some();
         let Some(fw) = self.fm(hwnd) else { return false };
         // Window-wide keys first.
         match (vk, ctrl, shift, alt) {
@@ -3415,7 +3472,12 @@ impl Shell {
             }
             (VK_BACK, ..) => self.fm_back(hwnd),
             (VK_F2, ..) => {
-                self.fm_command(hwnd, dcmd::RENAME);
+                // One item is renamed in place; several get batch rename.
+                let many = fw.tab().sel.count() > 1 && !fw.tab().is_shell() && !fw.tab().in_archive();
+                self.fm_command(hwnd, if many { cmd::BATCH_RENAME } else { dcmd::RENAME });
+            }
+            (VK_Z, true, false) if can_undo => {
+                self.undo_batch_rename();
             }
             (VK_DELETE, ..) => {
                 self.fm_command(hwnd, dcmd::DELETE);
