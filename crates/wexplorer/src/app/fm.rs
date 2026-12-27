@@ -3763,8 +3763,11 @@ impl Shell {
                     .with_focus(has_focus),
             );
         }
-        let status =
-            format!("{} items{}", t.shown.len(), if t.sel.count() > 0 { format!(", {} selected", t.sel.count()) } else { String::new() });
+        let status = if t.sel.count() > 0 {
+            tr_fmt("{n} items, {sel} selected", &[("n", &t.shown.len()), ("sel", &t.sel.count())])
+        } else {
+            tr_fmt("{n} items", &[("n", &t.shown.len())])
+        };
         tree.add(0, Node::new(id(fax::STATUS, 0), Role::StatusBar, status, px(f.status)));
         Some(tree)
     }

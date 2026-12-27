@@ -36,10 +36,10 @@ impl Case {
 
     pub fn label(self) -> &'static str {
         match self {
-            Case::Keep => "Keep case",
-            Case::Lower => "lowercase",
-            Case::Upper => "UPPERCASE",
-            Case::Title => "Title Case",
+            Case::Keep => crate::i18n::tr("Keep case"),
+            Case::Lower => crate::i18n::tr("lowercase"),
+            Case::Upper => crate::i18n::tr("UPPERCASE"),
+            Case::Title => crate::i18n::tr("Title Case"),
         }
     }
 }

@@ -103,8 +103,8 @@ impl Kind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Kind::All => "All",
-            Kind::Folders => "Folders",
+            Kind::All => tr("All"),
+            Kind::Folders => tr("Folders"),
             Kind::Images => tr("Images"),
             Kind::Documents => tr("Documents"),
             Kind::Videos => tr("Videos"),
@@ -205,11 +205,11 @@ impl Column {
 
     pub fn title(self) -> &'static str {
         match self {
-            Column::Name => "Name",
-            Column::Modified => "Date modified",
-            Column::Kind => "Type",
-            Column::Size => "Size",
-            Column::Created => "Date created",
+            Column::Name => tr("Name"),
+            Column::Modified => tr("Date modified"),
+            Column::Kind => tr("Type"),
+            Column::Size => tr("Size"),
+            Column::Created => tr("Date created"),
         }
     }
 
@@ -451,7 +451,7 @@ pub fn size_kb(bytes: u64) -> String {
 /// ("532 bytes", "1.17 MB", "12.3 GB").
 pub fn size_short(bytes: u64) -> String {
     if bytes < 1024 {
-        return format!("{bytes} bytes");
+        return crate::i18n::tr_fmt("{n} bytes", &[("n", &bytes)]);
     }
     let units = ["KB", "MB", "GB", "TB", "PB", "EB"];
     let mut v = bytes as f64 / 1024.0;

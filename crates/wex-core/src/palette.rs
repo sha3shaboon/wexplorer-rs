@@ -7,7 +7,7 @@
 //! Without one everything is mixed, best match first, a few of each kind.
 
 use crate::calc;
-use crate::i18n::tr;
+use crate::i18n::{tr, tx};
 use crate::search::{self, Candidate};
 use crate::settings::{self, Found, PageId};
 use crate::symbols as s;
@@ -130,44 +130,44 @@ impl Cmd {
     /// Title, words that also find it, its shortcut, its symbol.
     pub fn info(self) -> (&'static str, &'static str, &'static str, char) {
         match self {
-            Cmd::Lock => ("Lock", "lock screen, away", "Win+L", s::LOCK),
-            Cmd::SignOut => ("Sign out", "log off, logout", "", s::LOGOUT),
-            Cmd::Restart => ("Restart", "reboot", "", s::RESTART_ALT),
-            Cmd::ShutDown => ("Shut down", "power off, turn off, shutdown", "", s::POWER_SETTINGS_NEW),
-            Cmd::Sleep => ("Sleep", "suspend, standby", "", s::BEDTIME),
-            Cmd::TaskManager => ("Task Manager", "processes, kill, taskmgr", "Ctrl+Shift+Esc", s::MONITORING),
-            Cmd::Files => ("Files", "explorer, file manager, folders", "Win+E", s::FOLDER),
-            Cmd::Settings => ("Settings", "preferences, options, config", "Win+I", s::SETTINGS),
-            Cmd::QuickSettings => ("Quick settings", "wifi, volume, brightness", "Win+A", s::TUNE),
-            Cmd::Notifications => ("Notifications and calendar", "calendar, notification center", "Win+N", s::NOTIFICATIONS),
-            Cmd::Screenshot => ("Take a screenshot", "snip, capture, print screen", "Win+Shift+S", s::SCREENSHOT_REGION),
-            Cmd::Record => ("Record the screen", "video, capture, recording", "Win+Shift+R", s::VIDEOCAM),
-            Cmd::TextFromScreen => ("Copy text from the screen", "ocr, text extractor, read text", "Win+Shift+T", s::DOCUMENT_SCANNER),
-            Cmd::Clipboard => ("Clipboard history", "paste, copy, history", "Win+V", s::CONTENT_PASTE),
-            Cmd::Emoji => ("Emoji and symbols", "smiley, kaomoji, symbols", "Win+.", s::MOOD),
-            Cmd::DarkMode => ("Dark mode", "theme, light mode, night", "", s::DARK_MODE),
-            Cmd::NightLight => ("Night light", "blue light, warm", "", s::MODE_NIGHT),
-            Cmd::Wifi => ("Wi-Fi on or off", "wireless, network, wlan", "", s::WIFI),
-            Cmd::Bluetooth => ("Bluetooth on or off", "devices, headphones", "", s::BLUETOOTH),
-            Cmd::DoNotDisturb => ("Do not disturb", "focus, quiet, notifications off", "", s::DO_NOT_DISTURB_ON),
-            Cmd::ShowDesktop => ("Show the desktop", "minimize all, desktop", "Win+D", s::DESKTOP_WINDOWS),
-            Cmd::TaskView => ("Task View", "desktops, overview, all windows", "Win+Tab", s::VIEW_CAROUSEL),
-            Cmd::SnapLayouts => ("Snap layouts", "tile, arrange, split", "Win+Z", s::DASHBOARD),
-            Cmd::WindowMenu => ("Window menu", "move, size, minimize, maximize, system menu", "", s::MENU),
-            Cmd::AlwaysOnTop => ("Keep this window on top", "pin, always on top, float", "Win+Ctrl+T", s::PUSH_PIN),
-            Cmd::ColorPicker => ("Pick a colour", "color picker, eyedropper, hex, colour history", "Win+Shift+C", s::COLORIZE),
-            Cmd::Ruler => ("Measure the screen", "ruler, pixels, distance, size, spacing", "Win+Shift+M", s::STRAIGHTEN),
-            Cmd::Shelf => ("Open the drop shelf", "shelf, park files, drag, hold, dropover, tray", "Win+Shift+D", s::SHELVES),
+            Cmd::Lock => (tx("Lock"), "lock screen, away", "Win+L", s::LOCK),
+            Cmd::SignOut => (tx("Sign out"), "log off, logout", "", s::LOGOUT),
+            Cmd::Restart => (tx("Restart"), "reboot", "", s::RESTART_ALT),
+            Cmd::ShutDown => (tx("Shut down"), "power off, turn off, shutdown", "", s::POWER_SETTINGS_NEW),
+            Cmd::Sleep => (tx("Sleep"), "suspend, standby", "", s::BEDTIME),
+            Cmd::TaskManager => (tx("Task Manager"), "processes, kill, taskmgr", "Ctrl+Shift+Esc", s::MONITORING),
+            Cmd::Files => (tx("Files"), "explorer, file manager, folders", "Win+E", s::FOLDER),
+            Cmd::Settings => (tx("Settings"), "preferences, options, config", "Win+I", s::SETTINGS),
+            Cmd::QuickSettings => (tx("Quick settings"), "wifi, volume, brightness", "Win+A", s::TUNE),
+            Cmd::Notifications => (tx("Notifications and calendar"), "calendar, notification center", "Win+N", s::NOTIFICATIONS),
+            Cmd::Screenshot => (tx("Take a screenshot"), "snip, capture, print screen", "Win+Shift+S", s::SCREENSHOT_REGION),
+            Cmd::Record => (tx("Record the screen"), "video, capture, recording", "Win+Shift+R", s::VIDEOCAM),
+            Cmd::TextFromScreen => (tx("Copy text from the screen"), "ocr, text extractor, read text", "Win+Shift+T", s::DOCUMENT_SCANNER),
+            Cmd::Clipboard => (tx("Clipboard history"), "paste, copy, history", "Win+V", s::CONTENT_PASTE),
+            Cmd::Emoji => (tx("Emoji and symbols"), "smiley, kaomoji, symbols", "Win+.", s::MOOD),
+            Cmd::DarkMode => (tx("Dark mode"), "theme, light mode, night", "", s::DARK_MODE),
+            Cmd::NightLight => (tx("Night light"), "blue light, warm", "", s::MODE_NIGHT),
+            Cmd::Wifi => (tx("Wi-Fi on or off"), "wireless, network, wlan", "", s::WIFI),
+            Cmd::Bluetooth => (tx("Bluetooth on or off"), "devices, headphones", "", s::BLUETOOTH),
+            Cmd::DoNotDisturb => (tx("Do not disturb"), "focus, quiet, notifications off", "", s::DO_NOT_DISTURB_ON),
+            Cmd::ShowDesktop => (tx("Show the desktop"), "minimize all, desktop", "Win+D", s::DESKTOP_WINDOWS),
+            Cmd::TaskView => (tx("Task View"), "desktops, overview, all windows", "Win+Tab", s::VIEW_CAROUSEL),
+            Cmd::SnapLayouts => (tx("Snap layouts"), "tile, arrange, split", "Win+Z", s::DASHBOARD),
+            Cmd::WindowMenu => (tx("Window menu"), "move, size, minimize, maximize, system menu", "", s::MENU),
+            Cmd::AlwaysOnTop => (tx("Keep this window on top"), "pin, always on top, float", "Win+Ctrl+T", s::PUSH_PIN),
+            Cmd::ColorPicker => (tx("Pick a colour"), "color picker, eyedropper, hex, colour history", "Win+Shift+C", s::COLORIZE),
+            Cmd::Ruler => (tx("Measure the screen"), "ruler, pixels, distance, size, spacing", "Win+Shift+M", s::STRAIGHTEN),
+            Cmd::Shelf => (tx("Open the drop shelf"), "shelf, park files, drag, hold, dropover, tray", "Win+Shift+D", s::SHELVES),
             Cmd::Note => (
-                "Add a note to this window",
+                tx("Add a note to this window"),
                 "sticky note, remind, pin a note, document, folder, app, website",
                 "Win+Shift+N",
                 s::ADD_NOTES,
             ),
-            Cmd::Notes => ("All notes", "sticky notes, list, find a note", "", s::NOTE_STACK),
-            Cmd::EmptyRecycleBin => ("Empty the Recycle Bin", "trash, delete, bin", "", s::DELETE),
-            Cmd::CheckForUpdates => ("Check for wexplorer updates", "update, upgrade, new version", "", s::SYSTEM_UPDATE),
-            Cmd::Run => ("Run", "command, cmd, win+r", "Win+R", s::TERMINAL),
+            Cmd::Notes => (tx("All notes"), "sticky notes, list, find a note", "", s::NOTE_STACK),
+            Cmd::EmptyRecycleBin => (tx("Empty the Recycle Bin"), "trash, delete, bin", "", s::DELETE),
+            Cmd::CheckForUpdates => (tx("Check for wexplorer updates"), "update, upgrade, new version", "", s::SYSTEM_UPDATE),
+            Cmd::Run => (tx("Run"), "command, cmd, win+r", "Win+R", s::TERMINAL),
         }
     }
 }
@@ -356,7 +356,11 @@ fn window_items(q: &str, windows: &[WindowRef]) -> Vec<Item> {
             };
             Some(Item {
                 title: w.title.clone(),
-                subtitle: if w.app.is_empty() { "Open window".into() } else { format!("{} · open window", w.app) },
+                subtitle: if w.app.is_empty() {
+                    tr("Open window").into()
+                } else {
+                    crate::i18n::tr_fmt("{app} · open window", &[("app", &w.app)])
+                },
                 symbol: s::SELECT_WINDOW,
                 kind: Kind::Window,
                 action: Action::Window(w.hwnd),
@@ -386,17 +390,28 @@ fn file_items(files: &[FileRef]) -> Vec<Item> {
         .collect()
 }
 
+/// "Command", or "Command · Win+L" with its shortcut.
+fn command_subtitle(keys: &str) -> String {
+    if keys.is_empty() {
+        tr("Command").into()
+    } else {
+        crate::i18n::tr_fmt("Command · {keys}", &[("keys", &keys)])
+    }
+}
+
 fn command_items(q: &str) -> Vec<Item> {
     let infos: Vec<_> = Cmd::ALL.iter().map(|c| c.info()).collect();
-    let cands: Vec<Candidate> = infos.iter().map(|i| Candidate { name: i.0, keywords: i.1, boost: 0 }).collect();
+    // Found by its name in your language, and by its English name and words too.
+    let words: Vec<String> = infos.iter().map(|i| format!("{}, {}", i.1, i.0)).collect();
+    let cands: Vec<Candidate> = infos.iter().zip(&words).map(|(i, w)| Candidate { name: tr(i.0), keywords: w, boost: 0 }).collect();
     search::rank(q, &cands, 8)
         .into_iter()
         .map(|(i, sc)| {
             let c = Cmd::ALL[i];
             let (title, _, keys, symbol) = c.info();
             Item {
-                title: title.into(),
-                subtitle: if keys.is_empty() { "Command".into() } else { format!("Command · {keys}") },
+                title: tr(title).into(),
+                subtitle: command_subtitle(keys),
                 symbol,
                 kind: Kind::Command,
                 action: Action::Cmd(c),
@@ -413,8 +428,8 @@ fn setting_items(q: &str) -> Vec<Item> {
             Found::Setting(page, set) => {
                 let sc = search::score(q, set.title).unwrap_or(500).min(880);
                 Item {
-                    title: set.title.into(),
-                    subtitle: format!("Settings · {}", page.title),
+                    title: tr(set.title).into(),
+                    subtitle: crate::i18n::tr_fmt("Settings · {page}", &[("page", &tr(page.title))]),
                     symbol: page.icon,
                     kind: Kind::Setting,
                     action: Action::SettingsPage(page.id),
@@ -422,8 +437,8 @@ fn setting_items(q: &str) -> Vec<Item> {
                 }
             }
             Found::Link(l) => Item {
-                title: l.title.into(),
-                subtitle: "Windows settings".into(),
+                title: tr(l.title).into(),
+                subtitle: tr("Windows settings").into(),
                 symbol: l.icon,
                 kind: Kind::Setting,
                 action: Action::Uri(l.uri.into()),
@@ -444,7 +459,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
             let text = calc::format(v);
             Item {
                 title: format!("= {text}"),
-                subtitle: format!("{q}  ·  Enter copies the result"),
+                subtitle: crate::i18n::tr_fmt("{sum}  ·  Enter copies the result", &[("sum", &q)]),
                 symbol: s::CALCULATE,
                 kind: Kind::Answer,
                 action: Action::Copy(text),
@@ -454,7 +469,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
     };
     let web = |q: &str| Item {
         title: format!("Search Google for \u{201C}{q}\u{201D}"),
-        subtitle: "Opens in your browser".into(),
+        subtitle: tr("Opens in your browser").into(),
         symbol: s::TRAVEL_EXPLORE,
         kind: Kind::Web,
         action: Action::Web(web_url(q)),
@@ -462,7 +477,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
     };
     let run = |q: &str| Item {
         title: format!("Run \u{201C}{q}\u{201D}"),
-        subtitle: "Shift+Enter runs it as administrator".into(),
+        subtitle: tr("Shift+Enter runs it as administrator").into(),
         symbol: s::TERMINAL,
         kind: Kind::Run,
         action: Action::Run(q.to_owned()),
@@ -483,8 +498,8 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
         for c in [Cmd::Files, Cmd::Settings, Cmd::TaskManager, Cmd::Screenshot, Cmd::Lock] {
             let (title, _, keys, symbol) = c.info();
             out.push(Item {
-                title: title.into(),
-                subtitle: if keys.is_empty() { "Command".into() } else { format!("Command · {keys}") },
+                title: tr(title).into(),
+                subtitle: command_subtitle(keys),
                 symbol,
                 kind: Kind::Command,
                 action: Action::Cmd(c),
@@ -501,7 +516,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
     }
     if let Some(url) = as_url(q) {
         all.push(Item {
-            title: format!("Open {q}"),
+            title: crate::i18n::tr_fmt("Open {name}", &[("name", &q)]),
             subtitle: url.clone(),
             symbol: s::OPEN_IN_NEW,
             kind: Kind::Web,
@@ -512,7 +527,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
     let cands: Vec<Candidate> = src.apps.iter().map(|a| Candidate { name: &a.name, keywords: &a.keywords, boost: a.boost }).collect();
     all.extend(search::rank(q, &cands, 12).into_iter().map(|(i, sc)| Item {
         title: src.apps[i].name.clone(),
-        subtitle: "App".into(),
+        subtitle: tr("App").into(),
         symbol: s::APPS,
         kind: Kind::App,
         action: Action::App(i),
@@ -666,7 +681,7 @@ fn note_items(q: &str, notes: &[NoteRef]) -> Vec<Item> {
     if let Some(words) = new.filter(|w| !w.is_empty()) {
         out.push(Item {
             title: format!("Add a note: \u{201C}{words}\u{201D}"),
-            subtitle: "Note \u{b7} on this window's document, folder, app or website".into(),
+            subtitle: tr("Note \u{b7} on this window's document, folder, app or website").into(),
             symbol: s::ADD_NOTES,
             kind: Kind::Command,
             action: Action::Note(words.to_owned()),
@@ -681,7 +696,7 @@ fn note_items(q: &str, notes: &[NoteRef]) -> Vec<Item> {
                 let first = n.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Empty note");
                 out.push(Item {
                     title: first.chars().take(70).collect(),
-                    subtitle: format!("Note on {}", n.on),
+                    subtitle: crate::i18n::tr_fmt("Note on {what}", &[("what", &n.on)]),
                     symbol: s::STICKY_NOTE_2,
                     kind: Kind::Command,
                     action: Action::OpenNote(n.id),

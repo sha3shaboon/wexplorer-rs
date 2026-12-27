@@ -127,7 +127,7 @@ impl Desktop {
     /// The name to show for the desktop at `index`.
     pub fn label(&self, index: usize) -> String {
         if self.name.trim().is_empty() {
-            format!("Desktop {}", index + 1)
+            wex_core::i18n::tr_fmt("Desktop {n}", &[("n", &(index + 1))])
         } else {
             self.name.clone()
         }

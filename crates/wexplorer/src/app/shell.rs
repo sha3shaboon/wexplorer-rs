@@ -1744,6 +1744,10 @@ impl Shell {
         for sw in &self.settings {
             wex_win::uia::invalidate(sw.hwnd);
         }
+        // Task Manager, Media and Downloads switch too.
+        for class in ["WexTaskManager", "WexMedia", wex_core::downloads::WINDOW_CLASS] {
+            wex_win::window::nudge_windows(class);
+        }
     }
 
     /// The system's high contrast, animation or color settings changed.

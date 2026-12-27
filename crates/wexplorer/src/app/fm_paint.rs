@@ -550,7 +550,7 @@ fn paint_storage(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
         Some((free, total)) => {
             let used = 1.0 - free as f32 / total.max(1) as f32;
             wex_win::calm::bar(p, bar, used, (used >= 0.9).then_some(l.tk().critical), l.tk());
-            format!("{} of {} used", size_short(total - free), size_short(total))
+            tr_fmt("{used} of {total} used", &[("used", &size_short(total - free)), ("total", &size_short(total))])
         }
         None => {
             wex_win::calm::bar(p, bar, 0.0, None, l.tk());
@@ -577,7 +577,8 @@ fn paint_panel_head(p: &mut Painter, fw: &FolderWindow, l: &Look) {
         sub.push_str(&format!(" · {}", size_short(bytes)));
     }
     if t.loading {
-        sub.push_str(" · Loading…");
+        sub.push_str(" · ");
+        sub.push_str(tr("Loading\u{2026}"));
     } else if t.kind != Kind::All {
         sub.push_str(&format!(" · {}", t.kind.label()));
     }
@@ -830,7 +831,7 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
         let end = headers.get(k + 1).map_or(t.layout.count, |h| h.0);
         let label = if this_pc {
             let group = t.entry(first).map_or(0, |e| wex_core::files::nav::this_pc_group(&e.key));
-            format!("{} ({})", wex_core::files::nav::THIS_PC_GROUPS[group], end - first)
+            format!("{} ({})", tr(wex_core::files::nav::THIS_PC_GROUPS[group]), end - first)
         } else if t.entry(first).is_some_and(|e| e.folder) {
             tr("Folders").to_owned()
         } else {

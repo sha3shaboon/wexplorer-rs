@@ -660,7 +660,7 @@ fn paint_today(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             p.text(&line, Rect::new(r.x + 18.0, y + 20.0, r.w - 34.0, 18.0), &mat::text(c.family, 12.0, Weight::Normal), dim);
         }
         None => {
-            p.text("A fresh day", Rect::new(r.x + 18.0, y, r.w - 34.0, 22.0), &mat::text(c.family, 13.5, Weight::SemiBold), on);
+            p.text(tr("A fresh day"), Rect::new(r.x + 18.0, y, r.w - 34.0, 22.0), &mat::text(c.family, 13.5, Weight::SemiBold), on);
             let line = if v.weather_on { tr("Getting the weather…") } else { tr("Weather is off") };
             p.text(line, Rect::new(r.x + 18.0, y + 20.0, r.w - 34.0, 18.0), &mat::text(c.family, 12.0, Weight::Normal), dim);
         }

@@ -484,7 +484,10 @@ impl WidgetData {
                         // then as what to do about it.
                         if links.is_empty() {
                             errors.push(
-                                "Windows' calendars can't be read here. Add a calendar link (.ics) in Settings › Widgets.".to_owned(),
+                                wex_core::i18n::tr(
+                                    "Windows' calendars can't be read here. Add a calendar link (.ics) in Settings › Widgets.",
+                                )
+                                .to_owned(),
                             );
                         }
                     }

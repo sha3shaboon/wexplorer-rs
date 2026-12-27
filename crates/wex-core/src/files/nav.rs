@@ -317,7 +317,8 @@ pub fn explorer_args(params: &str) -> ExplorerArgs {
 }
 
 /// The groups This PC shows its items in, in order.
-pub const THIS_PC_GROUPS: [&str; 3] = ["Folders", "Devices and drives", "Network locations"];
+pub const THIS_PC_GROUPS: [&str; 3] =
+    [crate::i18n::tx("Folders"), crate::i18n::tx("Devices and drives"), crate::i18n::tx("Network locations")];
 
 /// Which of [`THIS_PC_GROUPS`] an item of This PC (by its key) goes in.
 pub fn this_pc_group(key: &str) -> usize {

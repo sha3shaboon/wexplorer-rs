@@ -1155,6 +1155,10 @@ impl App {
         self.cfg = cfg;
         self.theme = th;
         self.search.style = text(&self.theme, self.theme.font_size + 0.5);
+        // The language may have changed (Settings › Shell › Language).
+        self.search.placeholder = tr("Search by name, publisher or PID").into();
+        window::set_title(self.hwnd, tr("Task Manager"));
+        wex_win::uia::invalidate(self.hwnd);
         self.invalidate();
     }
 

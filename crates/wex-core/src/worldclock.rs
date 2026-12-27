@@ -164,7 +164,7 @@ pub fn parse_list(s: &str) -> (Vec<Clock>, Vec<String>) {
 /// How a clock stands to your own: "Same time", "+8h", "−5h 30m".
 pub fn offset_text(minutes: i32) -> String {
     if minutes == 0 {
-        return "Same time".into();
+        return crate::i18n::tr("Same time").into();
     }
     let sign = if minutes > 0 { "+" } else { "\u{2212}" };
     let m = minutes.unsigned_abs();

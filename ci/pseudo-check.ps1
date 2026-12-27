@@ -8,7 +8,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Allow
 )
 $ErrorActionPreference = 'Stop'
-if (-not (Test-Path $List)) { "no $List: the tour did not write it"; exit 1 }
+if (-not (Test-Path $List)) { "no ${List}: the tour did not write it"; exit 1 }
 $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($line in Get-Content $Allow) {
   $t = $line.Trim()

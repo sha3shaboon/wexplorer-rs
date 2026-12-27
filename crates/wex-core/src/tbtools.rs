@@ -26,11 +26,11 @@ impl MeterKind {
     /// The short name over its graph.
     pub fn label(self) -> &'static str {
         match self {
-            MeterKind::Cpu => "CPU",
-            MeterKind::Memory => "RAM",
-            MeterKind::Network => "NET",
-            MeterKind::Gpu => "GPU",
-            MeterKind::Disk => "DISK",
+            MeterKind::Cpu => tr("CPU"),
+            MeterKind::Memory => tr("RAM"),
+            MeterKind::Network => tr("NET"),
+            MeterKind::Gpu => tr("GPU"),
+            MeterKind::Disk => tr("DISK"),
         }
     }
 

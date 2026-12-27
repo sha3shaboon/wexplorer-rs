@@ -229,3 +229,28 @@ pub fn window_rect(hwnd: HWND) -> PxRect {
     }
     px_rect(r)
 }
+
+/// Set a window's title (the taskbar button and Alt+Tab show it).
+pub fn set_title(hwnd: HWND, title: &str) {
+    let w = wide(title);
+    unsafe {
+        let _ = SetWindowTextW(hwnd, PCWSTR(w.as_ptr()));
+    }
+}
+
+/// Ask other wexplorer programs' windows (by class) to read their settings
+/// again, as Windows' WM_SETTINGCHANGE does: for a change only wexplorer
+/// makes, such as its language.
+pub fn nudge_windows(class: &str) {
+    let c = wide(class);
+    let mut after: Option<HWND> = None;
+    unsafe {
+        while let Ok(h) = FindWindowExW(None, after, PCWSTR(c.as_ptr()), PCWSTR::null()) {
+            if h.0.is_null() {
+                break;
+            }
+            let _ = PostMessageW(Some(h), WM_SETTINGCHANGE, windows::Win32::Foundation::WPARAM(0), windows::Win32::Foundation::LPARAM(0));
+            after = Some(h);
+        }
+    }
+}

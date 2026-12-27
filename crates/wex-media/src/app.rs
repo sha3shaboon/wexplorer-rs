@@ -2454,6 +2454,9 @@ impl App {
         self.cfg = cfg;
         self.theme = th;
         self.search.style = text(&self.theme, self.theme.font_size + 0.5);
+        // The language may have changed (Settings › Shell › Language).
+        self.search.placeholder = tr("Search songs, artists, albums").into();
+        wex_win::uia::invalidate(self.hwnd);
         self.invalidate();
     }
 

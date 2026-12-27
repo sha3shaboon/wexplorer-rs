@@ -213,15 +213,15 @@ impl Sky {
     /// A word for the sky, for "24° Sunny".
     pub fn word(self, day: bool) -> &'static str {
         match self {
-            Sky::Clear if day => "Sunny",
-            Sky::Clear => "Clear",
-            Sky::PartlyCloudy => "Partly cloudy",
-            Sky::Cloudy => "Cloudy",
-            Sky::Fog => "Foggy",
-            Sky::Drizzle => "Drizzle",
-            Sky::Rain => "Rain",
-            Sky::Snow => "Snow",
-            Sky::Storm => "Storms",
+            Sky::Clear if day => crate::i18n::tr("Sunny"),
+            Sky::Clear => crate::i18n::tr("Clear"),
+            Sky::PartlyCloudy => crate::i18n::tr("Partly cloudy"),
+            Sky::Cloudy => crate::i18n::tr("Cloudy"),
+            Sky::Fog => crate::i18n::tr("Foggy"),
+            Sky::Drizzle => crate::i18n::tr("Drizzle"),
+            Sky::Rain => crate::i18n::tr("Rain"),
+            Sky::Snow => crate::i18n::tr("Snow"),
+            Sky::Storm => crate::i18n::tr("Storms"),
         }
     }
 

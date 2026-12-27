@@ -556,7 +556,7 @@ impl Shell {
         let origin = wex_win::window::window_rect(s.hwnd);
         let scale = s.scale();
         let px = |x: Rect| super::a11y::to_px(origin, scale, x);
-        let mut t = Tree::new(Role::Window, "Colour picker", origin);
+        let mut t = Tree::new(Role::Window, tr("Colour picker"), origin);
         let g = t.add(0, Node::new(id(1, 0), Role::Group, tr("Recent colours"), px(v.rect)));
         for (i, f) in FORMATS.iter().enumerate() {
             t.add(g, Node::new(id(2, i), Role::ToggleButton, format_label(*f), px(v.formats[i])).with_toggle(*f == v.format));
@@ -600,7 +600,7 @@ pub fn paint_panel(p: &mut Painter, v: &PanelView, t: &Tokens, family: &str) {
     let k = v.k;
     calm::floating(p, v.rect, wex_core::design::shape::CARD * k, t);
     let title = TextStyle::new(family, 14.0 * k).weight(Weight::SemiBold);
-    p.text(if v.colors.is_empty() { "Colour picker" } else { "Recent colours" }, v.title, &title, t.text);
+    p.text(if v.colors.is_empty() { tr("Colour picker") } else { tr("Recent colours") }, v.title, &title, t.text);
     let small = calm::label(family, 12.0 * k);
     for (i, r) in v.formats.iter().enumerate() {
         let f = FORMATS[i];

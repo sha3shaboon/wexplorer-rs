@@ -40,7 +40,7 @@ impl FocusTimer {
         if self.running() {
             format!("Focus \u{00B7} {} min left", self.left().as_secs().div_ceil(60))
         } else {
-            format!("Focus {MINUTES} min")
+            wex_core::i18n::tr_fmt("Focus {n} min", &[("n", &MINUTES)])
         }
     }
 }

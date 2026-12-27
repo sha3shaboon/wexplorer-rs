@@ -364,6 +364,11 @@ impl App {
             b.style = text(&self.theme, self.theme.font_size);
         }
         self.icons.clear();
+        // The language may have changed (Settings › Shell › Language).
+        self.field.placeholder = tr("Paste a link to download, or drop one here").into();
+        self.schedule.placeholder = tr("Any time (e.g. 1:00-7:00)").into();
+        window::set_title(self.hwnd, tr("Downloads"));
+        wex_win::uia::invalidate(self.hwnd);
         self.invalidate();
     }
 

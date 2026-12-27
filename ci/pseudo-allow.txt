@@ -43,3 +43,150 @@ zip
 exe
 lnk
 md
+
+# The tour's own things: files, folders, notes, to-dos, events, cities,
+# a timer's name, a toast an app sends, a taskbar group (data people type)
+Tour
+Projects
+Invoices
+Design
+Budget
+Roadmap
+Trip
+Hero shot
+Hero shot.bmp
+Launch film
+Launch film.mp4
+Notes
+Notes.md
+Budget.csv
+Roadmap.txt
+Trip {n:2}
+Trip itinerary
+Installation notes
+Git Release Notes
+Launch notes Polish the widgets panel Screenshots for the release
+Back up to the NAS
+Book the venue
+Send the invites
+Pick a date
+Pick up the prints on Friday
+Lunch with Sam
+Tomorrow at 12:30, the place by the river
+Choose the best five for the album cover
+Deep work
+Tools
+Snooze
+Screenshot saved
+Copied to the clipboard and saved in Pictures\Screenshots.
+London
+New York
+Tokyo
+example.com
+not
+csv
+bmp
+mp4
+iso
+ubuntu
+desktop
+amd
+
+# The CI machine: account, computer and paths
+runneradmin
+Runneradmin
+runnervm
+Server
+Datacenter
+ProgramData
+GitHub
+HostedComputeAgent
+hosted
+compute
+agent
+tour-pseudo
+tour-ar
+Temporary Storage (D:)
+
+# Windows' own names, in Windows' language: known folders, apps on
+# Start, file types, and the items its shell extensions add to menus
+Desktop
+Documents
+Downloads
+Music
+Pictures
+Videos
+Recycle Bin
+Calculator
+Calendar
+Command Prompt
+Control Panel
+File Explorer
+Firefox
+Google Chrome
+Microsoft Edge
+Paint
+Photos
+Registry Editor
+Settings
+Snipping Tool
+Task Manager
+Terminal
+Virtual Machine
+BMP File
+CSV File
+MD File
+MP4 Video
+Text Document
+New
+Open
+Properties
+Share
+Open in Terminal
+Open with Visual Studio
+
+# Dates and times follow Windows' regional format (in Windows' language)
+January
+February
+March
+April
+May
+June
+July
+August
+September
+October
+November
+December
+Jan
+Feb
+Mar
+Apr
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday
+Sunday
+Mon
+Tue
+Wed
+Thu
+Fri
+Sat
+Sun
+
+# Colour notations
+HEX
+HSL
+RGB
+hsl
+rgb
