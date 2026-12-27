@@ -76,6 +76,24 @@ it with one native renderer and one look. The aims:
 
 ## Quick start
 
+**One command**, in PowerShell (press Win+X, then *Terminal*):
+
+```powershell
+# Try it in this session; Explorer comes back when you sign out
+irm https://github.com/sha3shaboon/wexplorer-rs/releases/latest/download/try.ps1 | iex
+
+# Install it for your account; it starts at your next sign-in
+irm https://github.com/sha3shaboon/wexplorer-rs/releases/latest/download/install.ps1 | iex
+```
+
+Each command downloads the latest release and checks it against the
+SHA-256 published with it, stopping if they differ. It then runs the
+package's own try script or installer. `get.ps1` in place of `try.ps1`
+asks which you want. The script is [scripts/get.ps1](scripts/get.ps1):
+read it first if you like.
+
+**Or by hand:**
+
 1. Download `wexplorer-<version>-windows-x64.zip` from the
    [latest release](https://github.com/sha3shaboon/wexplorer-rs/releases/latest)
    and unzip it.
@@ -589,6 +607,9 @@ The self-test runs 410 checks in shell mode. See
 
 ## Install for good
 
+- **One command:** `irm https://github.com/sha3shaboon/wexplorer-rs/releases/latest/download/install.ps1 | iex`
+  downloads, checks and runs `wexplorer-setup.exe` for your account.
+  For every account, use `get.ps1` and choose *E*.
 - **`wexplorer-setup.exe`** installs on a running Windows, for everyone or
   for one account. It updates in place and uninstalls from Settings > Apps.
   Everything is inside it: the shell, Task Manager, Media, the search
