@@ -500,16 +500,80 @@ const FILES: &[Group] = &[
     },
 ];
 
-const MULTITASKING: &[Group] = &[Group {
-    title: "Windows",
-    settings: &[
-        toggle("switcher", "alt_tab", "Alt+Tab", "The switcher with live previews", "alt tab switch windows"),
-        toggle("switcher", "task_view", "Task View", "Win+Tab: every window and your desktops", "win tab overview"),
-        toggle("switcher", "virtual_desktops", "Virtual desktops", "Win+Ctrl+Left, Right, D and F4", "desktops workspaces"),
-        toggle("switcher", "snap", "Snap", "Win+arrows and Win+Z snap layouts", "snap layouts tile windows"),
-        toggle("switcher", "snap_assist", "Snap assist", "After a snap, pick what fills the rest of the screen", "snap assist groups"),
-    ],
-}];
+const MULTITASKING: &[Group] = &[
+    Group {
+        title: "Windows",
+        settings: &[
+            toggle("switcher", "alt_tab", "Alt+Tab", "The switcher with live previews", "alt tab switch windows"),
+            toggle("switcher", "task_view", "Task View", "Win+Tab: every window and your desktops", "win tab overview"),
+            toggle("switcher", "virtual_desktops", "Virtual desktops", "Win+Ctrl+Left, Right, D and F4", "desktops workspaces"),
+            toggle("switcher", "snap", "Snap", "Win+arrows and Win+Z snap layouts", "snap layouts tile windows"),
+            toggle("switcher", "snap_assist", "Snap assist", "After a snap, pick what fills the rest of the screen", "snap assist groups"),
+        ],
+    },
+    Group {
+        title: "Tiling",
+        settings: &[
+            toggle(
+                "tiling",
+                "enabled",
+                "Tiling",
+                "Windows tile as they open, with i3's keys (Win+Shift+E turns it on and off)",
+                "tile tiling i3 window manager arrange keyboard",
+            ),
+            choice(
+                "tiling",
+                "layout",
+                "Layout",
+                "How new desktops arrange windows (Win+Shift+W changes it there)",
+                &[("tree", "Manual splits"), ("columns", "Scrolling columns"), ("master", "Main and stack"), ("spiral", "Spiral")],
+                "tiling layout columns spiral master stack tree split",
+            ),
+            Setting {
+                section: "tiling",
+                key: "gaps_inner",
+                title: "Gaps between windows",
+                help: "Pixels between tiled windows",
+                control: Control::Slider { min: 0.0, max: 32.0, step: 2.0, int: true },
+                keywords: "tiling gaps spacing margin",
+            },
+            Setting {
+                section: "tiling",
+                key: "gaps_outer",
+                title: "Gaps at the edges",
+                help: "Pixels round the edge of the screen",
+                control: Control::Slider { min: 0.0, max: 32.0, step: 2.0, int: true },
+                keywords: "tiling gaps spacing margin edge",
+            },
+            toggle("tiling", "outline", "Focus outline", "An accent outline round the window you're using", "tiling border outline focus"),
+            toggle("tiling", "animate", "Slide windows", "Windows move to their new places smoothly", "tiling animation motion slide"),
+            Setting {
+                section: "tiling",
+                key: "column_width",
+                title: "Column width",
+                help: "Scrolling columns: a new column's share of the screen",
+                control: Control::Slider { min: 0.25, max: 1.0, step: 0.05, int: false },
+                keywords: "tiling columns width scrolling",
+            },
+            Setting {
+                section: "tiling",
+                key: "master_ratio",
+                title: "Main window share",
+                help: "Main and stack: how much of the screen the main window takes",
+                control: Control::Slider { min: 0.3, max: 0.8, step: 0.05, int: false },
+                keywords: "tiling master main stack ratio",
+            },
+            Setting {
+                section: "tiling",
+                key: "terminal",
+                title: "Terminal",
+                help: "What Win+Enter opens",
+                control: Control::Text { placeholder: "wt.exe" },
+                keywords: "tiling terminal shell console win enter",
+            },
+        ],
+    },
+];
 
 const SURFACE: &[Group] = &[Group {
     title: "Touch",

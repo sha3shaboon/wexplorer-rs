@@ -63,6 +63,39 @@ it* and the card doesn't come back.
 | Win+X | The power menu |
 | Win+L | Lock |
 | Ctrl+Shift+Esc | Task Manager |
+| Win+Shift+E | Tiling on or off (see below) |
+
+### Tiling
+
+wexplorer can tile your windows the way i3 does, with i3's keys and Win
+as `$mod`. Turn it on with Win+Shift+E, in Settings > Multitasking, or
+from the palette. Windows tile as they open, on every desktop and
+monitor; dialogs and small tool windows float. Turning it off puts every
+window back where it was.
+
+| Keys, while tiling | What they do |
+|---|---|
+| Win+J, K, L, ; or the arrows | Focus left, down, up, right (Win+L still locks) |
+| Win+Shift+J, K, L, ; or the arrows | Move the window |
+| Win+Enter, Win+D | A terminal; the palette to launch an app |
+| Win+H, Win+V | Split side by side, or one above the other, for the next window |
+| Win+W, Win+S, Win+E | Tabbed, stacked, split again |
+| Win+F | Full screen |
+| Win+Shift+Space, Win+Space | Float or tile the window; focus between the two |
+| Win+A | Focus the container round the window |
+| Win+1 to Win+0, Win+Shift+1 to 0 | Go to a virtual desktop; send the window there |
+| Win+R | Resize mode: arrows, then Enter |
+| Win+Shift+Q | Close the window |
+| Win+Shift+W | The next layout: manual splits, scrolling columns, main and stack, spiral |
+| Win+Shift+C, Win+Shift+R | Reload the config; arrange everything again |
+
+With the mouse, drag a window onto another to swap them, drag the edge
+between two to resize, and hold Win while turning the wheel to scroll
+the columns. While tiling is on these keys replace Windows' own (Win+D,
+Win+E, Win+R and the rest). Settings > Multitasking > Tiling sets the
+layout, the gaps and the outline, and `[[tiling.rule]]` in the config
+picks the apps that float. [The tiling test plan](M30-TEST-PLAN.md)
+covers it all.
 
 ## Changing the look
 

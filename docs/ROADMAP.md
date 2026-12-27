@@ -161,6 +161,20 @@ checks on a real Windows desktop with `explorer.exe` gone.
   clock's day speak every language; and the lock screen no longer
   stumbles when a screen reader reads the password box as you type.
 
+## After 1.0
+
+- 🚧 **M30 — Tiling, for 1.1.** An i3-style tiling window manager, off
+  until turned on (Win+Shift+E, Settings > Multitasking, the palette), for
+  every desktop and monitor at once. i3's default keys with Win as
+  `$mod`; four layouts, switchable per desktop: i3's manual tree with
+  tabs and stacks, scrolling columns, main and stack, and a spiral;
+  workspaces are Windows' virtual desktops; dialogs and small tools
+  float, with `[[tiling.rule]]` for the rest. Gaps, a focus outline,
+  sliding moves, drag to swap, drag a border to resize, and Win+wheel
+  through the columns. Windows go back where they were when it's turned
+  off. The self-test drives three windows through every layout with the
+  real hook and mouse ([test plan](M30-TEST-PLAN.md)).
+
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 
 - Cargo workspace. `wex-core` holds the platform-independent logic and runs

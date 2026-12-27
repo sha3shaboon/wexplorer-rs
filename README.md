@@ -42,7 +42,7 @@ no XAML and no UI framework.
   - [The command palette](#the-command-palette)
   - [Clipboard, emoji and screen tools](#clipboard-emoji-and-screen-tools)
   - [Files](#files)
-  - [Window switching and snapping](#window-switching-and-snapping)
+  - [Window switching, snapping and tiling](#window-switching-snapping-and-tiling)
   - [Settings](#settings)
   - [Task Manager](#task-manager)
   - [Media](#media)
@@ -395,7 +395,7 @@ wexplorer's file manager opens for Win+E, for desktop folders and for
 
 ![A folder of 100,000 files with one selected and the preview pane](docs/img/readme/huge-folder.jpg)
 
-### Window switching and snapping
+### Window switching, snapping and tiling
 
 | Alt+Tab | Task View (Win+Tab) |
 |---|---|
@@ -415,6 +415,15 @@ wexplorer's file manager opens for Win+E, for desktop folders and for
 | Snap layouts (Win+Z) | Snap assist |
 |---|---|
 | ![The snap layouts flyout](docs/img/readme/snap-layouts.jpg) | ![Snap assist offering the other windows](docs/img/readme/snap-assist.jpg) |
+
+**Tiling**, for keyboard people: Win+Shift+E turns on an i3-style tiling
+window manager for every desktop and monitor, with i3's keys and Win as
+`$mod`. Choose between i3's manual splits (with tabs and stacks),
+scrolling columns, main and stack, and a spiral. Workspaces are your
+virtual desktops, and dialogs float. There are gaps and a focus outline,
+and windows slide into place. Drag a window onto another to swap them,
+or drag the edge between two to resize. Turn it off and every window
+goes back where it was. See the [keys](docs/USER-GUIDE.md#tiling).
 
 ### Settings
 
@@ -732,7 +741,7 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M21](docs/M21-TEST-PLAN.md) · [M22](docs/M22-TEST-PLAN.md) ·
   [M23](docs/M23-TEST-PLAN.md) · [M24](docs/M24-TEST-PLAN.md) ·
   [M25](docs/M25-TEST-PLAN.md) · [M26](docs/M26-TEST-PLAN.md) ·
-  [M27](docs/M27-TEST-PLAN.md) · [M28](docs/M28-TEST-PLAN.md)
+  [M27](docs/M27-TEST-PLAN.md) · [M28](docs/M28-TEST-PLAN.md) · [M30](docs/M30-TEST-PLAN.md)
 
 ## License
 
