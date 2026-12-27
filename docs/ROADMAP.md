@@ -11,6 +11,41 @@ Nothing gets merged half-done: every milestone ships with tests in
 
 Legend: ✅ done · 🚧 in progress · ⏳ planned · 🔬 needs research or has caveats
 
+## The road to 1.0
+
+1.0 is a finished product to use every day, not a project to try in a
+VM. It has to hold up with the apps people really run, through the
+things a PC really goes through, in their language, and be easy to get
+and to leave. Each step below is a milestone like the others, with CI
+checks on a real Windows desktop with `explorer.exe` gone.
+
+- ⏳ **M24 — Works with real apps.** CI installs everyday apps (browsers,
+  an office suite, a chat app, 7-Zip, VS Code, Notepad++, a media
+  player) and drives them with explorer.exe gone: their tray icons and
+  menus, right-click entries in Files, Open and Save dialogs, toast
+  notifications, file associations, jump lists and progress on taskbar
+  buttons. Whatever breaks is fixed.
+- ⏳ **M25 — Survives daily use.** Sleep and resume, monitors plugged in
+  and out, DPI, resolution and theme changes, sign-out and fast user
+  switching, a restarted DWM, low memory, and soak tests measured in
+  hours. A shell that fails always falls back to Explorer; nobody is
+  left without a desktop.
+- ⏳ **M26 — Guarded internals.** Every undocumented Windows interface
+  (virtual desktops, parts of quick settings and notifications) is
+  probed at start. When a Windows update changes one, only that feature
+  hides itself, with a note in Settings; CI forces each probe to fail
+  and checks the fallback.
+- ⏳ **M27 — Speaks your language.** Every string through one
+  translation table, following Windows' display language: English,
+  Arabic (right to left), Spanish, French, German, Chinese (Simplified),
+  Japanese and Portuguese, drafted and marked for native review. A
+  pseudo-language in CI catches clipped and untranslated text.
+- ⏳ **M28 — Easy to get and trust, then 1.0.** A first-run welcome (the
+  keys, the look, how to go back to Explorer), a user guide and a
+  troubleshooting page, a winget manifest, and SHA-256 hashes on every
+  release. Binaries are not code-signed for 1.0; the guide explains the
+  SmartScreen prompt and how to check a download. Then 1.0.0.
+
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 
 - Cargo workspace. `wex-core` holds the platform-independent logic and runs
