@@ -109,7 +109,8 @@ scripts, at `…/releases/latest/download/try.ps1` and `install.ps1`.
 | `scripts\install-shell.ps1` | Makes wexplorer your shell from the next sign-in, for you or (with `-Scope Machine`) for everyone | `scripts\uninstall-shell.ps1`, then sign out |
 
 **If you get stuck:** press Ctrl+Shift+Esc for Task Manager, choose *Run new
-task* and type `explorer.exe`. Signing out always works too.
+task* and type `explorer.exe`. Signing out always works too. See
+[Troubleshooting](docs/TROUBLESHOOTING.md) for SmartScreen and more.
 
 ## A tour
 
@@ -702,6 +703,10 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
 
 ## Documentation
 
+- [User guide](docs/USER-GUIDE.md): the keys, the look, updates and going
+  back to Explorer.
+- [Troubleshooting](docs/TROUBLESHOOTING.md): getting Explorer back,
+  SmartScreen, checking a download, and where the logs are.
 - [Architecture](docs/ARCHITECTURE.md): how it fits together.
 - [Design](docs/DESIGN.md): the look, its tokens and motion.
 - [Roadmap](docs/ROADMAP.md): every milestone, what each one added, and
