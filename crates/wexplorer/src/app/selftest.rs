@@ -551,6 +551,8 @@ pub(super) const M19: u32 = 1800;
 pub(super) const M20: u32 = 1900;
 /// Utilities: ruler, colour history, workspaces, keep awake, file tools (M21).
 pub(super) const M21: u32 = 2000;
+/// The drop shelf and notes that stick to things (M22).
+pub(super) const M22: u32 = 2100;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -646,7 +648,14 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 SelfTest::click_button(sh, id);
                 st.next();
             } else if st.waited(15_000) {
-                st.check("pinned_slot_merges", false, format!("notepads {found:?}; launch errors {:?}", st.launch_errors));
+                let fg = unsafe { GetForegroundWindow() };
+                let front =
+                    if fg.is_invalid() { "nothing".to_owned() } else { format!("{} {:?}", tracker::class_name(fg), tracker::title(fg)) };
+                st.check(
+                    "pinned_slot_merges",
+                    false,
+                    format!("notepads {found:?}; in front: {front}; launch errors {:?}", st.launch_errors),
+                );
                 st.goto(CLEANUP);
             }
         }
@@ -1221,6 +1230,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
             sh.quit(if passed { 0 } else { 1 });
         }
+        n if n >= M22 => super::selftest_m22::step(sh, st),
         n if n >= M21 => super::selftest_m21::step(sh, st),
         n if n >= M20 => super::selftest_m20::step(sh, st),
         n if n >= M19 => super::selftest_m19::step(sh, st),

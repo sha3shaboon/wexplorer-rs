@@ -156,7 +156,6 @@ pub fn set_shelf_triggers(shake: bool, edge: bool) {
     SHELF_EDGE.store(edge, Ordering::Relaxed);
 }
 
-#[allow(dead_code)] // The M22 self-test drags with SendInput.
 pub fn shelf_sees_injected(on: bool) {
     SHELF_INJECTED.store(on, Ordering::Relaxed);
 }

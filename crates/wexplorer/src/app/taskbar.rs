@@ -399,7 +399,7 @@ impl Shell {
         }
     }
 
-    fn indicator_views(&self) -> Vec<IndicatorView> {
+    pub(super) fn indicator_views(&self) -> Vec<IndicatorView> {
         if self.taskbar.monitor.is_some() {
             return Vec::new();
         }
@@ -1519,6 +1519,7 @@ impl Shell {
                     MenuItem::action(WIN_MINIMIZE, "Mi&nimize").enabled(!minimized),
                     MenuItem::action(WIN_MAXIMIZE, "Ma&ximize").enabled(!maximized),
                     MenuItem::Separator,
+                    MenuItem::action(GROUP_NOTE, "Add a &note\u{2026}").hint("Win+Shift+N"),
                     MenuItem::action(WIN_CLOSE, "&Close window").hint("Alt+F4"),
                 ]);
             }

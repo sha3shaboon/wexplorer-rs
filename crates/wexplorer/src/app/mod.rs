@@ -79,6 +79,7 @@ mod selftest_m18;
 mod selftest_m19;
 mod selftest_m20;
 mod selftest_m21;
+mod selftest_m22;
 mod selftest_m8;
 mod selftest_quick;
 mod selftest_search;

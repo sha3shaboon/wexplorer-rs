@@ -48,6 +48,8 @@ pub mod ids {
     pub const GROUP_CLOSE_ALL: u32 = 31;
     /// Bring back the snap group a button's window is in.
     pub const GROUP_SNAP: u32 = 32;
+    /// A note on what a button's window has open.
+    pub const GROUP_NOTE: u32 = 33;
     pub const VOL_MUTE: u32 = 40;
     pub const VOL_MIXER: u32 = 41;
     pub const SOUND_SETTINGS: u32 = 42;
@@ -121,6 +123,8 @@ pub enum Purpose {
     Awake,
     /// An item on the drop shelf (by id).
     Shelf(u64),
+    /// What a new note goes on.
+    NoteTarget,
 }
 
 impl Purpose {
@@ -513,6 +517,7 @@ impl Shell {
                 return;
             }
             Purpose::Shelf(item) => return self.shelf_menu_command(*item, id),
+            Purpose::NoteTarget => return self.note_menu_command(id),
             Purpose::PinMember(pin, member) => return self.member_menu_command(*pin, *member, id),
             Purpose::Group(g) => {
                 if self.pin_menu_command(g, id) {
@@ -520,6 +525,7 @@ impl Shell {
                 }
                 match (id, g.windows.as_slice()) {
                     (GROUP_NEW, _) => self.launch_new_instance(g),
+                    (GROUP_NOTE, [w]) => self.add_note_here(Some((tracker::hwnd_of(*w), String::new()))),
                     (GROUP_CLOSE_ALL, wins) => wins.iter().for_each(|w| sysactions::close(tracker::hwnd_of(*w))),
                     (GROUP_SNAP, wins) => {
                         let found = wins.iter().map(|w| tracker::hwnd_of(*w)).find_map(|h| self.snap_group_of(h).map(|g| (g, h)));

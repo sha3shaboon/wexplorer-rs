@@ -1154,6 +1154,25 @@ impl Surface {
                 let waited = at.elapsed().as_secs_f32() * 1000.0;
                 if waited <= 500.0 {
                     PERF.with(|p| p.borrow_mut().latency(wex_core::perf::lat::INPUT_TO_FRAME, waited));
+                    // A slow answer is told with the slow frames: which surface, and how its time went.
+                    if waited > 50.0 {
+                        let note = FRAME_NOTE.with(|n| n.borrow().clone());
+                        let line = format!(
+                            "slow answer to input: {waited:.1} ms until {} drew{}{note} (wait {:.1}, draw {:.1}, end {:.1}, present {:.1})",
+                            self.label,
+                            if note.is_empty() { "" } else { " at " },
+                            f.wait,
+                            f.draw,
+                            f.end,
+                            f.present
+                        );
+                        SLOW_FRAMES.with(|d| {
+                            let mut d = d.borrow_mut();
+                            if d.examples.len() < 64 {
+                                d.examples.push(line);
+                            }
+                        });
+                    }
                 }
             }
         }

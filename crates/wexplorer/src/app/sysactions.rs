@@ -44,6 +44,29 @@ pub fn bring_to_front(hwnd: HWND) {
             let _ = BringWindowToTop(hwnd);
             let _ = AttachThreadInput(me, fg_thread, false);
         }
+        if GetForegroundWindow() != hwnd && fg.is_invalid() {
+            // Nothing in front (Explorer just stopped, a window just
+            // closed): no input state to share. A key press of ours makes
+            // us the last to give input, which lets us hand out the
+            // foreground; Alt alone reaches no window here.
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_MENU,
+            };
+            let key = |up: bool| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_MENU,
+                        wScan: 0,
+                        dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+            SendInput(&[key(false), key(true)], std::mem::size_of::<INPUT>() as i32);
+            let _ = SetForegroundWindow(hwnd);
+        }
         if GetForegroundWindow() != hwnd {
             SwitchToThisWindow(hwnd, true);
         }

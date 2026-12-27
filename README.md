@@ -313,6 +313,15 @@ panel that **Win+W** opens.
   right-click menu, Start or the palette ("save workspace Coding").
   Opening it puts every window back on its monitor, at its place and
   size, and starts the apps that aren't running.
+- **Drop shelf:** shake the pointer while dragging, or hold the drag at
+  the screen's right edge, and a shelf opens to park files, text, links
+  and pictures on while you find where they go. Win+Shift+D and a
+  taskbar button open it too, and it keeps what it holds across
+  restarts.
+- **Notes that stick to things:** Win+Shift+N puts a note on the
+  document, folder, app or website in the window in front. It hangs from
+  the top of that window as a small coloured tab whenever the thing is
+  open, and opens as a card to write in. Files marks noted items.
 
 ### Files
 
@@ -652,7 +661,7 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M17](docs/M17-TEST-PLAN.md) · [Design](docs/DESIGN-TEST-PLAN.md) ·
   [Surface](docs/SURFACE-TEST-PLAN.md) · [M18](docs/M18-TEST-PLAN.md) ·
   [M19](docs/M19-TEST-PLAN.md) · [M20](docs/M20-TEST-PLAN.md) ·
-  [M21](docs/M21-TEST-PLAN.md)
+  [M21](docs/M21-TEST-PLAN.md) · [M22](docs/M22-TEST-PLAN.md)
 
 ## License
 

@@ -19,7 +19,7 @@ use wex_core::utilities::RulerMode;
 use super::filetool::Tool;
 use super::island_paint::Part;
 use super::launch::{self, Origin};
-use super::selftest::{SelfTest, AFTER, M21};
+use super::selftest::{SelfTest, M21, M22};
 use super::shell::Shell;
 use super::{filework, sysactions, tracker};
 
@@ -436,7 +436,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         91 if st.waited(600) => {
             let root = ctx(|c| std::mem::take(&mut c.root));
             let _ = std::fs::remove_dir_all(root);
-            st.goto(AFTER);
+            st.goto(M22);
         }
         _ => {}
     }

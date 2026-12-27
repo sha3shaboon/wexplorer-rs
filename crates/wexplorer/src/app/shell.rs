@@ -107,6 +107,7 @@ pub enum Kind {
     TbPop,
     FileTool,
     Shelf,
+    Note,
 }
 
 #[derive(Debug, Default)]
@@ -242,6 +243,8 @@ pub struct Shell {
     /// The drop shelf's window, and what it holds (read on first use).
     pub shelf: Option<super::shelfwin::ShelfWin>,
     pub shelf_model: Option<wex_core::shelf::Shelf>,
+    /// Notes that stick to things, and their windows.
+    pub sticky: super::notewin::NotesState,
     /// The last batch rename (folder, old → new), for Ctrl+Z in Files.
     pub rename_undo: Option<(String, Vec<(String, String)>)>,
     pub history: History,
@@ -354,6 +357,7 @@ fn busy(kind: Kind, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRES
                 || msg == super::props::WM_WEX_PROPS
                 || msg == super::conflict::WM_WEX_CONFLICT
                 || msg == super::filework::WM_WEX_FILETOOL
+                || msg == super::notewin::WM_WEX_NOTEURL
         }
         _ => false,
     };
@@ -415,6 +419,7 @@ wndproc!(wpanel_proc, Kind::WidgetPanel);
 wndproc!(tbpop_proc, Kind::TbPop);
 wndproc!(filetool_proc, Kind::FileTool);
 wndproc!(shelf_proc, Kind::Shelf);
+wndproc!(note_proc, Kind::Note);
 wndproc!(island_proc, Kind::Island);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
@@ -465,9 +470,10 @@ pub const CLASS_ISLAND: &str = "WexIsland";
 pub const CLASS_TBPOP: &str = "WexTaskbarPop";
 pub const CLASS_FILETOOL: &str = "WexFileTool";
 pub const CLASS_SHELF: &str = "WexShelf";
+pub const CLASS_NOTE: &str = "WexNote";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 32] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 33] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -500,6 +506,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_TBPOP, Some(tbpop_proc), CS_DBLCLKS | CS_DROPSHADOW),
         (CLASS_FILETOOL, Some(filetool_proc), CS_DROPSHADOW),
         (CLASS_SHELF, Some(shelf_proc), CS_DBLCLKS),
+        (CLASS_NOTE, Some(note_proc), CS_DBLCLKS | CS_DROPSHADOW),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -729,6 +736,7 @@ pub fn run(opts: Options) -> u32 {
         file_tool: None,
         shelf: None,
         shelf_model: None,
+        sticky: Default::default(),
         rename_undo: None,
         history,
         catalog: Catalog::default(),
@@ -951,6 +959,7 @@ impl Shell {
             Kind::TbPop => self.tbpop_message(hwnd, msg, wp, lp),
             Kind::FileTool => self.file_tool_message(hwnd, msg, wp, lp),
             Kind::Shelf => self.shelf_message(hwnd, msg, wp, lp),
+            Kind::Note => self.note_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -1185,6 +1194,15 @@ impl Shell {
                 self.toggle_start_from(TOGGLE_WINKEY);
                 Some(LRESULT(0))
             }
+            super::notewin::WM_WEX_NOTEMOVE => {
+                self.notes_moved();
+                Some(LRESULT(0))
+            }
+            super::notewin::WM_WEX_NOTEURL => {
+                let r = unsafe { Box::from_raw(lp.0 as *mut super::notewin::UrlRead) };
+                self.note_url_read(*r);
+                Some(LRESULT(0))
+            }
             winkey::WM_WEX_SHELF => {
                 let (x, y) = (wex_win::util::x_of(lp), wex_win::util::y_of(lp));
                 self.shelf_triggered(wp.0, (x, y));
@@ -1315,6 +1333,9 @@ impl Shell {
     }
 
     fn on_win_event(&mut self, event: u32, hwnd: HWND) {
+        if event != EVENT_SYSTEM_FOREGROUND && self.sticky.shown_for == hwnd.0 as isize {
+            self.notes_window_event(hwnd);
+        }
         match event {
             EVENT_SYSTEM_FOREGROUND => self.on_foreground(hwnd),
             EVENT_OBJECT_DESTROY => {
@@ -1408,6 +1429,7 @@ impl Shell {
             }
         }
         self.surface_foreground(hwnd);
+        self.notes_sync();
         let id = tracker::id_of(hwnd);
         let target = if self.model.get(id).is_some() { id } else { tracker::id_of(tracker::button_owner(hwnd)) };
         if !hwnd.is_invalid() && tracker::eligible(tracker::hwnd_of(target), self.own_pid) {

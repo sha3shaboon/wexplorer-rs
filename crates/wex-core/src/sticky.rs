@@ -35,6 +35,14 @@ impl Target {
         }
     }
 
+    /// The file or folder it is on, for those.
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            Target::Document(p) | Target::Folder(p) => Some(p),
+            _ => None,
+        }
+    }
+
     pub fn kind_word(&self) -> &'static str {
         match self {
             Target::Document(_) => "document",
@@ -182,6 +190,25 @@ pub fn title_shows(title: &str, path: &str) -> bool {
         .any(|sep| shown.split(sep).next().is_some_and(|head| head.trim().trim_end_matches(['*', '\u{2022}', ' ']) == stem))
 }
 
+/// The document a window's title names, as the title shows it
+/// ("report.docx - Word" gives "report.docx", "*notes - Notepad" gives
+/// "notes"); None when the title has no " - " style separator.
+pub fn document_in_title(title: &str) -> Option<String> {
+    let shown = title.trim().trim_start_matches(['*', '\u{25CF}', '\u{2022}', ' ']);
+    let head = [" - ", " \u{2013} ", " \u{2014} ", " | "]
+        .iter()
+        .filter_map(|sep| shown.split_once(sep).map(|(h, _)| h))
+        .min_by_key(|h| h.len())?;
+    let head = head.trim().trim_end_matches(['*', '\u{2022}', ' ']);
+    (!head.is_empty() && !head.contains(['\\', '/', ':'])).then(|| head.to_owned())
+}
+
+/// Whether `name` looks like a file name with an extension ("a.txt").
+pub fn has_extension(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(stem, ext)| !stem.is_empty() && (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
 impl Target {
     /// Whether this target is what `w` has open.
     pub fn matches(&self, w: &WindowFacts) -> bool {
@@ -327,6 +354,16 @@ mod tests {
 
     fn facts(app: &str, title: &str) -> WindowFacts {
         WindowFacts { app: app.into(), title: title.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn document_names_from_titles() {
+        assert_eq!(document_in_title("report.docx - Word").as_deref(), Some("report.docx"));
+        assert_eq!(document_in_title("*notes - Notepad").as_deref(), Some("notes"));
+        assert_eq!(document_in_title("\u{25CF} main.rs \u{2014} wexplorer \u{2014} Code").as_deref(), Some("main.rs"));
+        assert_eq!(document_in_title("Settings"), None);
+        assert!(has_extension("a.txt") && has_extension("Report.docx"));
+        assert!(!has_extension("notes") && !has_extension(".bashrc") && !has_extension("v1.2 beta"));
     }
 
     #[test]

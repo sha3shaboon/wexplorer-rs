@@ -90,6 +90,7 @@ pub mod cmd {
     pub const HOLDERS: u32 = 162;
     pub const DUPLICATES: u32 = 163;
     pub const UNDO_RENAME: u32 = 164;
+    pub const ADD_NOTE: u32 = 165;
     pub const COLUMN_BASE: u32 = 140; // + index in Column::ALL: show/hide
 }
 
@@ -726,6 +727,8 @@ pub struct FolderWindow {
     pub typed: (String, Instant),
     /// Keys cut to the clipboard (drawn faded).
     pub cut: HashSet<String>,
+    /// Paths (lower case) that have notes on them.
+    pub noted: HashSet<String>,
     pub status: Option<(String, Instant)>,
     pub progress: Option<(String, f32)>,
     /// A long copy, move or delete: the progress card.
@@ -1332,6 +1335,7 @@ impl Shell {
             band: None,
             typed: (String::new(), Instant::now()),
             cut: HashSet::new(),
+            noted: HashSet::new(),
             status: None,
             progress: None,
             drive_labels: HashMap::new(),
@@ -1435,6 +1439,10 @@ impl Shell {
         self.fm_watch(hwnd);
         self.fm_update_title(hwnd);
         shell::invalidate(hwnd);
+        // A folder's notes come and go with it.
+        if unsafe { GetForegroundWindow() } == hwnd || self.sticky.shown_for == hwnd.0 as isize {
+            self.notes_sync();
+        }
     }
 
     /// Search the folder in view and every folder below it for what the
@@ -1863,6 +1871,16 @@ impl Shell {
                 let sel: Vec<usize> = fw.tab().sel.iter().filter(|&i| fw.tab().entry(i).is_some_and(|e| e.folder)).collect();
                 self.fm_open_items(hwnd, sel, true);
             }
+            ADD_NOTE => {
+                if let Some(e) = fw.tab().selected_entries().first() {
+                    let target = if e.folder {
+                        wex_core::sticky::Target::Folder(e.key.clone())
+                    } else {
+                        wex_core::sticky::Target::Document(e.key.clone())
+                    };
+                    self.new_note(target, "", Some(hwnd));
+                }
+            }
             BATCH_RENAME | RESIZE | HOLDERS | DUPLICATES => {
                 use super::filetool::Tool;
                 let dir = fw.tab().loc.clone();
@@ -2282,6 +2300,7 @@ impl Shell {
             let pictures = sel.iter().any(|e| !e.folder && filetools::resizable(&e.file_name));
             let one = sel.len() == 1;
             let virt = keys.iter().any(|k| k.starts_with("::"));
+            let noteable = one && !virt && !fw.tab().in_archive();
             let mut items = vec![MenuItem::action(dcmd::OPEN, "&Open").hint("Enter")];
             if fw.tab().in_archive() {
                 // Nothing here is on disk: no shell menu, nothing that changes the archive.
@@ -2334,6 +2353,9 @@ impl Shell {
                 }
             }
             items.push(MenuItem::Separator);
+            if noteable {
+                items.push(MenuItem::action(ADD_NOTE, "Add a &note"));
+            }
             items.push(MenuItem::action(dcmd::PROPERTIES, "P&roperties").hint("Alt+Enter"));
             let builtin = wex_core::menu::tidy(items);
             let raw = hwnd.0 as isize;

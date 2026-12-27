@@ -198,7 +198,11 @@ impl Shell {
         let theme = wex_core::access::files_theme(&self.cfg);
         let can_paste = fileops::can_paste();
         let anim = self.animations;
+        // Items with notes get a mark.
+        let noted: std::collections::HashSet<String> =
+            self.notes().notes.iter().filter_map(|n| n.target.path()).map(|p| p.to_lowercase()).collect();
         let Some(fw) = self.fm(hwnd) else { return };
+        fw.noted = noted;
         Shell::fm_want_icons(fw);
         let crumbs = {
             let (loc, title) = (fw.tab().loc.clone(), fw.tab().title.clone());
@@ -848,11 +852,26 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
         let fg = m.on_surface.with_alpha(opacity);
         let key = icon_key(e, px, thumbs);
         let icon = fw.icons.get(&key).and_then(|b| b.as_ref());
-        let draw_icon = |p: &mut Painter, at: Rect| match icon {
-            Some(b) => p.icon(b, at, opacity),
-            None => {
-                let s = if e.folder { symbols::FOLDER } else { symbols::for_file(&e.ext()) };
-                p.text(&s.to_string(), at, &mat::sym_filled((at.w * 0.8).max(12.0)), m.on_surface_variant.with_alpha(0.6 * opacity));
+        let noted = !fw.noted.is_empty() && fw.noted.contains(&e.key.to_lowercase());
+        let draw_icon = |p: &mut Painter, at: Rect| {
+            match icon {
+                Some(b) => p.icon(b, at, opacity),
+                None => {
+                    let s = if e.folder { symbols::FOLDER } else { symbols::for_file(&e.ext()) };
+                    p.text(&s.to_string(), at, &mat::sym_filled((at.w * 0.8).max(12.0)), m.on_surface_variant.with_alpha(0.6 * opacity));
+                }
+            }
+            if noted {
+                // A small note at the icon's corner.
+                let d = (at.w * 0.55).clamp(10.0, 20.0);
+                let r = Rect::new(at.right() - d * 0.7, at.bottom() - d * 0.7, d, d);
+                p.fill_round(r, 3.0, wex_core::Color::rgba(1.0, 0.86, 0.42, opacity));
+                p.text(
+                    &symbols::STICKY_NOTE_2.to_string(),
+                    r,
+                    &mat::sym(d * 0.8).align(Align::Center),
+                    wex_core::Color::rgba(0.2, 0.17, 0.08, opacity),
+                );
             }
         };
         let is_renaming = renaming.as_deref() == Some(e.key.as_str());

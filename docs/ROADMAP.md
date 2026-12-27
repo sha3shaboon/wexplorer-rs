@@ -1092,6 +1092,22 @@ PC with a graphics card does better.
   Manager; and finding duplicates by size and SHA-256, reviewed before
   they go to the Recycle Bin.
 
+## M22 — Drop shelf and notes that stick to things ✅
+
+- **Drop shelf:** shake the pointer while dragging, or hold a drag at the
+  screen's right edge, and a shelf opens to park things on. Also from
+  Win+Shift+D, the palette and a taskbar button that shows while it
+  holds something. Files and folders are kept as pointers (dragging one
+  out moves or copies it); text, links and pictures as small files. It
+  survives restarts and follows renames in Files.
+- **Notes that stick to things:** a note belongs to a document, a folder,
+  an app or a website, and hangs as a coloured tab from the top of the
+  window in front when that window has it open. A click opens it as a
+  card to write in. Documents are recognised by name in the title,
+  folders from Files, apps from the taskbar and websites from the
+  browser's address bar (UI Automation). Made from Win+Shift+N, the
+  palette, a taskbar button's menu or Files; Files marks noted items.
+
 ## The new look (0.23)
 
 - **Calm glass replaces Material:** near-neutral surfaces with a trace

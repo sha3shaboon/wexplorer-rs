@@ -40,7 +40,7 @@ const RENAMED: &str = "wex-test-renamed.txt";
 const COPY: &str = "wex-test-renamed - Copy.txt";
 
 #[derive(Clone, Copy, Debug)]
-enum In {
+pub(super) enum In {
     Move(i32, i32),
     Down,
     Up,
@@ -62,7 +62,7 @@ fn move_to(x: i32, y: i32) -> INPUT {
 }
 
 /// Play input on another thread (the shell's thread may be in a drag loop).
-fn play(script: Vec<In>) {
+pub(super) fn play(script: Vec<In>) {
     std::thread::spawn(move || {
         for s in script {
             match s {

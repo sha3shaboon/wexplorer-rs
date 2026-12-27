@@ -44,6 +44,8 @@ const SCENES: &[&str] = &[
     "colors",
     "keep-awake",
     "rename",
+    "shelf",
+    "notes",
     "files-cards",
     "files-details",
     "settings",
@@ -162,6 +164,12 @@ pub(super) fn close_all(sh: &mut Shell) {
     sh.selftest_holds_snip = false;
     sh.close_snip();
     sh.close_file_tool();
+    sh.close_shelf();
+    sh.notes_hide_all();
+    let notes: Vec<u64> = sh.notes().notes.iter().map(|n| n.id).collect();
+    for id in notes {
+        sh.notes().remove(id);
+    }
     if sh.awake_on() {
         sh.keep_awake_for_off();
     }
@@ -263,6 +271,33 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
                 sh.file_tool_set_fields("", "Trip {n:2}");
             }
         }
+        "shelf" => {
+            sh.shelf_clear();
+            let mut files: Vec<(String, bool)> = std::fs::read_dir(sample_dir(st))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.path().is_file())
+                .map(|e| (e.path().to_string_lossy().into_owned(), false))
+                .collect();
+            files.sort();
+            files.truncate(3);
+            sh.shelf_take(super::shelfwin::Dropped { paths: files, ..Default::default() });
+            sh.shelf_take(super::shelfwin::Dropped { text: Some("Pick up the prints on Friday".into()), ..Default::default() });
+            sh.shelf_take(super::shelfwin::Dropped {
+                url: Some(("https://www.example.com/trip".into(), "Trip itinerary".into())),
+                ..Default::default()
+            });
+        }
+        "notes" => {
+            if let Some(owner) = sh.open_folder_window(&samples) {
+                sh.new_note(wex_core::sticky::Target::Folder(samples.clone()), "Choose the best five\nfor the album cover", Some(owner));
+                let id = sh.new_note(wex_core::sticky::Target::Folder(samples.clone()), "Back up to the NAS", Some(owner));
+                if let Some(i) = sh.sticky.wins.iter().position(|w| w.id == id) {
+                    sh.note_set_open(i, false);
+                }
+            }
+        }
         "island-quick" => sh.island_flyout(super::island::Fly::Quick(Page::Main)),
         "files-cards" => {
             set_look(sh, dark, "cards");
@@ -314,7 +349,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     let settle = match scene {
         "desktop" => 4000,
         "widgets" | "widgets-panel" | "taskbar-tools" | "stack" => 2500,
-        "files-cards" | "files-details" | "settings" | "rename" => 2500,
+        "files-cards" | "files-details" | "settings" | "rename" | "notes" => 2500,
         _ => 1400,
     };
     if st.step_just_started() {
