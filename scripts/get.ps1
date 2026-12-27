@@ -110,20 +110,32 @@ if ($Package) {
     Say "checked against the published SHA-256 ($want)."
 }
 
-# Unpack to a fresh folder named after the zip.
+# Unpack to a folder named after the package and its hash. Run again, the
+# same package is used from there: it may be running (try mode), so it is
+# never deleted from under itself.
 $name = [IO.Path]::GetFileNameWithoutExtension($zip) -replace '-windows-x64$', ''
-$dest = Join-Path $root $name
-if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-Expand-Archive -Path $zip -DestinationPath $root -Force
-if (-not (Test-Path (Join-Path $dest 'wexplorer.exe'))) {
-    $inner = Get-ChildItem $root -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'wexplorer.exe') } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $inner) { Fail 'the package has no wexplorer.exe.' }
-    $dest = $inner.FullName
+$dest = Join-Path $root "$name-$((Get-Hash $zip).Substring(0, 12))"
+$complete = Join-Path $dest '.unpacked'
+if (Test-Path $complete) {
+    Say "already unpacked to $dest"
+} else {
+    if (Test-Path $dest) { Remove-Item -Recurse -Force $dest -ErrorAction SilentlyContinue }
+    if (Test-Path $dest) { $dest = "$dest-$(Get-Random)"; $complete = Join-Path $dest '.unpacked' }
+    $stage = Join-Path $root "unpacking-$(Get-Random)"
+    Expand-Archive -Path $zip -DestinationPath $stage -Force
+    $inner = @(Get-Item $stage) + @(Get-ChildItem $stage -Directory) | Where-Object { Test-Path (Join-Path $_.FullName 'wexplorer.exe') } | Select-Object -First 1
+    if (-not $inner) {
+        Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+        Fail 'the package has no wexplorer.exe.'
+    }
+    Move-Item -LiteralPath $inner.FullName -Destination $dest
+    if (Test-Path $stage) { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
+    New-Item -ItemType File -Force $complete | Out-Null
+    Say "unpacked to $dest"
 }
 $exe = Join-Path $dest 'wexplorer.exe'
 $setup = Join-Path $dest 'wexplorer-setup.exe'
 $tryScript = Join-Path $dest 'scripts\try-now.ps1'
-Say "unpacked to $dest"
 
 if ($Mode -eq 'Ask') {
     Write-Host ''

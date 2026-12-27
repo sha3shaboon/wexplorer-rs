@@ -42,14 +42,30 @@ foreach ($ps in 'powershell.exe', 'pwsh.exe') {
         if (-not $ok) { $said.Trim(); $failed = $true }
     }
 }
-# The same through "| iex", as the README runs them (a function carries
-# the test's arguments in as $args).
+# The same through "| iex", as the README runs them: nothing can be passed
+# in that way, so a stand-in for get.ps1 shows what each would run.
+$stub = Join-Path $work 'stub-get.ps1'
+Set-Content -Path $stub -Value 'param([string]$Mode) "stand-in got mode $Mode"'
+$env:WEX_GET_PS1 = $stub
 foreach ($ps in 'powershell.exe', 'pwsh.exe') {
-    $said = & $ps -NoProfile -ExecutionPolicy Bypass -Command "function T { Get-Content -Raw scripts\try.ps1 | Invoke-Expression }; T -Package '$zip' -CheckOnly" 2>&1 | Out-String
-    $ok = $LASTEXITCODE -eq 0 -and $said -match 'would try'
-    "{0,-15} {1,-60} {2}" -f $ps, 'scripts\try.ps1 | iex', $(if ($ok) { 'ok' } else { 'FAILED' })
-    if (-not $ok) { $said.Trim(); $failed = $true }
+    foreach ($w in @(@('try', 'Try'), @('install', 'Install'))) {
+        $said = & $ps -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw scripts\$($w[0]).ps1 | Invoke-Expression" 2>&1 | Out-String
+        $ok = $LASTEXITCODE -eq 0 -and $said -match "stand-in got mode $($w[1])\b"
+        "{0,-15} {1,-60} {2}" -f $ps, "scripts\$($w[0]).ps1 | iex", $(if ($ok) { 'ok' } else { 'FAILED' })
+        if (-not $ok) { $said.Trim(); $failed = $true }
+    }
 }
+# Run twice, the same package is used again from its folder, even while
+# something in it is running.
+$env:WEX_GET_PS1 = Join-Path $repo 'scripts\get.ps1'
+$first = & pwsh.exe -NoProfile -File scripts\get.ps1 -Package $zip -Mode Try -CheckOnly 2>&1 | Out-String
+$dir = [regex]::Match($first, 'unpacked to (\S+)').Groups[1].Value
+$held = [IO.File]::Open((Join-Path $dir 'wexplorer.exe'), 'Open', 'Read', 'Read')
+$again = & pwsh.exe -NoProfile -File scripts\get.ps1 -Package $zip -Mode Try -CheckOnly 2>&1 | Out-String
+$held.Close()
+$ok = $LASTEXITCODE -eq 0 -and $again -match 'already unpacked to' -and $again -match 'would try'
+"{0,-15} {1,-60} {2}" -f 'pwsh.exe', 'the same package again, while in use', $(if ($ok) { 'ok' } else { 'FAILED' })
+if (-not $ok) { $first.Trim(); $again.Trim(); $failed = $true }
 Remove-Item Env:WEX_GET_PS1
 # The wrappers fetch get.ps1 from the default branch, which must serve it.
 $live = Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/get.ps1'
