@@ -21,8 +21,12 @@ use windows::Win32::Security::{
     DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TokenPrimary, TokenSessionId, TOKEN_ACCESS_MASK, TOKEN_ADJUST_DEFAULT,
     TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY,
 };
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+};
 use windows::Win32::System::RemoteDesktop::{
-    WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName, WTSSESSION_NOTIFICATION, WTS_CURRENT_SERVER_HANDLE,
+    WTSDomainName, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName, WTSSESSION_NOTIFICATION, WTS_CURRENT_SERVER_HANDLE,
+    WTS_INFO_CLASS,
 };
 use windows::Win32::System::Services::*;
 use windows::Win32::System::Threading::{
@@ -209,13 +213,14 @@ fn watch() {
     }
 }
 
-/// The name of the account signed in to `session`.
-fn session_user(session: u32) -> String {
+/// What Windows says about the account signed in to `session`: its name
+/// ([`WTSUserName`]) or its domain ([`WTSDomainName`], the PC's name for
+/// a local account).
+fn session_info(session: u32, what: WTS_INFO_CLASS) -> String {
     let mut buf = PWSTR::null();
     let mut len = 0u32;
     unsafe {
-        if WTSQuerySessionInformationW(Some(WTS_CURRENT_SERVER_HANDLE), session, WTSUserName, &mut buf, &mut len).is_err() || buf.is_null()
-        {
+        if WTSQuerySessionInformationW(Some(WTS_CURRENT_SERVER_HANDLE), session, what, &mut buf, &mut len).is_err() || buf.is_null() {
             return String::new();
         }
         let n = (len as usize / 2).saturating_sub(1);
@@ -229,8 +234,9 @@ fn session_user(session: u32) -> String {
 /// LocalSystem (this service's own token, moved to that session).
 fn start(session: u32) -> windows::core::Result<HANDLE> {
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    let user = session_user(session);
-    let mut cmd = wide(&format!("\"{exe}\" --secure --session {session} --user {}", quote(&user)));
+    let user = session_info(session, WTSUserName);
+    let domain = session_info(session, WTSDomainName);
+    let mut cmd = wide(&format!("\"{exe}\" --secure --session {session} --user {} --domain {}", quote(&user), quote(&domain)));
     let mut desktop = wide("winsta0\\winlogon");
     unsafe {
         let mut own = HANDLE::default();
@@ -283,9 +289,78 @@ pub fn install() -> Result<(), String> {
         privileges: PRIVILEGES,
     };
     let _ = wex_win::service::stop(SERVICE_NAME, Duration::from_secs(10));
-    wex_win::service::install(&spec).and_then(|_| wex_win::service::start(SERVICE_NAME, Duration::from_secs(15))).map_err(|e| e.message())
+    wex_win::service::install(&spec)
+        .and_then(|_| wex_win::service::start(SERVICE_NAME, Duration::from_secs(15)))
+        .map_err(|e| e.message())?;
+    register_provider()
 }
 
 pub fn uninstall() -> Result<(), String> {
+    unregister_provider();
     wex_win::service::uninstall(SERVICE_NAME).map_err(|e| e.message())
+}
+
+/// wexplorer's credential provider, next to this program.
+pub fn provider_dll() -> PathBuf {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("wex_credprov.dll"))).unwrap_or_default()
+}
+
+const PROVIDERS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers";
+
+/// Tell Windows' sign-in screen about the credential provider. It shows
+/// no tile of its own unless wexplorer's lock screen hands it a password.
+fn register_provider() -> Result<(), String> {
+    let dll = provider_dll();
+    if !dll.exists() {
+        return Err(format!("{} is missing", dll.display()));
+    }
+    let clsid = wex_core::lock::CREDPROV_CLSID;
+    reg_set(&format!(r"SOFTWARE\Classes\CLSID\{clsid}"), "", "wexplorer lock screen")?;
+    reg_set(&format!(r"SOFTWARE\Classes\CLSID\{clsid}\InprocServer32"), "", &dll.display().to_string())?;
+    reg_set(&format!(r"SOFTWARE\Classes\CLSID\{clsid}\InprocServer32"), "ThreadingModel", "Apartment")?;
+    reg_set(&format!(r"{PROVIDERS}\{clsid}"), "", "wexplorer lock screen")?;
+    crate::log("credential provider registered");
+    Ok(())
+}
+
+fn unregister_provider() {
+    let clsid = wex_core::lock::CREDPROV_CLSID;
+    for key in [format!(r"{PROVIDERS}\{clsid}"), format!(r"SOFTWARE\Classes\CLSID\{clsid}")] {
+        let k = wide(&key);
+        unsafe {
+            let _ = RegDeleteTreeW(HKEY_LOCAL_MACHINE, PCWSTR(k.as_ptr()));
+        }
+    }
+}
+
+fn reg_set(path: &str, name: &str, value: &str) -> Result<(), String> {
+    let p = wide(path);
+    let n = wide(name);
+    let v = wide(value);
+    let mut key = HKEY::default();
+    let fail =
+        |r: windows::Win32::Foundation::WIN32_ERROR| format!(r"HKLM\{path}: {}", windows::core::Error::from(r.to_hresult()).message());
+    unsafe {
+        let r = RegCreateKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(p.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut key,
+            None,
+        );
+        if r.is_err() {
+            return Err(fail(r));
+        }
+        let bytes = std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2);
+        let r = RegSetValueExW(key, PCWSTR(n.as_ptr()), None, REG_SZ, Some(bytes));
+        let _ = RegCloseKey(key);
+        if r.is_err() {
+            return Err(fail(r));
+        }
+    }
+    Ok(())
 }

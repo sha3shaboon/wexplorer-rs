@@ -63,6 +63,13 @@ impl TextEdit {
         self.anchor = if select { 0 } else { self.caret };
     }
 
+    /// Empty it, overwriting what it held first (a password).
+    pub fn wipe(&mut self) {
+        crate::lock::wipe_string(&mut self.text);
+        self.caret = 0;
+        self.anchor = 0;
+    }
+
     pub fn set_text(&mut self, text: &str) {
         self.set_text_selected(text, false);
     }

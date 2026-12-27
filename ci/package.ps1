@@ -14,7 +14,7 @@ $out = Join-Path $repo "dist\$name"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out, "$out\docs", "$out\scripts", "$out\deploy", "$out\config" | Out-Null
 
-Copy-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wex-media.exe, target\release\wex-search.exe, target\release\wex-downloads.exe, target\release\wexplorer-setup.exe, README.md $out
+Copy-Item target\release\wexplorer.exe, target\release\wex-taskmgr.exe, target\release\wex-media.exe, target\release\wex-search.exe, target\release\wex-downloads.exe, target\release\wex-lock.exe, target\release\wex_credprov.dll, target\release\wexplorer-setup.exe, README.md $out
 Copy-Item -Recurse extension "$out\extension"
 if (Test-Path target\release\ffmpeg) { Copy-Item -Recurse target\release\ffmpeg "$out\ffmpeg" }
 Copy-Item scripts\*.ps1, scripts\*.cmd "$out\scripts"
@@ -47,6 +47,12 @@ island and its taskbar button show how it goes. For browser downloads, load
 extension\ unpacked in Edge or Chrome (Extensions, Developer mode, Load
 unpacked) or Firefox (about:debugging, Load Temporary Add-on); setup tells
 the browsers where to find wex-downloads.exe.
+wex-lock.exe is the lock screen (in progress): wex-lock --preview shows it on
+your desktop, where nothing locks and no password is checked. As
+administrator, wex-lock --install sets up its service and wex_credprov.dll,
+and [lock] enabled = true in %ProgramData%\wexplorer\config.toml turns it
+on; Windows' own sign-in always stays one tap away. wex-lock --uninstall
+removes them.
 wex-media.exe opens photos (with editing), video and music (with a library
 of your Music folder); Space in a folder window is Quick Look. ffmpeg\
 holds FFmpeg's LGPL DLLs it decodes with (see ffmpeg\README.txt).

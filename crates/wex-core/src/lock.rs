@@ -306,9 +306,277 @@ pub fn layout(w: f32, h: f32, shows: Shows, rtl: bool) -> LockLayout {
     LockLayout { clock, date, notices, media, status, hint, card }
 }
 
+// ---- Handing the password to Windows (M28d) ----
+//
+// The curtain (wex-lock, LocalSystem, on the secure desktop) sends what
+// was typed to wexplorer's credential provider, which Windows' sign-in
+// screen (LogonUI, LocalSystem) has loaded, over a pipe only LocalSystem
+// may open. The provider gives it to Windows and sends back Windows'
+// answer. Nothing here is logged, and the password is wiped from memory
+// as soon as it has been handed on.
+
+/// wexplorer's credential provider, as COM knows it.
+pub const CREDPROV_CLSID: &str = "{53C1C353-3F8C-489F-A088-8837D2E5EC80}";
+
+/// The pipe the credential provider of session `session` listens on.
+pub fn pipe_name(session: u32) -> String {
+    format!(r"\\.\pipe\wexplorer-lock-{session}")
+}
+
+/// Text that is wiped from memory when it goes: a password on its way to
+/// Windows. Its Debug says only how long it is.
+#[derive(Default, Clone, PartialEq, Eq)]
+pub struct Secret(Vec<u16>);
+
+impl Secret {
+    pub fn new(units: Vec<u16>) -> Secret {
+        Secret(units)
+    }
+
+    pub fn of(s: &str) -> Secret {
+        Secret(s.encode_utf16().collect())
+    }
+
+    pub fn units(&self) -> &[u16] {
+        &self.0
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Secret({} units)", self.0.len())
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        wipe_units(&mut self.0);
+    }
+}
+
+/// Overwrite `v` with zeros in a way the compiler keeps.
+pub fn wipe_units(v: &mut [u16]) {
+    for u in v.iter_mut() {
+        // SAFETY: `u` is a valid, aligned reference into `v`.
+        unsafe { std::ptr::write_volatile(u, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Overwrite a string's bytes with zeros, then empty it.
+pub fn wipe_string(s: &mut String) {
+    // SAFETY: zero bytes are valid UTF-8, and the length is unchanged.
+    let bytes = unsafe { s.as_bytes_mut() };
+    for b in bytes.iter_mut() {
+        // SAFETY: `b` is a valid reference into the string's buffer.
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    s.clear();
+}
+
+/// What the curtain sends: whose session to unlock, and the password.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Submit {
+    pub domain: String,
+    pub user: String,
+    pub password: Secret,
+}
+
+/// The longest field a message may carry, in UTF-16 units.
+const FIELD_MAX: usize = 1024;
+
+fn put(out: &mut Vec<u8>, units: &[u16]) {
+    out.extend_from_slice(&(units.len() as u32).to_le_bytes());
+    for u in units {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+}
+
+fn take(buf: &[u8], at: &mut usize) -> Option<Vec<u16>> {
+    let n = u32::from_le_bytes(buf.get(*at..*at + 4)?.try_into().ok()?) as usize;
+    if n > FIELD_MAX {
+        return None;
+    }
+    *at += 4;
+    let bytes = buf.get(*at..*at + n * 2)?;
+    *at += n * 2;
+    Some(bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+}
+
+/// The magic that starts every message, and its version.
+const MAGIC: &[u8; 4] = b"WXL1";
+
+impl Submit {
+    /// The message. The caller wipes it once sent ([`wipe_bytes`]).
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = MAGIC.to_vec();
+        put(&mut out, &self.domain.encode_utf16().collect::<Vec<_>>());
+        put(&mut out, &self.user.encode_utf16().collect::<Vec<_>>());
+        put(&mut out, self.password.units());
+        out
+    }
+
+    pub fn decode(buf: &[u8]) -> Option<Submit> {
+        if buf.get(..4)? != MAGIC {
+            return None;
+        }
+        let mut at = 4;
+        let domain = String::from_utf16(&take(buf, &mut at)?).ok()?;
+        let user = String::from_utf16(&take(buf, &mut at)?).ok()?;
+        let password = Secret::new(take(buf, &mut at)?);
+        (at == buf.len() && !user.is_empty()).then_some(Submit { domain, user, password })
+    }
+}
+
+/// Overwrite a message that held a password.
+pub fn wipe_bytes(v: &mut [u8]) {
+    for b in v.iter_mut() {
+        // SAFETY: `b` is a valid reference into `v`.
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Windows' answer, as the provider sends it back: its NTSTATUS and
+/// sub-status.
+pub fn encode_answer(status: i32, sub: i32) -> [u8; 12] {
+    let mut out = [0u8; 12];
+    out[..4].copy_from_slice(MAGIC);
+    out[4..8].copy_from_slice(&status.to_le_bytes());
+    out[8..].copy_from_slice(&sub.to_le_bytes());
+    out
+}
+
+pub fn decode_answer(buf: &[u8]) -> Option<(i32, i32)> {
+    if buf.len() != 12 || &buf[..4] != MAGIC {
+        return None;
+    }
+    Some((i32::from_le_bytes(buf[4..8].try_into().ok()?), i32::from_le_bytes(buf[8..].try_into().ok()?)))
+}
+
+/// What the curtain says about Windows' answer: None when it signed in.
+pub fn failure_of(status: i32, sub: i32) -> Option<Failure> {
+    const LOGON_FAILURE: u32 = 0xC000_006D;
+    const WRONG_PASSWORD: u32 = 0xC000_006A;
+    const NO_SUCH_USER: u32 = 0xC000_0064;
+    const LOCKED_OUT: u32 = 0xC000_0234;
+    match (status as u32, sub as u32) {
+        (0, _) => None,
+        (LOCKED_OUT, _) => Some(Failure::LockedOut),
+        (_, LOCKED_OUT) => Some(Failure::LockedOut),
+        (LOGON_FAILURE | WRONG_PASSWORD, _) | (_, WRONG_PASSWORD) | (_, NO_SUCH_USER) => Some(Failure::Wrong),
+        _ => Some(Failure::Other),
+    }
+}
+
+/// The unlock request Windows' Negotiate package reads: a
+/// KERB_INTERACTIVE_UNLOCK_LOGON with its three strings right after it,
+/// each string's buffer given as its offset from the start (the layout
+/// of 64-bit Windows). The caller wipes it once handed over.
+pub fn kerb_unlock_packed(domain: &str, user: &str, password: &[u16]) -> Vec<u8> {
+    const HEADER: usize = 64;
+    const KERB_WORKSTATION_UNLOCK_LOGON: u32 = 7;
+    let d: Vec<u16> = domain.encode_utf16().collect();
+    let u: Vec<u16> = user.encode_utf16().collect();
+    let fields: [&[u16]; 3] = [&d, &u, password];
+    let mut out = vec![0u8; HEADER];
+    out[..4].copy_from_slice(&KERB_WORKSTATION_UNLOCK_LOGON.to_le_bytes());
+    let mut offset = HEADER;
+    for (i, f) in fields.iter().enumerate() {
+        // Each LSA_UNICODE_STRING: Length, MaximumLength (bytes), 4 bytes of
+        // padding, then the buffer (here an offset).
+        let at = 8 + i * 16;
+        let bytes = (f.len() * 2) as u16;
+        out[at..at + 2].copy_from_slice(&bytes.to_le_bytes());
+        out[at + 2..at + 4].copy_from_slice(&bytes.to_le_bytes());
+        out[at + 8..at + 16].copy_from_slice(&(offset as u64).to_le_bytes());
+        offset += f.len() * 2;
+    }
+    // The LUID after the three strings stays zero.
+    for f in fields {
+        for unit in f {
+            out.extend_from_slice(&unit.to_le_bytes());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn submit_round_trips_and_rejects_junk() {
+        let m = Submit { domain: "PC".into(), user: "Sam".into(), password: Secret::of("pässword") };
+        let mut bytes = m.encode();
+        assert_eq!(Submit::decode(&bytes), Some(m.clone()));
+        assert!(format!("{m:?}").contains("Secret(8 units)") && !format!("{m:?}").contains("pässword"));
+        // Cut short, a wrong magic, trailing bytes, an empty user, a huge length.
+        assert_eq!(Submit::decode(&bytes[..bytes.len() - 1]), None);
+        let mut wrong = bytes.clone();
+        wrong[0] = b'X';
+        assert_eq!(Submit::decode(&wrong), None);
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert_eq!(Submit::decode(&longer), None);
+        assert_eq!(Submit::decode(&Submit { user: String::new(), ..m.clone() }.encode()), None);
+        let mut huge = MAGIC.to_vec();
+        huge.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(Submit::decode(&huge), None);
+        wipe_bytes(&mut bytes);
+        assert!(bytes.iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn secrets_wipe() {
+        let mut s = String::from("hunter2");
+        wipe_string(&mut s);
+        assert!(s.is_empty());
+        let mut v: Vec<u16> = "abc".encode_utf16().collect();
+        wipe_units(&mut v);
+        assert_eq!(v, [0, 0, 0]);
+        assert_eq!(Secret::of("abc").len(), 3);
+    }
+
+    #[test]
+    fn answers_say_what_happened() {
+        assert_eq!(decode_answer(&encode_answer(0, 0)), Some((0, 0)));
+        assert_eq!(decode_answer(&[0; 11]), None);
+        assert_eq!(failure_of(0, 0), None);
+        assert_eq!(failure_of(0xC000_006Du32 as i32, 0xC000_006Au32 as i32), Some(Failure::Wrong));
+        assert_eq!(failure_of(0xC000_0234u32 as i32, 0), Some(Failure::LockedOut));
+        assert_eq!(failure_of(0xC000_006Du32 as i32, 0xC000_0234u32 as i32), Some(Failure::LockedOut));
+        assert_eq!(failure_of(0xC000_0072u32 as i32, 0), Some(Failure::Other));
+        assert_eq!(pipe_name(2), r"\\.\pipe\wexplorer-lock-2");
+    }
+
+    #[test]
+    fn unlock_request_layout() {
+        let pw: Vec<u16> = "pw".encode_utf16().collect();
+        let b = kerb_unlock_packed("PC", "Sam", &pw);
+        assert_eq!(u32::from_le_bytes(b[..4].try_into().unwrap()), 7);
+        assert_eq!(b.len(), 64 + (2 + 3 + 2) * 2);
+        let field = |i: usize| {
+            let at = 8 + i * 16;
+            let len = u16::from_le_bytes(b[at..at + 2].try_into().unwrap()) as usize;
+            let max = u16::from_le_bytes(b[at + 2..at + 4].try_into().unwrap()) as usize;
+            let off = u64::from_le_bytes(b[at + 8..at + 16].try_into().unwrap()) as usize;
+            assert_eq!(len, max);
+            String::from_utf16(&b[off..off + len].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
+        };
+        assert_eq!((field(0).as_str(), field(1).as_str(), field(2).as_str()), ("PC", "Sam", "pw"));
+        // The LUID stays zero.
+        assert!(b[56..64].iter().all(|x| *x == 0));
+    }
 
     fn n(app: &str, at: u64) -> Notice {
         Notice { app: app.into(), at }

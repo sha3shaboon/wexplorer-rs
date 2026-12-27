@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wex_core::config::Theme;
 use wex_core::geom::{Point, PxRect, Rect};
 use wex_core::i18n::tr;
-use wex_core::lock::{self, Account, Action, Event, Failure, Handoff, LockConfig, LockMedia, LockStatus, Notice, Stage};
+use wex_core::lock::{self, Account, Action, Event, Failure, Handoff, LockConfig, LockMedia, LockStatus, Notice, Secret, Stage, Submit};
 use wex_win::gfx::{Gfx, Surface, TextStyle, Weight};
 use wex_win::textbox::{TextBox, TextInput};
 use wex_win::util::{loword, x_of, y_of};
@@ -36,6 +36,9 @@ pub struct Options {
     pub secure: bool,
     /// The locked session's account (from the service).
     pub user: Option<String>,
+    /// Its domain (the PC's name for a local account), and the session.
+    pub domain: Option<String>,
+    pub session: Option<u32>,
 }
 
 /// What is under the pointer.
@@ -90,6 +93,9 @@ pub struct App {
     pub stage: Stage,
     pub account: Account,
     pub user: String,
+    /// The account's domain, and its session (on the secure desktop).
+    pub domain: String,
+    pub session: u32,
     pub notices: Vec<Notice>,
     pub media: Option<LockMedia>,
     pub status: LockStatus,
@@ -154,7 +160,10 @@ impl App {
             theme: th,
             backend: if opts.secure { Backend::Secure } else { Backend::Preview },
             stage: Stage::Curtain,
-            account: Account { has_pin: true },
+            // The preview shows the PIN button; the real one only when a PIN is set up.
+            account: Account { has_pin: !opts.secure || crate::signin::pin_set_up() },
+            domain: opts.domain.clone().unwrap_or_default(),
+            session: opts.session.unwrap_or(0),
             user: opts.user.clone().filter(|u| !u.is_empty()).unwrap_or_else(crate::sys::user_name),
             notices,
             media,
@@ -209,6 +218,14 @@ impl App {
         lock::layout(w, h, shows, false)
     }
 
+    /// Leave it to Windows' own sign-in, right under this curtain.
+    fn hand_to_windows(&mut self) {
+        crate::log("to Windows' own sign-in");
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+
     /// Feed the model an event and do what it asks.
     pub fn event(&mut self, ev: Event) {
         let was = self.stage;
@@ -220,25 +237,32 @@ impl App {
                 self.password.edit.set_text("");
             }
             wex_win::uia::invalidate(self.hwnd);
-            if self.backend == Backend::Secure && next != Stage::Curtain {
-                crate::log("to Windows' own sign-in");
-                unsafe {
-                    let _ = DestroyWindow(self.hwnd);
-                }
+            // A PIN, or the other sign-in options, are Windows' own: this
+            // curtain goes, and Windows' sign-in is right under it.
+            if self.backend == Backend::Secure && matches!(next, Stage::Windows(_)) {
+                self.hand_to_windows();
                 return;
             }
         }
         match action {
             Some(Action::Try) => {
-                let pw = self.password.edit.text().to_owned();
+                let password = Secret::new(self.password.edit.text().encode_utf16().collect());
                 // Never logged or kept: only how long it was, for the self-test.
-                self.tries.push("•".repeat(pw.chars().count()));
-                self.password.edit.set_text("");
+                self.tries.push("•".repeat(self.password.edit.text().chars().count()));
+                self.password.edit.wipe();
                 match self.backend {
                     Backend::Preview => unsafe {
+                        drop(password);
                         SetTimer(Some(self.hwnd), TIMER_ANSWER, 500, None);
                     },
-                    Backend::Secure => {}
+                    Backend::Secure => {
+                        let submit = Submit { domain: self.domain.clone(), user: self.user.clone(), password };
+                        crate::signin::hand_over(self.hwnd, self.session, submit);
+                        // If Windows never answers, its own sign-in takes over.
+                        unsafe {
+                            SetTimer(Some(self.hwnd), TIMER_ANSWER, 35_000, None);
+                        }
+                    }
                 }
             }
             Some(Action::Windows(h)) => match self.backend {
@@ -253,7 +277,14 @@ impl App {
                 }
                 Backend::Secure => {}
             },
-            Some(Action::Done) => crate::log("signed in"),
+            Some(Action::Done) => {
+                crate::log("signed in");
+                if self.backend == Backend::Secure {
+                    unsafe {
+                        let _ = DestroyWindow(self.hwnd);
+                    }
+                }
+            }
             None => {}
         }
         self.invalidate();
@@ -398,6 +429,11 @@ impl App {
                     unsafe {
                         let _ = KillTimer(Some(self.hwnd), TIMER_ANSWER);
                     }
+                    if self.backend == Backend::Secure {
+                        crate::log("Windows didn't answer in time");
+                        self.hand_to_windows();
+                        return Some(LRESULT(0));
+                    }
                     let answer = self.preview_answer;
                     self.event(Event::Answer(answer));
                 }
@@ -476,6 +512,23 @@ impl App {
             wex_win::uia::WM_WEX_UIA => {
                 for (_, id, action) in wex_win::uia::take_actions() {
                     crate::access::act(self, id, action);
+                }
+            }
+            crate::signin::WM_WEX_ANSWER => {
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), TIMER_ANSWER);
+                }
+                if wp.0 == crate::signin::NO_PROVIDER {
+                    self.hand_to_windows();
+                } else {
+                    let failure = lock::failure_of(wp.0 as u32 as i32, lp.0 as i32);
+                    crate::log(match failure {
+                        None => "Windows signed in",
+                        Some(Failure::Wrong) => "Windows says the password is wrong",
+                        Some(Failure::LockedOut) => "Windows says the account is locked out",
+                        Some(Failure::Other) => "Windows couldn't sign in",
+                    });
+                    self.event(Event::Answer(failure));
                 }
             }
             WM_DESTROY => {

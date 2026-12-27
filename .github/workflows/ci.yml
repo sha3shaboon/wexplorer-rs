@@ -210,7 +210,7 @@ jobs:
           "exit code: $($p.ExitCode)"
           exit $p.ExitCode
 
-      - name: Lock screen service (install, runs as LocalSystem, remove)
+      - name: Lock screen service and credential provider (install, runs as LocalSystem, the provider loads, remove)
         timeout-minutes: 3
         shell: pwsh
         run: |
@@ -224,9 +224,24 @@ jobs:
           elseif ($svc.State -ne 'Running') { $fail += "WexLock is $($svc.State), not running" }
           elseif ($svc.StartName -ne 'LocalSystem') { $fail += "WexLock runs as $($svc.StartName)" }
           else { "WexLock running as $($svc.StartName), pid $($svc.ProcessId)" }
+          # The credential provider: registered for Windows' sign-in screen,
+          # and COM can make it (no tile shows until the lock screen sends a password).
+          $clsid = '{53C1C353-3F8C-489F-A088-8837D2E5EC80}'
+          $prov = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$clsid"
+          $inproc = (Get-ItemProperty "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32" -ErrorAction SilentlyContinue).'(default)'
+          if (-not (Test-Path $prov)) { $fail += 'the credential provider is not registered with Windows sign-in' }
+          if (-not $inproc -or -not (Test-Path $inproc)) { $fail += "the credential provider's DLL is not where COM looks ($inproc)" }
+          try {
+            $obj = [Activator]::CreateInstance([type]::GetTypeFromCLSID([guid]$clsid))
+            "credential provider made by COM: $($obj -ne $null)"
+            [void][Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+          } catch { $fail += "COM couldn't make the credential provider: $($_.Exception.Message)" }
           & target\release\wex-lock.exe --uninstall | Out-Host
           Start-Sleep -Seconds 2
           if (Get-Service WexLock -ErrorAction SilentlyContinue) { $fail += 'WexLock is still there after --uninstall' }
+          if (Test-Path $prov) { $fail += 'the credential provider is still registered after --uninstall' }
+          $cplog = "$env:ProgramData\wexplorer\wex-credprov.log"
+          if (Test-Path $cplog) { Get-Content $cplog }
           if (Test-Path $log) { Get-Content $log } else { $fail += 'the service wrote no log' }
           if ((Test-Path $log) -and -not (Select-String -Path $log -Pattern 'service running' -Quiet)) { $fail += 'the service never said it was running' }
           if ($fail) { $fail; exit 1 }

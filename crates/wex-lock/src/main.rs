@@ -30,6 +30,8 @@ mod selftest;
 #[cfg(windows)]
 mod service;
 #[cfg(windows)]
+mod signin;
+#[cfg(windows)]
 mod sys;
 #[cfg(windows)]
 mod theme;
@@ -42,6 +44,7 @@ struct Args {
     secure: bool,
     session: Option<u32>,
     user: Option<String>,
+    domain: Option<String>,
     service: bool,
     install: bool,
     uninstall: bool,
@@ -58,6 +61,7 @@ fn parse_args(args: &[String]) -> Args {
             "--secure" => a.secure = true,
             "--session" => a.session = it.next().and_then(|s| s.parse().ok()),
             "--user" => a.user = it.next().cloned(),
+            "--domain" => a.domain = it.next().cloned(),
             "--service" => a.service = true,
             "--install" => a.install = true,
             "--uninstall" => a.uninstall = true,
@@ -166,7 +170,14 @@ fn main() {
         None if args.secure => Some(service::machine_dir().join("config.toml")),
         None => args.config.clone(),
     };
-    let opts = app::Options { config, sample: args.selftest.is_some(), secure: args.secure, user: args.user.clone() };
+    let opts = app::Options {
+        config,
+        sample: args.selftest.is_some(),
+        secure: args.secure,
+        user: args.user.clone(),
+        domain: args.domain.clone(),
+        session: args.session,
+    };
     let hwnd = match app::App::create(&opts) {
         Ok(h) => h,
         Err(e) => {
@@ -219,9 +230,9 @@ mod tests {
         assert!(parse_args(&s(&["--preview"])).preview);
         assert_eq!(parse_args(&s(&["--selftest", "C:\\t"])).selftest, Some("C:\\t".into()));
         assert_eq!(parse_args(&s(&["--other"])), Args::default());
-        let a = parse_args(&s(&["--secure", "--session", "3", "--user", "Sam"]));
+        let a = parse_args(&s(&["--secure", "--session", "3", "--user", "Sam", "--domain", "PC"]));
         assert!(a.secure);
-        assert_eq!((a.session, a.user.as_deref()), (Some(3), Some("Sam")));
+        assert_eq!((a.session, a.user.as_deref(), a.domain.as_deref()), (Some(3), Some("Sam"), Some("PC")));
         assert!(parse_args(&s(&["--service"])).service);
         assert!(parse_args(&s(&["--install"])).install && parse_args(&s(&["--uninstall"])).uninstall);
     }
