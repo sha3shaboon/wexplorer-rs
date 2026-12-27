@@ -617,7 +617,9 @@ jobs:
           sed "s/^\$DefaultMode = 'Ask'$/\$DefaultMode = 'Try'/" scripts/get.ps1 > try.ps1
           sed "s/^\$DefaultMode = 'Ask'$/\$DefaultMode = 'Install'/" scripts/get.ps1 > install.ps1
           grep -q "^\$DefaultMode = 'Try'$" try.ps1 && grep -q "^\$DefaultMode = 'Install'$" install.ps1
-          assets=("$name" "$name.sha256" get.ps1 try.ps1 install.ps1)
+          # The winget manifests, ready for a pull request to winget-pkgs.
+          bash ci/winget.sh "$version" "$(cut -d' ' -f1 "$name.sha256")" "$GITHUB_REPOSITORY" winget
+          assets=("$name" "$name.sha256" get.ps1 try.ps1 install.ps1 winget/*.yaml)
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber
           else

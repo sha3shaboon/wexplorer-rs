@@ -79,6 +79,27 @@ $env:WEX_EMBED_TASKMGR = "$PWD\target\release\wex-taskmgr.exe"
 cargo build --release -p wexplorer-setup
 ```
 
+## winget
+
+Every release carries the three winget manifests for its version
+(`sha3shaboon.wexplorer.yaml`, `.installer.yaml` and `.locale.en-US.yaml`),
+written by [ci/winget.sh](../ci/winget.sh). The installer is the release
+zip, with `wexplorer-setup.exe` inside it run silently: `--install --user
+--quiet` for one account, or `--install --quiet` for every account, which
+asks for administrator rights itself.
+
+The package isn't in the winget catalogue until someone submits it. To do
+that, check the manifests with `winget validate --manifest <folder>` and
+try them with `winget install --manifest <folder>` on a Windows 11 PC or
+VM. Then open a pull request to
+[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) that adds
+them under `manifests/s/sha3shaboon/wexplorer/<version>/`. Once it's merged:
+
+```powershell
+winget install sha3shaboon.wexplorer                 # for your account
+winget install sha3shaboon.wexplorer --scope machine # for everyone
+```
+
 ## A Windows ISO with wexplorer
 
 The patcher works on any Windows 11 ISO, including later releases than
