@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::config::{Config, WallpaperMode};
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_core::menu::MenuItem;
 use wex_core::Rect;
 use wex_win::gfx::{decode_image, DecodeFit, DecodedImage, Gfx, Surface};
@@ -456,17 +457,17 @@ impl Shell {
                 let d = self.desktop.as_ref()?;
                 let screen = (d.origin.left + x_of(lp), d.origin.top + y_of(lp));
                 let items = vec![
-                    MenuItem::action(ids::RUN, "&Run…").hint("Win+R"),
-                    MenuItem::action(ids::TERMINAL, "Open &Command Prompt"),
-                    MenuItem::action(ids::FILE_EXPLORER, "File &Explorer"),
+                    MenuItem::action(ids::RUN, tr("&Run…")).hint("Win+R"),
+                    MenuItem::action(ids::TERMINAL, tr("Open &Command Prompt")),
+                    MenuItem::action(ids::FILE_EXPLORER, tr("File &Explorer")),
                     MenuItem::Separator,
-                    MenuItem::action(ids::PERSONALIZE, "&Personalize"),
-                    MenuItem::action(ids::SETTINGS, "&Settings"),
+                    MenuItem::action(ids::PERSONALIZE, tr("&Personalize")),
+                    MenuItem::action(ids::SETTINGS, tr("&Settings")),
                     MenuItem::Separator,
                     self.desk_widget_menu(),
                     MenuItem::Separator,
-                    MenuItem::action(ids::EDIT_CONFIG, "Edit wexplorer &configuration"),
-                    MenuItem::action(ids::REFRESH, "Re&fresh"),
+                    MenuItem::action(ids::EDIT_CONFIG, tr("Edit wexplorer &configuration")),
+                    MenuItem::action(ids::REFRESH, tr("Re&fresh")),
                 ];
                 self.show_menu(Purpose::Desktop, items, screen, AnchorKind::AtPoint);
                 Some(LRESULT(0))

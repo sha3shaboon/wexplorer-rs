@@ -5,6 +5,7 @@
 //! move, resize, remove) keep the widgets from overlapping and let them
 //! float up into gaps, so the board stays tidy. Boards are saved as JSON.
 
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::geom::Rect;
@@ -54,32 +55,32 @@ impl Kind {
 
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Today => "Today",
-            Kind::Battery => "Battery",
-            Kind::Focus => "Focus timer",
-            Kind::System => "System monitor",
-            Kind::Notes => "Notes",
+            Kind::Today => tr("Today"),
+            Kind::Battery => tr("Battery"),
+            Kind::Focus => tr("Focus timer"),
+            Kind::System => tr("System monitor"),
+            Kind::Notes => tr("Notes"),
             Kind::Todo => "To-do",
-            Kind::Agenda => "Agenda",
-            Kind::Clocks => "World clocks",
-            Kind::NowPlaying => "Now playing",
-            Kind::Photos => "Photos",
+            Kind::Agenda => tr("Agenda"),
+            Kind::Clocks => tr("World clocks"),
+            Kind::NowPlaying => tr("Now playing"),
+            Kind::Photos => tr("Photos"),
         }
     }
 
     /// One line for the gallery.
     pub fn blurb(self) -> &'static str {
         match self {
-            Kind::Today => "The date and the weather through the day",
-            Kind::Battery => "Charge, and whether it is plugged in",
-            Kind::Focus => "A focus session with a countdown",
-            Kind::System => "Processor, memory, GPU, disks and network, live",
-            Kind::Notes => "A note you type right on it",
-            Kind::Todo => "A to-do list to tick off",
-            Kind::Agenda => "Coming events from your calendars",
-            Kind::Clocks => "The time in other cities",
-            Kind::NowPlaying => "What's playing, with its controls",
-            Kind::Photos => "Pictures from a folder, one after another",
+            Kind::Today => tr("The date and the weather through the day"),
+            Kind::Battery => tr("Charge, and whether it is plugged in"),
+            Kind::Focus => tr("A focus session with a countdown"),
+            Kind::System => tr("Processor, memory, GPU, disks and network, live"),
+            Kind::Notes => tr("A note you type right on it"),
+            Kind::Todo => tr("A to-do list to tick off"),
+            Kind::Agenda => tr("Coming events from your calendars"),
+            Kind::Clocks => tr("The time in other cities"),
+            Kind::NowPlaying => tr("What's playing, with its controls"),
+            Kind::Photos => tr("Pictures from a folder, one after another"),
         }
     }
 
@@ -160,9 +161,9 @@ impl Size {
 
     pub fn name(self) -> &'static str {
         match self {
-            Size::Small => "Small",
-            Size::Medium => "Medium",
-            Size::Large => "Large",
+            Size::Small => tr("Small"),
+            Size::Medium => tr("Medium"),
+            Size::Large => tr("Large"),
         }
     }
 }

@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::config::{Theme, WallpaperMode};
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_core::keys::{Arrow, Command, SwitcherKey};
 use wex_core::switcher::{card_at, initial_selection, navigate, switcher_layout, Card, SwitcherMetrics};
 use wex_core::{Color, Point, Rect};
@@ -404,7 +405,7 @@ impl Shell {
         let top = mon.bounds.top + (mon.bounds.height() - hp) / 2;
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_SWITCHER,
-            title: "Task Switching",
+            title: tr("Task Switching"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(left, top, left + wp, top + hp),
@@ -569,12 +570,12 @@ impl Shell {
         let origin = wex_win::window::window_rect(ui.hwnd);
         let scale = ui.surface.scale();
         let title_h = SwitcherMetrics::default().title_h;
-        let mut t = Tree::new(Role::List, "Task switching", origin);
+        let mut t = Tree::new(Role::List, tr("Task switching"), origin);
         for (i, (e, card)) in st.entries.iter().zip(&ui.cards).enumerate() {
             let name = if e.minimized { format!("{}, minimized", e.title) } else { e.title.clone() };
             let rect = super::a11y::to_px(origin, scale, card.frame);
             let item = t.add(0, Node::item(id(1, i), Role::ListItem, name, rect).with_selected(st.sel == i).with_focus(st.sel == i));
-            t.add(item, Node::button(id(2, i), "Close window", super::a11y::to_px(origin, scale, close_rect(card, title_h))));
+            t.add(item, Node::button(id(2, i), tr("Close window"), super::a11y::to_px(origin, scale, close_rect(card, title_h))));
         }
         Some(t)
     }

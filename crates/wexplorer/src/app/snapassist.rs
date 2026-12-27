@@ -13,6 +13,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::keys::Arrow;
 use wex_core::snap::{frac_rect, overlaps, Frac, Group, Placed};
 use wex_core::switcher::{card_at, grid_layout, navigate, Card};
@@ -185,7 +186,7 @@ impl Shell {
         let (w, h) = (rect.width() as f32 / scale, rect.height() as f32 / scale);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_ASSIST,
-            title: "Snap assist",
+            title: tr("Snap assist"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -300,11 +301,11 @@ impl Shell {
             p.clear(Color::TRANSPARENT);
             p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
             let f = &theme.font_family;
-            p.text("Snap assist", Rect::new(PAD, 12.0, w - 2.0 * PAD, 26.0), &mat::text(f, 17.0, Weight::Medium), m.on_surface);
+            p.text(tr("Snap assist"), Rect::new(PAD, 12.0, w - 2.0 * PAD, 26.0), &mat::text(f, 17.0, Weight::Medium), m.on_surface);
             let hint = if left > 1 {
-                format!("Pick a window for this space ({left} left) \u{00B7} Esc to skip")
+                tr_fmt("Pick a window for this space ({left} left) \u{00B7} Esc to skip", &[("left", &left)])
             } else {
-                "Pick a window for this space \u{00B7} Esc to skip".to_owned()
+                tr("Pick a window for this space \u{00B7} Esc to skip").to_owned()
             };
             p.text(&hint, Rect::new(PAD, 38.0, w - 2.0 * PAD, 20.0), &mat::text(f, 12.5, Weight::Normal), m.on_surface_variant);
             for (i, (c, e)) in cards.iter().zip(entries).enumerate() {
@@ -320,7 +321,12 @@ impl Shell {
                 paint_card(p, c, &look, TITLE_H, &theme, &glyphs);
             }
             if cards.is_empty() {
-                p.text("No other windows", Rect::new(0.0, 0.0, w, h), &TextStyle::new(f, 14.0).align(Align::Center), m.on_surface_variant);
+                p.text(
+                    tr("No other windows"),
+                    Rect::new(0.0, 0.0, w, h),
+                    &TextStyle::new(f, 14.0).align(Align::Center),
+                    m.on_surface_variant,
+                );
             }
         });
         if let Err(e) = r {
@@ -441,8 +447,9 @@ impl Shell {
         let origin = window::window_rect(a.hwnd);
         let scale = a.surface.scale();
         let px = |x: Rect| super::a11y::to_px(origin, scale, x);
-        let mut t = Tree::new(Role::Window, "Snap assist", origin);
-        let list = t.add(0, Node::new(id(2, 0), Role::List, "Pick a window for this space", px(Rect::new(0.0, 0.0, a.size.0, a.size.1))));
+        let mut t = Tree::new(Role::Window, tr("Snap assist"), origin);
+        let list =
+            t.add(0, Node::new(id(2, 0), Role::List, tr("Pick a window for this space"), px(Rect::new(0.0, 0.0, a.size.0, a.size.1))));
         for (i, (c, e)) in a.cards.iter().zip(&a.entries).enumerate() {
             t.add(list, Node::item(id(1, i), Role::ListItem, e.title.clone(), px(c.frame)).with_selected(a.sel == Some(i)));
         }

@@ -6,6 +6,7 @@
 
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::island::Kind;
 use wex_core::timers::{self, Stopwatch, Timer};
 use wex_core::{symbols, Color, Rect};
@@ -60,28 +61,28 @@ pub enum Part {
 impl Part {
     pub fn name(self) -> String {
         match self {
-            Part::Body => "Island".into(),
-            Part::Bubble => "Other activity".into(),
-            Part::Prev => "Previous track".into(),
-            Part::Toggle => "Play or pause".into(),
-            Part::Next => "Next track".into(),
-            Part::TimerToggle => "Pause or resume the timer".into(),
-            Part::TimerAdd => "One minute more".into(),
-            Part::TimerStop => "Stop the timer".into(),
-            Part::SwToggle => "Start or stop the stopwatch".into(),
-            Part::SwLap => "Lap".into(),
-            Part::SwReset => "Reset the stopwatch".into(),
-            Part::FocusStop => "End focus".into(),
-            Part::Snooze => "Snooze".into(),
-            Part::Dismiss => "Dismiss".into(),
-            Part::NoteAction(i) => format!("Notification button {}", i + 1),
-            Part::NoteClose => "Dismiss notification".into(),
-            Part::Cancel => "Cancel".into(),
-            Part::StopRecording => "Stop recording".into(),
-            Part::AwakeMore => "Half an hour more".into(),
-            Part::AwakeStop => "Turn off keep awake".into(),
-            Part::DownloadsToggle => "Pause or resume downloads".into(),
-            Part::DownloadsOpen => "Open downloads".into(),
+            Part::Body => tr("Island").into(),
+            Part::Bubble => tr("Other activity").into(),
+            Part::Prev => tr("Previous track").into(),
+            Part::Toggle => tr("Play or pause").into(),
+            Part::Next => tr("Next track").into(),
+            Part::TimerToggle => tr("Pause or resume the timer").into(),
+            Part::TimerAdd => tr("One minute more").into(),
+            Part::TimerStop => tr("Stop the timer").into(),
+            Part::SwToggle => tr("Start or stop the stopwatch").into(),
+            Part::SwLap => tr("Lap").into(),
+            Part::SwReset => tr("Reset the stopwatch").into(),
+            Part::FocusStop => tr("End focus").into(),
+            Part::Snooze => tr("Snooze").into(),
+            Part::Dismiss => tr("Dismiss").into(),
+            Part::NoteAction(i) => tr_fmt("Notification button {n}", &[("n", &(i + 1))]),
+            Part::NoteClose => tr("Dismiss notification").into(),
+            Part::Cancel => tr("Cancel").into(),
+            Part::StopRecording => tr("Stop recording").into(),
+            Part::AwakeMore => tr("Half an hour more").into(),
+            Part::AwakeStop => tr("Turn off keep awake").into(),
+            Part::DownloadsToggle => tr("Pause or resume downloads").into(),
+            Part::DownloadsOpen => tr("Open downloads").into(),
         }
     }
 
@@ -235,31 +236,31 @@ impl View {
         match k {
             Kind::Media => match &self.media {
                 Some(m) => (if m.title.is_empty() { m.app.clone() } else { m.title.clone() }, String::new()),
-                None => ("Nothing playing".into(), String::new()),
+                None => (tr("Nothing playing").into(), String::new()),
             },
             Kind::Timer => match &self.timer {
                 Some(t) => {
-                    let what = if t.label.is_empty() { "Timer".to_string() } else { t.label.clone() };
+                    let what = if t.label.is_empty() { tr("Timer").to_string() } else { t.label.clone() };
                     let what = if self.more_timers > 0 { format!("{what} +{}", self.more_timers) } else { what };
                     (what, timers::clock(t.left_ms(self.now_ms), false))
                 }
-                None => ("Timer".into(), String::new()),
+                None => (tr("Timer").into(), String::new()),
             },
-            Kind::Focus => ("Focus".into(), self.focus.map(|f| timers::clock(f.0, false)).unwrap_or_default()),
+            Kind::Focus => (tr("Focus").into(), self.focus.map(|f| timers::clock(f.0, false)).unwrap_or_default()),
             Kind::Stopwatch => (
-                if self.stopwatch.running() { "Stopwatch" } else { "Stopped" }.into(),
+                if self.stopwatch.running() { tr("Stopwatch") } else { tr("Stopped") }.into(),
                 timers::clock(self.stopwatch.elapsed(self.now_ms), false),
             ),
             Kind::Transfer => match &self.transfer {
                 Some((t, f)) => (t.clone(), format!("{}%", (f * 100.0).round() as u32)),
-                None => ("Copying".into(), String::new()),
+                None => (tr("Copying").into(), String::new()),
             },
             Kind::Download => match &self.download {
                 Some(d) => {
                     let what = if d.active == 0 && d.paused {
-                        "Downloads paused".to_string()
+                        tr("Downloads paused").to_string()
                     } else if d.name.is_empty() {
-                        "Downloading".to_string()
+                        tr("Downloading").to_string()
                     } else if d.active > 1 {
                         format!("{} +{}", d.name, d.active - 1)
                     } else {
@@ -271,22 +272,22 @@ impl View {
                     };
                     (what, value)
                 }
-                None => ("Downloading".into(), String::new()),
+                None => (tr("Downloading").into(), String::new()),
             },
-            Kind::Recording => ("Recording".into(), timers::clock(self.recording.unwrap_or(0), false)),
+            Kind::Recording => (tr("Recording").into(), timers::clock(self.recording.unwrap_or(0), false)),
             Kind::Privacy => {
                 let what = match (self.privacy.0, self.privacy.1) {
-                    (true, true) => "Mic and camera",
-                    (false, true) => "Camera",
-                    _ => "Microphone",
+                    (true, true) => tr("Mic and camera"),
+                    (false, true) => tr("Camera"),
+                    _ => tr("Microphone"),
                 };
                 (what.into(), String::new())
             }
             Kind::Alarm => match &self.ring {
                 Some(r) => (r.title.clone(), String::new()),
-                None => ("Alarm".into(), String::new()),
+                None => (tr("Alarm").into(), String::new()),
             },
-            Kind::Awake => ("Awake".into(), self.awake_left(true)),
+            Kind::Awake => (tr("Awake").into(), self.awake_left(true)),
             Kind::Osd | Kind::Notification | Kind::Power | Kind::Device => (k.name().into(), String::new()),
         }
     }
@@ -296,12 +297,15 @@ impl View {
         let (what, value) = self.compact_text(k);
         let mut s = match k {
             Kind::Media => match &self.media {
-                Some(m) => format!(
-                    "{} {}{}",
-                    if m.playing { "Playing" } else { "Paused" },
-                    m.title,
-                    if m.artist.is_empty() { String::new() } else { format!(" by {}", m.artist) }
-                ),
+                Some(m) => {
+                    let args: [(&str, &dyn std::fmt::Display); 2] = [("title", &m.title), ("artist", &m.artist)];
+                    match (m.playing, m.artist.is_empty()) {
+                        (true, true) => tr_fmt("Playing {title}", &args),
+                        (true, false) => tr_fmt("Playing {title} by {artist}", &args),
+                        (false, true) => tr_fmt("Paused {title}", &args),
+                        (false, false) => tr_fmt("Paused {title} by {artist}", &args),
+                    }
+                }
                 None => what,
             },
             Kind::Notification => match &self.note {
@@ -311,20 +315,20 @@ impl View {
             Kind::Osd => match &self.osd {
                 Some(OsdKind::Volume { level, muted }) => {
                     if *muted {
-                        "Volume muted".into()
+                        tr("Volume muted").into()
                     } else {
-                        format!("Volume {}", (level * 100.0).round())
+                        tr_fmt("Volume {n}", &[("n", &(level * 100.0).round())])
                     }
                 }
-                Some(OsdKind::Brightness(l)) => format!("Brightness {}", (l * 100.0).round()),
+                Some(OsdKind::Brightness(l)) => tr_fmt("Brightness {n}", &[("n", &(l * 100.0).round())]),
                 Some(OsdKind::Note(_, t)) => t.clone(),
                 None => what,
             },
             Kind::Power => self.power_text(),
-            Kind::Device => format!("{} connected", self.device.clone().unwrap_or_else(|| "A device".into())),
-            Kind::Awake => format!("Keep awake, {}", self.awake_left(false)),
-            Kind::Privacy if !self.privacy.2.is_empty() => format!("{what} in use by {}", self.privacy.2),
-            Kind::Privacy => format!("{what} in use"),
+            Kind::Device => tr_fmt("{device} connected", &[("device", &self.device.clone().unwrap_or_else(|| tr("A device").into()))]),
+            Kind::Awake => tr_fmt("Keep awake, {left}", &[("left", &self.awake_left(false))]),
+            Kind::Privacy if !self.privacy.2.is_empty() => tr_fmt("{what} in use by {app}", &[("what", &what), ("app", &self.privacy.2)]),
+            Kind::Privacy => tr_fmt("{what} in use", &[("what", &what)]),
             _ => what,
         };
         if !value.is_empty() {
@@ -340,21 +344,21 @@ impl View {
             Some((Some(s), _)) => {
                 let m = s.div_ceil(60);
                 if m >= 60 {
-                    format!("{} h {} min left", m / 60, m % 60)
+                    tr_fmt("{h} h {m} min left", &[("h", &(m / 60)), ("m", &(m % 60))])
                 } else {
-                    format!("{m} min left")
+                    tr_fmt("{m} min left", &[("m", &m)])
                 }
             }
             _ if short => "On".into(),
-            _ => "until turned off".into(),
+            _ => tr("until turned off").into(),
         }
     }
 
     fn power_text(&self) -> String {
         match self.power {
-            Some((pct, true)) => format!("Charging{}", pct.map(|p| format!(" \u{00B7} {p}%")).unwrap_or_default()),
-            Some((pct, false)) => format!("On battery{}", pct.map(|p| format!(" \u{00B7} {p}%")).unwrap_or_default()),
-            None => "Power".into(),
+            Some((pct, true)) => pct.map_or_else(|| tr("Charging").to_owned(), |p| tr_fmt("Charging \u{00B7} {pct}%", &[("pct", &p)])),
+            Some((pct, false)) => pct.map_or_else(|| tr("On battery").to_owned(), |p| tr_fmt("On battery \u{00B7} {pct}%", &[("pct", &p)])),
+            None => tr("Power").into(),
         }
     }
 }
@@ -520,7 +524,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let x = art.right() + 14.0;
             let tw = inner.right() - x - 30.0;
             let m = v.media.as_ref();
-            let title = m.map(|m| m.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Nothing playing".into());
+            let title = m.map(|m| m.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| tr("Nothing playing").into());
             p.text(&title, Rect::new(x, inner.y + 4.0, tw, 22.0), &v.text(16.0, Weight::SemiBold), WHITE.with_alpha(a));
             let artist = m.map(|m| m.artist.clone()).unwrap_or_default();
             p.text(&artist, Rect::new(x, inner.y + 26.0, tw, 20.0), &v.text(13.0, Weight::Normal), DIM.with_alpha(DIM.a * a));
@@ -568,7 +572,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             }
         }
         Kind::Alarm => {
-            let ring_v = v.ring.clone().unwrap_or(Ring { title: "Alarm".into(), sub: String::new(), alarm: None });
+            let ring_v = v.ring.clone().unwrap_or(Ring { title: tr("Alarm").into(), sub: String::new(), alarm: None });
             let ic = Rect::new(inner.x, inner.y + 2.0, 44.0, 44.0);
             p.fill_circle(ic.x + 22.0, ic.y + 22.0, 22.0, ORANGE.with_alpha(0.2 * a));
             // It shakes a little while ringing.
@@ -584,11 +588,11 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             );
             let by = r.bottom() - pad - 34.0;
             let stop = Rect::new(inner.right() - 120.0, by, 120.0, 34.0);
-            pill_button(p, v, stop, "Dismiss", ORANGE.with_alpha(a), INK, hv(Part::Dismiss));
+            pill_button(p, v, stop, tr("Dismiss"), ORANGE.with_alpha(a), INK, hv(Part::Dismiss));
             hot.push((stop, Part::Dismiss));
             if ring_v.alarm.is_some() {
                 let sn = Rect::new(stop.x - 128.0, by, 120.0, 34.0);
-                pill_button(p, v, sn, "Snooze 9 min", FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::Snooze));
+                pill_button(p, v, sn, tr("Snooze 9 min"), FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::Snooze));
                 hot.push((sn, Part::Snooze));
             }
         }
@@ -618,7 +622,12 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
         Kind::Stopwatch => {
             let sw = &v.stopwatch;
             let ms = sw.elapsed(v.now_ms);
-            p.text("Stopwatch", Rect::new(inner.x, inner.y - 2.0, 200.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            p.text(
+                tr("Stopwatch"),
+                Rect::new(inner.x, inner.y - 2.0, 200.0, 18.0),
+                &v.text(12.5, Weight::Normal),
+                DIM.with_alpha(DIM.a * a),
+            );
             p.text(
                 &timers::clock(ms, true),
                 Rect::new(inner.x, inner.y + 14.0, inner.w, 44.0),
@@ -629,7 +638,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let lap_text = match sw.laps.last() {
                 Some(last) => {
                     let before = if laps >= 2 { sw.laps[laps - 2] } else { 0 };
-                    format!("Lap {laps} \u{00B7} {}", timers::clock(last - before, true))
+                    tr_fmt("Lap {n} \u{00B7} {time}", &[("n", &laps), ("time", &timers::clock(last - before, true))])
                 }
                 None => String::new(),
             };
@@ -657,7 +666,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 PURPLE.with_alpha(a),
             );
             let x = inner.x + s + 16.0;
-            p.text("Focus", Rect::new(x, cy - 30.0, 160.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            p.text(tr("Focus"), Rect::new(x, cy - 30.0, 160.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
             p.text(
                 &format!("{} left", timers::clock(left, false)),
                 Rect::new(x, cy - 14.0, 190.0, 34.0),
@@ -665,11 +674,11 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 PURPLE.with_alpha(a),
             );
             let b = Rect::new(inner.right() - 96.0, cy - 17.0, 96.0, 34.0);
-            pill_button(p, v, b, "End", PURPLE.with_alpha(0.25 * a), PURPLE.with_alpha(a), hv(Part::FocusStop));
+            pill_button(p, v, b, tr("End"), PURPLE.with_alpha(0.25 * a), PURPLE.with_alpha(a), hv(Part::FocusStop));
             hot.push((b, Part::FocusStop));
         }
         Kind::Transfer => {
-            let (title, f) = v.transfer.clone().unwrap_or(("Copying".into(), 0.0));
+            let (title, f) = v.transfer.clone().unwrap_or((tr("Copying").into(), 0.0));
             p.text(
                 &symbols::CONTENT_COPY.to_string(),
                 Rect::new(inner.x, inner.y - 4.0, 28.0, 28.0),
@@ -692,7 +701,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             p.fill_round(bar, 3.0, FAINT.with_alpha(FAINT.a * a));
             p.fill_round(Rect::new(bar.x, bar.y, bar.w * f.clamp(0.0, 1.0), bar.h), 3.0, BLUE.with_alpha(a));
             let b = Rect::new(inner.right() - 100.0, r.bottom() - pad - 30.0, 100.0, 30.0);
-            pill_button(p, v, b, "Cancel", FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::Cancel));
+            pill_button(p, v, b, tr("Cancel"), FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::Cancel));
             hot.push((b, Part::Cancel));
         }
         Kind::Download => {
@@ -735,9 +744,9 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 }
                 None => {}
             }
-            let mut line = vec![if d.active == 1 { "1 download".to_string() } else { format!("{} downloads", d.active) }];
+            let mut line = vec![if d.active == 1 { tr("1 download").to_string() } else { tr_fmt("{n} downloads", &[("n", &d.active)]) }];
             if paused {
-                line = vec!["Paused".into()];
+                line = vec![tr("Paused").into()];
             } else if d.speed > 0 {
                 line.push(wex_core::downloads::fmt_speed(d.speed as f64));
                 if d.total > d.done {
@@ -752,9 +761,9 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             );
             let open = Rect::new(inner.right() - 84.0, r.bottom() - pad - 30.0, 84.0, 30.0);
             let toggle = Rect::new(open.x - 8.0 - 96.0, open.y, 96.0, 30.0);
-            let label = if paused { "Resume" } else { "Pause" };
+            let label = if paused { tr("Resume") } else { tr("Pause") };
             pill_button(p, v, toggle, label, FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::DownloadsToggle));
-            pill_button(p, v, open, "Open", GREEN.with_alpha(0.25 * a), GREEN.with_alpha(a), hv(Part::DownloadsOpen));
+            pill_button(p, v, open, tr("Open"), GREEN.with_alpha(0.25 * a), GREEN.with_alpha(a), hv(Part::DownloadsOpen));
             hot.push((toggle, Part::DownloadsToggle));
             hot.push((open, Part::DownloadsOpen));
         }
@@ -762,7 +771,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let cy = r.y + r.h / 2.0;
             icon(p, v, k, Rect::new(inner.x, cy - 18.0, 36.0, 36.0), a);
             p.text(
-                "Recording the screen",
+                tr("Recording the screen"),
                 Rect::new(inner.x + 48.0, cy - 22.0, 200.0, 18.0),
                 &v.text(12.5, Weight::Normal),
                 DIM.with_alpha(DIM.a * a),
@@ -774,7 +783,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 RED.with_alpha(a),
             );
             let b = Rect::new(inner.right() - 96.0, cy - 17.0, 96.0, 34.0);
-            pill_button(p, v, b, "Stop", RED.with_alpha(a), WHITE.with_alpha(a), hv(Part::StopRecording));
+            pill_button(p, v, b, tr("Stop"), RED.with_alpha(a), WHITE.with_alpha(a), hv(Part::StopRecording));
             hot.push((b, Part::StopRecording));
         }
         Kind::Privacy => {
@@ -790,7 +799,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             }
             let (what, _) = v.compact_text(k);
             p.text(
-                &format!("{what} in use"),
+                &tr_fmt("{what} in use", &[("what", &what)]),
                 Rect::new(x + 6.0, cy - 20.0, inner.right() - x - 6.0, 20.0),
                 &v.text(14.0, Weight::SemiBold),
                 WHITE.with_alpha(a),
@@ -805,11 +814,11 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             p.text(&symbols::COFFEE.to_string(), Rect::new(inner.x, cy - s / 2.0, s, s), &mat::sym_filled(24.0), COFFEE.with_alpha(a));
             let x = inner.x + s + 14.0;
             let screen = v.awake.is_some_and(|w| w.1);
-            let what = if screen { "Keep awake \u{00B7} screen on" } else { "Keep awake" };
+            let what = if screen { tr("Keep awake \u{00B7} screen on") } else { tr("Keep awake") };
             p.text(what, Rect::new(x, cy - 28.0, 200.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
             let big = match v.awake {
                 Some((Some(_), _)) => v.awake_left(false),
-                _ => "Until turned off".into(),
+                _ => tr("Until turned off").into(),
             };
             p.text(&big, Rect::new(x, cy - 10.0, 220.0, 32.0), &v.text(22.0, Weight::Light), COFFEE.with_alpha(a));
             let b = |i: f32| Rect::new(inner.right() - 44.0 - i * 52.0, cy - 22.0, 44.0, 44.0);
@@ -823,7 +832,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let (top, bottom) = if k == Kind::Power {
                 (v.power_text(), String::new())
             } else {
-                (v.device.clone().unwrap_or_else(|| "Bluetooth device".into()), "Connected".to_string())
+                (v.device.clone().unwrap_or_else(|| tr("Bluetooth device").into()), tr("Connected").to_string())
             };
             if bottom.is_empty() {
                 p.text(

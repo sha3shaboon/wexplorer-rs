@@ -7,6 +7,7 @@
 //! Times are seconds as `f64` from any fixed start, passed in, so the
 //! model is tested without a clock. Sizes are DIPs.
 
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::Rect;
@@ -77,20 +78,20 @@ pub const ALL: [Kind; 14] = [
 impl Kind {
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Alarm => "Alarm",
-            Kind::Osd => "Volume",
-            Kind::Notification => "Notification",
-            Kind::Recording => "Recording",
-            Kind::Privacy => "Microphone or camera",
-            Kind::Timer => "Timer",
-            Kind::Focus => "Focus",
-            Kind::Stopwatch => "Stopwatch",
-            Kind::Transfer => "Copying",
-            Kind::Download => "Downloading",
-            Kind::Media => "Now playing",
-            Kind::Power => "Power",
-            Kind::Device => "Bluetooth",
-            Kind::Awake => "Keep awake",
+            Kind::Alarm => tr("Alarm"),
+            Kind::Osd => tr("Volume"),
+            Kind::Notification => tr("Notification"),
+            Kind::Recording => tr("Recording"),
+            Kind::Privacy => tr("Microphone or camera"),
+            Kind::Timer => tr("Timer"),
+            Kind::Focus => tr("Focus"),
+            Kind::Stopwatch => tr("Stopwatch"),
+            Kind::Transfer => tr("Copying"),
+            Kind::Download => tr("Downloading"),
+            Kind::Media => tr("Now playing"),
+            Kind::Power => tr("Power"),
+            Kind::Device => tr("Bluetooth"),
+            Kind::Awake => tr("Keep awake"),
         }
     }
 

@@ -15,6 +15,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_core::keys::Arrow;
 use wex_core::snap::{all_zones, detect, frac_rect, next, zone_frac, Frac, Snapped, Zone, LAYOUTS};
 use wex_core::{Color, Point, Rect};
@@ -272,7 +273,7 @@ impl Shell {
         let y = (seen.top + (40.0 * scale) as i32).clamp(mon.work.top + gap, (mon.work.bottom - hp - gap).max(mon.work.top));
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_SNAP,
-            title: "Snap layouts",
+            title: tr("Snap layouts"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(x, y, x + wp, y + hp),
@@ -348,7 +349,7 @@ impl Shell {
         let r = f.surface.draw(|p| {
             p.clear(Color::TRANSPARENT);
             p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
-            p.text("Snap layouts", Rect::new(PAD, PAD - 4.0, w - 2.0 * PAD, HEADER), &header, theme.foreground_dim);
+            p.text(tr("Snap layouts"), Rect::new(PAD, PAD - 4.0, w - 2.0 * PAD, HEADER), &header, theme.foreground_dim);
             for (l, zs) in LAYOUTS.iter().enumerate() {
                 let tile = tile_rect(l);
                 if digit == Some(l) {

@@ -18,6 +18,7 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 use wex_core::clip::{Clip, ClipKind};
+use wex_core::i18n::tr;
 
 use super::log;
 
@@ -212,7 +213,7 @@ fn describe(view: &DataPackageView) -> (ClipKind, Option<Vec<u8>>) {
         }
     }
     let formats: Vec<String> = view.AvailableFormats().map(|v| v.into_iter().map(|f| f.to_string_lossy()).collect()).unwrap_or_default();
-    (ClipKind::Other(formats.first().cloned().unwrap_or_else(|| "Unknown item".into())), None)
+    (ClipKind::Other(formats.first().cloned().unwrap_or_else(|| tr("Unknown item").into())), None)
 }
 
 fn read_all(r: &RandomAccessStreamReference) -> Option<Vec<u8>> {

@@ -14,6 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::keys::{Arrow, DesktopKey};
 use wex_core::menu::MenuItem;
 use wex_core::switcher::{card_at, grid_layout, navigate, Card};
@@ -212,7 +213,7 @@ impl Shell {
         let rect = mon.work;
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_TASKVIEW,
-            title: "Task View",
+            title: tr("Task View"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -364,7 +365,7 @@ impl Shell {
                 p.fill_rect(all, t.smoke.with_alpha((t.smoke.a + 0.3).min(0.85)));
             }
             if cards.is_empty() {
-                p.text("No open windows on this desktop", Rect::new(0.0, MARGIN, w, h / 2.0), &empty, theme.foreground_dim);
+                p.text(tr("No open windows on this desktop"), Rect::new(0.0, MARGIN, w, h / 2.0), &empty, theme.foreground_dim);
             }
             for (i, (c, e)) in cards.iter().zip(entries).enumerate() {
                 let hovered = matches!(hover, Some(Hit::Card(j) | Hit::CardClose(j)) if j == i);
@@ -505,11 +506,11 @@ impl Shell {
                 .filter(|(_, d)| !d.1)
                 .map(|(k, d)| MenuItem::action(ids::MOVE_BASE + k as u32, d.0.clone()))
                 .collect();
-            sub.push(MenuItem::action(ids::NEW_DESKTOP, "New desktop"));
-            items.push(MenuItem::submenu("Move to", sub));
-            items.push(MenuItem::action(ids::PIN, "Show this window on all desktops").checked(pinned));
+            sub.push(MenuItem::action(ids::NEW_DESKTOP, tr("New desktop")));
+            items.push(MenuItem::submenu(tr("Move to"), sub));
+            items.push(MenuItem::action(ids::PIN, tr("Show this window on all desktops")).checked(pinned));
         }
-        items.push(MenuItem::action(ids::CLOSE, "Close"));
+        items.push(MenuItem::action(ids::CLOSE, tr("Close")));
         self.show_menu(Purpose::TaskViewWindow(h.0 as isize), items, at, AnchorKind::AtPoint);
     }
 
@@ -721,25 +722,25 @@ impl Shell {
         let tv = self.task_view.as_ref()?;
         let origin = wex_win::window::window_rect(tv.hwnd);
         let px = |r: Rect| super::a11y::to_px(origin, tv.scale, r);
-        let mut t = Tree::new(Role::Window, "Task view", origin);
+        let mut t = Tree::new(Role::Window, tr("Task view"), origin);
         let span = tv.cards.iter().map(|c| c.frame).reduce(|a, b| a.union(b)).unwrap_or_default();
-        let list = t.add(0, Node::new(id(9, 0), Role::List, "Windows", px(span)));
+        let list = t.add(0, Node::new(id(9, 0), Role::List, tr("Windows"), px(span)));
         for (i, (e, card)) in tv.entries.iter().zip(&tv.cards).enumerate() {
             let name = if e.minimized { format!("{}, minimized", e.title) } else { e.title.clone() };
             let item =
                 t.add(list, Node::item(id(1, i), Role::ListItem, name, px(card.frame)).with_selected(tv.sel == i).with_focus(tv.sel == i));
-            t.add(item, Node::button(id(2, i), "Close window", px(close_rect(card, TITLE_H))));
+            t.add(item, Node::button(id(2, i), tr("Close window"), px(close_rect(card, TITLE_H))));
         }
         let span = tv.desks.iter().map(|d| d.rect).chain(tv.new_desk).reduce(|a, b| a.union(b)).unwrap_or_default();
-        let desks = t.add(0, Node::new(id(9, 1), Role::List, "Desktops", px(span)));
+        let desks = t.add(0, Node::new(id(9, 1), Role::List, tr("Desktops"), px(span)));
         for (i, d) in tv.desks.iter().enumerate() {
             let item = t.add(desks, Node::item(id(3, i), Role::ListItem, d.label.clone(), px(d.rect)).with_selected(d.current));
             if tv.desks.len() > 1 {
-                t.add(item, Node::button(id(4, i), format!("Close {}", d.label), px(desk_close(d.rect))));
+                t.add(item, Node::button(id(4, i), tr_fmt("Close {name}", &[("name", &d.label)]), px(desk_close(d.rect))));
             }
         }
         if let Some(r) = tv.new_desk {
-            t.add(desks, Node::button(id(5, 0), "New desktop", px(r)));
+            t.add(desks, Node::button(id(5, 0), tr("New desktop"), px(r)));
         }
         Some(t)
     }

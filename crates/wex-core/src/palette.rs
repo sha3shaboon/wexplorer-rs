@@ -7,6 +7,7 @@
 //! Without one everything is mixed, best match first, a few of each kind.
 
 use crate::calc;
+use crate::i18n::tr;
 use crate::search::{self, Candidate};
 use crate::settings::{self, Found, PageId};
 use crate::symbols as s;
@@ -41,12 +42,12 @@ impl Mode {
     /// The hint under the box.
     pub fn hint(self) -> &'static str {
         match self {
-            Mode::All => "Apps, windows, commands, settings and files  ·  > run  = calculate  ? web  @ windows  / files",
-            Mode::Run => "Run a command, as Win+R does",
-            Mode::Calc => "Calculate: + - * / ^ %, sqrt, sin, log, pi…",
-            Mode::Web => "Search Google",
-            Mode::Windows => "Open windows",
-            Mode::Files => "Files and folders",
+            Mode::All => tr("Apps, windows, commands, settings and files  ·  > run  = calculate  ? web  @ windows  / files"),
+            Mode::Run => tr("Run a command, as Win+R does"),
+            Mode::Calc => tr("Calculate: + - * / ^ %, sqrt, sin, log, pi…"),
+            Mode::Web => tr("Search Google"),
+            Mode::Windows => tr("Open windows"),
+            Mode::Files => tr("Files and folders"),
         }
     }
 }
@@ -226,14 +227,14 @@ pub enum Kind {
 impl Kind {
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Answer => "Copy",
-            Kind::App => "App",
-            Kind::Window => "Window",
-            Kind::Command => "Command",
-            Kind::Setting => "Setting",
-            Kind::File => "File",
-            Kind::Web => "Web",
-            Kind::Run => "Run",
+            Kind::Answer => tr("Copy"),
+            Kind::App => tr("App"),
+            Kind::Window => tr("Window"),
+            Kind::Command => tr("Command"),
+            Kind::Setting => tr("Setting"),
+            Kind::File => tr("File"),
+            Kind::Web => tr("Web"),
+            Kind::Run => tr("Run"),
         }
     }
 

@@ -6,6 +6,7 @@
 //! Unicode's list (Emoji 15.0, what Windows 11's emoji font draws) with
 //! CLDR's keywords for search.
 
+use crate::i18n::tr;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -25,10 +26,10 @@ impl Tab {
 
     pub fn title(self) -> &'static str {
         match self {
-            Tab::Clipboard => "Clipboard",
-            Tab::Emoji => "Emoji",
-            Tab::Kaomoji => "Kaomoji",
-            Tab::Symbols => "Symbols",
+            Tab::Clipboard => tr("Clipboard"),
+            Tab::Emoji => tr("Emoji"),
+            Tab::Kaomoji => tr("Kaomoji"),
+            Tab::Symbols => tr("Symbols"),
         }
     }
 }
@@ -78,15 +79,15 @@ impl Group {
 
     pub fn title(self) -> &'static str {
         match self {
-            Group::Smileys => "Smileys and emotion",
-            Group::People => "People",
-            Group::Nature => "Animals and nature",
-            Group::Food => "Food and drink",
-            Group::Travel => "Travel and places",
-            Group::Activities => "Activities",
-            Group::Objects => "Objects",
-            Group::Symbols => "Symbols",
-            Group::Flags => "Flags",
+            Group::Smileys => tr("Smileys and emotion"),
+            Group::People => tr("People"),
+            Group::Nature => tr("Animals and nature"),
+            Group::Food => tr("Food and drink"),
+            Group::Travel => tr("Travel and places"),
+            Group::Activities => tr("Activities"),
+            Group::Objects => tr("Objects"),
+            Group::Symbols => tr("Symbols"),
+            Group::Flags => tr("Flags"),
         }
     }
 

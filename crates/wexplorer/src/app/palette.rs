@@ -14,6 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_core::palette::{self, Action, AppRef, Cmd, FileRef, Item, Kind, Mode, Sources, WindowRef};
 use wex_core::{symbols, Point, Rect};
 use wex_win::gfx::{Align, Surface, TextStyle, Weight};
@@ -114,7 +115,7 @@ impl Shell {
         let y = work.top + (work.bottom - work.top) / 5;
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_PALETTE,
-            title: "Command palette",
+            title: tr("Command palette"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(x, y, x + w, y + h),
@@ -139,7 +140,7 @@ impl Shell {
         wex_win::backdrop::round_corners(hwnd, false);
         wex_win::backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
         let mut search = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 5.0));
-        search.placeholder = "Search apps, windows, commands, settings and files".into();
+        search.placeholder = tr("Search apps, windows, commands, settings and files").into();
         search.a11y = Some((hwnd, wex_core::a11y::id(2, 0)));
         search.edit.set_text(text);
         let apps = self.palette_apps();
@@ -664,9 +665,9 @@ impl Shell {
         let p = self.palette.as_ref()?;
         let origin = window::window_rect(p.hwnd);
         let scale = p.surface.scale();
-        let mut t = Tree::new(Role::Window, "Command palette", origin);
+        let mut t = Tree::new(Role::Window, tr("Command palette"), origin);
         let to_px = |r: Rect| super::a11y::to_px(origin, scale, r);
-        t.add(0, Node::new(id(2, 0), Role::Edit, "Search", to_px(box_rect())).with_value(p.search.edit.text(), false).with_focus(true));
+        t.add(0, Node::new(id(2, 0), Role::Edit, tr("Search"), to_px(box_rect())).with_value(p.search.edit.text(), false).with_focus(true));
         for (v, i) in (p.top..(p.top + MAX_ROWS).min(p.items.len())).enumerate() {
             let it = &p.items[i];
             let name = format!("{}, {}, {}", it.title, it.kind.label(), it.subtitle);

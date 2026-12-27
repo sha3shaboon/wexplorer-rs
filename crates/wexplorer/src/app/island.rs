@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::config::Edge;
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt, tx};
 use wex_core::island::{self as model, Anchor, Dock, Form, Kind, Placement, Shape};
 use wex_core::menu::MenuItem;
 use wex_core::motion::{Easing, Tween, Tweens};
@@ -72,7 +73,8 @@ const M_CENTER: u32 = MENU_BASE + 5;
 const M_TIMER: u32 = MENU_BASE + 10;
 const M_PLACE: u32 = MENU_BASE + 30;
 const TIMER_MINUTES: [u32; 7] = [1, 3, 5, 10, 15, 25, 60];
-const PLACES: [(Placement, &str); 3] = [(Placement::Top, "Top"), (Placement::Bottom, "Bottom"), (Placement::Taskbar, "In the taskbar")];
+const PLACES: [(Placement, &str); 3] =
+    [(Placement::Top, tx("Top")), (Placement::Bottom, tx("Bottom")), (Placement::Taskbar, tx("In the taskbar"))];
 
 pub struct IslandWin {
     pub hwnd: HWND,
@@ -356,7 +358,7 @@ impl Shell {
         let owner = Some(self.taskbar.hwnd).filter(|h| !h.is_invalid());
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_ISLAND,
-            title: "Island",
+            title: tr("Island"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(0, 0, 100, 40),
@@ -725,8 +727,12 @@ impl Shell {
         let done = self.island.clocks.take_done(ms);
         if !done.is_empty() {
             let t = &done[0];
-            let sub = if t.label.is_empty() { format!("{} timer", timers::clock(t.total as i64 * 1000, false)) } else { t.label.clone() };
-            self.island_ring(Ring { title: "Time's up".into(), sub, alarm: None });
+            let sub = if t.label.is_empty() {
+                tr_fmt("{time} timer", &[("time", &timers::clock(t.total as i64 * 1000, false))])
+            } else {
+                t.label.clone()
+            };
+            self.island_ring(Ring { title: tr("Time's up").into(), sub, alarm: None });
             self.island_save_clocks();
         }
         if self.focus_timer.ends.is_some_and(|e| e <= std::time::Instant::now()) && self.cfg.island.enabled && self.cfg.island.timers {
@@ -735,7 +741,7 @@ impl Shell {
             self.focus_timer.ends = None;
             self.widgets.mark_focus_done();
             self.focus_changed();
-            self.island_ring(Ring { title: "Focus done".into(), sub: "Time for a break".into(), alarm: None });
+            self.island_ring(Ring { title: tr("Focus done").into(), sub: tr("Time for a break").into(), alarm: None });
         }
         if self.island.ring.is_some() && self.island.beeps > 0 {
             self.island.beeps -= 1;
@@ -1297,24 +1303,29 @@ impl Shell {
         let timers = TIMER_MINUTES
             .iter()
             .enumerate()
-            .map(|(i, m)| MenuItem::action(M_TIMER + i as u32, if *m >= 60 { format!("{} hour", m / 60) } else { format!("{m} minutes") }))
+            .map(|(i, m)| {
+                MenuItem::action(
+                    M_TIMER + i as u32,
+                    if *m >= 60 { tr_fmt("{n} hour", &[("n", &(m / 60))]) } else { tr_fmt("{n} minutes", &[("n", m)]) },
+                )
+            })
             .collect();
         let places = PLACES
             .iter()
             .enumerate()
-            .map(|(i, (p, label))| MenuItem::action(M_PLACE + i as u32, *label).checked(self.cfg.island.placement == *p))
+            .map(|(i, (p, label))| MenuItem::action(M_PLACE + i as u32, tr(label)).checked(self.cfg.island.placement == *p))
             .collect();
         let items = vec![
-            MenuItem::action(M_QUICK, "Quick settings"),
-            MenuItem::action(M_CENTER, "Notifications and calendar"),
+            MenuItem::action(M_QUICK, tr("Quick settings")),
+            MenuItem::action(M_CENTER, tr("Notifications and calendar")),
             MenuItem::Separator,
-            MenuItem::submenu("Timer", timers),
-            MenuItem::action(M_STOPWATCH, if sw.running() { "Stop the stopwatch" } else { "Start the stopwatch" }),
-            MenuItem::action(M_FOCUS, if self.focus_timer.running() { "End focus" } else { "Focus for 25 minutes" }),
+            MenuItem::submenu(tr("Timer"), timers),
+            MenuItem::action(M_STOPWATCH, if sw.running() { tr("Stop the stopwatch") } else { tr("Start the stopwatch") }),
+            MenuItem::action(M_FOCUS, if self.focus_timer.running() { tr("End focus") } else { tr("Focus for 25 minutes") }),
             self.awake_menu(),
             MenuItem::Separator,
-            MenuItem::submenu("Position", places),
-            MenuItem::action(M_SETTINGS, "Island settings"),
+            MenuItem::submenu(tr("Position"), places),
+            MenuItem::action(M_SETTINGS, tr("Island settings")),
         ];
         self.show_menu(Purpose::Island, items, pt, AnchorKind::AtPoint);
     }
@@ -1368,7 +1379,7 @@ impl Shell {
         let origin = window::window_rect(w.hwnd);
         let name = match w.shape.primary {
             Some(k) => view.describe(k),
-            None => "Island".into(),
+            None => tr("Island").into(),
         };
         let mut t = Tree::new(Role::Pane, &name, origin);
         for (r, part) in &w.hot {

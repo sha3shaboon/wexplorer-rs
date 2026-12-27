@@ -13,6 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer, MB_ICONASTERI
 use wex_core::a11y::{id, Action, Node, Role, Tree};
 use wex_core::config::Theme;
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::motion::{stagger, Easing, Tween, Tweens};
 use wex_core::widgets::WidgetLayout;
 use wex_core::{symbols, Color, Point, Rect};
@@ -204,7 +205,7 @@ impl Shell {
             let (x, y) = (all.x.min(r.x), all.y.min(r.y));
             all = Rect::new(x, y, all.right().max(r.right()) - x, all.bottom().max(r.bottom()) - y);
         }
-        let g = t.add(0, Node::item(id(A11Y, 0), Role::Group, "Desktop widgets", px(all)));
+        let g = t.add(0, Node::item(id(A11Y, 0), Role::Group, tr("Desktop widgets"), px(all)));
         t.add(
             g,
             Node::item(
@@ -227,11 +228,15 @@ impl Shell {
         if let Some(w) = &weather {
             t.add(
                 g,
-                Node::item(id(A11Y, 2), Role::SplitButton, format!("Weather: {w}"), px(self.widgets.chips[0]))
-                    .with_help("Opens the week's forecast"),
+                Node::item(id(A11Y, 2), Role::SplitButton, tr_fmt("Weather: {w}", &[("w", w)]), px(self.widgets.chips[0]))
+                    .with_help(tr("Opens the week's forecast")),
             );
         }
-        let focus = if v.focus_running { format!("Focus: {} left", self.focus_timer.clock()) } else { "Start a focus session".to_string() };
+        let focus = if v.focus_running {
+            tr_fmt("Focus: {time} left", &[("time", &self.focus_timer.clock())])
+        } else {
+            tr("Start a focus session").to_string()
+        };
         t.add(g, Node::item(id(A11Y, 3), Role::ToggleButton, focus, px(self.widgets.chips[1])).with_toggle(v.focus_running));
         let Some(b) = l.board else { return };
         let bv = self.board_view();
@@ -239,7 +244,7 @@ impl Shell {
         for it in self.wdesk.shown() {
             let name = super::board::describe(it, &bv, &self.wdesk);
             let node =
-                Node::item(id(A11Y, 100 + it.id as usize), Role::Button, name, px(grid.rect(it))).with_help("Right-click for options");
+                Node::item(id(A11Y, 100 + it.id as usize), Role::Button, name, px(grid.rect(it))).with_help(tr("Right-click for options"));
             t.add(g, node);
         }
     }
