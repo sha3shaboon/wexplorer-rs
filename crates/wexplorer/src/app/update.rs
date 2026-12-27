@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::symbols;
 use wex_core::tools::{self, Release};
 
@@ -178,7 +179,7 @@ impl Shell {
         let _ = std::fs::write(stamp_file(), now_secs().to_string());
         self.update.busy = true;
         if asked {
-            self.show_osd(OsdKind::Note(symbols::SYNC, "Checking for updates".into()));
+            self.show_osd(OsdKind::Note(symbols::SYNC, tr("Checking for updates").into()));
         }
         let notify = self.controller.0 as isize;
         std::thread::spawn(move || post(notify, News::Checked { asked, result: latest(&repo) }));
@@ -195,17 +196,26 @@ impl Shell {
                         let ready = r.zip.is_some() && r.sha256.is_some();
                         let mut actions = vec![];
                         if ready {
-                            actions.push(("Install", "update:install".to_owned()));
+                            actions.push((tr("Install"), "update:install".to_owned()));
                         }
                         if !r.page.is_empty() {
-                            actions.push(("What's new", "update:notes".to_owned()));
+                            actions.push((tr("What's new"), "update:notes".to_owned()));
                         }
                         let body = if ready {
-                            format!("You have {VERSION}. Install downloads it and restarts nothing until you say so.")
+                            tr_fmt(
+                                "You have {version}. Install downloads it and restarts nothing until you say so.",
+                                &[("version", &VERSION)],
+                            )
                         } else {
-                            format!("You have {VERSION}. This release has no package to install from here.")
+                            tr_fmt("You have {version}. This release has no package to install from here.", &[("version", &VERSION)])
                         };
-                        self.show_local_toast(&format!("wexplorer {} is available", r.tag), &body, None, "update:notes", &actions);
+                        self.show_local_toast(
+                            &tr_fmt("wexplorer {version} is available", &[("version", &r.tag)]),
+                            &body,
+                            None,
+                            "update:notes",
+                            &actions,
+                        );
                         self.update.offer = Some(r);
                     }
                     Ok(None) => {
@@ -217,7 +227,7 @@ impl Shell {
                     Err(e) => {
                         log::warn(&format!("update check: {e}"));
                         if asked {
-                            self.show_osd(OsdKind::Note(symbols::ERROR, "Couldn't check for updates".into()));
+                            self.show_osd(OsdKind::Note(symbols::ERROR, tr("Couldn't check for updates").into()));
                         }
                     }
                 }
@@ -226,11 +236,11 @@ impl Shell {
                 log::info(&format!("update: {tag} installed"));
                 self.update.installed = Some(tag.clone());
                 self.show_local_toast(
-                    &format!("wexplorer {tag} is installed"),
-                    "Restart the shell to start using it. Your open windows stay open.",
+                    &tr_fmt("wexplorer {version} is installed", &[("version", &tag)]),
+                    tr("Restart the shell to start using it. Your open windows stay open."),
                     None,
                     "",
-                    &[("Restart now", "update:restart".to_owned())],
+                    &[(tr("Restart now"), "update:restart".to_owned())],
                 );
             }
             News::Installed(Err(e)) => {
@@ -249,7 +259,7 @@ impl Shell {
                     return;
                 }
                 self.update.busy = true;
-                self.show_osd(OsdKind::Note(symbols::DOWNLOAD, format!("Downloading {}", r.tag)));
+                self.show_osd(OsdKind::Note(symbols::DOWNLOAD, tr_fmt("Downloading {version}", &[("version", &r.tag)])));
                 let notify = self.controller.0 as isize;
                 let scope = user_scope();
                 std::thread::spawn(move || post(notify, News::Installed(install(&r, scope))));

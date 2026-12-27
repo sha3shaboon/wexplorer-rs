@@ -13,6 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wex_core::files::conflict::{self, Conflict, Resolve, Side};
 use wex_core::files::entry::civil;
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_core::{symbols, Point, Rect};
 use wex_win::calm::{self, Kind, State};
 use wex_win::gfx::{Align, Surface, TextStyle, Weight};
@@ -55,10 +56,10 @@ const CHOICES: [Choice; 4] = [Choice::Replace, Choice::KeepBoth, Choice::Skip, C
 impl Choice {
     fn label(self) -> &'static str {
         match self {
-            Choice::Replace => "Replace",
-            Choice::KeepBoth => "Keep both",
-            Choice::Skip => "Skip",
-            Choice::Cancel => "Cancel",
+            Choice::Replace => tr("Replace"),
+            Choice::KeepBoth => tr("Keep both"),
+            Choice::Skip => tr("Skip"),
+            Choice::Cancel => tr("Cancel"),
         }
     }
 }
@@ -141,7 +142,7 @@ impl Shell {
         let y = mon.work.top + (mon.work.height() - h) / 2;
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_CONFLICT,
-            title: "Replace or skip",
+            title: tr("Replace or skip"),
             style: WS_POPUP,
             ex_style: WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(x, y, x + w, y + h),
@@ -237,7 +238,7 @@ impl Shell {
             calm::window(p, Rect::new(0.0, 0.0, W, hd), t);
             p.text(&conflict::heading(conflicts.len(), dest_name), Rect::new(PAD, 24.0, W - 2.0 * PAD, 28.0), &title, t.text);
             p.text(
-                "Choose what happens to each pasted item whose name is taken.",
+                tr("Choose what happens to each pasted item whose name is taken."),
                 Rect::new(PAD, 56.0, W - 2.0 * PAD, 22.0),
                 &body,
                 t.text_secondary,
@@ -249,7 +250,7 @@ impl Shell {
                 calm::card(p, card, wex_core::design::shape::CARD, false, t);
                 p.text(&k.name, Rect::new(card.x + 16.0, y + 6.0, card.w - 32.0, 22.0), &name_t, t.text);
                 let newer = k.pasted_newer();
-                for (j, (side, label)) in [(&k.from, "Pasted"), (&k.here, "Already here")].into_iter().enumerate() {
+                for (j, (side, label)) in [(&k.from, tr("Pasted")), (&k.here, tr("Already here"))].into_iter().enumerate() {
                     let x = card.x + 12.0 + j as f32 * (half + 16.0);
                     let thumb = Rect::new(x, y + 28.0, THUMB - 8.0, THUMB - 8.0);
                     match previews.get(&side.path) {
@@ -273,7 +274,7 @@ impl Shell {
                 }
                 if k.looks_same() {
                     p.text(
-                        "Same size and date",
+                        tr("Same size and date"),
                         Rect::new(card.right() - 160.0, y + 6.0, 144.0, 22.0),
                         &small.clone().align(Align::Trailing),
                         t.text_secondary,
@@ -358,7 +359,7 @@ impl Shell {
         let scale = c.surface.scale();
         let px = |x: Rect| super::a11y::to_px(origin, scale, x);
         let hd = height(c.conflicts.len());
-        let mut t = Tree::new(Role::Window, "Replace or skip", origin);
+        let mut t = Tree::new(Role::Window, tr("Replace or skip"), origin);
         t.add(
             0,
             Node::new(

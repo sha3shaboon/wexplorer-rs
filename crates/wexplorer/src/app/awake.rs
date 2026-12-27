@@ -5,6 +5,7 @@
 use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::menu::MenuItem;
 use wex_core::utilities::{self, Awake, AWAKE_CHOICES};
 
@@ -94,7 +95,11 @@ impl Shell {
         let label = a.label(now());
         log::info(&format!("awake: {label}"));
         if announce {
-            let text = if self.awake_on() { format!("Keep awake \u{00B7} {}", label.to_lowercase()) } else { "Keep awake off".into() };
+            let text = if self.awake_on() {
+                tr_fmt("Keep awake \u{00B7} {what}", &[("what", &label.to_lowercase())])
+            } else {
+                tr("Keep awake off").into()
+            };
             self.show_osd(OsdKind::Note(wex_core::symbols::COFFEE, text));
         }
         self.island_sync();
@@ -142,7 +147,7 @@ impl Shell {
     pub fn awake_timer(&mut self) {
         if !self.awake_on() {
             self.set_awake(Awake::Off, false);
-            self.show_osd(OsdKind::Note(wex_core::symbols::COFFEE, "Keep awake ended".into()));
+            self.show_osd(OsdKind::Note(wex_core::symbols::COFFEE, tr("Keep awake ended").into()));
         } else {
             self.island_sync();
         }
@@ -161,18 +166,22 @@ impl Shell {
             .iter()
             .enumerate()
             .map(|(i, &m)| {
-                let label = if m == 0 { "Until turned off".to_string() } else { format!("For {}", utilities::awake_choice_label(m)) };
+                let label = if m == 0 {
+                    tr("Until turned off").to_string()
+                } else {
+                    tr_fmt("For {time}", &[("time", &utilities::awake_choice_label(m))])
+                };
                 MenuItem::action(MENU_FOR + i as u32, label).checked(m == 0 && self.awake == Awake::On)
             })
             .collect();
         items.push(MenuItem::Separator);
         for (i, at) in until_choices().into_iter().enumerate() {
-            items.push(MenuItem::action(MENU_UNTIL + i as u32, format!("Until {}", utilities::clock_label(at))));
+            items.push(MenuItem::action(MENU_UNTIL + i as u32, tr_fmt("Until {time}", &[("time", &utilities::clock_label(at))])));
         }
         items.push(MenuItem::Separator);
-        items.push(MenuItem::action(MENU_SCREEN, "Keep the screen on too").checked(self.cfg.tools.awake_screen));
+        items.push(MenuItem::action(MENU_SCREEN, tr("Keep the screen on too")).checked(self.cfg.tools.awake_screen));
         if self.awake_on() {
-            items.push(MenuItem::action(MENU_OFF, "Turn off"));
+            items.push(MenuItem::action(MENU_OFF, tr("Turn off")));
         }
         MenuItem::submenu("&Keep awake", items)
     }

@@ -10,6 +10,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use wex_core::i18n::tr_fmt;
 use wex_core::menu::MenuItem;
 use wex_core::utilities::{self, Running, Screen, Show, Step, Workspace, Workspaces, WsWindow};
 
@@ -207,7 +208,11 @@ impl Shell {
         let n = ws.windows.len();
         self.show_osd(OsdKind::Note(
             wex_core::symbols::WORKSPACES,
-            format!("Saved \u{201C}{name}\u{201D} ({n} window{})", if n == 1 { "" } else { "s" }),
+            if n == 1 {
+                tr_fmt("Saved \u{201C}{name}\u{201D} (1 window)", &[("name", &name)])
+            } else {
+                tr_fmt("Saved \u{201C}{name}\u{201D} ({n} windows)", &[("name", &name), ("n", &n)])
+            },
         ));
         Some(ws)
     }

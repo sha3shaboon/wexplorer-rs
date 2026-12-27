@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::files::entry::attr;
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_core::props::{self, Access, Drive, Hashes, Info, Tally};
 use wex_core::{symbols, Point, Rect};
 use wex_win::calm::{self, Kind, State};
@@ -323,7 +324,8 @@ impl Shell {
                     if lit {
                         p.fill_round(Rect::new(vr.x - 6.0, vr.y + 2.0, vr.w + 6.0, vr.h - 4.0), 8.0, t.subtle_hover);
                     }
-                    let shown = if copied.is_some_and(|(k, at)| k == i && at.elapsed().as_millis() < 1500) { "Copied" } else { &row.value };
+                    let shown =
+                        if copied.is_some_and(|(k, at)| k == i && at.elapsed().as_millis() < 1500) { tr("Copied") } else { &row.value };
                     p.text(shown, Rect::new(vr.x, vr.y + 5.0, vr.w, vr.h - 6.0), &mono, t.text);
                 } else {
                     p.text(&row.value, vr, &value, t.text);
@@ -340,9 +342,9 @@ impl Shell {
                 let st = State::new(hover == Some(*b), pressed == Some(*b));
                 match b {
                     Button::X => calm::icon_button(p, *r, symbols::CLOSE, 18.0, st, t, None),
-                    Button::Close => calm::button(p, *r, "Close", &btn, Kind::Primary, st, t),
-                    Button::More => calm::button(p, *r, "More\u{2026}", &btn, Kind::Secondary, st, t),
-                    Button::Hashes => calm::button(p, *r, "Hashes", &btn, Kind::Secondary, st, t),
+                    Button::Close => calm::button(p, *r, tr("Close"), &btn, Kind::Primary, st, t),
+                    Button::More => calm::button(p, *r, tr("More\u{2026}"), &btn, Kind::Secondary, st, t),
+                    Button::Hashes => calm::button(p, *r, tr("Hashes"), &btn, Kind::Secondary, st, t),
                     _ => {}
                 }
             }
@@ -495,9 +497,9 @@ impl Shell {
         }
         for (b, r) in &l.buttons {
             let (n, name) = match b {
-                Button::Close => (0, "Close"),
-                Button::More => (1, "More properties"),
-                Button::Hashes => (2, "Work out hashes"),
+                Button::Close => (0, tr("Close")),
+                Button::More => (1, tr("More properties")),
+                Button::Hashes => (2, tr("Work out hashes")),
                 _ => continue,
             };
             t.add(0, Node::button(id(4, n), name, px(*r)));
@@ -701,7 +703,7 @@ mod work {
             ..Default::default()
         };
         let locs: Vec<String> = keys.iter().map(|k| props::location_of(k)).collect();
-        info.location = if locs.iter().all(|l| l.eq_ignore_ascii_case(&locs[0])) { locs[0].clone() } else { "Several folders".into() };
+        info.location = if locs.iter().all(|l| l.eq_ignore_ascii_case(&locs[0])) { locs[0].clone() } else { tr("Several folders").into() };
         info.attrs = metas.iter().flatten().fold(0xFFFF_FFFF, |a, m| a & m.file_attributes());
         if info.attrs == 0xFFFF_FFFF {
             info.attrs = 0;

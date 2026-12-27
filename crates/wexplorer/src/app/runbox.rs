@@ -9,6 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::config::Edge;
 use wex_core::geom::PxRect;
+use wex_core::i18n::tr;
 use wex_core::{Point, Rect};
 use wex_win::backdrop;
 use wex_win::calm::{self, Kind, State};
@@ -77,7 +78,7 @@ impl Shell {
             let rect = PxRect::new(x, y, x + w, y + h);
             let hwnd = match window::create_window(&CreateSpec {
                 class: CLASS_RUN,
-                title: "Run",
+                title: tr("Run"),
                 style: WS_POPUP,
                 ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
                 rect,
@@ -105,7 +106,7 @@ impl Shell {
             backdrop::round_corners(hwnd, false);
             backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
             let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
-            textbox.placeholder = "Program, folder, document or website".into();
+            textbox.placeholder = tr("Program, folder, document or website").into();
             textbox.a11y = Some((hwnd, wex_core::a11y::id(2, 0)));
             self.run = Some(RunBox {
                 hwnd,
@@ -176,9 +177,9 @@ impl Shell {
         let result = r.surface.draw(|p| {
             let bounds = Rect::new(0.0, 0.0, W, H);
             p.glass_surface(bounds, theme);
-            p.text("Run", Rect::new(MARGIN, 14.0, W - 2.0 * MARGIN, 26.0), &title, theme.foreground);
+            p.text(tr("Run"), Rect::new(MARGIN, 14.0, W - 2.0 * MARGIN, 26.0), &title, theme.foreground);
             p.text(
-                "Type the name of a program, folder, document or website.",
+                tr("Type the name of a program, folder, document or website."),
                 Rect::new(MARGIN, 42.0, W - 2.0 * MARGIN, 22.0),
                 &body,
                 theme.foreground_dim,
@@ -187,8 +188,8 @@ impl Shell {
             let status_r = Rect::new(MARGIN, 110.0, W - 2.0 * MARGIN, 20.0);
             match &error {
                 Some(e) => p.text(e, status_r, &body, theme.error),
-                None if busy => p.text("Starting…", status_r, &body, theme.foreground_dim),
-                None => p.text("Ctrl+Shift+Enter runs as administrator", status_r, &body, theme.foreground_dim),
+                None if busy => p.text(tr("Starting…"), status_r, &body, theme.foreground_dim),
+                None => p.text(tr("Ctrl+Shift+Enter runs as administrator"), status_r, &body, theme.foreground_dim),
             }
             for b in [Button::Ok, Button::Cancel] {
                 let r = button_rect(b);
@@ -215,7 +216,7 @@ impl Shell {
                 r.error = None;
                 self.launch(req);
             }
-            None => r.error = Some("Nothing to run.".into()),
+            None => r.error = Some(tr("Nothing to run.").into()),
         }
         shell::invalidate(hwnd);
     }
@@ -381,19 +382,19 @@ impl Shell {
         let origin = wex_win::window::window_rect(r.hwnd);
         let scale = r.surface.scale();
         let px = |x: Rect| super::a11y::to_px(origin, scale, x);
-        let mut t = Tree::new(Role::Window, "Run", origin);
+        let mut t = Tree::new(Role::Window, tr("Run"), origin);
         t.add(
             0,
             Node::new(
                 id(1, 0),
                 Role::Text,
-                "Type the name of a program, folder, document or Internet resource, and Windows will open it for you.",
+                tr("Type the name of a program, folder, document or Internet resource, and Windows will open it for you."),
                 px(Rect::new(MARGIN, 16.0, W - 2.0 * MARGIN, 48.0)),
             ),
         );
         t.add(
             0,
-            Node::new(id(2, 0), Role::Edit, "Open", px(input_rect()))
+            Node::new(id(2, 0), Role::Edit, tr("Open"), px(input_rect()))
                 .with_text(r.textbox.edit.text(), true, r.textbox.sel_chars())
                 .with_focus(r.focused),
         );
@@ -401,7 +402,7 @@ impl Shell {
             t.add(0, Node::new(id(3, 0), Role::Text, e.clone(), px(Rect::new(MARGIN, 110.0, W - 2.0 * MARGIN, 20.0))));
         }
         t.add(0, Node::button(id(4, 0), "OK", px(button_rect(Button::Ok))).disabled(r.busy));
-        t.add(0, Node::button(id(4, 1), "Cancel", px(button_rect(Button::Cancel))));
+        t.add(0, Node::button(id(4, 1), tr("Cancel"), px(button_rect(Button::Cancel))));
         Some(t)
     }
 

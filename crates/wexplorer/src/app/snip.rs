@@ -20,6 +20,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, Se
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::snip::{self, Mode, Purpose};
 use wex_core::{symbols, tools, Color, Point, Rect};
 use wex_win::capture::{Grabber, Shot};
@@ -303,7 +304,7 @@ impl Shell {
         self.close_menu();
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_SNIP,
-            title: "Screenshot",
+            title: tr("Screenshot"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect: bounds,
@@ -445,10 +446,10 @@ impl Shell {
             Err(e) => log::warn(&format!("screenshot: cannot put it on the clipboard: {e}")),
         }
         self.last_capture = png.is_some().then(|| path.clone());
-        let title = if copied.is_ok() { "Screenshot copied to the clipboard" } else { "Screenshot taken" };
+        let title = if copied.is_ok() { tr("Screenshot copied to the clipboard") } else { tr("Screenshot taken") };
         let mut actions = Vec::new();
         if png.is_some() {
-            actions.push(("Save", format!("save:{path_s}")));
+            actions.push((tr("Save"), format!("save:{path_s}")));
         }
         let launch = if png.is_some() { format!("open:{path_s}") } else { String::new() };
         self.show_local_toast(
@@ -496,11 +497,11 @@ impl Shell {
                 self.last_saved = Some(to.clone());
                 let shown = to.to_string_lossy().into_owned();
                 self.show_local_toast(
-                    "Screenshot saved",
+                    tr("Screenshot saved"),
                     &shown,
                     None,
                     &format!("folder:{shown}"),
-                    &[("Show in folder", format!("folder:{shown}"))],
+                    &[(tr("Show in folder"), format!("folder:{shown}"))],
                 );
             }
             Err(e) => log::warn(&format!("screenshot: cannot save to {}: {e}", to.display())),
@@ -525,8 +526,8 @@ impl Shell {
         let label = TextStyle::new(&theme.font_family, theme.font_size * k).weight(Weight::SemiBold).align(Align::Center);
         let hint_st = TextStyle::new(&theme.font_family, theme.font_size * k).align(Align::Center);
         let hint = match purpose {
-            Purpose::Text => "Drag around the text to copy \u{b7} Esc to cancel".to_owned(),
-            Purpose::Color => "Click to copy a colour \u{b7} Esc to cancel".to_owned(),
+            Purpose::Text => tr("Drag around the text to copy \u{b7} Esc to cancel").to_owned(),
+            Purpose::Color => tr("Click to copy a colour \u{b7} Esc to cancel").to_owned(),
             Purpose::Ruler => String::new(),
             _ => format!("{} \u{b7} Esc to cancel", mode.hint()),
         };
@@ -832,7 +833,7 @@ impl Shell {
         if let Some(r) = self.recording.as_ref().filter(|r| r.hwnd == hwnd) {
             let origin = window::window_rect(r.hwnd);
             let s = r.surface.scale();
-            let mut t = Tree::new(Role::Window, "Screen recording", origin);
+            let mut t = Tree::new(Role::Window, tr("Screen recording"), origin);
             let px = |x: Rect| super::a11y::to_px(origin, s, x);
             let secs = r.started.elapsed().as_secs();
             t.add(
@@ -840,11 +841,11 @@ impl Shell {
                 Node::new(
                     id(1, 0),
                     Role::Text,
-                    format!("Recording {}", snip::elapsed(secs)),
+                    tr_fmt("Recording {time}", &[("time", &snip::elapsed(secs))]),
                     px(Rect::new(0.0, 0.0, PILL_W - PILL_H, PILL_H)),
                 ),
             );
-            t.add(0, Node::button(id(2, 0), "Stop recording", px(Rect::new(PILL_W - PILL_H, 0.0, PILL_H, PILL_H))));
+            t.add(0, Node::button(id(2, 0), tr("Stop recording"), px(Rect::new(PILL_W - PILL_H, 0.0, PILL_H, PILL_H))));
             return Some(t);
         }
         match self.snip.as_ref()?.purpose {
@@ -856,10 +857,10 @@ impl Shell {
         let origin = window::window_rect(s.hwnd);
         let scale = s.scale();
         let px = |x: Rect| super::a11y::to_px(origin, scale, x);
-        let mut t = Tree::new(Role::Window, "Screenshot", origin);
+        let mut t = Tree::new(Role::Window, tr("Screenshot"), origin);
         let (bar, b) = s.bar();
-        let tools = t.add(0, Node::new(id(1, 0), Role::Group, "Screenshot tools", px(bar)));
-        let names = ["Picture", "Video", Mode::Region.title(), Mode::Window.title(), Mode::Screen.title()];
+        let tools = t.add(0, Node::new(id(1, 0), Role::Group, tr("Screenshot tools"), px(bar)));
+        let names = [tr("Picture"), tr("Video"), Mode::Region.title(), Mode::Window.title(), Mode::Screen.title()];
         for (i, name) in names.iter().enumerate() {
             let on = match i {
                 0 => s.purpose == Purpose::Screenshot,
@@ -868,7 +869,7 @@ impl Shell {
             };
             t.add(tools, Node::new(id(2, i), Role::ToggleButton, *name, px(b[i])).with_toggle(on));
         }
-        t.add(tools, Node::button(id(3, 0), "Close", px(b[5])));
+        t.add(tools, Node::button(id(3, 0), tr("Close"), px(b[5])));
         Some(t)
     }
 
@@ -902,8 +903,8 @@ impl Shell {
         let Some(ffmpeg) = ffmpeg_exe() else {
             log::warn("screen recording: ffmpeg.exe isn't installed beside wexplorer.exe");
             self.show_local_toast(
-                "Screen recording isn't available",
-                "FFmpeg isn't installed with wexplorer (it comes with Media).",
+                tr("Screen recording isn't available"),
+                tr("FFmpeg isn't installed with wexplorer (it comes with Media)."),
                 None,
                 "",
                 &[],
@@ -950,7 +951,7 @@ impl Shell {
         };
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_SNIP,
-            title: "Screen recording",
+            title: tr("Screen recording"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(x, y, x + w, y + h),
@@ -1023,17 +1024,17 @@ impl Shell {
                 self.last_recording = Some((done.path.clone(), encoder.clone(), done.frames));
                 let name = done.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 self.show_local_toast(
-                    "Screen recording saved",
+                    tr("Screen recording saved"),
                     &format!("{name} \u{b7} {}", snip::elapsed(done.secs.round() as u64)),
                     None,
                     &format!("open:{shown}"),
-                    &[("Open", format!("open:{shown}")), ("Show in folder", format!("folder:{shown}"))],
+                    &[(tr("Open"), format!("open:{shown}")), (tr("Show in folder"), format!("folder:{shown}"))],
                 );
             }
             Err(e) => {
                 log::warn(&format!("screen recording failed: {e}"));
                 self.last_recording = None;
-                self.show_local_toast("Screen recording failed", e, None, "", &[]);
+                self.show_local_toast(tr("Screen recording failed"), e, None, "", &[]);
             }
         }
     }
@@ -1046,7 +1047,7 @@ impl Shell {
         let secs = r.started.elapsed().as_secs();
         let blink = r.started.elapsed().as_millis() / 500 % 2 == 0 || r.stopping;
         let (hover, stopping) = (r.hover, r.stopping);
-        let text = if stopping { "Saving\u{2026}".to_owned() } else { snip::elapsed(secs) };
+        let text = if stopping { tr("Saving\u{2026}").to_owned() } else { snip::elapsed(secs) };
         let st = TextStyle::new(&theme.font_family, theme.font_size + 1.0).weight(Weight::SemiBold);
         let result = r.surface.draw(|p| {
             let b = Rect::new(0.0, 0.0, PILL_W, PILL_H);

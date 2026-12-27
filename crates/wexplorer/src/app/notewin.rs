@@ -20,6 +20,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, S
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::sticky::{self, Note, Notes, Target, Tint, WindowFacts};
 use wex_core::{symbols, Color, Point, Rect};
 use wex_win::calm::{self, State};
@@ -410,7 +411,7 @@ impl Shell {
         let rect = PxRect::new(0, 0, (sticky::TAB_W * scale) as i32, (sticky::TAB_H * scale) as i32);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_NOTE,
-            title: "Note",
+            title: tr("Note"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -434,7 +435,7 @@ impl Shell {
         };
         wex_win::backdrop::round_corners(hwnd, false);
         let mut editor = NoteBox::new(mat::text(&self.cfg.theme.font_family, 13.0, Weight::Normal));
-        editor.placeholder = "Write a note\u{2026}".into();
+        editor.placeholder = tr("Write a note\u{2026}").into();
         editor.edit.set_text(&note.text);
         self.sticky.wins.push(NoteWin {
             hwnd,
@@ -554,7 +555,7 @@ impl Shell {
                             Target::Site(_) => "this &website",
                         };
                         let on = t.label(|a| self.note_app_name(a));
-                        MenuItem::action(MENU_TARGET + i as u32, format!("Note on {what}")).hint(&on)
+                        MenuItem::action(MENU_TARGET + i as u32, tr_fmt("Note on {what}", &[("what", &what)])).hint(&on)
                     })
                     .collect();
                 let r = wex_win::backdrop::visible_bounds(hwnd).unwrap_or_else(|| window::window_rect(hwnd));
@@ -789,14 +790,14 @@ impl Shell {
                     &calm::sym(14.0).align(Align::Center),
                     INK.with_alpha(0.7),
                 );
-                let line = if note.text.trim().is_empty() { format!("Note on {on}") } else { note.headline() };
+                let line = if note.text.trim().is_empty() { tr_fmt("Note on {what}", &[("what", &on)]) } else { note.headline() };
                 p.text(&line, Rect::new(28.0, 0.0, cw - 34.0, ch), &mat::text(&family, 12.0, Weight::Medium), INK);
                 return;
             }
             let l = sticky::card_layout();
             p.fill_round(all, 12.0, bg);
             p.stroke_round(all.inset(0.5, 0.5), 12.0, INK.with_alpha(0.14), 1.0);
-            p.text(&format!("On {on}"), l.head, &mat::text(&family, 12.0, Weight::SemiBold), INK.with_alpha(0.65));
+            p.text(&tr_fmt("On {what}", &[("what", &on)]), l.head, &mat::text(&family, 12.0, Weight::SemiBold), INK.with_alpha(0.65));
             calm::icon_button(p, l.fold, symbols::EXPAND_LESS, 18.0, st(Part::Fold), &t, Some(INK));
             calm::icon_button(p, l.delete, symbols::DELETE, 16.0, st(Part::Delete), &t, Some(INK));
             editor.paint(p, l.text, &ink_theme, focused, caret_on);
@@ -967,19 +968,24 @@ impl Shell {
         let w = &self.sticky.wins[i];
         let origin = window::window_rect(w.hwnd);
         let px = |x: Rect| super::a11y::to_px(origin, w.scale, x);
-        let mut tree = Tree::new(Role::Window, format!("Note on {on}"), origin);
+        let mut tree = Tree::new(Role::Window, tr_fmt("Note on {what}", &[("what", &on)]), origin);
         if !w.open {
             let (cw, ch) = w.surface.size_dip();
             tree.add(
                 0,
-                Node::button(id(1, 0), format!("Note on {on}: {}", note.headline()), px(Rect::new(0.0, 0.0, cw, ch))).with_expanded(false),
+                Node::button(
+                    id(1, 0),
+                    tr_fmt("Note on {what}: {text}", &[("what", &on), ("text", &note.headline())]),
+                    px(Rect::new(0.0, 0.0, cw, ch)),
+                )
+                .with_expanded(false),
             );
             return Some(tree);
         }
         let l = sticky::card_layout();
-        tree.add(0, Node::button(id(2, 0), "Fold the note", px(l.fold)));
-        tree.add(0, Node::button(id(3, 0), "Delete the note", px(l.delete)));
-        let n = Node::new(id(4, 0), Role::Edit, "Note", px(l.text));
+        tree.add(0, Node::button(id(2, 0), tr("Fold the note"), px(l.fold)));
+        tree.add(0, Node::button(id(3, 0), tr("Delete the note"), px(l.delete)));
+        let n = Node::new(id(4, 0), Role::Edit, tr("Note"), px(l.text));
         tree.add(0, Node { focusable: true, ..n.with_value(w.editor.edit.text(), true) });
         for (k, r) in l.tints.iter().enumerate() {
             tree.add(0, Node::button(id(5, k), Tint::ALL[k].name(), px(*r)).with_toggle(Tint::ALL[k] == note.tint));

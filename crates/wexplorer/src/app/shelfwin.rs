@@ -29,6 +29,7 @@ use windows::Win32::UI::Shell::{CLSID_DragDropHelper, DragQueryFileW, IDropTarge
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::shelf::{self, ItemKind, Shelf};
 use wex_core::{symbols, Point, Rect};
 use wex_win::calm::{self, Kind as Btn, State};
@@ -408,11 +409,11 @@ fn kind_symbol(k: ItemKind) -> char {
 
 fn kind_word(k: ItemKind) -> &'static str {
     match k {
-        ItemKind::File => "File",
-        ItemKind::Folder => "Folder",
-        ItemKind::Text => "Text",
-        ItemKind::Link => "Link",
-        ItemKind::Picture => "Picture",
+        ItemKind::File => tr("File"),
+        ItemKind::Folder => tr("Folder"),
+        ItemKind::Text => tr("Text"),
+        ItemKind::Link => tr("Link"),
+        ItemKind::Picture => tr("Picture"),
     }
 }
 
@@ -492,7 +493,7 @@ impl Shell {
         let rect = PxRect::new(0, 0, (r0.w * scale) as i32, (r0.h * scale) as i32);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_SHELF,
-            title: "Drop shelf",
+            title: tr("Drop shelf"),
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -743,7 +744,7 @@ impl Shell {
         use wex_core::menu::MenuItem;
         let items = vec![
             MenuItem::action(MENU_OPEN, "&Open"),
-            MenuItem::action(MENU_REVEAL, "Show in &Files"),
+            MenuItem::action(MENU_REVEAL, tr("Show in &Files")),
             MenuItem::Separator,
             MenuItem::action(MENU_REMOVE, "&Take off the shelf"),
         ];
@@ -798,11 +799,11 @@ impl Shell {
             p.glass(Rect::new(0.0, 0.0, w, h), wex_core::design::shape::SURFACE, theme.menu_background, t.rim, theme.menu_border, t.sheen);
             let head = Rect::new(l.title.x, l.title.y, 24.0, l.title.h);
             p.text(&symbols::SHELVES.to_string(), head, &calm::sym(18.0).align(Align::Center), ink);
-            let tr = Rect::new(l.title.x + 30.0, l.title.y, l.title.w - 30.0, l.title.h);
-            p.text("Shelf", tr, &mat::text(&family, 15.0, Weight::SemiBold), ink);
+            let title_r = Rect::new(l.title.x + 30.0, l.title.y, l.title.w - 30.0, l.title.h);
+            p.text(tr("Shelf"), title_r, &mat::text(&family, 15.0, Weight::SemiBold), ink);
             if !items.is_empty() {
-                let count = format!("{} item{}", items.len(), if items.len() == 1 { "" } else { "s" });
-                p.text(&count, tr, &mat::text(&family, 12.0, Weight::Normal).align(Align::Trailing), ink2);
+                let count = if items.len() == 1 { tr("1 item").to_owned() } else { tr_fmt("{n} items", &[("n", &items.len())]) };
+                p.text(&count, title_r, &mat::text(&family, 12.0, Weight::Normal).align(Align::Trailing), ink2);
             }
             calm::icon_button(p, l.close, symbols::CLOSE, 16.0, st(Part::Close), t, None);
             let list = l.list;
@@ -819,7 +820,7 @@ impl Shell {
                     &calm::sym(28.0).align(Align::Center),
                     line,
                 );
-                let words = "Drop files, text, links or pictures here";
+                let words = tr("Drop files, text, links or pictures here");
                 p.text(
                     words,
                     Rect::new(r.x + 16.0, r.y + 64.0, r.w - 32.0, 44.0),
@@ -864,8 +865,8 @@ impl Shell {
                     p.fill_round(Rect::new(w - 6.0, by, 3.0, bh), 1.5, ink2.with_alpha(0.5));
                 }
                 let font = calm::label(&family, 13.0);
-                calm::button_with(p, l.all, symbols::DRAG_PAN, "Drag all", &font, Btn::Secondary, st(Part::All), t);
-                calm::button(p, l.clear, "Clear", &font, Btn::Quiet, st(Part::Clear), t);
+                calm::button_with(p, l.all, symbols::DRAG_PAN, tr("Drag all"), &font, Btn::Secondary, st(Part::All), t);
+                calm::button(p, l.clear, tr("Clear"), &font, Btn::Quiet, st(Part::Clear), t);
             }
         });
         if let Err(e) = result {
@@ -1006,21 +1007,21 @@ impl Shell {
         let s = self.shelf.as_ref()?;
         let origin = window::window_rect(s.hwnd);
         let px = |x: Rect| super::a11y::to_px(origin, s.scale, x);
-        let mut tree = Tree::new(Role::Window, "Drop shelf", origin);
+        let mut tree = Tree::new(Role::Window, tr("Drop shelf"), origin);
         let l = s.layout(items.len());
-        tree.add(0, Node::button(id(1, 0), "Put the shelf away", px(l.close)));
+        tree.add(0, Node::button(id(1, 0), tr("Put the shelf away"), px(l.close)));
         for (i, (it, row)) in items.iter().zip(&l.rows).enumerate() {
             let r = Rect::new(l.list.x + row.x, l.list.y + row.y - s.scroll, row.w, row.h);
             let n = Node::new(id(2, i), Role::ListItem, format!("{}, {}", it.label, kind_word(it.kind)), px(r));
-            tree.add(0, n.with_help("Enter opens it; drag it out to move or copy it"));
+            tree.add(0, n.with_help(tr("Enter opens it; drag it out to move or copy it")));
             tree.add(
                 0,
                 Node::button(id(3, i), format!("Take {} off the shelf", it.label), px(Rect::new(r.right() - 36.0, r.y + 10.0, 28.0, 28.0))),
             );
         }
         if !items.is_empty() {
-            tree.add(0, Node::button(id(4, 0), "Drag all", px(l.all)));
-            tree.add(0, Node::button(id(5, 0), "Clear the shelf", px(l.clear)));
+            tree.add(0, Node::button(id(4, 0), tr("Drag all"), px(l.all)));
+            tree.add(0, Node::button(id(5, 0), tr("Clear the shelf"), px(l.clear)));
         }
         Some(tree)
     }

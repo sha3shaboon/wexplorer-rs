@@ -11,6 +11,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
+use wex_core::i18n::tr;
 use wex_core::{symbols, tools};
 use wex_win::capture::Shot;
 
@@ -100,16 +101,16 @@ impl Shell {
             Ok(text) if !text.is_empty() => {
                 let copied = wex_win::clipboard::set_text(self.controller, &text);
                 log::info(&format!("text from screen: {} characters in {:.0} ms, copied {copied}", text.chars().count(), read.ms));
-                let note = if copied { "Text copied" } else { "Text read, but the clipboard is busy" };
+                let note = if copied { tr("Text copied") } else { tr("Text read, but the clipboard is busy") };
                 self.show_osd(OsdKind::Note(symbols::DOCUMENT_SCANNER, note.into()));
             }
             Ok(_) => {
                 log::info(&format!("text from screen: none found in {:.0} ms", read.ms));
-                self.show_osd(OsdKind::Note(symbols::DOCUMENT_SCANNER, "No text found".into()));
+                self.show_osd(OsdKind::Note(symbols::DOCUMENT_SCANNER, tr("No text found").into()));
             }
             Err(e) => {
                 log::warn(&format!("text from screen: {e}"));
-                self.show_osd(OsdKind::Note(symbols::DOCUMENT_SCANNER, "Couldn't read text".into()));
+                self.show_osd(OsdKind::Note(symbols::DOCUMENT_SCANNER, tr("Couldn't read text").into()));
             }
         }
     }
