@@ -1175,7 +1175,11 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
             let icon = Rect::new(inner.x + (inner.w - s) / 2.0, y + 24.0, s, s);
             // Its own big icon (asked for by `fm_want_icons`), else the list's.
             let big = entry.and_then(|e| fw.icons.get(&icon_key(e, fw.preview_icon_px(), false)));
-            let small = entry.and_then(|e| fw.icons.get(&icon_key(e, fw.icon_px(), fw.mode.thumbnails())));
+            // The list's icon stands in only if it isn't blown up much
+            // (a 16 px one stretched to 96 is a blur of squares).
+            let small = entry
+                .filter(|_| fw.icon_px() * 2 >= fw.preview_icon_px())
+                .and_then(|e| fw.icons.get(&icon_key(e, fw.icon_px(), fw.mode.thumbnails())));
             if let Some(Some(b)) = big.or(small) {
                 p.icon(b, icon, 1.0);
             } else {

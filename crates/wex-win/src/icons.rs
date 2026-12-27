@@ -132,13 +132,99 @@ fn extract_icon(path: &str, size_px: u32) -> Option<OwnedIcon> {
         let loc = if loc.is_empty() { path.to_owned() } else { loc };
         let lw = wide(&loc);
         let mut icon = HICON::default();
-        let size = (size_px.min(256) & 0xffff) | (16 << 16);
+        // Ask for a size the icon was drawn at: for any other size Windows
+        // shrinks or grows the nearest one by dropping or doubling pixels,
+        // which leaves jagged edges. The renderer resizes it smoothly.
+        let want = native_sizes(&loc, sfi.iIcon).map_or(size_px.min(256), |sizes| pick_size(&sizes, size_px));
+        let size = (want & 0xffff) | (16 << 16);
         if SHDefExtractIconW(PCWSTR(lw.as_ptr()), sfi.iIcon, 0, Some(&mut icon), None, size).is_ok() && !icon.is_invalid() {
             Some(OwnedIcon(icon))
         } else {
             None
         }
     }
+}
+
+/// The size to load from those an icon has: the smallest at least `need`
+/// pixels (shrinking is smooth), else the largest.
+pub fn pick_size(sizes: &[u32], need: u32) -> u32 {
+    let need = need.clamp(1, 256);
+    sizes.iter().copied().filter(|&s| s >= need).min().or_else(|| sizes.iter().copied().max()).unwrap_or(need)
+}
+
+/// The sizes, in pixels, drawn in the icon at `index` of `file` (an index
+/// below 0 is a resource id, as in "file,-101"), or of an .ico file.
+fn native_sizes(file: &str, index: i32) -> Option<Vec<u32>> {
+    if file.to_ascii_lowercase().ends_with(".ico") {
+        return ico_sizes(&std::fs::read(file).ok()?, 16);
+    }
+    use windows::Win32::System::LibraryLoader::*;
+    unsafe {
+        let w = wide(file);
+        let module = LoadLibraryExW(PCWSTR(w.as_ptr()), None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE).ok()?;
+        let sizes = (|| {
+            // RT_GROUP_ICON is resource type 14.
+            let group = PCWSTR(14 as *const u16);
+            let name: Vec<u16>;
+            let id = if index < 0 {
+                PCWSTR(index.unsigned_abs() as usize as *const u16)
+            } else {
+                let mut names: Vec<ResName> = Vec::new();
+                let _ = EnumResourceNamesW(Some(module), group, Some(collect_name), &mut names as *mut _ as isize);
+                match names.into_iter().nth(index as usize)? {
+                    ResName::Id(n) => PCWSTR(n as usize as *const u16),
+                    ResName::Name(s) => {
+                        name = s;
+                        PCWSTR(name.as_ptr())
+                    }
+                }
+            };
+            let res = FindResourceW(Some(module), id, group);
+            if res.is_invalid() {
+                return None;
+            }
+            let len = SizeofResource(Some(module), res) as usize;
+            let data = LoadResource(Some(module), res).ok()?;
+            let ptr = LockResource(data) as *const u8;
+            if ptr.is_null() || len < 6 {
+                return None;
+            }
+            ico_sizes(std::slice::from_raw_parts(ptr, len), 14)
+        })();
+        let _ = windows::Win32::Foundation::FreeLibrary(module);
+        sizes
+    }
+}
+
+enum ResName {
+    Id(u16),
+    Name(Vec<u16>),
+}
+
+unsafe extern "system" fn collect_name(_: windows::Win32::Foundation::HMODULE, _: PCWSTR, name: PCWSTR, out: isize) -> windows::core::BOOL {
+    let names = unsafe { &mut *(out as *mut Vec<ResName>) };
+    let raw = name.0 as usize;
+    if raw <= 0xffff {
+        names.push(ResName::Id(raw as u16));
+    } else {
+        let mut v: Vec<u16> = unsafe { name.as_wide() }.to_vec();
+        v.push(0);
+        names.push(ResName::Name(v));
+    }
+    true.into()
+}
+
+/// The sizes listed in an icon directory: an .ico file's (16-byte entries)
+/// or a group icon resource's (14-byte entries). A width of 0 means 256.
+pub fn ico_sizes(data: &[u8], entry: usize) -> Option<Vec<u32>> {
+    if data.len() < 6 || u16::from_le_bytes([data[2], data[3]]) != 1 {
+        return None;
+    }
+    let count = u16::from_le_bytes([data[4], data[5]]) as usize;
+    let mut sizes: Vec<u32> = (0..count).filter_map(|i| data.get(6 + i * entry)).map(|&w| if w == 0 { 256 } else { w as u32 }).collect();
+    sizes.sort_unstable();
+    sizes.dedup();
+    (!sizes.is_empty()).then_some(sizes)
 }
 
 /// The window's own icon handle (not owned: the window keeps it).
@@ -259,4 +345,34 @@ unsafe fn shell_icon(gfx: &Gfx, path: &str, extra: SHGFI_FLAGS, size_px: u32) ->
     let images: IImageList = unsafe { SHGetImageList(list as i32) }.ok()?;
     let icon = OwnedIcon(unsafe { images.GetIcon(sfi.iIcon, ILD_TRANSPARENT.0) }.ok()?);
     bitmap_from_hicon(gfx, icon.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_a_size_the_icon_has() {
+        let sizes = [16, 24, 32, 48, 256];
+        assert_eq!(pick_size(&sizes, 30), 32);
+        assert_eq!(pick_size(&sizes, 36), 48);
+        assert_eq!(pick_size(&sizes, 48), 48);
+        assert_eq!(pick_size(&sizes, 60), 256);
+        // Nothing big enough: the largest, enlarged smoothly.
+        assert_eq!(pick_size(&[16, 32], 48), 32);
+    }
+
+    #[test]
+    fn reads_icon_directories() {
+        // An .ico header with entries 16 px, 256 px (written as 0), 32 px.
+        let mut ico = vec![0, 0, 1, 0, 3, 0];
+        for w in [16u8, 0, 32] {
+            let mut e = vec![0u8; 16];
+            e[0] = w;
+            e[1] = w;
+            ico.extend(e);
+        }
+        assert_eq!(ico_sizes(&ico, 16), Some(vec![16, 32, 256]));
+        assert_eq!(ico_sizes(&[0, 0, 2, 0, 0, 0], 16), None, "a cursor file");
+    }
 }
