@@ -81,6 +81,13 @@ checks on a real Windows desktop with `explorer.exe` gone.
   Arabic (right to left), Spanish, French, German, Chinese (Simplified),
   Japanese and Portuguese, drafted and marked for native review. A
   pseudo-language in CI catches clipped and untranslated text.
+  Decided: the language follows Windows' display language unless
+  Settings picks another, and it switches live; Arabic mirrors every
+  surface (taskbar, Start, flyouts, Files, Settings), extending M8's
+  mirroring; all languages are built into the exe, and a `.toml` file in
+  the config folder can fix or add strings without a rebuild; dates,
+  times, numbers and sizes follow Windows' regional format, not the
+  display language.
 - ⏳ **M28 — Easy to get and trust, then 1.0.** A first-run welcome (the
   keys, the look, how to go back to Explorer), a user guide and a
   troubleshooting page, a winget manifest, and SHA-256 hashes on every
