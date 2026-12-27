@@ -88,7 +88,20 @@ checks on a real Windows desktop with `explorer.exe` gone.
   the config folder can fix or add strings without a rebuild; dates,
   times, numbers and sizes follow Windows' regional format, not the
   display language.
-- ⏳ **M28 — Easy to get and trust, then 1.0.** A first-run welcome (the
+- ⏳ **M28 — Lock screen.** wexplorer's own lock screen and sign-in.
+  A small system service shows it on Windows' secure desktop, where
+  Windows' own lock screen runs (so it needs the install for every
+  account). It shows the clock and date, what's playing with its
+  controls, waiting notifications as app and count only ("Mail · 3
+  new", no sender or text until you sign in), battery, network,
+  weather and the next calendar event. Windows' own curtain is hidden,
+  or dismissed for you, guarded like the other Windows-internal pieces
+  (M26). The sign-in is restyled too: wexplorer's screen takes your
+  password and hands it to Windows through a credential provider.
+  Typing digits or tapping *PIN* switches to Windows' own PIN box, and
+  face and fingerprint still unlock in the background. Windows' own
+  sign-in options always stay available, so a bug can't lock you out.
+- ⏳ **M29 — Easy to get and trust, then 1.0.** A first-run welcome (the
   keys, the look, how to go back to Explorer), a user guide and a
   troubleshooting page, a winget manifest, and SHA-256 hashes on every
   release. Binaries are not code-signed for 1.0; the guide explains the
