@@ -66,6 +66,18 @@ pub fn window_identity(hwnd: HWND) -> AppInfo {
     AppInfo { key: app_key(aumid.as_deref(), exe.as_deref()), exe, aumid }
 }
 
+/// What a pinned entry's button holds: its app, a group's apps, or (a
+/// folder stack) no windows.
+pub fn pin_of(app: &PinnedApp) -> wex_core::taskbar::Pin {
+    use wex_core::config::PinKind;
+    use wex_core::taskbar::Pin;
+    match app.kind() {
+        PinKind::App => Pin::app(&pinned_key(app)),
+        PinKind::Stack => Pin::stack(),
+        PinKind::Group => Pin::group(app.group.iter().map(pinned_key).collect()),
+    }
+}
+
 /// The grouping key a pinned app's windows will have.
 pub fn pinned_key(app: &PinnedApp) -> String {
     if let Some(id) = app.app_id.as_deref().filter(|s| !s.trim().is_empty()) {

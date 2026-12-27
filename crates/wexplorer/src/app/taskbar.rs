@@ -20,7 +20,7 @@ use wex_core::config::{BarLook, Config, Edge, Indicator, IndicatorStyle, MiddleC
 use wex_core::geom::PxRect;
 use wex_core::menu::MenuItem;
 use wex_core::motion::{Easing, Tweens};
-use wex_core::taskbar::{self, build_groups, group_click, ClickAction, Group, GroupAction, Hit, Layout, LayoutInput, WindowId};
+use wex_core::taskbar::{self, group_click, ClickAction, Group, GroupAction, Hit, Layout, LayoutInput, WindowId};
 use wex_core::tray::TrayMouse;
 use wex_core::{Point, Rect};
 use wex_win::gfx::{Align, Gfx, Painter, Surface, TextStyle, Weight};
@@ -82,6 +82,10 @@ pub struct Taskbar {
     topmost: bool,
     /// Pinned apps' icons, and the pixel size they were made at.
     pinned_icons: Option<(u32, Vec<Option<ID2D1Bitmap1>>)>,
+    /// A taskbar group's apps' icons, by pinned entry (empty for the rest).
+    pub(super) group_icons: Vec<Vec<Option<ID2D1Bitmap1>>>,
+    /// A pinned button being dragged (to move it, or onto another to group).
+    pub(super) drag: Option<super::tbgroups::PinDrag>,
     pub(super) clock: (String, String),
     clock_w: f32,
     /// The clock's height on a vertical bar (its lines stacked).
@@ -173,6 +177,8 @@ impl Taskbar {
             tracking_mouse: false,
             topmost: true,
             pinned_icons: None,
+            group_icons: Vec::new(),
+            drag: None,
             clock: (String::new(), String::new()),
             clock_w: 0.0,
             clock_h: 0.0,
@@ -364,7 +370,7 @@ fn key_down(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> boo
     unsafe { GetKeyState(vk.0 as i32) < 0 }
 }
 
-fn cursor_pos() -> (i32, i32) {
+pub(super) fn cursor_pos() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut p);
@@ -375,7 +381,7 @@ fn cursor_pos() -> (i32, i32) {
 impl Shell {
     /// The taskbar's buttons right now.
     pub fn groups(&self) -> Vec<Group> {
-        let groups = build_groups(&self.model, &self.pinned_keys, self.cfg.taskbar.combine);
+        let groups = taskbar::build_pinned(&self.model, &self.pins, self.cfg.taskbar.combine);
         let mode = self.cfg.taskbar.buttons_on;
         if mode == taskbar::ButtonsOn::All || !self.has_secondary_bars() {
             return groups;
@@ -570,9 +576,15 @@ impl Shell {
         if self.taskbar.pinned_icons.as_ref().is_some_and(|(made, _)| *made == px) {
             return;
         }
-        let icons =
-            self.cfg.taskbar.pinned.iter().map(|p| icons::file_icon(&self.gfx, p.icon.as_deref().unwrap_or(&p.command), px)).collect();
+        let icon = |a: &wex_core::config::PinnedApp| icons::file_icon(&self.gfx, a.icon.as_deref().unwrap_or(&a.command), px);
+        let pinned = &self.cfg.taskbar.pinned;
+        // A group's button shows its first four apps, small.
+        let small = (px / 2).max(16);
+        let small_icon = |a: &wex_core::config::PinnedApp| icons::file_icon(&self.gfx, a.icon.as_deref().unwrap_or(&a.command), small);
+        let group_icons = pinned.iter().map(|p| p.group.iter().take(4).map(small_icon).collect()).collect();
+        let icons = pinned.iter().map(|p| if p.group.is_empty() { icon(p) } else { None }).collect();
         self.taskbar.pinned_icons = Some((px, icons));
+        self.taskbar.group_icons = group_icons;
     }
 
     /// The pixel size app icons are drawn at, so they are made at it: the
@@ -687,6 +699,19 @@ impl Shell {
         let animations = self.animations;
         let meter_kinds = self.taskbar_meter_kinds();
         let meters = &self.wdata.meters;
+        // A group's button: its first four apps' icons and names.
+        let quads: Vec<Option<Quad>> = shown
+            .iter()
+            .map(|g| {
+                let p = g.pinned?;
+                let e = self.cfg.taskbar.pinned.get(p).filter(|e| e.kind() == wex_core::config::PinKind::Group)?;
+                Some((
+                    self.taskbar.group_icons.get(p).cloned().unwrap_or_default(),
+                    e.group.iter().take(4).map(|a| a.name.clone()).collect(),
+                ))
+            })
+            .collect();
+        let drag = self.drag_view();
 
         let cfg = &self.cfg;
         let model = &self.model;
@@ -760,6 +785,8 @@ impl Shell {
                 squeeze: &squeeze,
                 meter_kinds: &meter_kinds,
                 meters,
+                quads: &quads,
+                drag: drag.as_ref(),
             };
             let r = tb.surface.draw(|p| paint_islands(p, &view));
             moving = tb.tweens.running(now);
@@ -828,11 +855,21 @@ impl Shell {
                     let ix = if labelled { r.x + 10.0 } else { r.x + (r.w - icon) / 2.0 };
                     let ir = Rect::new(ix.round(), (r.y + (r.h - icon) / 2.0).round(), icon, icon);
                     let dim = g.all_minimized(model);
-                    match button_icons.get(i).cloned().flatten() {
-                        Some(bmp) => p.icon(&bmp, ir, if dim { 0.75 } else { 1.0 }),
-                        None => letter_icon(p, ir, &labels[i], cfg),
+                    let quad = quads.get(i).and_then(|q| q.as_ref());
+                    match (quad, button_icons.get(i).cloned().flatten()) {
+                        (Some((icons, names)), _) => super::tbgroups::paint_quad(
+                            p,
+                            Rect::new((ir.x + ir.w / 2.0 - r.h / 2.0).round(), r.y, r.h, r.h),
+                            icons,
+                            names,
+                            &theme.tokens,
+                            &theme.font_family,
+                            if dim { 0.75 } else { 1.0 },
+                        ),
+                        (None, Some(bmp)) => p.icon(&bmp, ir, if dim { 0.75 } else { 1.0 }),
+                        (None, None) => letter_icon(p, ir, &labels[i], cfg),
                     }
-                    if g.windows.len() > 1 {
+                    if g.windows.len() > 1 || (quad.is_some() && !g.windows.is_empty()) {
                         // Window count badge on the icon's corner.
                         let (bx, by) = (ir.right() - 1.0, ir.bottom() - 1.0);
                         p.fill_circle(bx, by, 7.0, tc.background.with_alpha(1.0));
@@ -862,6 +899,10 @@ impl Shell {
                         };
                         p.fill_round(mark, ih / 2.0, color);
                     }
+                }
+
+                if let Some(v) = &drag {
+                    super::tbgroups::paint_drag(p, &layout, v, edge.vertical(), &theme.tokens);
                 }
 
                 if let Some(o) = layout.overflow {
@@ -1016,7 +1057,14 @@ impl Shell {
                 Some(LRESULT(0))
             }
             WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
+            WM_CAPTURECHANGED => {
+                self.pin_drag_cancel();
+                None
+            }
             WM_MOUSEMOVE => {
+                if self.taskbar.drag.is_some() && self.pin_drag_move(pt_dip(lp, scale)) {
+                    return Some(LRESULT(0));
+                }
                 let hit = self.taskbar_hit(pt_dip(lp, scale));
                 let changed = hit != self.taskbar.hover;
                 if !self.taskbar.tracking_mouse || changed {
@@ -1080,11 +1128,22 @@ impl Shell {
                 let closed_center = self.close_center();
                 // The taskbar never takes the focus, so Start does not see this click: close it here.
                 let closed_start = self.hide_start();
+                // A group's or stack's pop-up goes, unless its own button
+                // was pressed (that click closes it).
+                let own_pop = matches!(hit, Hit::Button(i)
+                    if self.tbpop.is_some() && self.taskbar.last_groups.get(i).and_then(|g| g.pinned) == self.tbpop.as_ref().map(|p| p.pin));
+                if !own_pop {
+                    self.close_tbpop();
+                }
                 self.taskbar.swallow_release = (closed_menu && reopening_same)
                     || (closed_flyout && flyout_toggle)
                     || (closed_center && center_toggle)
                     || (closed_start && hit == Hit::Launcher && button == BTN_LEFT);
                 self.taskbar.pressed = Some((hit, button));
+                match (hit, button) {
+                    (Hit::Button(i), BTN_LEFT) if msg == WM_LBUTTONDOWN => self.pin_press(i, pt_dip(lp, scale)),
+                    _ => self.taskbar.drag = None,
+                }
                 unsafe { SetCapture(hwnd) };
                 if let Hit::Tray(s) = hit {
                     if let Some(i) = self.tray_index(s) {
@@ -1101,6 +1160,14 @@ impl Shell {
                 Some(LRESULT(0))
             }
             WM_LBUTTONUP | WM_MBUTTONUP | WM_RBUTTONUP => {
+                // A drag drops before the capture goes (losing it cancels one).
+                if msg == WM_LBUTTONUP && self.pin_release() {
+                    self.taskbar.pressed = None;
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
+                    return Some(LRESULT(0));
+                }
                 unsafe {
                     let _ = ReleaseCapture();
                 }
@@ -1311,6 +1378,9 @@ impl Shell {
     }
 
     pub fn launch_new_instance(&mut self, g: &Group) {
+        if g.pinned.is_some_and(|p| self.launch_pin(p)) {
+            return;
+        }
         if let Some(p) = g.pinned {
             self.launch_pinned(p);
             return;
@@ -1331,6 +1401,9 @@ impl Shell {
     /// A left click on button `i`: launch, toggle the window, list the windows, or cycle (Ctrl).
     pub fn click_group(&mut self, i: usize, cycle: bool) {
         let Some(g) = self.groups().get(i).cloned() else { return };
+        if self.click_pin_button(&g) {
+            return;
+        }
         self.act_on_group(&g, cycle, i);
     }
 
@@ -1410,6 +1483,11 @@ impl Shell {
     pub fn open_group_menu(&mut self, i: usize, screen: (i32, i32)) {
         use super::popup::ids::*;
         let Some(g) = self.groups().get(i).cloned() else { return };
+        if let Some(items) = self.pin_entry_menu(&g) {
+            let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
+            self.show_menu(Purpose::Group(g), items, (ax, ay), kind);
+            return;
+        }
         let name = self.group_name(&g);
         let mut items = vec![MenuItem::action(GROUP_NEW, if name.is_empty() { "New window".to_owned() } else { name.replace('&', "&&") })];
         match g.windows.as_slice() {
@@ -1442,6 +1520,7 @@ impl Shell {
             items.insert(1, MenuItem::action(GROUP_SNAP, format!("Snap &group: {}", names.join(" + "))));
             items.insert(2, MenuItem::Separator);
         }
+        items.extend(self.pin_app_items(&g));
         let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
         self.show_menu(Purpose::Group(g), items, (ax, ay), kind);
     }
@@ -1776,7 +1855,12 @@ struct Islands<'a> {
     squeeze: &'a dyn Fn(Hit) -> f32,
     meter_kinds: &'a [wex_core::tbtools::MeterKind],
     meters: &'a wex_core::meters::Meters,
+    quads: &'a [Option<Quad>],
+    drag: Option<&'a super::tbgroups::DragView>,
 }
+
+/// A group button's small icons and names.
+type Quad = (Vec<Option<ID2D1Bitmap1>>, Vec<String>);
 
 /// The islands taskbar: weather, the dock and the status island, each a
 /// rounded tonal island over glass, with the desktop showing between.
@@ -1864,13 +1948,20 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         let h = Hit::Button(i);
         let rr = mat::scaled(*r, grow(h));
         let dim = g.all_minimized(v.model);
-        if let (Some(mk), Some(key)) = (v.marks.get(i), v.keys.get(i)) {
+        let quad = v.quads.get(i).and_then(|q| q.as_ref());
+        if let Some((icons, names)) = quad {
+            let lift = (v.lift)(h);
+            if lift > 0.0 {
+                p.fill_round(rr, (rr.h * 0.28).round(), t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4 * lift));
+            }
+            super::tbgroups::paint_quad(p, rr, icons, names, t, family, if dim { 0.62 } else { 1.0 });
+        } else if let (Some(mk), Some(key)) = (v.marks.get(i), v.keys.get(i)) {
             mat::app(p, rr, key, mk, t, family, (v.lift)(h), dim);
         }
         if g.is_flashing(v.model) {
             p.stroke_round(rr.inset(-2.0, -2.0), rr.h / 2.0 + 2.0, t.tints[5].fill, 2.0);
         }
-        if g.windows.len() > 1 {
+        if g.windows.len() > 1 || (quad.is_some() && !g.windows.is_empty()) {
             let (bx, by) = (rr.right() - 2.0, rr.y + 3.0);
             p.fill_circle(bx, by, 7.0, m.surface_container);
             p.fill_circle(bx, by, 6.0, t.accent);
@@ -1891,6 +1982,9 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
             };
             p.fill_round(mark, 1.5, c);
         }
+    }
+    if let Some(d) = v.drag {
+        super::tbgroups::paint_drag(p, l, d, vertical, t);
     }
     if let Some(o) = l.overflow {
         let oo = mat::scaled(o, grow(Hit::Overflow));

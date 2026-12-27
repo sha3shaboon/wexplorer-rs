@@ -1226,6 +1226,93 @@ fn is_section(l: &str, section: &str) -> bool {
     t.strip_prefix('[').and_then(|r| r.strip_suffix(']')).is_some_and(|name| !name.starts_with('[') && name.trim() == section)
 }
 
+/// The config file `text` with the taskbar's pinned entries replaced by
+/// `pins`, written where the old ones stood (or at the end). Everything
+/// else, comments included, stays as it was.
+pub fn set_pinned(text: &str, pins: &[PinnedApp]) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let header = |l: &str| {
+        let t = l.trim();
+        let t = t.split_once('#').map_or(t, |(a, _)| a).trim_end();
+        t.starts_with('[').then(|| t.trim_start_matches('[').trim_end_matches(']').trim().to_string())
+    };
+    let ours = |name: &str| name == "taskbar.pinned" || name == "taskbar.pinned.group";
+    let mut out: Vec<String> = Vec::new();
+    let mut at = None;
+    let mut i = 0;
+    while i < lines.len() {
+        match header(lines[i]) {
+            Some(name) if ours(&name) => {
+                at.get_or_insert(out.len());
+                // The block runs to the next header; comments and blank
+                // lines just before that header belong to what follows.
+                let mut end = i + 1;
+                while end < lines.len() && header(lines[end]).is_none() {
+                    end += 1;
+                }
+                let mut keep = end;
+                while keep > i + 1 && {
+                    let t = lines[keep - 1].trim();
+                    t.is_empty() || t.starts_with('#')
+                } {
+                    keep -= 1;
+                }
+                // Between two of ours nothing is kept.
+                if !(end < lines.len() && header(lines[end]).is_some_and(|n| ours(&n))) {
+                    out.extend(lines[keep..end].iter().map(|l| l.to_string()));
+                }
+                i = end;
+            }
+            _ => {
+                out.push(lines[i].to_string());
+                i += 1;
+            }
+        }
+    }
+    let mut text = out.join("\n");
+    text.push('\n');
+    // An inline `pinned = [...]` under [taskbar] gives way too.
+    let text = unset_value(&text, "taskbar", "pinned");
+    if pins.is_empty() {
+        return set_value(&text, "taskbar", "pinned", "[]");
+    }
+    #[derive(Serialize)]
+    struct Pins<'a> {
+        pinned: &'a [PinnedApp],
+    }
+    #[derive(Serialize)]
+    struct Wrap<'a> {
+        taskbar: Pins<'a>,
+    }
+    let body = toml::to_string(&Wrap { taskbar: Pins { pinned: pins } }).unwrap_or_default();
+    // Drop the empty `[taskbar]` header toml writes first.
+    let body = body.trim_start_matches("[taskbar]\n").trim_start_matches('\n').trim_end().to_string();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    match at {
+        Some(k) => {
+            let k = k.min(lines.len());
+            lines.splice(k..k, body.lines().map(str::to_owned).chain(std::iter::once(String::new())));
+            // No double blank line after the block.
+            let end = k + body.lines().count();
+            if lines.get(end + 1).is_some_and(|l| l.trim().is_empty()) {
+                lines.remove(end + 1);
+            }
+        }
+        None => {
+            while lines.last().is_some_and(|l| l.trim().is_empty()) {
+                lines.pop();
+            }
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.extend(body.lines().map(str::to_owned));
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
 pub fn set_value(text: &str, section: &str, key: &str, value: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let header = format!("[{section}]");
@@ -1445,5 +1532,31 @@ mod tests {
         let out = super::set_value("[theme]\nmode = \"dark\"\n\n[start]\n", "theme", "scheme", "\"neutral\"");
         assert!(out.starts_with("[theme]\nmode = \"dark\"\nscheme = \"neutral\"\n\n[start]"), "{out}");
         assert_eq!(crate::material::SchemeStyle::Neutral.next(), crate::material::SchemeStyle::TonalSpot);
+    }
+
+    #[test]
+    fn pinned_entries_are_rewritten_in_place() {
+        let text = "[theme]\nmode = \"dark\"\n\n# Pinned apps.\n[[taskbar.pinned]]\nname = \"Terminal\"\ncommand = \"cmd.exe\"\n\n\
+                    [[taskbar.pinned]]\nname = \"Old\"\ncommand = \"\"\n[[taskbar.pinned.group]]\nname = \"A\"\ncommand = \"a.exe\"\n\n\
+                    # Start's settings.\n[start]\ncolumns = 6\n";
+        let mut group = PinnedApp { name: "Dev".into(), ..Default::default() };
+        group.group = vec![PinnedApp::app("Terminal", "cmd.exe"), PinnedApp::app("Notepad", "notepad.exe")];
+        let pins = vec![PinnedApp::stack_of(r"C:\Users\me\Downloads"), group];
+        let out = set_pinned(text, &pins);
+        let cfg = Config::from_toml(&out).unwrap_or_else(|e| panic!("{e}\n{out}"));
+        assert_eq!(cfg.taskbar.pinned, pins, "{out}");
+        assert_eq!(cfg.start.columns, 6);
+        assert!(out.contains("# Pinned apps.\n[[taskbar.pinned]]"), "written where they were:\n{out}");
+        assert!(out.contains("# Start's settings.\n[start]"), "the next section keeps its comment:\n{out}");
+        assert!(!out.contains("Old") && !out.contains("a.exe"), "{out}");
+        assert!(!out.contains("\n\n\n"), "{out}");
+        // Into the shipped file, and out again.
+        let shipped = set_pinned(DEFAULT_CONFIG_TOML, &pins);
+        assert_eq!(Config::from_toml(&shipped).unwrap().taskbar.pinned, pins);
+        assert!(shipped.contains("[taskbar.meters]") && shipped.contains("[start]"));
+        // None at all; and a file without any.
+        assert!(Config::from_toml(&set_pinned(text, &[])).unwrap().taskbar.pinned.is_empty());
+        let bare = set_pinned("[theme]\nmode = \"dark\"\n", &pins[..1]);
+        assert_eq!(Config::from_toml(&bare).unwrap().taskbar.pinned, pins[..1].to_vec(), "{bare}");
     }
 }

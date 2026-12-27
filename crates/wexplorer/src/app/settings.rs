@@ -734,7 +734,7 @@ impl Shell {
     }
 
     /// Rewrite the config file with `f` and apply the result.
-    fn edit_config_text(&mut self, f: impl FnOnce(&str) -> String, what: &str) -> bool {
+    pub(super) fn edit_config_text(&mut self, f: impl FnOnce(&str) -> String, what: &str) -> bool {
         shell::ensure_config_file(&self.cfg_path);
         let text = std::fs::read_to_string(&self.cfg_path).unwrap_or_default();
         let edited = f(&text);

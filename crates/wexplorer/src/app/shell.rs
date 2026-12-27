@@ -104,6 +104,7 @@ pub enum Kind {
     Palette,
     WidgetPanel,
     Island,
+    TbPop,
 }
 
 #[derive(Debug, Default)]
@@ -147,6 +148,10 @@ pub struct Shell {
     pub icons: HashMap<(WindowId, u32), Option<ID2D1Bitmap1>>,
     /// Grouping keys of the pinned apps, in pinned order.
     pub pinned_keys: Vec<String>,
+    /// What each pinned entry's button holds (apps, a group's apps, a stack).
+    pub pins: Vec<wex_core::taskbar::Pin>,
+    /// A taskbar group's or folder stack's pop-up.
+    pub tbpop: Option<super::tbpop::TbPop>,
     /// Which app each tracked window belongs to (looked up once per window).
     pub window_apps: HashMap<WindowId, AppInfo>,
     pub app_names: AppNames,
@@ -391,6 +396,7 @@ wndproc!(conflict_proc, Kind::Conflict);
 wndproc!(assist_proc, Kind::Assist);
 wndproc!(palette_proc, Kind::Palette);
 wndproc!(wpanel_proc, Kind::WidgetPanel);
+wndproc!(tbpop_proc, Kind::TbPop);
 wndproc!(island_proc, Kind::Island);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
@@ -438,9 +444,10 @@ pub const CLASS_ASSIST: &str = "WexSnapAssist";
 pub const CLASS_PALETTE: &str = "WexPalette";
 pub const CLASS_WPANEL: &str = "WexWidgets";
 pub const CLASS_ISLAND: &str = "WexIsland";
+pub const CLASS_TBPOP: &str = "WexTaskbarPop";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 29] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 30] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -470,6 +477,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_PALETTE, Some(palette_proc), CS_DROPSHADOW),
         (CLASS_WPANEL, Some(wpanel_proc), CS_DBLCLKS),
         (CLASS_ISLAND, Some(island_proc), WNDCLASS_STYLES(0)),
+        (CLASS_TBPOP, Some(tbpop_proc), CS_DBLCLKS | CS_DROPSHADOW),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -620,6 +628,7 @@ pub fn run(opts: Options) -> u32 {
     let phases = phases.iter().map(|(n, ms)| format!("{n} {ms:.0}")).collect::<Vec<_>>().join(", ");
     let selftest = opts.selftest.clone().map(SelfTest::new);
     let pinned_keys = cfg.taskbar.pinned.iter().map(apps::pinned_key).collect();
+    let pins = cfg.taskbar.pinned.iter().map(apps::pin_of).collect();
 
     let shell = Shell {
         opts,
@@ -640,6 +649,8 @@ pub fn run(opts: Options) -> u32 {
         model: TaskbarModel::default(),
         icons: HashMap::new(),
         pinned_keys,
+        pins,
+        tbpop: None,
         window_apps: HashMap::new(),
         app_names: AppNames::default(),
         tray: TrayHost::new(),
@@ -908,6 +919,7 @@ impl Shell {
             Kind::Palette => self.palette_message(hwnd, msg, wp, lp),
             Kind::WidgetPanel => self.widget_panel_message(hwnd, msg, wp, lp),
             Kind::Island => self.island_message(hwnd, msg, wp, lp),
+            Kind::TbPop => self.tbpop_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -1543,6 +1555,8 @@ impl Shell {
             wex_win::gfx::set_ui_zoom(zoom);
         }
         self.pinned_keys = self.cfg.taskbar.pinned.iter().map(apps::pinned_key).collect();
+        self.pins = self.cfg.taskbar.pinned.iter().map(apps::pin_of).collect();
+        self.close_tbpop();
         if self.tray_enabled() && !tray_was {
             self.broadcast_taskbar_created();
         }

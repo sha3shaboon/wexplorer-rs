@@ -115,6 +115,8 @@ pub enum Purpose {
     WidgetBoard(wex_core::board::Where),
     /// The island's menu (timers, position).
     Island,
+    /// An app in a taskbar group's pop-up: (pinned entry, app).
+    PinMember(usize, usize),
 }
 
 impl Purpose {
@@ -502,7 +504,11 @@ impl Shell {
             Purpose::Widget(place, w) => return self.widget_menu_command(*place, Some(*w), id),
             Purpose::WidgetBoard(place) => return self.widget_menu_command(*place, None, id),
             Purpose::Island => return self.island_menu_command(id),
+            Purpose::PinMember(pin, member) => return self.member_menu_command(*pin, *member, id),
             Purpose::Group(g) => {
+                if self.pin_menu_command(g, id) {
+                    return;
+                }
                 match (id, g.windows.as_slice()) {
                     (GROUP_NEW, _) => self.launch_new_instance(g),
                     (GROUP_CLOSE_ALL, wins) => wins.iter().for_each(|w| sysactions::close(tracker::hwnd_of(*w))),

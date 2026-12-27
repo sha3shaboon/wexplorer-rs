@@ -504,6 +504,24 @@ pub fn take_out(pinned: &mut Vec<PinnedApp>, i: usize, member: usize) {
     pinned.insert(i + 1, app);
 }
 
+/// Where a pop-up of `w` x `h` from taskbar part `part` goes: off the
+/// bar's side that faces the desktop, centred on the part, kept inside
+/// `work` (all in the same units, screen pixels).
+pub fn pop_origin(part: Rect, bar: Rect, edge: crate::config::Edge, w: f32, h: f32, work: Rect, gap: f32) -> Point {
+    use crate::config::Edge;
+    let cx = part.x + part.w / 2.0 - w / 2.0;
+    let cy = part.y + part.h / 2.0 - h / 2.0;
+    let (x, y) = match edge {
+        Edge::Bottom => (cx, bar.y - gap - h),
+        Edge::Top => (cx, bar.bottom() + gap),
+        Edge::Left => (bar.right() + gap, cy),
+        Edge::Right => (bar.x - gap - w, cy),
+    };
+    let x = x.min(work.right() - w - gap).max(work.x + gap);
+    let y = y.min(work.bottom() - h - gap).max(work.y + gap);
+    Point::new(x.round(), y.round())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -654,5 +672,23 @@ mod tests {
         assert_eq!(names(&p)[..3], ["c", "e", "b"]);
         move_pin(&mut p, 5, 0);
         assert_eq!(names(&p)[0], "Downloads");
+    }
+
+    #[test]
+    fn pop_ups_rise_from_their_button() {
+        use crate::config::Edge;
+        let work = Rect::new(0.0, 0.0, 1920.0, 1032.0);
+        let bar = Rect::new(0.0, 1032.0, 1920.0, 48.0);
+        let o = pop_origin(Rect::new(900.0, 1036.0, 40.0, 40.0), bar, Edge::Bottom, 300.0, 400.0, work, 12.0);
+        assert_eq!((o.x, o.y), (770.0, 620.0));
+        // Kept on screen at the corner.
+        let o = pop_origin(Rect::new(1900.0, 1036.0, 20.0, 40.0), bar, Edge::Bottom, 300.0, 400.0, work, 12.0);
+        assert_eq!(o.x, 1920.0 - 300.0 - 12.0);
+        let side = Rect::new(0.0, 0.0, 56.0, 1080.0);
+        let o = pop_origin(Rect::new(8.0, 500.0, 40.0, 40.0), side, Edge::Left, 300.0, 200.0, Rect::new(56.0, 0.0, 1864.0, 1080.0), 12.0);
+        assert_eq!((o.x, o.y), (68.0, 420.0));
+        let top = Rect::new(0.0, 0.0, 1920.0, 48.0);
+        let o = pop_origin(Rect::new(900.0, 4.0, 40.0, 40.0), top, Edge::Top, 300.0, 200.0, Rect::new(0.0, 48.0, 1920.0, 1032.0), 12.0);
+        assert_eq!(o.y, 60.0);
     }
 }

@@ -83,6 +83,7 @@ pub mod cmd {
     pub const EXTRACT_ALL: u32 = 133;
     pub const COMPRESS_ZIP: u32 = 134;
     pub const COMPRESS_7Z: u32 = 135;
+    pub const PIN_STACK: u32 = 136;
     pub const COLUMN_BASE: u32 = 140; // + index in Column::ALL: show/hide
 }
 
@@ -1856,6 +1857,11 @@ impl Shell {
                 let sel: Vec<usize> = fw.tab().sel.iter().filter(|&i| fw.tab().entry(i).is_some_and(|e| e.folder)).collect();
                 self.fm_open_items(hwnd, sel, true);
             }
+            PIN_STACK => {
+                if let Some(folder) = fw.tab().selected_entries().iter().find(|e| e.folder).map(|e| e.key.clone()) {
+                    self.pin_stack(&folder);
+                }
+            }
             OPEN_NEW_WINDOW => {
                 let folders: Vec<String> = fw.tab().selected_entries().iter().filter(|e| e.folder).map(|e| e.key.clone()).collect();
                 for k in folders {
@@ -2245,6 +2251,10 @@ impl Shell {
             if any_folder {
                 items.push(MenuItem::action(OPEN_NEW_TAB, "Open in new &tab"));
                 items.push(MenuItem::action(OPEN_NEW_WINDOW, "Open in new &window"));
+                if one && !virt {
+                    let pinned = self.stack_pinned(&keys[0]);
+                    items.push(MenuItem::action(PIN_STACK, "Pin to taskbar as a &stack").enabled(!pinned));
+                }
             }
             items.push(MenuItem::Separator);
             if !virt {

@@ -261,6 +261,11 @@ pub fn revoke(hwnd: HWND) {
     }
 }
 
+/// Whether one of our own drags is under way.
+pub fn own_drag_active() -> bool {
+    OWN_DRAG.with(|o| o.get()).is_some()
+}
+
 /// Drag `keys` out of window `src` (run after the current message: the
 /// drag loop pumps messages until the button is released). `start` is the
 /// press point in window DIPs; `done` runs when the drag is over.
