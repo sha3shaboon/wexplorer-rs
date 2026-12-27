@@ -37,6 +37,9 @@ const SCENES: &[&str] = &[
     "island-open",
     "island-notification",
     "island-quick",
+    "taskbar-tools",
+    "group-pop-up",
+    "stack",
     "files-cards",
     "files-details",
     "settings",
@@ -110,8 +113,39 @@ pub(super) fn close_system_popups() {
     }
 }
 
+/// The taskbar's tools, for their scenes only: live meters, a group of
+/// four apps and a stack of the sample folder, after the usual pins.
+/// Returns the group's and the stack's places among the pins.
+fn tools(sh: &mut Shell, st: &SelfTest, on: bool) -> (usize, usize) {
+    use wex_core::config::PinnedApp;
+    let mut raw = sh.cfg_raw.clone();
+    let base: Vec<PinnedApp> = raw.taskbar.pinned.iter().filter(|p| p.kind() == wex_core::config::PinKind::App).cloned().collect();
+    let at = base.len();
+    raw.taskbar.pinned = base;
+    raw.taskbar.meters.show = on;
+    if on {
+        let group = PinnedApp {
+            name: "Tools".into(),
+            group: vec![
+                PinnedApp::app("Notepad", "notepad.exe"),
+                PinnedApp::app("Terminal", "cmd.exe"),
+                PinnedApp::app("PowerShell", "powershell.exe"),
+                PinnedApp::app("Registry Editor", "regedit.exe"),
+            ],
+            ..Default::default()
+        };
+        raw.taskbar.pinned.push(group);
+        raw.taskbar.pinned.push(PinnedApp::stack_of(&sample_dir(st).display().to_string()));
+    }
+    if raw != sh.cfg_raw {
+        sh.set_config(raw);
+    }
+    (at, at + 1)
+}
+
 pub(super) fn close_all(sh: &mut Shell) {
     close_system_popups();
+    sh.close_tbpop();
     sh.hide_start();
     sh.close_flyout();
     sh.close_center();
@@ -137,7 +171,13 @@ pub(super) fn close_all(sh: &mut Shell) {
 
 fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
     let samples = sample_dir(st).display().to_string();
+    let (group, stack) = tools(sh, st, matches!(scene, "taskbar-tools" | "group-pop-up" | "stack"));
     match scene {
+        // The pop-ups rise from buttons placed by the last paint.
+        "group-pop-up" | "stack" => {
+            sh.paint_taskbar();
+            sh.toggle_pin_pop(if scene == "stack" { stack } else { group }, false);
+        }
         "desktop" => {}
         "start" => sh.show_start(false),
         "search" => sh.show_start(true),
@@ -230,7 +270,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     // The first scene waits for the wallpaper; windows take longer to settle.
     let settle = match scene {
         "desktop" => 4000,
-        "widgets" | "widgets-panel" => 2500,
+        "widgets" | "widgets-panel" | "taskbar-tools" | "stack" => 2500,
         "files-cards" | "files-details" | "settings" => 2500,
         _ => 1400,
     };

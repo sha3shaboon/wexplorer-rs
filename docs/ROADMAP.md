@@ -1057,8 +1057,23 @@ PC with a graphics card does better.
 - **Flyouts out of it:** quick settings and the notification center
   grow out of the island and shrink back into it.
 
-Next: M20 taskbar tools (live meters, folder stacks, taskbar groups),
-then M21 utilities (colour picker and ruler, workspaces, keep awake,
+## M20 — Taskbar tools ✅
+
+- **Live meters:** a capsule beside the tray. CPU, memory, network, GPU
+  and disk each get a small moving graph and a number, with an island of
+  their own in the islands style. A click opens the system monitor
+  widget or Task Manager's performance page.
+- **Taskbar groups:** drop one pinned app onto another, or use New
+  group. The button shows its first four apps in a 2×2 and holds their
+  windows, with a running dot and a count. Its pop-up lists the apps and
+  their windows, and the group can be renamed in place.
+- **Folder stacks:** pin a folder from Files. Its pop-up shows the newest
+  files as a glass grid of thumbnails, or a list past twenty. Files open
+  on click, drag out anywhere, and Open in Files is one click away.
+- **Pins are saved:** dragging and the menus write `[[taskbar.pinned]]`
+  back into the config file, leaving the rest of it alone.
+
+Next: M21 utilities (colour picker and ruler, workspaces, keep awake,
 batch rename and file tools).
 
 ## The new look (0.23)

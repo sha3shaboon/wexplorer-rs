@@ -132,10 +132,25 @@ again on every push.
   and tooltips working as under Explorer, plus a chevron for the rest.
   It also has volume, network, battery and keyboard-layout indicators.
 - **The clock** updates once a minute, with no timer ticking in between.
+- **Live meters** (Settings › Taskbar › Live meters) sit beside the tray:
+  CPU, memory, network, GPU and disk, each a small moving graph and a
+  number. A click opens the system monitor.
+- **Taskbar groups.** Drop one pinned app onto another to make a group.
+  Its button shows four of its apps in a 2×2 and holds all their windows.
+  A click pops up the apps and their windows, and the group's name can be
+  edited in place.
+- **Folder stacks.** In Files, right-click a folder › Pin to taskbar as a
+  stack. Its button pops up the newest files as a grid of thumbnails, or
+  a list when there are many. Click a file to open it, or drag it out to
+  anywhere.
 
 <p align="center">
   <img src="docs/img/readme/window-list.jpg" width="420" alt="Two Notepad windows grouped under one taskbar button, with the window list open">
 </p>
+
+| A group's pop-up | A folder stack |
+|---|---|
+| ![A taskbar group of four apps, its pop-up open](docs/img/readme/group-pop-up-dark.jpg) | ![A folder stack's grid of newest files](docs/img/readme/stack-dark.jpg) |
 
 ### Start and search
 
@@ -530,6 +545,15 @@ position = "bottom"    # "bottom", "top", "left" or "right"
 style = "islands"      # "islands", "bar" or "dock"
 alignment = "center"   # "center" or "left"
 
+[taskbar.meters]
+show = true            # live meters beside the tray
+gpu = true             # cpu, memory and network are on by default
+
+[[taskbar.pinned]]     # a folder stack
+name = "Downloads"
+command = 'C:\Users\me\Downloads'
+stack = true
+
 [island]
 enabled = true
 placement = "top"      # "top", "bottom" or "taskbar"
@@ -589,7 +613,7 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
 - [Architecture](docs/ARCHITECTURE.md): how it fits together.
 - [Design](docs/DESIGN.md): the look, its tokens and motion.
 - [Roadmap](docs/ROADMAP.md): every milestone, what each one added, and
-  what comes next (taskbar tools, then utilities).
+  what comes next (utilities).
 - [Deployment](docs/DEPLOYMENT.md): setup, the ISO patcher and machine
   config.
 - Manual test plans:
@@ -604,7 +628,7 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M15](docs/M15-TEST-PLAN.md) · [M16](docs/M16-TEST-PLAN.md) ·
   [M17](docs/M17-TEST-PLAN.md) · [Design](docs/DESIGN-TEST-PLAN.md) ·
   [Surface](docs/SURFACE-TEST-PLAN.md) · [M18](docs/M18-TEST-PLAN.md) ·
-  [M19](docs/M19-TEST-PLAN.md)
+  [M19](docs/M19-TEST-PLAN.md) · [M20](docs/M20-TEST-PLAN.md)
 
 ## License
 

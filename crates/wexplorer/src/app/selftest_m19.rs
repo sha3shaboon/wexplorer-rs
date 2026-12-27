@@ -13,7 +13,7 @@ use wex_core::toast::{Action, Notification, Toast};
 use super::island::{Fly, MENU_BASE};
 use super::island_paint::{Part, Ring};
 use super::osd::OsdKind;
-use super::selftest::{SelfTest, AFTER, M19};
+use super::selftest::{SelfTest, M19, M20};
 use super::shell::Shell;
 use wex_core::settings::Value;
 
@@ -390,7 +390,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.island_sync();
             st.next();
         }
-        91 if st.waited(600) => st.goto(AFTER),
+        91 if st.waited(600) => st.goto(M20),
         _ => {}
     }
 }
