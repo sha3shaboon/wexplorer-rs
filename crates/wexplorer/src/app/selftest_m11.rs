@@ -125,6 +125,17 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 .all(|r| r.w > 100.0 && r.h > 60.0);
             st.check("settings_home_cards_laid_out", cards, format!("{:?}", sw.home));
             st.shot(sh, "m11-settings-home");
+            // The welcome card: first on Home, named for screen readers,
+            // and gone for good after Got it.
+            if let Some(sw) = window(sh) {
+                sw.welcome = true;
+                sw.relayout();
+            }
+            let first = window(sh).is_some_and(|w| w.home.welcome.h > 0.0 && w.home.device.y > w.home.welcome.bottom());
+            let (named, detail) = names(sh, h, &["Welcome to wexplorer", "Got it", "Switch to Windows Explorer"]);
+            sh.settings_activate(h, Hit::Welcome(0));
+            let gone = window(sh).is_some_and(|w| !w.welcome && w.home.welcome.h == 0.0) && !super::settings::welcome_due();
+            st.check("settings_welcome_card", first && named && gone, format!("first {first}, gone {gone} {detail}"));
             // The rail: Taskbar.
             let Some(sw) = window(sh) else { return st.goto(M11 + 20) };
             let i = PAGES.iter().position(|p| p.id == PageId::Taskbar).unwrap_or(2);

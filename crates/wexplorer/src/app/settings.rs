@@ -27,6 +27,7 @@ use wex_win::window::{self, CreateSpec};
 use super::launch::Origin;
 use super::log;
 use super::mat;
+use super::paths;
 use super::shell::{self, Shell, CLASS_SETTINGS, TIMER_CARET};
 
 /// The rail's width.
@@ -104,6 +105,8 @@ pub enum Hit {
     Mode(usize),
     /// The device card's buttons: 0 rename, 1 system information.
     Device(usize),
+    /// The welcome card's buttons: 0 Got it, 1 Switch to Windows Explorer.
+    Welcome(usize),
     Update,
     /// Display, sound, battery, storage.
     Tile(usize),
@@ -169,6 +172,8 @@ pub struct SettingsWindow {
     pub links: Vec<usize>,
     pub layout: PageLayout,
     pub home: HomeLayout,
+    /// The welcome card shows on Home (until Got it, once per account).
+    pub welcome: bool,
     /// The links' tiles, below the settings.
     pub link_rects: Vec<Rect>,
     /// The Shell page's "Edit config.toml" button.
@@ -248,7 +253,7 @@ impl SettingsWindow {
         }
         let cw = self.content_w();
         self.layout = model::layout(&self.groups, cw);
-        self.home = model::home_layout(cw);
+        self.home = model::home_layout(cw, self.welcome);
         let mut y = if self.groups.is_empty() { 0.0 } else { self.layout.height + model::CARD_GAP };
         if !self.links.is_empty() && !self.groups.is_empty() {
             y += 30.0; // A heading over the links.
@@ -330,6 +335,11 @@ impl SettingsWindow {
                 out.push((Hit::Mode(k), *r));
             }
             let h = &self.home;
+            if h.welcome.h > 0.0 {
+                for (k, r) in model::welcome_buttons(h.welcome).into_iter().enumerate() {
+                    out.push((Hit::Welcome(k), self.place(r)));
+                }
+            }
             out.push((Hit::Device(0), self.place(device_buttons(h.device)[0])));
             out.push((Hit::Device(1), self.place(device_buttons(h.device)[1])));
             out.push((Hit::Update, self.place(h.update)));
@@ -463,6 +473,7 @@ pub fn hit_key(h: Hit) -> Option<u32> {
         Hit::Caption(k) => 10 + k as u32,
         Hit::Mode(k) => 20 + k as u32,
         Hit::Device(k) => 30 + k as u32,
+        Hit::Welcome(k) => 70 + k as u32,
         Hit::Tile(k) => 40 + k as u32,
         Hit::Seed(k) => 50 + k as u32,
         Hit::Nav(i) => 100 + i as u32,
@@ -672,6 +683,8 @@ impl Shell {
             links: Vec::new(),
             layout: PageLayout::default(),
             home: HomeLayout::default(),
+            // Not in self-tests; in the design tour, so it gets reviewed.
+            welcome: welcome_due() && (self.selftest.is_none() || self.opts.tour),
             link_rects: Vec::new(),
             edit_config: Rect::default(),
             crash_card: Rect::default(),
@@ -926,6 +939,18 @@ impl Shell {
                 let v = ["light", "dark", "auto"][k.min(2)];
                 self.set_setting(&model::MODE, Value::Str(v.into()));
             }
+            Hit::Welcome(0) => {
+                welcome_done();
+                if let Some(sw) = self.sw(hwnd) {
+                    sw.welcome = false;
+                    sw.relayout();
+                }
+                shell::invalidate(hwnd);
+            }
+            Hit::Welcome(_) => {
+                welcome_done();
+                self.request_exit(true);
+            }
             Hit::Device(0) => self.launch_simple("ms-settings:about", "", Origin::Menu),
             Hit::Device(_) => self.launch_simple("msinfo32.exe", "", Origin::Menu),
             Hit::Update => self.launch_simple("ms-settings:windowsupdate", "", Origin::Menu),
@@ -1043,6 +1068,13 @@ impl Shell {
         let q = Point::new(p.x - o.x, p.y - o.y);
         if home {
             let h = &sw.home;
+            if h.welcome.h > 0.0 {
+                for (k, r) in model::welcome_buttons(h.welcome).iter().enumerate() {
+                    if r.contains(q) {
+                        return Hit::Welcome(k);
+                    }
+                }
+            }
             for (k, r) in device_buttons(h.device).iter().enumerate() {
                 if r.contains(q) {
                     return Hit::Device(k);
@@ -1625,6 +1657,18 @@ impl Shell {
             }
             let h = &sw.home;
             let i = &sw.info;
+            if h.welcome.h > 0.0 {
+                let keys = model::WELCOME_KEYS.iter().map(|(k, what)| format!("{k}: {}", tr(what))).collect::<Vec<_>>().join(", ");
+                let card = tree.add(
+                    content,
+                    Node::new(id(sax::GROUP, 1), Role::Group, tr("Welcome to wexplorer"), px(sw.place(h.welcome))).with_help(keys),
+                );
+                for (k, (name, r)) in
+                    [tr("Got it"), tr("Switch to Windows Explorer")].iter().zip(model::welcome_buttons(h.welcome)).enumerate()
+                {
+                    tree.add(card, Node::button(id(sax::WELCOME, k), *name, px(sw.place(r))));
+                }
+            }
             let dev = tree.add(
                 content,
                 Node::new(
@@ -1816,6 +1860,7 @@ impl Shell {
             sax::CAPTION => Hit::Caption(i),
             sax::MODE => Hit::Mode(i),
             sax::DEVICE => Hit::Device(i),
+            sax::WELCOME => Hit::Welcome(i),
             sax::UPDATE => Hit::Update,
             sax::TILE => Hit::Tile(i),
             sax::SEED => Hit::Seed(i),
@@ -1874,6 +1919,28 @@ mod sax {
     pub const EDGE_CHIP: u32 = 23;
     pub const COMPAT: u32 = 24;
     pub const COMPAT_ROW: u32 = 25;
+    pub const WELCOME: u32 = 26;
+}
+
+/// The marker that this account has seen the welcome card.
+fn welcome_marker() -> std::path::PathBuf {
+    paths::state_dir().join("welcomed")
+}
+
+/// Whether this account still gets the welcome card.
+pub fn welcome_due() -> bool {
+    !welcome_marker().exists()
+}
+
+/// The welcome card is dismissed for good (for this account).
+fn welcome_done() {
+    let m = welcome_marker();
+    if let Some(dir) = m.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&m, b"") {
+        log::warn(&format!("welcome marker: {e}"));
+    }
 }
 
 /// A monitor on the Taskbar page's edges card.

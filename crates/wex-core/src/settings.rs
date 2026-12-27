@@ -1465,6 +1465,8 @@ pub fn layout(groups: &[GroupRef], width: f32) -> PageLayout {
 /// Where the home page's cards go, from y 0 in a column `width` wide.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct HomeLayout {
+    /// The welcome card, on the first visits (zero once dismissed).
+    pub welcome: Rect,
     /// This device.
     pub device: Rect,
     /// Windows Update.
@@ -1480,12 +1482,47 @@ pub struct HomeLayout {
 
 pub const HOME_GAP: f32 = 14.0;
 
-pub fn home_layout(width: f32) -> HomeLayout {
+/// The keys the welcome card teaches: (keys, what they open).
+pub const WELCOME_KEYS: [(&str, &str); 6] = [
+    ("Win", "Start"),
+    ("Win+E", "Files"),
+    ("Win+V", "Clipboard history"),
+    ("Win+W", "Widgets"),
+    ("Alt+Space", "Command palette"),
+    ("Win+Tab", "Task view"),
+];
+
+/// The welcome card's key chips, in a card `card` (two or three columns).
+pub fn welcome_keys(card: Rect) -> Vec<Rect> {
+    let inner = Rect::new(card.x + 22.0, card.y + 78.0, card.w - 44.0, 0.0);
+    let cols = if inner.w >= 600.0 { 3 } else { 2 };
+    let (gx, gy, h) = (10.0, 8.0, 34.0);
+    let w = (inner.w - gx * (cols - 1) as f32) / cols as f32;
+    (0..WELCOME_KEYS.len())
+        .map(|i| Rect::new(inner.x + (i % cols) as f32 * (w + gx), inner.y + (i / cols) as f32 * (h + gy), w, h))
+        .collect()
+}
+
+/// The welcome card's buttons: Got it, Switch to Windows Explorer.
+pub fn welcome_buttons(card: Rect) -> [Rect; 2] {
+    let y = card.bottom() - 54.0;
+    [Rect::new(card.x + 22.0, y, 104.0, 36.0), Rect::new(card.x + 136.0, y, 236.0, 36.0)]
+}
+
+/// The welcome card's height in a column `width` wide.
+fn welcome_height(width: f32) -> f32 {
+    let probe = welcome_keys(Rect::new(0.0, 0.0, width, 0.0));
+    let keys_bottom = probe.last().map_or(78.0, |r| r.bottom());
+    keys_bottom + 16.0 + 36.0 + 18.0
+}
+
+pub fn home_layout(width: f32, welcome: bool) -> HomeLayout {
     let g = HOME_GAP;
     let wide = width >= 560.0;
     let side = if wide { ((width - g) * 0.3).round() } else { width };
     let main = if wide { width - g - side } else { width };
-    let mut y = 0.0;
+    let welcome = if welcome { Rect::new(0.0, 0.0, width, welcome_height(width)) } else { Rect::default() };
+    let mut y = if welcome.h > 0.0 { welcome.bottom() + g } else { 0.0 };
     let device = Rect::new(0.0, y, main, 144.0);
     let update = if wide { Rect::new(main + g, y, side, 144.0) } else { Rect::new(0.0, device.bottom() + g, width, 120.0) };
     y = update.bottom().max(device.bottom()) + g;
@@ -1501,7 +1538,7 @@ pub fn home_layout(width: f32) -> HomeLayout {
     let color = Rect::new(0.0, y, main, 76.0);
     let wifi = if wide { Rect::new(main + g, y, side, 76.0) } else { Rect::new(0.0, color.bottom() + g, width, 76.0) };
     let height = wifi.bottom().max(color.bottom());
-    HomeLayout { device, update, tiles, color, wifi, height }
+    HomeLayout { welcome, device, update, tiles, color, wifi, height }
 }
 
 /// `n` cells in columns at least `min_w` wide, `h` high.
@@ -1519,6 +1556,22 @@ mod tests {
 
     fn default_table() -> toml::Table {
         table(&Config::default())
+    }
+
+    #[test]
+    fn the_welcome_card_goes_first_and_holds_its_keys() {
+        use crate::geom::Point;
+        for w in [420.0, 700.0, 980.0] {
+            let plain = home_layout(w, false);
+            let l = home_layout(w, true);
+            assert_eq!(plain.welcome, Rect::default());
+            assert!(l.welcome.h > 0.0 && l.device.y > l.welcome.bottom(), "{w}");
+            assert!((l.height - plain.height - (l.welcome.h + HOME_GAP)).abs() < 0.01, "{w}");
+            let keys = welcome_keys(l.welcome);
+            let [a, b] = welcome_buttons(l.welcome);
+            assert!(keys.iter().all(|k| l.welcome.contains(Point::new(k.right() - 0.5, k.bottom() - 0.5)) && k.bottom() < a.y), "{w}");
+            assert!(a.right() < b.x && b.right() <= l.welcome.right() && b.bottom() < l.welcome.bottom(), "{w}");
+        }
     }
 
     #[test]
@@ -1635,7 +1688,7 @@ mod tests {
     #[test]
     fn home_cards_do_not_overlap() {
         for w in [400.0, 620.0, 900.0] {
-            let h = home_layout(w);
+            let h = home_layout(w, false);
             let mut all = vec![h.device, h.update, h.color, h.wifi];
             all.extend(h.tiles);
             for (i, a) in all.iter().enumerate() {

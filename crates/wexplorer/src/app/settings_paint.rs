@@ -416,6 +416,15 @@ fn paint_home(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let h = sw.home.clone();
     let info = &sw.info;
     let clip = sw.frame.content;
+    if h.welcome.h > 0.0 {
+        let e = enter(sw, l, 0);
+        let mut r = sw.place(h.welcome);
+        r.y += 18.0 * (1.0 - e);
+        if r.bottom() >= clip.y && r.y <= clip.bottom() {
+            let area = Rect::new(r.x - 12.0, r.y - 12.0, r.w + 24.0, r.h + 24.0);
+            faded(p, area, e, |p| paint_welcome(p, sw, l, r));
+        }
+    }
     let cards = [h.device, h.update, h.tiles[0], h.tiles[1], h.tiles[2], h.tiles[3], h.color, h.wifi];
     for (i, c) in cards.iter().enumerate() {
         let e = enter(sw, l, i + 1);
@@ -453,6 +462,54 @@ fn paint_home(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
             6 => paint_color(p, sw, l, r),
             _ => paint_wifi(p, sw, l, r),
         });
+    }
+}
+
+/// The welcome card: hello, the keys to start with, and the way back.
+fn paint_welcome(p: &mut Painter, sw: &SettingsWindow, l: &Look, r: Rect) {
+    let m = l.m;
+    let t = l.tint(model::tint::BLUE);
+    let radius = wex_core::design::shape::CARD + 2.0;
+    p.fill_round(r, radius, t.container.with_alpha(0.55));
+    p.stroke_round(r.inset(0.5, 0.5), radius - 0.5, t.fill.with_alpha(0.35), 1.0);
+    let x = r.x + 22.0;
+    p.text(&sym(symbols::AUTO_AWESOME), Rect::new(x, r.y + 18.0, 26.0, 28.0), &mat::sym_filled(22.0), t.fill);
+    p.text(tr("Welcome to wexplorer"), Rect::new(x + 34.0, r.y + 18.0, r.w - 80.0, 28.0), &l.t(19.0, Weight::SemiBold), m.on_surface);
+    p.text(
+        tr("A few keys to start with. Everything here can be changed in these settings."),
+        Rect::new(x, r.y + 48.0, r.w - 44.0, 20.0),
+        &l.t(12.5, Weight::Normal),
+        m.on_surface_variant,
+    );
+    // Shift the content-space rects by the card's entrance offset.
+    let home = sw.place(sw.home.welcome);
+    let (dx, dy) = (r.x - home.x, r.y - home.y);
+    let shift = |b: Rect| {
+        let b = sw.place(b);
+        Rect::new(b.x + dx, b.y + dy, b.w, b.h)
+    };
+    let key_font = l.t(12.5, Weight::SemiBold);
+    let what_font = l.t(12.5, Weight::Normal);
+    for ((keys, what), k) in model::WELCOME_KEYS.iter().zip(model::welcome_keys(sw.home.welcome)) {
+        let k = shift(k);
+        p.fill_round(k, k.h / 2.0, l.card());
+        let kw = (p.gfx.measure(keys, &key_font).0 + 20.0).min(k.w * 0.55);
+        let cap = Rect::new(k.x + 4.0, k.y + 4.0, kw, k.h - 8.0);
+        p.fill_round(cap, cap.h / 2.0, t.container);
+        p.text(keys, cap, &key_font.clone().align(Align::Center), t.on_container);
+        p.text(tr(what), Rect::new(cap.right() + 10.0, k.y, k.right() - cap.right() - 16.0, k.h), &what_font, m.on_surface);
+    }
+    let font = wex_win::calm::label(&l.family, 13.0);
+    let [b0, b1] = model::welcome_buttons(sw.home.welcome);
+    for (k, (b, text, kind)) in [
+        (shift(b0), tr("Got it"), wex_win::calm::Kind::Primary),
+        (shift(b1), tr("Switch to Windows Explorer"), wex_win::calm::Kind::Secondary),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let st = wex_win::calm::State::new(lift(sw, Hit::Welcome(k), l.now) > 0.5, pressed(sw, Hit::Welcome(k)));
+        wex_win::calm::button(p, b, text, &font, kind, st, l.tk());
     }
 }
 
