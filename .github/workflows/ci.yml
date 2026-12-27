@@ -95,6 +95,10 @@ jobs:
         run: |
           $out = Join-Path $PWD 'selftest-dev'
           New-Item -ItemType Directory -Force $out | Out-Null
+          # The build was just written: read it once, so its first frame
+          # (budgeted at 400 ms) measures the shell, not a cold disk.
+          Get-ChildItem target\release\*.exe, target\release\*.dll -ErrorAction SilentlyContinue |
+            ForEach-Object { [void][IO.File]::ReadAllBytes($_.FullName) }
           # What else used the processor while the shell was measured.
           $cpu0 = @{}; Get-Process | ForEach-Object { $cpu0["$($_.Name):$($_.Id)"] = $_.TotalProcessorTime.TotalSeconds }
           # Wait for wexplorer itself (-Wait would also wait for what it started).
