@@ -6,6 +6,7 @@
 //! opened as Windows would.
 
 use std::path::PathBuf;
+use wex_core::i18n::tr;
 
 use windows::core::{Interface, GUID, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_IsDestListSeparator, PKEY_Title};
@@ -236,8 +237,8 @@ pub fn load(app: &AppInfo) -> Jump {
     let mut jump = Jump::default();
     for section in jumplist::sections(cats.as_deref()) {
         let (name, items) = match &section {
-            Section::Known(Known::Recent) => ("Recent".to_owned(), known_list(&id, ADLT_RECENT)),
-            Section::Known(Known::Frequent) => ("Frequent".to_owned(), known_list(&id, ADLT_FREQUENT)),
+            Section::Known(Known::Recent) => (tr("Recent").to_owned(), known_list(&id, ADLT_RECENT)),
+            Section::Known(Known::Frequent) => (tr("Frequent").to_owned(), known_list(&id, ADLT_FREQUENT)),
             Section::Custom(_) | Section::Tasks => {
                 let entries = cats.iter().flatten().filter(|c| c.section == section).flat_map(|c| &c.entries);
                 let items: Vec<JumpItem> = entries
@@ -250,7 +251,7 @@ pub fn load(app: &AppInfo) -> Jump {
                     .collect();
                 let name = match &section {
                     Section::Custom(name) => indirect(name),
-                    _ => "Tasks".to_owned(),
+                    _ => tr("Tasks").to_owned(),
                 };
                 (name, items)
             }

@@ -2,6 +2,7 @@
 //! volume and battery. Each one is driven by system notifications (no
 //! polling) and rendered as a glyph from the Windows icon font.
 
+use wex_core::i18n::{tr, tr_fmt};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::Globalization::{GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO3166CTRYNAME, LOCALE_SISO639LANGNAME2};
@@ -210,34 +211,34 @@ impl Indicators {
                 let (lang, region) = layout_names(self.layout);
                 Some(IndicatorView {
                     kind,
-                    tooltip: format!("Keyboard layout: {lang} ({region})"),
+                    tooltip: tr_fmt("Keyboard layout: {lang} ({region})", &[("lang", &lang), ("region", &region)]),
                     content: Content::Lines(lang, region),
                     dim: false,
                     width: LANG_W,
                 })
             }
             Indicator::Volume => match self.volume {
-                None => glyph(0xE74F, "No audio device".into(), true),
-                Some(v) if v.muted => glyph(0xE74F, format!("Volume: muted ({}%)", pct(v.level)), false),
-                Some(v) => glyph(volume_glyph(v.level), format!("Volume: {}%", pct(v.level)), false),
+                None => glyph(0xE74F, tr("No audio device").into(), true),
+                Some(v) if v.muted => glyph(0xE74F, tr_fmt("Volume: muted ({n}%)", &[("n", &pct(v.level))]), false),
+                Some(v) => glyph(volume_glyph(v.level), tr_fmt("Volume: {n}%", &[("n", &pct(v.level))]), false),
             },
             Indicator::Network => {
                 let (c, what) = match self.net.kind {
-                    NetKind::Wifi => (0xE701, "Wi-Fi"),
-                    _ => (0xE839, "Ethernet"),
+                    NetKind::Wifi => (0xE701, tr("Wi-Fi")),
+                    _ => (0xE839, tr("Ethernet")),
                 };
                 match self.net.reach {
-                    Reach::Internet => glyph(c, format!("Network: {what}, internet access"), false),
-                    Reach::LocalOnly => glyph(c, format!("Network: {what}, no internet"), true),
-                    Reach::None => glyph(0xE774, "Network: not connected".into(), true),
+                    Reach::Internet => glyph(c, tr_fmt("Network: {what}, internet access", &[("what", &what)]), false),
+                    Reach::LocalOnly => glyph(c, tr_fmt("Network: {what}, no internet", &[("what", &what)]), true),
+                    Reach::None => glyph(0xE774, tr("Network: not connected").into(), true),
                 }
             }
             Indicator::Battery => {
                 let b = self.battery?;
                 let text = match (b.percent, b.plugged_in) {
-                    (Some(p), true) => format!("Battery: {p}% (plugged in)"),
-                    (Some(p), false) => format!("Battery: {p}% remaining"),
-                    (None, _) => "Battery: unknown".into(),
+                    (Some(p), true) => tr_fmt("Battery: {p}% (plugged in)", &[("p", &p)]),
+                    (Some(p), false) => tr_fmt("Battery: {p}% remaining", &[("p", &p)]),
+                    (None, _) => tr("Battery: unknown").into(),
                 };
                 glyph(battery_glyph(b), text, false)
             }

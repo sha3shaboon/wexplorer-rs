@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::os::windows::fs::MetadataExt;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, UNIX_EPOCH};
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
@@ -154,7 +155,7 @@ impl Shell {
         let t0 = Instant::now();
         let mut pop_name = entry.name.clone();
         if pop_name.is_empty() {
-            pop_name = "Group".into();
+            pop_name = tr("Group").into();
         }
         let (w, h) = match &body {
             Body::Group { layout, .. } => (layout.w, layout.h),
@@ -163,7 +164,7 @@ impl Shell {
         let rect = self.tbpop_rect(anchor, w, h, scale);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_TBPOP,
-            title: if entry.kind() == PinKind::Stack { "Folder stack" } else { "Taskbar group" },
+            title: if entry.kind() == PinKind::Stack { tr("Folder stack") } else { tr("Taskbar group") },
             style: WS_POPUP,
             ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -324,7 +325,7 @@ impl Shell {
                         p.text(&app.name, nr, &mat::text(&family, 12.0, Weight::Normal).align(Align::Center), ink);
                     }
                     if let Some(hr) = layout.windows_head {
-                        p.text("Open windows", hr, &mat::text(&family, 12.0, Weight::SemiBold), ink2);
+                        p.text(tr("Open windows"), hr, &mat::text(&family, 12.0, Weight::SemiBold), ink2);
                     }
                     for (k, ((app, id, title), row)) in windows.iter().zip(&layout.windows).enumerate() {
                         let part = Part::Window(k);
@@ -341,17 +342,17 @@ impl Shell {
                 }
                 Body::Stack { entries, pics, layout, .. } => {
                     p.text(&name, layout.title, &mat::text(&family, 15.0, Weight::SemiBold), ink);
-                    calm::button(p, layout.open, "Open in Files", &calm::label(&family, 13.0), Btn::Secondary, st(Part::Open), t);
+                    calm::button(p, layout.open, tr("Open in Files"), &calm::label(&family, 13.0), Btn::Secondary, st(Part::Open), t);
                     let list = entries.as_ref().map(|e| e.as_ref().map(Vec::as_slice));
                     match list {
                         None => {
-                            p.text("Loading\u{2026}", layout.body, &mat::text(&family, 13.0, Weight::Normal).align(Align::Center), ink2)
+                            p.text(tr("Loading\u{2026}"), layout.body, &mat::text(&family, 13.0, Weight::Normal).align(Align::Center), ink2)
                         }
                         Some(Err(e)) => {
                             p.text(e, layout.body.inset(8.0, 0.0), &mat::text(&family, 13.0, Weight::Normal).align(Align::Center), ink2)
                         }
                         Some(Ok([])) => p.text(
-                            "This folder is empty",
+                            tr("This folder is empty"),
                             layout.body,
                             &mat::text(&family, 13.0, Weight::Normal).align(Align::Center),
                             ink2,
@@ -692,16 +693,16 @@ impl Shell {
         let mut t = Tree::new(Role::Pane, &pop.name, origin);
         match &pop.body {
             Body::Group { apps, windows, layout, .. } => {
-                t.add(0, Node::button(id(1, 0), format!("Rename {}", pop.name), px(layout.title)));
+                t.add(0, Node::button(id(1, 0), tr_fmt("Rename {name}", &[("name", &pop.name)]), px(layout.title)));
                 for (i, (a, r)) in apps.iter().zip(&layout.tiles).enumerate() {
-                    t.add(0, Node::button(id(3, i), format!("Start {}", a.name), px(*r)));
+                    t.add(0, Node::button(id(3, i), tr_fmt("Start {name}", &[("name", &a.name)]), px(*r)));
                 }
                 for (k, ((_, _, title), r)) in windows.iter().zip(&layout.windows).enumerate() {
                     t.add(0, Node::button(id(4, k), title.clone(), px(*r)).with_help("open window"));
                 }
             }
             Body::Stack { entries, layout, .. } => {
-                t.add(0, Node::button(id(2, 0), "Open in Files", px(layout.open)));
+                t.add(0, Node::button(id(2, 0), tr("Open in Files"), px(layout.open)));
                 if let Some(Ok(list)) = entries {
                     for (i, e) in list.iter().enumerate() {
                         let Some(r) =
@@ -745,7 +746,7 @@ fn rename_box(name: &str, family: &str) -> TextBox {
     let mut tb = TextBox::new(TextStyle::new(family, 15.0).weight(Weight::SemiBold));
     tb.edit.set_text(name);
     tb.edit.select_all();
-    tb.placeholder = "Group name".into();
+    tb.placeholder = tr("Group name").into();
     tb
 }
 

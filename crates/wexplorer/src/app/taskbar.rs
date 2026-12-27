@@ -3,6 +3,7 @@
 //! indicators, clock and the show-desktop corner.
 
 use std::time::Instant;
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::core::{Result, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -413,7 +414,11 @@ impl Shell {
                 IndicatorView {
                     kind: Indicator::Shelf,
                     content: super::indicators::Content::Symbol(wex_core::symbols::SHELVES),
-                    tooltip: format!("Drop shelf: {n} item{} (Win+Shift+D)", if n == 1 { "" } else { "s" }),
+                    tooltip: if n == 1 {
+                        tr("Drop shelf: 1 item (Win+Shift+D)").to_owned()
+                    } else {
+                        tr_fmt("Drop shelf: {n} items (Win+Shift+D)", &[("n", &n)])
+                    },
                     dim: self.shelf.is_none(),
                     width: super::indicators::GLYPH_W,
                 },
@@ -1339,19 +1344,19 @@ impl Shell {
                 }
                 return;
             }
-            Hit::TrayChevron => ("Show hidden icons".into(), layout.tray_chevron.map(rect_of)),
+            Hit::TrayChevron => (tr("Show hidden icons").into(), layout.tray_chevron.map(rect_of)),
             Hit::Indicator(i) => {
                 let text = self.indicator_views().get(i).map(|v| v.tooltip.clone()).unwrap_or_default();
                 (text, layout.indicators.get(i).map(|r| rect_of(*r)))
             }
             Hit::Clock => (date_text(DATE_LONGDATE), Some(rect_of(layout.clock))),
-            Hit::ShowDesktop => ("Show desktop".into(), Some(rect_of(layout.show_desktop))),
-            Hit::Launcher => ("Start".into(), Some(rect_of(layout.launcher))),
-            Hit::Search => ("Search".into(), layout.search.map(rect_of)),
-            Hit::Overflow => ("More windows".into(), layout.overflow.map(rect_of)),
+            Hit::ShowDesktop => (tr("Show desktop").into(), Some(rect_of(layout.show_desktop))),
+            Hit::Launcher => (tr("Start").into(), Some(rect_of(layout.launcher))),
+            Hit::Search => (tr("Search").into(), layout.search.map(rect_of)),
+            Hit::Overflow => (tr("More windows").into(), layout.overflow.map(rect_of)),
             Hit::Weather => (self.weather_tip(), layout.weather.map(rect_of)),
-            Hit::Bell => ("Notifications".into(), layout.bell.map(rect_of)),
-            Hit::Status => ("Quick settings".into(), layout.status.map(rect_of)),
+            Hit::Bell => (tr("Notifications").into(), layout.bell.map(rect_of)),
+            Hit::Status => (tr("Quick settings").into(), layout.status.map(rect_of)),
             Hit::Meters => (self.meters_text(), layout.meters.map(rect_of)),
             Hit::Empty => return,
         };
@@ -1514,31 +1519,31 @@ impl Shell {
         let mut items = Vec::new();
         if let Some(err) = &self.cfg_error {
             let short: String = err.lines().next().unwrap_or("").chars().take(60).collect();
-            items.push(MenuItem::action(0, format!("Config error: {short}")).enabled(false));
+            items.push(MenuItem::action(0, tr_fmt("Config error: {short}", &[("short", &short)])).enabled(false));
             items.push(MenuItem::Separator);
         }
         items.extend([
-            MenuItem::action(X_APPS, "Installed a&pps"),
-            MenuItem::action(X_POWER_OPTIONS, "P&ower Options"),
-            MenuItem::action(X_EVENT_VIEWER, "E&vent Viewer"),
-            MenuItem::action(X_SYSTEM, "S&ystem"),
-            MenuItem::action(X_DEVICE_MANAGER, "Device &Manager"),
-            MenuItem::action(X_NETWORK, "Net&work Connections"),
-            MenuItem::action(X_DISK_MANAGEMENT, "Dis&k Management"),
-            MenuItem::action(X_COMPUTER_MANAGEMENT, "Computer Mana&gement"),
-            MenuItem::action(TERMINAL, "&Terminal"),
-            MenuItem::action(X_TERMINAL_ADMIN, "Terminal (&Admin)"),
+            MenuItem::action(X_APPS, tr("Installed a&pps")),
+            MenuItem::action(X_POWER_OPTIONS, tr("P&ower Options")),
+            MenuItem::action(X_EVENT_VIEWER, tr("E&vent Viewer")),
+            MenuItem::action(X_SYSTEM, tr("S&ystem")),
+            MenuItem::action(X_DEVICE_MANAGER, tr("Device &Manager")),
+            MenuItem::action(X_NETWORK, tr("Net&work Connections")),
+            MenuItem::action(X_DISK_MANAGEMENT, tr("Dis&k Management")),
+            MenuItem::action(X_COMPUTER_MANAGEMENT, tr("Computer Mana&gement")),
+            MenuItem::action(TERMINAL, tr("&Terminal")),
+            MenuItem::action(X_TERMINAL_ADMIN, tr("Terminal (&Admin)")),
             MenuItem::Separator,
-            MenuItem::action(TASK_MANAGER, "Task Manager").hint("Ctrl+Shift+Esc"),
-            MenuItem::action(SETTINGS, "Setti&ngs"),
-            MenuItem::action(FILE_EXPLORER, "File &Explorer").hint("Win+E"),
-            MenuItem::action(X_SEARCH, "&Search").hint("Win+S"),
-            MenuItem::action(RUN, "&Run").hint("Win+R"),
+            MenuItem::action(TASK_MANAGER, tr("Task Manager")).hint("Ctrl+Shift+Esc"),
+            MenuItem::action(SETTINGS, tr("Setti&ngs")),
+            MenuItem::action(FILE_EXPLORER, tr("File &Explorer")).hint("Win+E"),
+            MenuItem::action(X_SEARCH, tr("&Search")).hint("Win+S"),
+            MenuItem::action(RUN, tr("&Run")).hint("Win+R"),
             MenuItem::Separator,
-            MenuItem::action(SIGN_OUT, "Sign o&ut"),
-            MenuItem::action(REBOOT, "Restart"),
-            MenuItem::action(SHUTDOWN, "Shut &down"),
-            MenuItem::action(SHOW_DESKTOP, "&Desktop").hint("Win+D"),
+            MenuItem::action(SIGN_OUT, tr("Sign o&ut")),
+            MenuItem::action(REBOOT, tr("Restart")),
+            MenuItem::action(SHUTDOWN, tr("Shut &down")),
+            MenuItem::action(SHOW_DESKTOP, tr("&Desktop")).hint("Win+D"),
         ]);
         let l = self.taskbar.last_layout.clone().unwrap_or_else(|| self.current_layout());
         let (ax, ay, kind) = self.taskbar_anchor(self.taskbar.to_screen(l.launcher));
@@ -1558,7 +1563,7 @@ impl Shell {
         // The app's jump list first: its recent files, its own lists, its tasks.
         self.jump = self.group_app(&g).map(|a| super::jumplist::load(&a)).unwrap_or_default();
         let mut items = self.jump.menu();
-        items.push(MenuItem::action(GROUP_NEW, if name.is_empty() { "New window".to_owned() } else { name.replace('&', "&&") }));
+        items.push(MenuItem::action(GROUP_NEW, if name.is_empty() { tr("New window").to_owned() } else { name.replace('&', "&&") }));
         match g.windows.as_slice() {
             [] => {}
             [one] => {
@@ -1568,11 +1573,11 @@ impl Shell {
                 items.extend([
                     MenuItem::Separator,
                     MenuItem::action(WIN_RESTORE, "&Restore").enabled(minimized || maximized),
-                    MenuItem::action(WIN_MINIMIZE, "Mi&nimize").enabled(!minimized),
-                    MenuItem::action(WIN_MAXIMIZE, "Ma&ximize").enabled(!maximized),
+                    MenuItem::action(WIN_MINIMIZE, tr("Mi&nimize")).enabled(!minimized),
+                    MenuItem::action(WIN_MAXIMIZE, tr("Ma&ximize")).enabled(!maximized),
                     MenuItem::Separator,
-                    MenuItem::action(GROUP_NOTE, "Add a &note\u{2026}").hint("Win+Shift+N"),
-                    MenuItem::action(WIN_CLOSE, "&Close window").hint("Alt+F4"),
+                    MenuItem::action(GROUP_NOTE, tr("Add a &note\u{2026}")).hint("Win+Shift+N"),
+                    MenuItem::action(WIN_CLOSE, tr("&Close window")).hint("Alt+F4"),
                 ]);
             }
             many => {
@@ -1587,7 +1592,7 @@ impl Shell {
                 .iter()
                 .map(|m| tracker::title(HWND(m.id as *mut _)).chars().take(24).collect::<String>().replace('&', "&&"))
                 .collect();
-            items.insert(1, MenuItem::action(GROUP_SNAP, format!("Snap &group: {}", names.join(" + "))));
+            items.insert(1, MenuItem::action(GROUP_SNAP, tr_fmt("Snap &group: {names}", &[("names", &names.join(" + "))])));
             items.insert(2, MenuItem::Separator);
         }
         items.extend(self.pin_app_items(&g));
@@ -1627,7 +1632,7 @@ impl Shell {
             })
             .collect();
         items.push(MenuItem::Separator);
-        items.push(MenuItem::action(GROUP_CLOSE_ALL, "Close all windows"));
+        items.push(MenuItem::action(GROUP_CLOSE_ALL, tr("Close all windows")));
         let (ax, ay, kind) = self.button_anchor(index);
         self.show_menu(Purpose::WindowList(g.windows.clone()), items, (ax, ay), kind);
     }
@@ -1636,13 +1641,13 @@ impl Shell {
         use super::popup::ids::*;
         let items = vec![
             MenuItem::action(TASK_MANAGER, "&Task Manager"),
-            MenuItem::action(SHOW_DESKTOP, "Show &desktop").hint("Win+D"),
+            MenuItem::action(SHOW_DESKTOP, tr("Show &desktop")).hint("Win+D"),
             self.workspace_menu(),
             MenuItem::Separator,
-            MenuItem::action(EDIT_CONFIG, "Edit wexplorer &configuration"),
-            MenuItem::action(RELOAD_CONFIG, "Re&load configuration"),
-            MenuItem::action(RESTART_SHELL, "Restart wexplorer"),
-            MenuItem::action(EXIT_SHELL, if self.mode == Mode::Shell { "Switch to Windows Explorer" } else { "Exit wexplorer" }),
+            MenuItem::action(EDIT_CONFIG, tr("Edit wexplorer &configuration")),
+            MenuItem::action(RELOAD_CONFIG, tr("Re&load configuration")),
+            MenuItem::action(RESTART_SHELL, tr("Restart wexplorer")),
+            MenuItem::action(EXIT_SHELL, if self.mode == Mode::Shell { tr("Switch to Windows Explorer") } else { tr("Exit wexplorer") }),
         ];
         let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
         self.show_menu(Purpose::Taskbar, items, (ax, ay), kind);
@@ -1701,10 +1706,10 @@ impl Shell {
         use super::popup::ids::*;
         let muted = self.indicators.as_ref().and_then(|i| i.volume).map(|v| v.muted);
         let items = vec![
-            MenuItem::action(VOL_MUTE, "&Mute").checked(muted == Some(true)).enabled(muted.is_some()),
+            MenuItem::action(VOL_MUTE, tr("&Mute")).checked(muted == Some(true)).enabled(muted.is_some()),
             MenuItem::Separator,
-            MenuItem::action(VOL_MIXER, "Open volume &mixer"),
-            MenuItem::action(SOUND_SETTINGS, "&Sound settings"),
+            MenuItem::action(VOL_MIXER, tr("Open volume &mixer")),
+            MenuItem::action(SOUND_SETTINGS, tr("&Sound settings")),
         ];
         let (ax, ay, kind) = self.taskbar_anchor(PxRect::new(screen.0, screen.1, screen.0, screen.1));
         self.show_menu(Purpose::Volume, items, (ax, ay), kind);
@@ -1760,18 +1765,18 @@ impl Shell {
         }
         let layout = self.taskbar.last_layout.clone()?;
         let groups = self.taskbar.last_groups.clone();
-        let name = if self.taskbar.monitor.is_some() { "Taskbar (other monitor)" } else { "Taskbar" };
+        let name = if self.taskbar.monitor.is_some() { tr("Taskbar (other monitor)") } else { tr("Taskbar") };
         let mut t = Tree::new(Role::Pane, name, self.taskbar.rect);
         let (origin, scale) = (self.taskbar.rect, self.taskbar.scale());
         let px = move |r: Rect| super::a11y::to_px(origin, scale, r);
-        t.add(0, Node::button(id(ax::START, 0), "Start", px(layout.launcher)).with_expanded(self.start_visible()).with_shortcut("Win"));
+        t.add(0, Node::button(id(ax::START, 0), tr("Start"), px(layout.launcher)).with_expanded(self.start_visible()).with_shortcut("Win"));
         if let Some(r) = layout.search {
-            t.add(0, Node::button(id(ax::SEARCH, 0), "Search", px(r)).with_shortcut("Win+S"));
+            t.add(0, Node::button(id(ax::SEARCH, 0), tr("Search"), px(r)).with_shortcut("Win+S"));
         }
         let n = layout.buttons.len().min(groups.len());
         if n > 0 {
             let span = layout.buttons[..n].iter().copied().reduce(|a, b| a.union(b)).unwrap_or_default();
-            let bar = t.add(0, Node::new(id(ax::SECTION, 0), Role::ToolBar, "Running applications", px(span)));
+            let bar = t.add(0, Node::new(id(ax::SECTION, 0), Role::ToolBar, tr("Running applications"), px(span)));
             let active = self.model.active();
             for (i, g) in groups.iter().take(n).enumerate() {
                 let label = self.group_label(g);
@@ -1786,19 +1791,19 @@ impl Shell {
                 t.add(bar, Node::button(id(ax::BUTTON, i), label, px(layout.buttons[i])).with_help(help));
             }
             if let Some(r) = layout.overflow {
-                t.add(bar, Node::button(id(ax::OVERFLOW, 0), "More windows", px(r)));
+                t.add(bar, Node::button(id(ax::OVERFLOW, 0), tr("More windows"), px(r)));
             }
         }
         if layout.tray_chevron.is_some() || !layout.tray.is_empty() {
             let span = layout.tray.iter().copied().chain(layout.tray_chevron).reduce(|a, b| a.union(b)).unwrap_or_default();
-            let area = t.add(0, Node::new(id(ax::SECTION, 1), Role::ToolBar, "Notification area", px(span)));
+            let area = t.add(0, Node::new(id(ax::SECTION, 1), Role::ToolBar, tr("Notification area"), px(span)));
             if let Some(r) = layout.tray_chevron {
-                t.add(area, Node::button(id(ax::CHEVRON, 0), "Show hidden icons", px(r)));
+                t.add(area, Node::button(id(ax::CHEVRON, 0), tr("Show hidden icons"), px(r)));
             }
             let icons = self.tray.model.icons();
             for (slot, r) in layout.tray.iter().enumerate() {
                 let tip = self.taskbar.last_tray.get(slot).and_then(|&i| icons.get(i)).map(|ic| first_line(&ic.tip)).unwrap_or_default();
-                let tip = if tip.is_empty() { "Notification icon".to_string() } else { tip };
+                let tip = if tip.is_empty() { tr("Notification icon").to_string() } else { tip };
                 t.add(area, Node::button(id(ax::TRAY, slot), tip, px(*r)));
             }
         }
@@ -1812,20 +1817,20 @@ impl Shell {
             t.add(0, node);
         }
         if let Some(r) = layout.meters {
-            t.add(0, Node::button(id(ax::METERS, 0), "Live meters", px(r)).with_help(self.meters_text()));
+            t.add(0, Node::button(id(ax::METERS, 0), tr("Live meters"), px(r)).with_help(self.meters_text()));
         }
         if !layout.clock.is_empty() && !self.taskbar.clock.0.is_empty() {
             let (time, date) = self.taskbar.clock.clone();
             t.add(
                 0,
-                Node::button(id(ax::CLOCK, 0), format!("Clock {time} {date}"), px(layout.clock))
+                Node::button(id(ax::CLOCK, 0), tr_fmt("Clock {time} {date}", &[("time", &time), ("date", &date)]), px(layout.clock))
                     .with_help(date_text(DATE_LONGDATE))
                     .with_expanded(self.center_is_open())
                     .with_shortcut("Win+N"),
             );
         }
         if !layout.show_desktop.is_empty() {
-            t.add(0, Node::button(id(ax::SHOW_DESKTOP, 0), "Show desktop", px(layout.show_desktop)).with_shortcut("Win+D"));
+            t.add(0, Node::button(id(ax::SHOW_DESKTOP, 0), tr("Show desktop"), px(layout.show_desktop)).with_shortcut("Win+D"));
         }
         Some(t)
     }
@@ -2069,7 +2074,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         let icon = Rect::new(sr2.x + 6.0, sr2.y, sr2.h - 4.0, sr2.h);
         p.text(&wex_core::symbols::SEARCH.to_string(), icon, &mat::sym(18.0), ink2);
         p.text(
-            "Search",
+            tr("Search"),
             Rect::new(icon.right() + 2.0, sr2.y, sr2.right() - icon.right() - 8.0, sr2.h),
             &mat::text(family, 13.0, Weight::Normal),
             ink2,
