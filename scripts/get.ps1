@@ -7,15 +7,18 @@
   Try it in this session (Explorer comes back when you sign out or choose
   "Switch to Windows Explorer"):
 
-    irm https://github.com/sha3shaboon/wexplorer-rs/releases/latest/download/try.ps1 | iex
+    irm https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/try.ps1 | iex
 
   Install it for your account (it starts at your next sign-in):
 
-    irm https://github.com/sha3shaboon/wexplorer-rs/releases/latest/download/install.ps1 | iex
+    irm https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/install.ps1 | iex
 
   Or ask which:
 
-    irm https://github.com/sha3shaboon/wexplorer-rs/releases/latest/download/get.ps1 | iex
+    irm https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/get.ps1 | iex
+
+  Releases from 0.29.0 on carry the same three scripts as assets
+  (.../releases/latest/download/try.ps1).
 
   The script downloads wexplorer-<version>-windows-x64.zip from the latest
   GitHub release, checks it against the SHA-256 published with it (and

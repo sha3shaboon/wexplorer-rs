@@ -31,6 +31,29 @@ foreach ($ps in 'powershell.exe', 'pwsh.exe') {
     Run $ps @('-Package', $zip, '-Mode', 'InstallAll', '-CheckOnly') 'would install: .*--all-users' $true
     Run $ps @('-Package', $bad, '-Mode', 'Try', '-CheckOnly') 'does not match' $false
 }
+# scripts\try.ps1 and scripts\install.ps1 (the README's commands) run
+# get.ps1 in their mode, here the local copy.
+$env:WEX_GET_PS1 = Join-Path $repo 'scripts\get.ps1'
+foreach ($ps in 'powershell.exe', 'pwsh.exe') {
+    foreach ($w in @(@('try', 'would try'), @('install', 'would install: .*--install --user'))) {
+        $said = & $ps -NoProfile -ExecutionPolicy Bypass -File "scripts\$($w[0]).ps1" -Package $zip -CheckOnly 2>&1 | Out-String
+        $ok = $LASTEXITCODE -eq 0 -and $said -match $w[1]
+        "{0,-15} {1,-60} {2}" -f $ps, "scripts\$($w[0]).ps1", $(if ($ok) { 'ok' } else { 'FAILED' })
+        if (-not $ok) { $said.Trim(); $failed = $true }
+    }
+}
+# The same through "| iex", as the README runs them (a function carries
+# the test's arguments in as $args).
+foreach ($ps in 'powershell.exe', 'pwsh.exe') {
+    $said = & $ps -NoProfile -ExecutionPolicy Bypass -Command "function T { Get-Content -Raw scripts\try.ps1 | Invoke-Expression }; T -Package '$zip' -CheckOnly" 2>&1 | Out-String
+    $ok = $LASTEXITCODE -eq 0 -and $said -match 'would try'
+    "{0,-15} {1,-60} {2}" -f $ps, 'scripts\try.ps1 | iex', $(if ($ok) { 'ok' } else { 'FAILED' })
+    if (-not $ok) { $said.Trim(); $failed = $true }
+}
+Remove-Item Env:WEX_GET_PS1
+# The wrappers fetch get.ps1 from the default branch, which must serve it.
+$live = Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/get.ps1'
+if ($live -notmatch 'DefaultMode') { 'the default branch does not serve scripts/get.ps1'; $failed = $true } else { 'default branch serves get.ps1: ok' }
 # The latest published release, downloaded and checked for real.
 Run 'pwsh.exe' @('-Mode', 'Try', '-CheckOnly') 'checked against the published SHA-256' $true
 # try.ps1 and install.ps1 are made from get.ps1 by changing one line.
