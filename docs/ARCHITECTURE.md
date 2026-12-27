@@ -729,7 +729,7 @@ of the frame budgets and held to one of its own.
 
 | Budget | Limit |
 |---|---|
-| frame time, 95th percentile | 34 ms (two refreshes at 60 Hz, 33.3 ms, rounded up) |
+| frame time, 95th percentile | 34 ms (two refreshes at 60 Hz, 33.3 ms, rounded up); waiting for the screen counts up to one refresh, as more means the compositor missed refreshes |
 | frame work (draw + EndDraw), 95th percentile | 16 ms |
 | frame work, median | 8 ms |
 | Start, quick settings, the switcher, menus open (median) | 50 ms |

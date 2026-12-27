@@ -1250,7 +1250,18 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             let measured = wex_win::gfx::perf();
             for v in measured.against(wex_core::perf::BUDGETS, Some(private_mb() as f32)) {
                 let unit = if v.name == "private_memory" { "MB" } else { "ms" };
-                st.check(&format!("budget_{}", v.name), v.ok, format!("{:.1} {unit} (budget {:.0} {unit})", v.got, v.limit));
+                let mut detail = format!("{:.1} {unit} (budget {:.0} {unit})", v.got, v.limit);
+                if v.name == "frames_p95" {
+                    // What it counts leaves out waiting past one refresh: show that too.
+                    let full = measured
+                        .frames
+                        .values()
+                        .filter(|f| f.total.count() >= wex_core::perf::MIN_FRAMES)
+                        .map(|f| f.total.quantile(0.95))
+                        .fold(0.0f32, f32::max);
+                    detail.push_str(&format!("; with all waiting for the screen {full:.1} ms"));
+                }
+                st.check(&format!("budget_{}", v.name), v.ok, detail);
             }
             log::info(&format!("measured: {}", measured.to_json()));
             st.check(
