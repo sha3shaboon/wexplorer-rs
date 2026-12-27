@@ -421,6 +421,11 @@ impl WidgetData {
         }
     }
 
+    /// Whether the meters are being sampled.
+    pub fn meters_on(&self) -> bool {
+        self.sampler.as_ref().is_some_and(|s| s.want.load(Ordering::Relaxed))
+    }
+
     pub fn meters_arrived(&mut self) -> bool {
         let r = self.sampler.as_ref().and_then(|s| s.latest.lock().unwrap_or_else(|e| e.into_inner()).take());
         match r {

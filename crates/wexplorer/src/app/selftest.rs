@@ -57,6 +57,10 @@ pub struct SelfTest {
     idle_frames: Vec<(String, u64)>,
     /// The idle measurement was taken again after a busy one.
     idle_retried: bool,
+    /// The live meters were paused for the idle measurement (and are
+    /// measured on their own after it).
+    meters_paused: bool,
+    idle_pct: f64,
     pub(super) screenshots: Vec<String>,
     /// Buttons on the taskbar before the test opened any window.
     buttons_before: usize,
@@ -141,6 +145,8 @@ impl SelfTest {
             cpu_mark: None,
             idle_frames: Vec::new(),
             idle_retried: false,
+            meters_paused: false,
+            idle_pct: 0.0,
             screenshots: Vec::new(),
             buttons_before: 0,
             list_target: None,
@@ -557,6 +563,16 @@ pub(super) const M22: u32 = 2100;
 pub(super) const M23: u32 = 2200;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
+
+/// Write the report and end the self-test.
+fn finish(sh: &mut Shell, st: &mut SelfTest) {
+    let passed = st.write_report(sh, st.idle_pct);
+    unsafe {
+        let _ = KillTimer(Some(sh.controller), TIMER_SELFTEST);
+    }
+    log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
+    sh.quit(if passed { 0 } else { 1 });
+}
 
 pub fn tick(sh: &mut Shell) {
     let Some(mut st) = sh.selftest.take() else { return };
@@ -1167,6 +1183,13 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         // The test clients and the menu host are gone; let what their
         // going set off (and the last stage's config changes) settle first.
         36 if st.cpu_mark.is_none() && st.waited(2000) => {
+            // The System widget and the taskbar's meters are live by
+            // design (a sample and a redraw every second): measured on
+            // their own afterwards, against their own budget.
+            if sh.wdata.meters_on() {
+                sh.wdata.want_meters(false, sh.controller);
+                st.meters_paused = true;
+            }
             st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
             st.idle_frames = frame_counts();
             st.restart();
@@ -1225,12 +1248,35 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 sh.stats.draw_failures == 0,
                 format!("{} failed: {}", sh.stats.draw_failures, sh.stats.draw_errors.join("; ")),
             );
-            let passed = st.write_report(sh, pct);
-            unsafe {
-                let _ = KillTimer(Some(sh.controller), TIMER_SELFTEST);
+            st.idle_pct = pct;
+            if st.meters_paused {
+                sh.widgets_sync();
+                st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
+                st.idle_frames = frame_counts();
+                st.next();
+                return;
             }
-            log::info(&format!("selftest finished: {}", if passed { "PASSED" } else { "FAILED" }));
-            sh.quit(if passed { 0 } else { 1 });
+            finish(sh, st);
+        }
+        // The live meters' own cost: a sample and a redraw each second.
+        37 if st.waited(4000) => {
+            let (t0, c0) = st.cpu_mark.unwrap_or((Instant::now(), cpu_time_100ns()));
+            let wall_100ns = t0.elapsed().as_nanos() as f64 / 100.0;
+            let pct = (cpu_time_100ns() - c0) as f64 / wall_100ns.max(1.0) * 100.0;
+            let before = std::mem::take(&mut st.idle_frames);
+            let drew: Vec<String> = frame_counts()
+                .into_iter()
+                .filter_map(|(k, n)| {
+                    let was = before.iter().find(|(b, _)| *b == k).map(|(_, m)| *m).unwrap_or(0);
+                    (n > was).then(|| format!("{k} {}", n - was))
+                })
+                .collect();
+            st.check(
+                "live_meters_cpu_below_3_percent",
+                pct < 3.0,
+                format!("{pct:.3}% over 4 s with the meters on; frames: {}", if drew.is_empty() { "none".into() } else { drew.join(", ") }),
+            );
+            finish(sh, st);
         }
         n if n >= M23 => super::selftest_m23::step(sh, st),
         n if n >= M22 => super::selftest_m22::step(sh, st),
