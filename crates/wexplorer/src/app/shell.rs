@@ -106,6 +106,7 @@ pub enum Kind {
     Island,
     TbPop,
     FileTool,
+    Shelf,
 }
 
 #[derive(Debug, Default)]
@@ -238,6 +239,9 @@ pub struct Shell {
     pub conflict: Option<super::conflict::ConflictBox>,
     /// Files' tools dialog (rename, resize, what's using it, duplicates).
     pub file_tool: Option<super::filetool::FileTool>,
+    /// The drop shelf's window, and what it holds (read on first use).
+    pub shelf: Option<super::shelfwin::ShelfWin>,
+    pub shelf_model: Option<wex_core::shelf::Shelf>,
     /// The last batch rename (folder, old → new), for Ctrl+Z in Files.
     pub rename_undo: Option<(String, Vec<(String, String)>)>,
     pub history: History,
@@ -410,6 +414,7 @@ wndproc!(palette_proc, Kind::Palette);
 wndproc!(wpanel_proc, Kind::WidgetPanel);
 wndproc!(tbpop_proc, Kind::TbPop);
 wndproc!(filetool_proc, Kind::FileTool);
+wndproc!(shelf_proc, Kind::Shelf);
 wndproc!(island_proc, Kind::Island);
 
 /// `TrayNotifyWnd`: only there so apps that look up the tray find it; clicks go through to the taskbar.
@@ -459,9 +464,10 @@ pub const CLASS_WPANEL: &str = "WexWidgets";
 pub const CLASS_ISLAND: &str = "WexIsland";
 pub const CLASS_TBPOP: &str = "WexTaskbarPop";
 pub const CLASS_FILETOOL: &str = "WexFileTool";
+pub const CLASS_SHELF: &str = "WexShelf";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 31] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 32] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -493,6 +499,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_ISLAND, Some(island_proc), WNDCLASS_STYLES(0)),
         (CLASS_TBPOP, Some(tbpop_proc), CS_DBLCLKS | CS_DROPSHADOW),
         (CLASS_FILETOOL, Some(filetool_proc), CS_DROPSHADOW),
+        (CLASS_SHELF, Some(shelf_proc), CS_DBLCLKS),
     ];
     for (name, wndproc, style) in classes {
         register_class(&ClassSpec { name, wndproc, style })?;
@@ -720,6 +727,8 @@ pub fn run(opts: Options) -> u32 {
         next_sheet: 1,
         conflict: None,
         file_tool: None,
+        shelf: None,
+        shelf_model: None,
         rename_undo: None,
         history,
         catalog: Catalog::default(),
@@ -941,6 +950,7 @@ impl Shell {
             Kind::Island => self.island_message(hwnd, msg, wp, lp),
             Kind::TbPop => self.tbpop_message(hwnd, msg, wp, lp),
             Kind::FileTool => self.file_tool_message(hwnd, msg, wp, lp),
+            Kind::Shelf => self.shelf_message(hwnd, msg, wp, lp),
         }
     }
 
@@ -1023,6 +1033,8 @@ impl Shell {
             };
             self.winkey = winkey::install(self.controller, flags);
         }
+        winkey::set_shelf_triggers(self.cfg.tools.shelf_shake, self.cfg.tools.shelf_edge);
+        self.shelf_count();
         let state_dir = if self.selftest.is_some() { self.opts.selftest.clone() } else { Some(paths::state_dir()) };
         self.quick.start_notifications(self.controller, state_dir.as_deref());
         self.apply_leftovers();
@@ -1171,6 +1183,11 @@ impl Shell {
             }
             WM_WEX_WINKEY => {
                 self.toggle_start_from(TOGGLE_WINKEY);
+                Some(LRESULT(0))
+            }
+            winkey::WM_WEX_SHELF => {
+                let (x, y) = (wex_win::util::x_of(lp), wex_win::util::y_of(lp));
+                self.shelf_triggered(wp.0, (x, y));
                 Some(LRESULT(0))
             }
             winkey::WM_WEX_KEYCMD => {
@@ -1559,6 +1576,7 @@ impl Shell {
             return;
         }
         self.gfx.set_rtl(cfg.theme.rtl);
+        winkey::set_shelf_triggers(cfg.tools.shelf_shake, cfg.tools.shelf_edge);
         self.close_menu();
         let rtl_changed = cfg.theme.rtl != self.cfg.theme.rtl;
         if keep_open && !rtl_changed {

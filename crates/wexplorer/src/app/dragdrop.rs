@@ -270,6 +270,12 @@ pub fn own_drag_active() -> bool {
 /// drag loop pumps messages until the button is released). `start` is the
 /// press point in window DIPs; `done` runs when the drag is over.
 pub fn begin_drag(src: HWND, keys: Vec<String>, start: Point, done: impl FnOnce(&mut Shell) + 'static) {
+    begin_drag_then(src, keys, start, move |sh, _| done(sh));
+}
+
+/// As [`begin_drag`]; `done` also gets the drop's effect (0: nothing
+/// took it).
+pub fn begin_drag_then(src: HWND, keys: Vec<String>, start: Point, done: impl FnOnce(&mut Shell, u32) + 'static) {
     if keys.is_empty() {
         return;
     }
@@ -286,7 +292,8 @@ pub fn begin_drag(src: HWND, keys: Vec<String>, start: Point, done: impl FnOnce(
         let r = unsafe { SHDoDragDrop(Some(src), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK) };
         OWN_DRAG.with(|o| o.set(None));
         log::info(&format!("drag of {} items ended: {r:?}", keys.len()));
-        with_shell(done);
+        let effect = r.map(|e| e.0).unwrap_or(0);
+        with_shell(|sh| done(sh, effect));
     });
 }
 

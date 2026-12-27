@@ -403,7 +403,22 @@ impl Shell {
         if self.taskbar.monitor.is_some() {
             return Vec::new();
         }
-        self.indicators.as_ref().map(|i| i.views(&self.cfg.taskbar.indicators)).unwrap_or_default()
+        let mut v = self.indicators.as_ref().map(|i| i.views(&self.cfg.taskbar.indicators)).unwrap_or_default();
+        // The drop shelf's button, while it holds something.
+        let n = self.shelf_model.as_ref().map(|s| s.items.len()).unwrap_or(0);
+        if n > 0 && self.cfg.tools.hotkeys {
+            v.insert(
+                0,
+                IndicatorView {
+                    kind: Indicator::Shelf,
+                    content: super::indicators::Content::Symbol(wex_core::symbols::SHELVES),
+                    tooltip: format!("Drop shelf: {n} item{} (Win+Shift+D)", if n == 1 { "" } else { "s" }),
+                    dim: self.shelf.is_none(),
+                    width: super::indicators::GLYPH_W,
+                },
+            );
+        }
+        v
     }
 
     fn layout_input(&self, groups: &[Group], tray: usize, views: &[IndicatorView], w: f32, h: f32) -> LayoutInput {
@@ -938,6 +953,7 @@ impl Shell {
                     let fg = if v.dim { theme.foreground_dim } else { theme.foreground };
                     match &v.content {
                         Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
+                        Content::Symbol(c) => p.text(&c.to_string(), *r, &wex_win::calm::sym(16.0).align(Align::Center), fg),
                         Content::Lines(a, b) => {
                             let st = TextStyle::new(&theme.font_family, theme.font_size - 1.0).align(Align::Center);
                             let half = r.h / 2.0;
@@ -1362,6 +1378,7 @@ impl Shell {
                 self.open_quick_settings(anchor, super::flyout::Page::Main);
             }
             Indicator::Language => self.open_language_menu(i),
+            Indicator::Shelf => self.toggle_shelf(),
         }
     }
 
@@ -2021,6 +2038,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
             let fg = if iv.dim { ink2 } else { ink };
             match &iv.content {
                 Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
+                Content::Symbol(c) => p.text(&c.to_string(), *r, &wex_win::calm::sym(16.0).align(Align::Center), fg),
                 Content::Lines(a, b) => {
                     let st = TextStyle::new(family, 10.0).align(Align::Center);
                     let half = r.h / 2.0;

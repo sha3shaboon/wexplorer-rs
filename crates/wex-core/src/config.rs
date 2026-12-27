@@ -400,6 +400,8 @@ pub enum Indicator {
     Volume,
     /// Shown only on machines with a battery.
     Battery,
+    /// The drop shelf, while it holds something (added by the shell, not listed).
+    Shelf,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -1026,6 +1028,10 @@ pub struct ToolsConfig {
     pub color_format: String,
     /// Keep awake keeps the screen on too, not only the PC.
     pub awake_screen: bool,
+    /// Shaking the pointer while dragging opens the drop shelf.
+    pub shelf_shake: bool,
+    /// Dragging into the screen's right edge opens the drop shelf.
+    pub shelf_edge: bool,
 }
 
 impl Default for ToolsConfig {
@@ -1037,6 +1043,8 @@ impl Default for ToolsConfig {
             ocr_language: String::new(),
             color_format: "hex".into(),
             awake_screen: false,
+            shelf_shake: true,
+            shelf_edge: true,
         }
     }
 }

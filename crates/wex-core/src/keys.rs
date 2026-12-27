@@ -132,6 +132,10 @@ pub enum Command {
     Ruler,
     /// Win+W: the widgets panel.
     Widgets,
+    /// Win+Shift+D: the drop shelf.
+    Shelf,
+    /// Win+Shift+N: a note on the window in front.
+    Note,
 }
 
 impl Command {
@@ -164,6 +168,8 @@ impl Command {
             Command::TextFromScreen => 113,
             Command::Widgets => 114,
             Command::Ruler => 115,
+            Command::Shelf => 116,
+            Command::Note => 117,
         }
     }
 
@@ -196,6 +202,8 @@ impl Command {
             113 => Command::TextFromScreen,
             114 => Command::Widgets,
             115 => Command::Ruler,
+            116 => Command::Shelf,
+            117 => Command::Note,
             _ => return None,
         })
     }
@@ -366,6 +374,8 @@ impl Router {
                 (VK_C, false, true) if f.tools => Some(Command::ColorPicker),
                 (VK_T, false, true) if f.tools => Some(Command::TextFromScreen),
                 (VK_M, false, true) if f.tools => Some(Command::Ruler),
+                (VK_D, false, true) if f.tools => Some(Command::Shelf),
+                (VK_N, false, true) if f.tools => Some(Command::Note),
                 (_, false, false) if f.snap && arrow.is_some() => arrow.map(Command::Snap),
                 (VK_LEFT | VK_RIGHT, false, true) if f.snap => arrow.map(Command::MoveMonitor),
                 _ => None,
@@ -589,6 +599,8 @@ mod tests {
             Command::TextFromScreen,
             Command::Widgets,
             Command::Ruler,
+            Command::Shelf,
+            Command::Note,
         ];
         for c in all {
             assert_eq!(Command::from_code(c.code()), Some(c));

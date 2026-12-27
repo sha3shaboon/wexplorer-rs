@@ -119,6 +119,8 @@ pub enum Purpose {
     PinMember(usize, usize),
     /// Keep awake's choices (the quick settings tile's chevron).
     Awake,
+    /// An item on the drop shelf (by id).
+    Shelf(u64),
 }
 
 impl Purpose {
@@ -510,6 +512,7 @@ impl Shell {
                 self.awake_menu_command(id);
                 return;
             }
+            Purpose::Shelf(item) => return self.shelf_menu_command(*item, id),
             Purpose::PinMember(pin, member) => return self.member_menu_command(*pin, *member, id),
             Purpose::Group(g) => {
                 if self.pin_menu_command(g, id) {

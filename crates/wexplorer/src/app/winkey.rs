@@ -12,7 +12,7 @@
 //! alone (which would open the app's menu bar).
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -121,16 +121,123 @@ unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe { CallNextHookEx(None, code, wp, lp) }
 }
 
-/// Mouse clicks while Win is held (Win+click) cancel "Win alone".
+/// Mouse clicks while Win is held (Win+click) cancel "Win alone"; a
+/// shake or the screen's edge while dragging calls the drop shelf.
 unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 && wp.0 as u32 != WM_MOUSEMOVE {
-        ROUTER.with(|r| {
-            if let Some(r) = r.borrow_mut().as_mut() {
-                r.mouse_click();
-            }
-        });
+    if code == HC_ACTION as i32 {
+        let m = wp.0 as u32;
+        if m != WM_MOUSEMOVE {
+            ROUTER.with(|r| {
+                if let Some(r) = r.borrow_mut().as_mut() {
+                    r.mouse_click();
+                }
+            });
+        }
+        let info = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
+        if info.flags & LLMHF_INJECTED == 0 || SHELF_INJECTED.load(Ordering::Relaxed) {
+            DRAG.with(|d| d.borrow_mut().event(m, info.pt.x, info.pt.y, info.time));
+        }
     }
     unsafe { CallNextHookEx(None, code, wp, lp) }
+}
+
+/// The drop shelf: posted to the controller when the pointer shakes (1)
+/// or rests at the screen's right edge (2) during a drag; `lParam` holds
+/// the point.
+pub const WM_WEX_SHELF: u32 = WM_APP + 0x72;
+static SHELF_SHAKE: AtomicBool = AtomicBool::new(true);
+static SHELF_EDGE: AtomicBool = AtomicBool::new(true);
+/// Synthetic input counts too (the self-test drags with SendInput).
+static SHELF_INJECTED: AtomicBool = AtomicBool::new(false);
+
+/// Which drag gestures call the shelf (from the settings).
+pub fn set_shelf_triggers(shake: bool, edge: bool) {
+    SHELF_SHAKE.store(shake, Ordering::Relaxed);
+    SHELF_EDGE.store(edge, Ordering::Relaxed);
+}
+
+#[allow(dead_code)] // The M22 self-test drags with SendInput.
+pub fn shelf_sees_injected(on: bool) {
+    SHELF_INJECTED.store(on, Ordering::Relaxed);
+}
+
+/// The pointer moves before a press is a drag (pixels).
+const DRAG_SLOP: i32 = 10;
+/// How long the pointer rests at the edge (ms).
+const EDGE_MS: u32 = 250;
+
+#[derive(Default)]
+struct DragWatch {
+    down: Option<(i32, i32)>,
+    dragging: bool,
+    shake: wex_core::shelf::Shake,
+    edge_since: Option<u32>,
+    /// Called once per drag.
+    fired: bool,
+}
+
+impl DragWatch {
+    fn event(&mut self, m: u32, x: i32, y: i32, t: u32) {
+        match m {
+            WM_LBUTTONDOWN => *self = DragWatch { down: Some((x, y)), ..Default::default() },
+            WM_LBUTTONUP => *self = DragWatch::default(),
+            WM_MOUSEMOVE => {
+                let Some((dx, dy)) = self.down else { return };
+                if !self.dragging {
+                    if (x - dx).abs() < DRAG_SLOP && (y - dy).abs() < DRAG_SLOP {
+                        return;
+                    }
+                    self.dragging = true;
+                }
+                if self.fired {
+                    return;
+                }
+                if SHELF_SHAKE.load(Ordering::Relaxed) && self.shake.moved(x, t) {
+                    self.fire(1, x, y);
+                    return;
+                }
+                if SHELF_EDGE.load(Ordering::Relaxed) && at_right_edge(x, y) {
+                    let since = *self.edge_since.get_or_insert(t);
+                    if t.wrapping_sub(since) >= EDGE_MS {
+                        self.fire(2, x, y);
+                    }
+                } else {
+                    self.edge_since = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn fire(&mut self, how: usize, x: i32, y: i32) {
+        self.fired = true;
+        let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);
+        if target.0.is_null() {
+            return;
+        }
+        let lp = ((y as i16 as u16 as u32) << 16) | (x as i16 as u16 as u32);
+        unsafe {
+            let _ = PostMessageW(Some(target), WM_WEX_SHELF, WPARAM(how), LPARAM(lp as isize));
+        }
+    }
+}
+
+thread_local! {
+    static DRAG: RefCell<DragWatch> = RefCell::new(DragWatch::default());
+}
+
+/// The pointer is at the right edge of its monitor (and no monitor is to
+/// the right of it there).
+fn at_right_edge(x: i32, y: i32) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
+    let p = POINT { x, y };
+    let mon = unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) };
+    if mon.is_invalid() {
+        return false;
+    }
+    let Some(mi) = wex_win::window::monitor_info(mon) else { return false };
+    x >= mi.bounds.right - 2 && unsafe { MonitorFromPoint(POINT { x: x + 4, y }, MONITOR_DEFAULTTONULL) }.is_invalid()
 }
 
 /// Keeps the hook thread alive; dropping it removes the hook.

@@ -185,10 +185,12 @@ record_fps = 30
 [tools]                      # the command palette and window tools
 palette = true               # shell mode: Alt+Space opens the command palette (> run, = calculate, ? web, @ windows, / files)
 web_search = true            # the palette offers a Google search for what is typed
-hotkeys = true               # shell mode: Win+Ctrl+T keeps a window on top, Win+Shift+C picks a colour, Win+Shift+T copies text from the screen
+hotkeys = true               # shell mode: Win+Ctrl+T keeps a window on top, Win+Shift+C picks a colour, Win+Shift+T copies text from the screen, Win+Shift+M measures, Win+Shift+D opens the drop shelf, Win+Shift+N adds a note
 ocr_language = ""            # e.g. "en-US"; empty: the first of your languages Windows can read
 color_format = "hex"         # how a picked colour is copied: hex, rgb or hsl
 awake_screen = false         # keep awake keeps the screen on too, not only the PC
+shelf_shake = true           # shake the pointer while dragging to open the drop shelf (Win+Shift+D opens it too)
+shelf_edge = true            # dragging into the screen's right edge opens the drop shelf
 
 [update]                     # new versions from the project's GitHub releases
 check = true                 # look once a day, and when asked in Settings or the palette

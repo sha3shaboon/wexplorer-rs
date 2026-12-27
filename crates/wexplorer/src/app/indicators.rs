@@ -79,6 +79,8 @@ pub struct IndicatorView {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Content {
     Glyph(char),
+    /// A glyph of the shell's symbol font.
+    Symbol(char),
     Lines(String, String),
 }
 
@@ -239,6 +241,7 @@ impl Indicators {
                 };
                 glyph(battery_glyph(b), text, false)
             }
+            Indicator::Shelf => None,
         }
     }
 }

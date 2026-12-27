@@ -52,6 +52,7 @@ pub struct Palette {
     windows: Vec<WindowRef>,
     files: Vec<FileRef>,
     workspaces: Vec<String>,
+    notes: Vec<palette::NoteRef>,
     file_query: String,
     dpi: u32,
     work: PxRect,
@@ -168,6 +169,7 @@ impl Shell {
             windows,
             files: Vec::new(),
             workspaces: self.workspace_names(),
+            notes: self.note_refs(),
             file_query: String::new(),
             dpi: mon.dpi,
             work,
@@ -215,7 +217,7 @@ impl Shell {
         let web = self.cfg.tools.web_search;
         let Some(p) = &mut self.palette else { return };
         let text = p.search.edit.text().to_owned();
-        let src = Sources { apps: &p.apps, windows: &p.windows, files: &p.files, workspaces: &p.workspaces };
+        let src = Sources { apps: &p.apps, windows: &p.windows, files: &p.files, workspaces: &p.workspaces, notes: &p.notes };
         let mut items = palette::results(&text, &src);
         if !web {
             items.retain(|i| !matches!(i.action, Action::Web(_)));
@@ -317,6 +319,8 @@ impl Shell {
             }
             Action::Awake(min) => self.keep_awake_for(min),
             Action::AwakeUntil(at) => self.keep_awake_until(at),
+            Action::Note(text) => self.add_note_here(Some((prev, text))),
+            Action::OpenNote(id) => self.open_note(id),
         }
     }
 
@@ -383,6 +387,9 @@ impl Shell {
             Cmd::AlwaysOnTop => self.toggle_on_top(prev),
             Cmd::ColorPicker => self.key_command(Command::ColorPicker),
             Cmd::Ruler => self.key_command(Command::Ruler),
+            Cmd::Shelf => self.open_shelf(super::shelfwin::Opened::Asked, None),
+            Cmd::Note => self.add_note_here(Some((prev, String::new()))),
+            Cmd::Notes => self.open_notes_list(),
             Cmd::EmptyRecycleBin => sysactions::empty_recycle_bin(),
             Cmd::CheckForUpdates => self.check_for_updates(true),
             Cmd::Run => self.open_run(None, None),
@@ -592,7 +599,7 @@ impl Shell {
                     p.files = got.hits.iter().map(|h| FileRef { name: h.name().to_owned(), path: h.path.clone(), folder: h.dir }).collect();
                     let sel_action = p.items.get(p.sel).map(|i| i.action.clone());
                     let text = p.search.edit.text().to_owned();
-                    let src = Sources { apps: &p.apps, windows: &p.windows, files: &p.files, workspaces: &p.workspaces };
+                    let src = Sources { apps: &p.apps, windows: &p.windows, files: &p.files, workspaces: &p.workspaces, notes: &p.notes };
                     let mut items = palette::results(&text, &src);
                     if !self.cfg.tools.web_search {
                         items.retain(|i| !matches!(i.action, Action::Web(_)));

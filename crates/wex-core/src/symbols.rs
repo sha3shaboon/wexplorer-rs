@@ -550,6 +550,13 @@ pub const BOOKMARK_ADD: char = '\u{E598}';
 pub const SELECT_WINDOW: char = '\u{E6FA}';
 pub const TRAVEL_EXPLORE: char = '\u{E2DB}';
 pub const CHECKLIST: char = '\u{E6B1}';
+
+// Drop shelf and notes that stick (M22).
+pub const SHELVES: char = '\u{F86E}';
+pub const MOVE_TO_INBOX: char = '\u{E168}';
+pub const ADD_NOTES: char = '\u{E091}';
+pub const NOTE_STACK: char = '\u{F562}';
+pub const DRAG_PAN: char = '\u{F71E}';
 pub const DRAG_INDICATOR: char = '\u{E945}';
 pub const NIGHTLIGHT: char = '\u{F03D}';
 pub const TASK_ALT: char = '\u{E2E6}';

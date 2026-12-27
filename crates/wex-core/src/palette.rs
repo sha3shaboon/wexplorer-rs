@@ -81,13 +81,16 @@ pub enum Cmd {
     AlwaysOnTop,
     ColorPicker,
     Ruler,
+    Shelf,
+    Note,
+    Notes,
     EmptyRecycleBin,
     CheckForUpdates,
     Run,
 }
 
 impl Cmd {
-    pub const ALL: [Cmd; 30] = [
+    pub const ALL: [Cmd; 33] = [
         Cmd::Lock,
         Cmd::SignOut,
         Cmd::Restart,
@@ -115,6 +118,9 @@ impl Cmd {
         Cmd::AlwaysOnTop,
         Cmd::ColorPicker,
         Cmd::Ruler,
+        Cmd::Shelf,
+        Cmd::Note,
+        Cmd::Notes,
         Cmd::EmptyRecycleBin,
         Cmd::CheckForUpdates,
         Cmd::Run,
@@ -150,6 +156,14 @@ impl Cmd {
             Cmd::AlwaysOnTop => ("Keep this window on top", "pin, always on top, float", "Win+Ctrl+T", s::PUSH_PIN),
             Cmd::ColorPicker => ("Pick a colour", "color picker, eyedropper, hex, colour history", "Win+Shift+C", s::COLORIZE),
             Cmd::Ruler => ("Measure the screen", "ruler, pixels, distance, size, spacing", "Win+Shift+M", s::STRAIGHTEN),
+            Cmd::Shelf => ("Open the drop shelf", "shelf, park files, drag, hold, dropover, tray", "Win+Shift+D", s::SHELVES),
+            Cmd::Note => (
+                "Add a note to this window",
+                "sticky note, remind, pin a note, document, folder, app, website",
+                "Win+Shift+N",
+                s::ADD_NOTES,
+            ),
+            Cmd::Notes => ("All notes", "sticky notes, list, find a note", "", s::NOTE_STACK),
             Cmd::EmptyRecycleBin => ("Empty the Recycle Bin", "trash, delete, bin", "", s::DELETE),
             Cmd::CheckForUpdates => ("Check for wexplorer updates", "update, upgrade, new version", "", s::SYSTEM_UPDATE),
             Cmd::Run => ("Run", "command, cmd, win+r", "Win+R", s::TERMINAL),
@@ -188,6 +202,10 @@ pub enum Action {
     Awake(u32),
     /// Keep awake until this time of day (minutes since local midnight).
     AwakeUntil(u32),
+    /// A new note with these words on the window that was in front.
+    Note(String),
+    /// Show a note (by id) on its window, opening the window if need be.
+    OpenNote(u64),
 }
 
 /// What kind of result a row is (shown on its right).
@@ -269,6 +287,17 @@ pub struct Sources<'a> {
     pub files: &'a [FileRef],
     /// The saved workspaces' names.
     pub workspaces: &'a [String],
+    /// The notes that stick to things.
+    pub notes: &'a [NoteRef],
+}
+
+/// A note, for finding it by its words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteRef {
+    pub id: u64,
+    pub text: String,
+    /// What it is on: "report.docx", "github.com".
+    pub on: String,
 }
 
 /// The address `q` names, if it looks like one (`example.com`,
@@ -463,6 +492,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
     }
     let mut all: Vec<Item> = clock_items(q);
     all.extend(utility_items(q, src.workspaces));
+    all.extend(note_items(q, src.notes));
     if calc::looks_like_math(q) {
         all.extend(answer(q));
     }
@@ -588,6 +618,43 @@ fn utility_items(q: &str, workspaces: &[String]) -> Vec<Item> {
     out
 }
 
+/// "note call Sam": a new note on the window in front; and notes found by
+/// their words.
+fn note_items(q: &str, notes: &[NoteRef]) -> Vec<Item> {
+    let t = q.trim();
+    let lower = t.to_lowercase();
+    let mut out = Vec::new();
+    let new = ["note ", "sticky ", "add note ", "add a note "].iter().find_map(|p| lower.strip_prefix(p).map(|_| t[p.len()..].trim()));
+    if let Some(words) = new.filter(|w| !w.is_empty()) {
+        out.push(Item {
+            title: format!("Add a note: \u{201C}{words}\u{201D}"),
+            subtitle: "Note \u{b7} on this window's document, folder, app or website".into(),
+            symbol: s::ADD_NOTES,
+            kind: Kind::Command,
+            action: Action::Note(words.to_owned()),
+            score: 2100,
+        });
+    }
+    let listing = matches!(lower.as_str(), "notes" | "sticky notes" | "all notes");
+    if lower.chars().count() >= 3 || listing {
+        for n in notes {
+            let hit = listing || n.text.to_lowercase().contains(&lower) || n.on.to_lowercase().contains(&lower);
+            if hit {
+                let first = n.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Empty note");
+                out.push(Item {
+                    title: first.chars().take(70).collect(),
+                    subtitle: format!("Note on {}", n.on),
+                    symbol: s::STICKY_NOTE_2,
+                    kind: Kind::Command,
+                    action: Action::OpenNote(n.id),
+                    score: if listing { 1900 } else { 1200 },
+                });
+            }
+        }
+    }
+    out
+}
+
 /// "timer 10m tea", "alarm 7:30 weekdays", "stopwatch": the island's clocks.
 fn clock_items(q: &str) -> Vec<Item> {
     use crate::timers;
@@ -637,7 +704,7 @@ mod tests {
     #[test]
     fn workspaces_and_keep_awake_from_the_palette() {
         let ws = vec!["Writing".to_string(), "Coding".to_string()];
-        let src = Sources { apps: &[], windows: &[], files: &[], workspaces: &ws };
+        let src = Sources { apps: &[], windows: &[], files: &[], workspaces: &ws, notes: &[] };
         let r = results("save workspace Mail", &src);
         assert_eq!(r[0].action, Action::SaveWorkspace("Mail".into()));
         let r = results("save workspace", &src);
@@ -649,6 +716,12 @@ mod tests {
         let r = results("coding", &src);
         assert!(r.iter().any(|i| i.action == Action::Workspace("Coding".into())));
         assert_eq!(results("awake 2h", &src)[0].action, Action::Awake(120));
+        let notes = vec![NoteRef { id: 7, text: "Call Sam about the plan".into(), on: "plan.docx".into() }];
+        let src = Sources { apps: &[], windows: &[], files: &[], workspaces: &ws, notes: &notes };
+        assert_eq!(results("note buy milk", &src)[0].action, Action::Note("buy milk".into()));
+        assert!(results("sam", &src).iter().any(|i| i.action == Action::OpenNote(7)));
+        assert!(results("notes", &src).iter().any(|i| i.action == Action::OpenNote(7)));
+        assert!(results("shelf", &src).iter().any(|i| i.action == Action::Cmd(Cmd::Shelf)));
         assert_eq!(results("keep awake", &src)[0].action, Action::Awake(0));
         assert_eq!(results("keep awake until 5:30pm", &src)[0].action, Action::AwakeUntil(17 * 60 + 30));
     }
@@ -674,7 +747,7 @@ mod tests {
     fn mixed_results_rank_and_end_with_the_web() {
         let apps = apps();
         let wins = [WindowRef { title: "notes.txt - Notepad".into(), app: "Notepad".into(), hwnd: 42 }];
-        let src = Sources { apps: &apps, windows: &wins, files: &[], workspaces: &[] };
+        let src = Sources { apps: &apps, windows: &wins, files: &[], workspaces: &[], notes: &[] };
         let r = results("notepad", &src);
         assert_eq!(r[0].action, Action::App(0), "{r:#?}");
         assert!(r.iter().any(|i| i.action == Action::Window(42)));
@@ -688,7 +761,7 @@ mod tests {
 
     #[test]
     fn sums_addresses_and_prefixes() {
-        let src = Sources { apps: &[], windows: &[], files: &[], workspaces: &[] };
+        let src = Sources { apps: &[], windows: &[], files: &[], workspaces: &[], notes: &[] };
         let r = results("2*21", &src);
         assert_eq!(r[0].action, Action::Copy("42".into()));
         let r = results("timer 10m tea", &src);
@@ -709,7 +782,7 @@ mod tests {
     #[test]
     fn empty_query_shows_windows_then_commands() {
         let wins: Vec<WindowRef> = (0..8).map(|i| WindowRef { title: format!("w{i}"), app: String::new(), hwnd: i as isize }).collect();
-        let src = Sources { apps: &[], windows: &wins, files: &[], workspaces: &[] };
+        let src = Sources { apps: &[], windows: &wins, files: &[], workspaces: &[], notes: &[] };
         let r = results("", &src);
         assert_eq!(r.iter().filter(|i| i.kind == Kind::Window).count(), 6);
         assert_eq!(r[0].action, Action::Window(0));
@@ -719,7 +792,7 @@ mod tests {
     #[test]
     fn caps_keep_kinds_mixed() {
         let many: Vec<AppRef> = (0..20).map(|i| AppRef { name: format!("Tool {i}"), keywords: String::new(), boost: 0 }).collect();
-        let src = Sources { apps: &many, windows: &[], files: &[], workspaces: &[] };
+        let src = Sources { apps: &many, windows: &[], files: &[], workspaces: &[], notes: &[] };
         let r = results("tool", &src);
         assert_eq!(r.iter().filter(|i| i.kind == Kind::App).count(), 6);
     }

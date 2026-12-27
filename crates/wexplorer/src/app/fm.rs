@@ -2165,6 +2165,11 @@ impl Shell {
             done.ms,
             done.error.as_deref().map(|e| format!(": {e}")).unwrap_or_default()
         ));
+        // The shelf and notes follow a renamed item.
+        if let (true, FileOp::Rename { key, .. }, Some(to)) = (done.ok, &done.op, done.created.first()) {
+            self.shelf_renamed(key, to);
+            self.notes_renamed(key, to);
+        }
         let Some(fw) = self.fm(hwnd) else { return };
         fw.progress = None;
         fw.op = None;

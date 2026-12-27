@@ -232,6 +232,8 @@ impl Shell {
             }
             Command::ColorPicker => self.start_color_picker(),
             Command::Ruler => self.start_ruler(),
+            Command::Shelf => self.toggle_shelf(),
+            Command::Note => self.add_note_here(None),
             Command::TextFromScreen => self.start_text_capture(),
             Command::Widgets => self.toggle_widget_panel(),
         }
