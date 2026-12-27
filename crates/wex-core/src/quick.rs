@@ -246,7 +246,7 @@ impl Default for QuickMetrics {
             slider_h: 44.0,
             media_h: 150.0,
             footer_h: 48.0,
-            chevron_w: 40.0,
+            chevron_w: 34.0,
         }
     }
 }
@@ -280,8 +280,8 @@ pub fn quick_layout(
         } else {
             (button, None)
         };
-        let icon = Rect::new(x + 10.0, ty + (m.tile_h - 36.0) / 2.0, 36.0, 36.0);
-        let label = Rect::new(icon.right() + 6.0, ty + 8.0, main.right() - icon.right() - 12.0, m.tile_h - 16.0);
+        let icon = Rect::new(x + 8.0, ty + (m.tile_h - 32.0) / 2.0, 30.0, 32.0);
+        let label = Rect::new(icon.right() + 4.0, ty + 8.0, main.right() - icon.right() - 10.0, m.tile_h - 16.0);
         rects.push(TileRects { button, main, chevron, icon, label });
     }
     let rows = tiles.len().div_ceil(cols);

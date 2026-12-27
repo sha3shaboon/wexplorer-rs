@@ -124,6 +124,27 @@ pub struct CardLook<'a> {
 
 /// Draw one card: highlight, icon and title above the preview, the close
 /// button, and the icon where there is no preview.
+/// A title that is a long path keeps its drive and its last folders:
+/// "C:\…\GitHub\hosted-compute-agent". Anything else is left to the
+/// renderer's ellipsis.
+fn fit_path(title: &str, room: f32, width: impl Fn(&str) -> f32) -> String {
+    let parts: Vec<&str> = title.split('\\').collect();
+    if parts.len() < 3 || width(title) <= room {
+        return title.to_owned();
+    }
+    let last = parts.len() - 1;
+    // As many trailing parts as fit after the first.
+    let mut best = format!("{}\\\u{2026}\\{}", parts[0], parts[last]);
+    for keep in 2..last {
+        let candidate = format!("{}\\\u{2026}\\{}", parts[0], parts[last + 1 - keep..].join("\\"));
+        if width(&candidate) > room {
+            break;
+        }
+        best = candidate;
+    }
+    best
+}
+
 pub fn paint_card(p: &mut Painter, card: &Card, look: &CardLook, title_h: f32, theme: &Theme, glyphs: &str) {
     let radius = theme.corner_radius + 2.0;
     if look.selected {
@@ -141,7 +162,9 @@ pub fn paint_card(p: &mut Painter, card: &Card, look: &CardLook, title_h: f32, t
     let text_right = if look.hovered { close.x - 4.0 } else { card.frame.right() - 8.0 };
     let style = TextStyle::new(&theme.font_family, theme.font_size);
     let tx = ix + icon_s + 8.0;
-    p.text(look.title, Rect::new(tx, card.frame.y, (text_right - tx).max(0.0), title_h), &style, theme.foreground);
+    let room = (text_right - tx).max(0.0);
+    let title = fit_path(look.title, room, |t| p.gfx.measure(t, &style).0);
+    p.text(&title, Rect::new(tx, card.frame.y, room, title_h), &style, theme.foreground);
     if look.hovered {
         if look.close_hot {
             p.fill_round(close, 4.0, Color::parse("#C42B1C").unwrap_or(theme.error));

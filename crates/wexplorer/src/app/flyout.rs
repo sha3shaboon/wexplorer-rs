@@ -725,8 +725,15 @@ impl Shell {
                         let detail = tile
                             .detail
                             .clone()
-                            .or_else(|| tile.kind.is_toggle().then(|| if tile.on { "On" } else { tr("Off") }.to_owned()));
-                        let name_st = mat::text(family, fs - 0.5, Weight::SemiBold);
+                            .or_else(|| tile.kind.is_toggle().then(|| if tile.on { tr("On") } else { tr("Off") }.to_owned()));
+                        // The name whole where a step smaller makes it fit.
+                        let mut name_st = mat::text(family, fs - 0.5, Weight::SemiBold);
+                        for size in [fs - 1.5, fs - 2.5] {
+                            if p.gfx.measure(tile.kind.label(), &name_st).0 <= r.label.w {
+                                break;
+                            }
+                            name_st = mat::text(family, size, Weight::SemiBold);
+                        }
                         match detail {
                             Some(d) => {
                                 p.text(tile.kind.label(), Rect::new(r.label.x, r.label.y, r.label.w, 20.0), &name_st, fg);
@@ -851,7 +858,7 @@ impl Shell {
                         p.text(&text, Rect::new(br.x + 38.0, br.y, br.w - 46.0, br.h), &st, m.on_surface_variant.with_alpha(fe));
                     }
                     for (part, r, icon, bg, fg) in [
-                        (Part::Cast, q.cast, symbols::CAST, Color::TRANSPARENT, m.on_surface),
+                        (Part::Cast, q.cast, symbols::CAST, t.group, m.on_surface),
                         (Part::Power, q.power, symbols::POWER_SETTINGS_NEW, t.group, m.on_surface),
                     ] {
                         let lf = lift(part);

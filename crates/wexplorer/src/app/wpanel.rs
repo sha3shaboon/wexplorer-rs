@@ -86,7 +86,7 @@ impl Shell {
         let work = mon.work;
         let gap = (12.0 * scale).round() as i32;
         let w = (width() * scale).round() as i32;
-        let h = work.height() - 2 * gap;
+        let h = ((self.panel_height() * scale).round() as i32).min(work.height() - 2 * gap);
         let rect = PxRect::new(work.left + gap, work.top + gap, work.left + gap + w, work.top + gap + h);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_WPANEL,
@@ -153,6 +153,36 @@ impl Shell {
         Some(Grid::new(PAD, HEADER - w.scroll))
     }
 
+    /// The panel's height (DIPs): as tall as its widgets, with a row to
+    /// spare while editing, at least a little more than the header.
+    fn panel_height(&self) -> f32 {
+        let host = &self.wpanel.host;
+        let rows = host.board.rows().max(1) + u16::from(host.edit);
+        HEADER + Grid::width(rows) + PAD
+    }
+
+    /// Grow or shrink the open panel to its widgets (some added, some
+    /// removed, edit mode on or off), within the screen.
+    fn fit_widget_panel(&mut self) {
+        let want = self.panel_height();
+        let Some(mon) = window::primary_monitor() else { return };
+        let Some(w) = &mut self.wpanel.win else { return };
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
+        let gap = (12.0 * scale).round() as i32;
+        let h = ((want * scale).round() as i32).min(mon.work.height() - 2 * gap);
+        let (pw, ph) = w.surface.size_px();
+        if ph as i32 == h {
+            return;
+        }
+        if let Err(e) = w.surface.resize(pw, h as u32, mon.dpi) {
+            return log::error(&format!("widgets panel resize: {e}"));
+        }
+        unsafe {
+            let _ = SetWindowPos(w.hwnd, None, 0, 0, pw as i32, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        w.scroll = 0.0;
+    }
+
     fn panel_max_scroll(&self) -> f32 {
         let Some(w) = &self.wpanel.win else { return 0.0 };
         let (_, h) = w.surface.size_dip();
@@ -164,6 +194,7 @@ impl Shell {
         if self.wpanel.win.is_none() {
             return;
         }
+        self.fit_widget_panel();
         let view = self.board_view();
         self.board_prepare(Where::Panel);
         let grid = self.panel_grid();

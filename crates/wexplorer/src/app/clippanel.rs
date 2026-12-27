@@ -196,7 +196,12 @@ impl ClipPanel {
             if clear_rect().contains(pt) {
                 return Some(Hit::ClearAll);
             }
-            if self.state == Some(State::Off) && turn_on_rect().contains(pt) {
+            let action = match self.state {
+                Some(State::Off) => true,
+                Some(State::Failed | State::Denied) => self.items.is_empty(),
+                _ => false,
+            };
+            if action && turn_on_rect().contains(pt) {
                 return Some(Hit::TurnOn);
             }
         }
@@ -603,8 +608,14 @@ impl Shell {
                 }
             }
             Hit::TurnOn => {
+                // Off: switch it on; couldn't read it: ask again.
+                let off = self.clip.as_ref().is_some_and(|c| c.state == Some(State::Off));
                 if let Some(h) = &self.clip_store.history {
-                    h.turn_on();
+                    if off {
+                        h.turn_on();
+                    } else {
+                        h.load();
+                    }
                 }
             }
             Hit::Search => {}
@@ -801,10 +812,10 @@ impl Shell {
             if items.is_empty() {
                 let msg = match (tab, state) {
                     (Tab::Clipboard, None) => tr("Reading clipboard history…"),
-                    (Tab::Clipboard, Some(State::Off)) => "Clipboard history is off.\nTurn it on to keep what you copy.",
+                    (Tab::Clipboard, Some(State::Off)) => tr("Clipboard history is off.\nTurn it on to keep what you copy."),
                     (Tab::Clipboard, Some(State::Denied)) => tr("Windows did not share clipboard history this time."),
                     (Tab::Clipboard, Some(State::Failed)) => tr("Clipboard history could not be read."),
-                    (Tab::Clipboard, _) => "Nothing copied yet.\nWhat you copy shows here.",
+                    (Tab::Clipboard, _) => tr("Nothing copied yet.\nWhat you copy shows here."),
                     _ => tr("No matches"),
                 };
                 p.text(msg, Rect::new(area.x, area.y + 40.0, area.w, 80.0), &center.clone().wrapped(), theme.foreground_dim);
@@ -882,10 +893,16 @@ impl Shell {
                 }
             }
             p.pop_clip();
-            if tab == Tab::Clipboard && state == Some(State::Off) {
+            // Never a dead end: switch history on, or ask Windows again.
+            let action = match state {
+                Some(State::Off) if tab == Tab::Clipboard => Some(tr("Turn on")),
+                Some(State::Failed | State::Denied) if tab == Tab::Clipboard && items.is_empty() => Some(tr("Try again")),
+                _ => None,
+            };
+            if let Some(label) = action {
                 let r = turn_on_rect();
                 let st = wex_win::calm::State::new(hover == Some(Hit::TurnOn), pressed == Some(Hit::TurnOn));
-                wex_win::calm::button(p, r, tr("Turn on"), &center, wex_win::calm::Kind::Primary, st, t);
+                wex_win::calm::button(p, r, label, &center, wex_win::calm::Kind::Primary, st, t);
             }
         });
         if let Err(e) = result {
