@@ -28,9 +28,10 @@ checks on a real Windows desktop with `explorer.exe` gone.
   badges, thumbnail buttons and full-screen marks on their buttons
   (`ITaskbarList3`, answered through `TaskbandHWND`); live window
   previews on hover; jump lists in the button menu; and a real-app stage
-  in the shell-mode self-test (a Windows Forms tray icon and Open dialog,
-  a file opened by its type, 7-Zip's menu, Edge's jump list). Still to
-  come: the other apps installed on CI, Save dialogs and real toasts.
+  in the shell-mode self-test (a Windows Forms tray icon, Open and Save
+  dialogs, a file opened by its type, the menu entries of 7-Zip,
+  Notepad++ and VS Code, Edge's jump list, VLC's thumbnail buttons).
+  Still to come: an office suite and a chat app, and real apps' toasts.
   [Test plan](M24-TEST-PLAN.md).
 - ⏳ **M25 — Survives daily use.** Sleep and resume, monitors plugged in
   and out, DPI, resolution and theme changes, sign-out and fast user

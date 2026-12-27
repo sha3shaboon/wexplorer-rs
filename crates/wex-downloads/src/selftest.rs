@@ -199,8 +199,10 @@ pub fn run(hwnd: HWND, dir: &Path) -> bool {
         format!("{detail}; {} at once", srv.stats.peak("/file.bin")),
     );
 
-    // Pause and resume, going on from where it stopped.
-    let slow = second;
+    // Pause and resume, going on from where it stopped: a download of its
+    // own, started now, so it cannot finish while the one above settles.
+    let _ = second;
+    let slow = paste(&srv.url("/pausable.bin"));
     let paused = slow.is_some_and(|id| {
         wait(20_000, |a| a.engine.get(id).is_some_and(|d| d.done_bytes() > 300_000));
         let row = a(|a| a.rows().iter().position(|&i| a.items[i].id == id));
@@ -215,13 +217,13 @@ pub fn run(hwnd: HWND, dir: &Path) -> bool {
     let at = slow.and_then(get).map(|d| d.done_bytes()).unwrap_or(0);
     let part_kept = slow.and_then(get).is_some_and(|d| crate::engine::part_path(&d).exists());
     run.check("downloads_pause", paused && part_kept && at > 0, format!("paused at {at} bytes, part file kept: {part_kept}"));
-    let before = srv.stats.ranges("/slow.bin").len();
+    let before = srv.stats.ranges("/pausable.bin").len();
     if let Some(id) = slow {
         a(|a| a.engine.resume(id));
     }
     let d = slow.and_then(|id| settle(id, 60_000));
-    let (ok, detail) = same_file(&d, &content(3 << 20, 3));
-    let later: Vec<u64> = srv.stats.ranges("/slow.bin").into_iter().skip(before).collect();
+    let (ok, detail) = same_file(&d, &content(3 << 20, 4));
+    let later: Vec<u64> = srv.stats.ranges("/pausable.bin").into_iter().skip(before).collect();
     run.check("downloads_resume", ok && later.iter().any(|&r| r > 0), format!("{detail}; asked again from {later:?}"));
 
     // A name from the headers, a redirect (and a name that clashes).

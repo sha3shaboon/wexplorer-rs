@@ -14,9 +14,11 @@ artifact, with `m24-` screenshots):
   `ITaskbarList3` and `ICustomDestinationList`, as browsers, chat apps
   and media players do (`taskband_*`, `peek_*`, `jump_*` checks).
 - Real software runs too (`realapp_*` checks): a Windows Forms tray icon
-  and Open dialog from PowerShell, a `.txt` file opened by its type,
-  7-Zip's context menu handler and Microsoft Edge where they are
-  installed.
+  and Open and Save dialogs from PowerShell, a `.txt` file opened by its
+  type, the context menu entries of 7-Zip, Notepad++ and VS Code,
+  Microsoft Edge's jump list and VLC's thumbnail buttons. CI installs
+  Notepad++, VS Code and VLC first; on other machines, apps that are not
+  installed are skipped.
 
 Everything here is about shell mode: with Explorer running, Explorer's
 taskbar answers these calls.
@@ -95,11 +97,17 @@ taskbar answers these calls.
   `realapp_window_on_taskbar`).
 - [ ] ★ An app's Open dialog opens with its folder view and closes with
   Cancel (`realapp_open_dialog`, `realapp_open_dialog_folder_view`,
-  `realapp_open_dialog_closes`). Try a Save As dialog too: browse, make a
-  folder, save.
-- [ ] ★ 7-Zip's entries show in a file's right-click menu in Files and on
-  the desktop (`realapp_7zip_menu`), and its Add to archive works.
-- [ ] Install and run, with Explorer gone: VS Code, Notepad++, an office
-  suite, a chat app, a media player. For each: its window and button,
+  `realapp_open_dialog_closes`).
+- [ ] ★ An app's Save dialog saves (`realapp_save_dialog`,
+  `realapp_save_dialog_saves`). Browse to another folder and make a new
+  folder from it too.
+- [ ] ★ 7-Zip's, Notepad++'s and VS Code's entries show in a file's
+  right-click menu in Files and on the desktop (`realapp_7zip_menu`,
+  `realapp_notepadpp_menu`, `realapp_vscode_menu`), and work: Add to
+  archive, Edit with Notepad++, Open with Code.
+- [ ] ★ VLC playing a file shows its previous, play and next buttons in
+  its hover preview (`realapp_media_thumbnail_buttons`), and they work.
+- [ ] Install and run, with Explorer gone: an office suite, a chat app,
+  other browsers. For each: its window and button,
   its tray icon and menu, its toasts, its right-click entries in Files,
   its Open and Save dialogs, its jump list.

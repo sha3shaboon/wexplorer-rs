@@ -10,10 +10,13 @@
 //!   and its window gets a taskbar button;
 //! * a Windows Forms Open dialog (the common item dialog): it opens with
 //!   its folder view, and closes with Cancel;
-//! * 7-Zip's context menu handler, when 7-Zip is installed, appears in
-//!   the context menu of a file;
+//! * a Windows Forms Save dialog: pressing Save saves;
+//! * the context menu entries of 7-Zip, Notepad++ and VS Code, those that
+//!   are installed, appear in the context menu of a file;
 //! * Microsoft Edge, when installed: its window gets a button with its
-//!   own app id, and its jump list (its tasks) heads the button's menu.
+//!   own app id, and its jump list (its tasks) heads the button's menu;
+//! * VLC, when installed, playing a tone: its thumbnail toolbar buttons
+//!   reach its button and its hover preview.
 //!
 //! Shell mode only: with Explorer running these prove nothing.
 
@@ -25,7 +28,8 @@ use windows::core::{BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible, PostMessageW, SW_SHOWNORMAL, WM_CLOSE,
+    EnumChildWindows, EnumWindows, GetClassNameW, GetDlgItem, GetWindowTextW, IsWindowVisible, PostMessageW, IDOK, SW_SHOWNORMAL, WM_CLOSE,
+    WM_COMMAND,
 };
 
 use wex_core::exthost::Target;
@@ -39,6 +43,8 @@ use super::{log, tracker};
 const TRAY_TIP: &str = "Wex real tray";
 const DIALOG_TITLE: &str = "Wex real open";
 const TEXT_FILE: &str = "readme-wex.txt";
+const SAVE_TITLE: &str = "Wex real save";
+const SAVED_FILE: &str = "saved-by-dialog.txt";
 
 #[derive(Default)]
 struct Ctx {
@@ -80,6 +86,19 @@ $d.Title = 'Wex real open'
 $d.InitialDirectory = $dir
 $r = $d.ShowDialog()
 Set-Content -Path (Join-Path $dir 'dialog-result.txt') -Value $r
+"#;
+
+const SAVE_PS1: &str = r#"
+Add-Type -AssemblyName System.Windows.Forms
+$dir = $args[0]
+$d = New-Object System.Windows.Forms.SaveFileDialog
+$d.Title = 'Wex real save'
+$d.InitialDirectory = $dir
+$d.FileName = 'saved-by-dialog.txt'
+$d.OverwritePrompt = $false
+$r = $d.ShowDialog()
+if ($r -eq 'OK') { Set-Content -Path $d.FileName -Value 'saved' }
+Set-Content -Path (Join-Path $dir 'save-result.txt') -Value "$r $($d.FileName)"
 "#;
 
 fn powershell(script: &Path, dir: &Path) -> std::io::Result<Child> {
@@ -147,8 +166,48 @@ fn edge_exe() -> Option<PathBuf> {
         .find(|p| p.exists())
 }
 
-fn seven_zip() -> bool {
-    Path::new(r"C:\Program Files\7-Zip\7-zip.dll").exists()
+fn vlc_exe() -> Option<PathBuf> {
+    [r"C:\Program Files\VideoLAN\VLC\vlc.exe", r"C:\Program Files (x86)\VideoLAN\VLC\vlc.exe"]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.exists())
+}
+
+/// The installed apps whose entries a file's context menu should show:
+/// (check, a word of the entry).
+fn installed_menu_apps() -> Vec<(&'static str, &'static str)> {
+    [
+        ("realapp_7zip_menu", r"C:\Program Files\7-Zip\7-zip.dll", "7-Zip"),
+        ("realapp_notepadpp_menu", r"C:\Program Files\Notepad++\notepad++.exe", "Notepad++"),
+        ("realapp_vscode_menu", r"C:\Program Files\Microsoft VS Code\Code.exe", "Code"),
+    ]
+    .into_iter()
+    .filter(|(_, path, _)| Path::new(path).exists())
+    .map(|(check, _, label)| (check, label))
+    .collect()
+}
+
+/// Three seconds of a soft 440 Hz tone, as a WAV file.
+fn tone_wav() -> Vec<u8> {
+    let rate = 22_050u32;
+    let samples: Vec<i16> =
+        (0..rate * 3).map(|i| ((i as f32 / rate as f32 * 440.0 * std::f32::consts::TAU).sin() * 3000.0) as i16).collect();
+    let data = samples.len() as u32 * 2;
+    let mut v = Vec::with_capacity(44 + data as usize);
+    v.extend(b"RIFF");
+    v.extend((36 + data).to_le_bytes());
+    v.extend(b"WAVEfmt ");
+    v.extend(16u32.to_le_bytes());
+    v.extend(1u16.to_le_bytes()); // PCM
+    v.extend(1u16.to_le_bytes()); // mono
+    v.extend(rate.to_le_bytes());
+    v.extend((rate * 2).to_le_bytes());
+    v.extend(2u16.to_le_bytes());
+    v.extend(16u16.to_le_bytes());
+    v.extend(b"data");
+    v.extend(data.to_le_bytes());
+    v.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    v
 }
 
 fn has_label(items: &[MenuItem], part: &str) -> bool {
@@ -183,11 +242,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.hide_start();
             let dir = work(st);
             let _ = std::fs::create_dir_all(&dir);
-            for f in ["tray-clicked.txt", "dialog-result.txt"] {
+            for f in ["tray-clicked.txt", "dialog-result.txt", "save-result.txt", SAVED_FILE] {
                 let _ = std::fs::remove_file(dir.join(f));
             }
             let written = std::fs::write(dir.join("tray.ps1"), TRAY_PS1)
                 .and_then(|_| std::fs::write(dir.join("dialog.ps1"), DIALOG_PS1))
+                .and_then(|_| std::fs::write(dir.join("save.ps1"), SAVE_PS1))
                 .and_then(|_| std::fs::write(dir.join(TEXT_FILE), "Opened by its type, with Explorer gone.\r\n"));
             if let Err(e) = written {
                 st.check("realapp_setup", false, e.to_string());
@@ -297,32 +357,82 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        // 7-Zip's context menu handler.
+        // The common Save dialog: it saves.
         8 => {
-            if !seven_zip() {
-                log::info("selftest: 7-Zip is not installed; its menu is not checked");
-                st.goto(REAL + 10);
+            let dir = work(st);
+            match powershell(&dir.join("save.ps1"), &dir) {
+                Ok(c) => CTX.with(|x| x.borrow_mut().children.push(c)),
+                Err(e) => {
+                    st.check("realapp_save_dialog", false, format!("powershell: {e}"));
+                    st.goto(REAL + 11);
+                    return;
+                }
+            }
+            st.next();
+        }
+        9 => {
+            let found = windows_titled(SAVE_TITLE);
+            if let Some(&h) = found.first() {
+                if !st.waited(1500) {
+                    return;
+                }
+                st.check("realapp_save_dialog", true, class_of(h));
+                // Its Save button, pressed.
+                unsafe {
+                    let button = GetDlgItem(Some(h), IDOK.0).unwrap_or_default();
+                    let _ = PostMessageW(Some(h), WM_COMMAND, WPARAM(IDOK.0 as usize), LPARAM(button.0 as isize));
+                }
+                st.next();
+            } else if st.waited(30_000) {
+                st.check("realapp_save_dialog", false, "no dialog");
+                st.goto(REAL + 11);
+            }
+        }
+        10 => {
+            let dir = work(st);
+            let got = std::fs::read_to_string(dir.join("save-result.txt")).unwrap_or_default();
+            if !got.is_empty() || st.waited(10_000) {
+                let saved = std::fs::read_to_string(dir.join(SAVED_FILE)).unwrap_or_default();
+                st.check("realapp_save_dialog_saves", got.starts_with("OK") && saved.contains("saved"), got.trim().to_owned());
+                // A dialog still open is closed.
+                for h in windows_titled(SAVE_TITLE) {
+                    unsafe {
+                        let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                    }
+                }
+                st.next();
+            }
+        }
+        // The context menu entries of the apps installed.
+        11 => {
+            if installed_menu_apps().is_empty() {
+                log::info("selftest: no app with context menu entries is installed");
+                st.goto(REAL + 13);
                 return;
             }
             let file = work(st).join(TEXT_FILE).to_string_lossy().into_owned();
             sh.open_context_menu(Purpose::DeskItems(vec![file.clone()]), Vec::new(), Some(Target::Items(vec![file])), (400, 300));
             st.next();
         }
-        9 => {
+        12 => {
             let items = sh.menu.as_ref().map(|m| m.view.items.clone()).unwrap_or_default();
-            let ok = has_label(&items, "7-Zip");
-            if ok || st.waited(8000) {
-                st.check("realapp_7zip_menu", ok, super::selftest_desk::menu_labels(&items));
-                st.shot(sh, "m24-real-7zip");
+            let apps = installed_menu_apps();
+            let all = apps.iter().all(|(_, label)| has_label(&items, label));
+            if all || st.waited(8000) {
+                let labels = super::selftest_desk::menu_labels(&items);
+                for (check, label) in apps {
+                    st.check(check, has_label(&items, label), labels.clone());
+                }
+                st.shot(sh, "m24-real-menu");
                 sh.close_menu();
                 st.next();
             }
         }
         // Microsoft Edge: its button and its jump list.
-        10 => {
+        13 => {
             let Some(exe) = edge_exe() else {
                 log::info("selftest: Edge is not installed; its jump list is not checked");
-                st.goto(REAL + 13);
+                st.goto(REAL + 16);
                 return;
             };
             let profile = work(st).join("edge-profile");
@@ -337,13 +447,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 Ok(c) => CTX.with(|x| x.borrow_mut().children.push(c)),
                 Err(e) => {
                     st.check("realapp_browser_on_taskbar", false, e.to_string());
-                    st.goto(REAL + 13);
+                    st.goto(REAL + 16);
                     return;
                 }
             }
             st.next();
         }
-        11 => {
+        14 => {
             let found = sh
                 .model
                 .items()
@@ -357,13 +467,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             } else if st.waited(40_000) {
                 st.check("realapp_browser_on_taskbar", false, "no Edge window");
-                st.goto(REAL + 13);
+                st.goto(REAL + 16);
             }
         }
-        12 => {
+        15 => {
             // Edge writes its tasks a little after it starts.
             let Some(h) = CTX.with(|c| c.borrow().edge) else {
-                st.goto(REAL + 13);
+                st.goto(REAL + 16);
                 return;
             };
             if st.counter % 10 == 0 {
@@ -390,11 +500,58 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
-        13 => {
+        // VLC: a real media player's thumbnail buttons.
+        16 => {
+            let Some(exe) = vlc_exe() else {
+                log::info("selftest: VLC is not installed; its thumbnail buttons are not checked");
+                st.goto(REAL + 18);
+                return;
+            };
+            let song = work(st).join("tone.wav");
+            let spawned = std::fs::write(&song, tone_wav())
+                .and_then(|_| Command::new(exe).args(["--no-qt-privacy-ask", "--no-qt-updates-notif", "--loop"]).arg(&song).spawn());
+            match spawned {
+                Ok(c) => CTX.with(|x| x.borrow_mut().children.push(c)),
+                Err(e) => {
+                    st.check("realapp_media_thumbnail_buttons", false, e.to_string());
+                    st.goto(REAL + 18);
+                    return;
+                }
+            }
+            st.next();
+        }
+        17 => {
+            let vlc = sh.taskband.list.buttons.iter().find(|(id, list)| {
+                !list.is_empty()
+                    && sh.window_apps.get(id).and_then(|a| a.exe.as_deref()).is_some_and(|e| e.to_ascii_lowercase().ends_with("vlc.exe"))
+            });
+            if let Some((id, list)) = vlc {
+                let tips: Vec<String> = list.iter().filter(|b| b.shown()).map(|b| b.tip.clone()).collect();
+                st.check("realapp_media_thumbnail_buttons", !tips.is_empty(), tips.join(", "));
+                let id = *id;
+                if let Some(i) = sh.taskbar.last_groups.iter().position(|g| g.windows.contains(&id)) {
+                    if sh.open_peek(i) {
+                        st.shot(sh, "m24-real-vlc-preview");
+                        sh.close_peek();
+                    }
+                }
+                st.next();
+            } else if st.waited(30_000) {
+                let windows: Vec<String> = sh
+                    .window_apps
+                    .iter()
+                    .filter(|(_, a)| a.exe.as_deref().is_some_and(|e| e.to_ascii_lowercase().ends_with("vlc.exe")))
+                    .map(|(id, _)| text_of(tracker::hwnd_of(*id)))
+                    .collect();
+                st.check("realapp_media_thumbnail_buttons", false, format!("VLC windows {windows:?}, none with buttons"));
+                st.next();
+            }
+        }
+        18 => {
             close_all();
             st.next();
         }
-        14 if st.waited(1500) => st.goto(AFTER),
+        19 if st.waited(1500) => st.goto(AFTER),
         90 => {
             close_all();
             st.goto(AFTER);

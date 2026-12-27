@@ -177,6 +177,23 @@ jobs:
           Get-Process wex-media -ErrorAction SilentlyContinue | Stop-Process -Force
           exit $p.ExitCode
 
+      # Everyday apps for the shell-mode self-test's real-app checks (their
+      # context menu entries, a media player's thumbnail buttons). 7-Zip and
+      # Edge come with the runner.
+      - name: Install everyday apps (Notepad++, VS Code, VLC)
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          foreach ($app in 'notepadplusplus', 'vscode', 'vlc') {
+            $ok = $false
+            foreach ($try in 1..3) {
+              choco install $app -y --no-progress --limit-output
+              if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+              Start-Sleep -Seconds (10 * $try)
+            }
+            if (-not $ok) { "could not install $app"; exit 1 }
+          }
+
       # 2) The real thing: explorer.exe gone, wexplorer becomes the shell.
       - name: Stop explorer.exe for good
         shell: pwsh

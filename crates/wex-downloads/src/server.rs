@@ -118,6 +118,8 @@ fn respond(c: &mut TcpStream, name: &str, range: Option<(u64, Option<u64>)>, sta
         // About 640 KB/s however many connections share it, so it can be
         // paused partway through.
         "/slow.bin" => (content(3 << 20, 3), true, "ETag: \"slow\"\r\n".into(), 25, None),
+        // As slow, for pausing: started only when the test is ready to pause it.
+        "/pausable.bin" => (content(3 << 20, 4), true, "ETag: \"pausable\"\r\n".into(), 25, None),
         "/limited.bin" => (content(SMALL, 4), true, String::new(), 0, None),
         "/named" => (
             content(300_000, 5),
