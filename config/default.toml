@@ -138,6 +138,7 @@ widgets = true               # a big clock, the date and widgets (today, battery
 hotkeys = true               # Win+R etc. (only when explorer is not running)
 watchdog_max_restarts = 3    # crashes allowed within the window below...
 watchdog_window_secs = 60    # ...before falling back to the fallback shell
+hang_secs = 10               # a shell silent this long is dumped and restarted, as after a crash (0: never)
 fallback_shell = 'C:\Windows\explorer.exe'
 run_startup_apps = true      # Run/RunOnce keys and Startup folders, once per sign-in
 active_setup = true          # per-user setup steps that installed apps register (explorer runs them at sign-in)

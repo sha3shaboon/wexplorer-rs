@@ -148,6 +148,45 @@ fn write_dump(path: &Path, info: Option<*const EXCEPTION_POINTERS>) -> bool {
     ok
 }
 
+/// Report another process that stopped answering (the supervisor's child):
+/// a minidump of it, taken before it is ended, and a report of kind
+/// [`Kind::Hang`] beside it, as for a crash. Returns the report's path.
+pub fn report_hang(app: &str, role: &str, process: HANDLE, pid: u32, secs: u64) -> Option<PathBuf> {
+    use std::os::windows::io::AsRawHandle;
+    let dir = crash_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let stem = crash::file_stem(app, when, pid);
+    let dump_path = dir.join(format!("{stem}.dmp"));
+    let dumped = std::fs::File::create(&dump_path)
+        .map(|file| {
+            let kind = MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules | MiniDumpWithIndirectlyReferencedMemory;
+            let ok = unsafe { MiniDumpWriteDump(process, pid, HANDLE(file.as_raw_handle()), kind, None, None, None).is_ok() };
+            drop(file);
+            if !ok {
+                let _ = std::fs::remove_file(&dump_path);
+            }
+            ok
+        })
+        .unwrap_or(false);
+    let report = Report {
+        app: app.to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        role: role.to_string(),
+        when,
+        kind: Kind::Hang { secs },
+        message: format!("not responding for {secs} s"),
+        location: String::new(),
+        thread: "UI".into(),
+        backtrace: String::new(),
+        dump: if dumped { format!("{stem}.dmp") } else { String::new() },
+    };
+    let path = dir.join(format!("{stem}.json"));
+    let ok = std::fs::write(&path, report.to_json()).is_ok();
+    prune(&dir, crash::KEEP);
+    ok.then_some(path)
+}
+
 /// Keeps the newest `keep` crashes in `dir`.
 pub fn prune(dir: &Path, keep: usize) {
     let files: Vec<(String, u64)> = std::fs::read_dir(dir)

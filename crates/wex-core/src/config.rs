@@ -826,6 +826,9 @@ pub struct ShellConfig {
     /// Crashes allowed within `watchdog_window_secs` before falling back to explorer.exe.
     pub watchdog_max_restarts: u32,
     pub watchdog_window_secs: u64,
+    /// Seconds the shell may go without answering before the supervisor
+    /// ends and restarts it, as after a crash (0: never).
+    pub hang_secs: u64,
     /// Program started when the watchdog gives up.
     pub fallback_shell: String,
     /// Start the Run/RunOnce keys and Startup folders once per sign-in (shell mode only).
@@ -849,6 +852,7 @@ impl Default for ShellConfig {
             hotkeys: true,
             watchdog_max_restarts: 3,
             watchdog_window_secs: 60,
+            hang_secs: 10,
             fallback_shell: r"C:\Windows\explorer.exe".into(),
             run_startup_apps: true,
             active_setup: true,
@@ -1258,6 +1262,10 @@ impl Config {
         st.columns = st.columns.clamp(3, 10);
         let sh = &mut self.shell;
         sh.watchdog_max_restarts = sh.watchdog_max_restarts.min(100);
+        // Shorter waits would end a shell that is only busy for a moment.
+        if sh.hang_secs != 0 {
+            sh.hang_secs = sh.hang_secs.clamp(5, 600);
+        }
         sh.watchdog_window_secs = sh.watchdog_window_secs.clamp(1, 3600);
         sh.extension_timeout_ms = sh.extension_timeout_ms.clamp(100, 10_000);
         self

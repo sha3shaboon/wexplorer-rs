@@ -1094,6 +1094,7 @@ impl Shell {
             }
             WM_WEX_LATE_INIT => {
                 self.late_init();
+                hang_test();
                 Some(LRESULT(0))
             }
             super::glass::WM_WEX_GLASS => {
@@ -1820,4 +1821,18 @@ impl Shell {
     pub fn power(&mut self, p: sysactions::Power) {
         sysactions::power(p);
     }
+}
+
+/// `WEX_HANG_TEST=<file>`, under the supervisor: the first shell to start
+/// (the file doesn't exist yet) makes it and stops answering for a minute,
+/// so CI can check that the supervisor dumps, ends and restarts it.
+fn hang_test() {
+    let Some(marker) = std::env::var_os("WEX_HANG_TEST").filter(|v| !v.is_empty()) else { return };
+    let marker = std::path::PathBuf::from(marker);
+    if !super::supervisor::is_supervised() || marker.exists() {
+        return;
+    }
+    let _ = std::fs::write(&marker, "hung");
+    log::warn("hang test: the UI thread stops answering for 60 s");
+    std::thread::sleep(std::time::Duration::from_secs(60));
 }

@@ -15,6 +15,9 @@ winlogon ──starts──▶ wexplorer.exe            (supervisor, tiny, no UI
   crashes inside `watchdog_window_secs` start `explorer.exe`, and the
   supervisor then waits for it so Winlogon's `AutoRestartShell` does not
   start a second shell. Special exit codes ask for a restart or for explorer.
+  Every 2 seconds it also sends the shell's taskbar a message with a
+  timeout; a shell silent for `hang_secs` (10 by default) gets a minidump
+  and a crash report of kind `hang`, is ended, and counts as a crash.
 - The **shell** runs all UI on one thread with a standard Win32 message loop.
   Anything that can block (launching programs through `ShellExecuteExW`,
   watching the config folder) runs on a worker thread and reports back with

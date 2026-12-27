@@ -20,6 +20,8 @@ pub enum Kind {
     Panic,
     /// A Windows exception nobody handled (an access violation, say).
     Exception { code: u32, address: u64 },
+    /// The UI thread stopped answering; the supervisor ended it.
+    Hang { secs: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,6 +63,7 @@ impl Report {
         let what = match &self.kind {
             Kind::Panic => format!("Panic: {}", first_line(&self.message, 90)),
             Kind::Exception { code, .. } => exception_name(*code).to_string(),
+            Kind::Hang { secs } => format!("Not responding for {secs} s"),
         };
         if self.location.is_empty() {
             format!("{}: {what}", self.app)
@@ -81,6 +84,7 @@ impl Report {
             Kind::Exception { code, address } => {
                 s.push_str(&format!("exception {code:#010x} ({}) at {address:#x}\n", exception_name(*code)));
             }
+            Kind::Hang { secs } => s.push_str(&format!("not responding for {secs} s; ended and restarted by the supervisor\n")),
         }
         if !self.location.is_empty() {
             s.push_str(&format!("at {}\n", self.location));

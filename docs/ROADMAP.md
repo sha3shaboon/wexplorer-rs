@@ -37,7 +37,13 @@ checks on a real Windows desktop with `explorer.exe` gone.
   and out, DPI, resolution and theme changes, sign-out and fast user
   switching, a restarted DWM, low memory, and soak tests measured in
   hours. A shell that fails always falls back to Explorer; nobody is
-  left without a desktop.
+  left without a desktop. Decided: a nightly 2-hour soak (pushes keep
+  the 4-minute one); CI sends the messages Windows sends for sleep,
+  resume, display, DPI and theme changes and restarts DWM, while real
+  sleep and monitor plugging go in a manual test plan; the supervisor
+  treats a UI thread silent for 10 seconds as a crash (a dump, a
+  restart, Explorer if it repeats); CI makes a second local user and
+  checks the shell starts in its session with its own settings.
 - ⏳ **M26 — Guarded internals.** Every undocumented Windows interface
   (virtual desktops, parts of quick settings and notifications) is
   probed at start. When a Windows update changes one, only that feature

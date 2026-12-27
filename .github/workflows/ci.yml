@@ -250,6 +250,47 @@ jobs:
         shell: pwsh
         run: ci\crash-test.ps1
 
+      - name: Supervisor ends and restarts a shell that stops answering
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          # The first shell hangs on purpose (WEX_HANG_TEST); the supervisor
+          # must dump it after 10 s, end it and start another that answers.
+          $out = Join-Path $PWD 'selftest-hang'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $env:WEX_HANG_TEST = Join-Path $out 'hung.txt'
+          $env:WEX_CRASH_DIR = Join-Path $out 'crashes'
+          $sup = Start-Process target\release\wexplorer.exe -PassThru
+          $first = $null
+          foreach ($i in 1..60) {
+            Start-Sleep -Milliseconds 500
+            if (Test-Path $env:WEX_HANG_TEST) {
+              $first = (Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe' AND ParentProcessId=$($sup.Id)").ProcessId
+              break
+            }
+          }
+          if (-not $first) { "the shell never started its hang"; Stop-Process -Id $sup.Id -Force; exit 1 }
+          "shell $first is hanging"
+          $second = $null
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 1
+            $c = Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe' AND ParentProcessId=$($sup.Id)"
+            if ($c -and $c.ProcessId -ne $first) { $second = $c.ProcessId; "restarted as $second after $i s"; break }
+          }
+          Get-Content "$env:LOCALAPPDATA\wexplorer\wexplorer.log" -ErrorAction SilentlyContinue | Select-String 'not answering|not responding|starting shell|hang test' | Select-Object -Last 12
+          $reports = Get-ChildItem $env:WEX_CRASH_DIR -Filter *.json -ErrorAction SilentlyContinue
+          $dumps = Get-ChildItem $env:WEX_CRASH_DIR -Filter *.dmp -ErrorAction SilentlyContinue
+          $hang = $reports | Where-Object { (Get-Content $_.FullName -Raw) -match '"Hang"' }
+          "reports: $($reports.Name -join ', '); dumps: $($dumps.Name -join ', ')"
+          # Leave nothing behind for the next step.
+          Stop-Process -Id $sup.Id -Force -ErrorAction SilentlyContinue
+          Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe' AND ParentProcessId=$($sup.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Remove-Item Env:WEX_HANG_TEST, Env:WEX_CRASH_DIR
+          if (-not $second) { "the hung shell was not restarted"; exit 1 }
+          if (-not $hang) { "no hang report"; exit 1 }
+          if (-not $dumps) { "no dump of the hung shell"; exit 1 }
+          "hang detected, dumped and restarted"
+
       - name: Supervisor restarts a crashed shell and falls back to explorer
         shell: pwsh
         run: |
@@ -288,6 +329,7 @@ jobs:
             selftest-crash
             selftest-search
             selftest-soak
+            selftest-hang
           if-no-files-found: warn
 
       - name: Upload build

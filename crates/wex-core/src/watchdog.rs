@@ -10,6 +10,39 @@ pub const EXIT_CLEAN: u32 = 0;
 pub const EXIT_RESTART: u32 = 0x5745_0001;
 /// The user asked to switch back to the fallback shell (explorer.exe).
 pub const EXIT_FALLBACK: u32 = 0x5745_0002;
+/// The supervisor ended the shell because it stopped answering. Counted as
+/// a crash.
+pub const EXIT_HUNG: u32 = 0x5745_0010;
+
+/// Whether the shell has stopped answering: fed one observation per check
+/// (did its window answer?), it says when the silence has lasted `limit_ms`.
+#[derive(Debug, Clone, Default)]
+pub struct HangClock {
+    limit_ms: u64,
+    silent_since: Option<u64>,
+}
+
+impl HangClock {
+    /// `limit_secs` of 0 turns it off.
+    pub fn new(limit_secs: u64) -> Self {
+        Self { limit_ms: limit_secs.saturating_mul(1000), silent_since: None }
+    }
+
+    /// Record a check at `now_ms`; true once it has been silent for the limit.
+    pub fn observe(&mut self, answered: bool, now_ms: u64) -> bool {
+        if answered || self.limit_ms == 0 {
+            self.silent_since = None;
+            return false;
+        }
+        let since = *self.silent_since.get_or_insert(now_ms);
+        now_ms.saturating_sub(since) >= self.limit_ms
+    }
+
+    /// How long it has been silent.
+    pub fn silent_ms(&self, now_ms: u64) -> u64 {
+        self.silent_since.map(|s| now_ms.saturating_sub(s)).unwrap_or(0)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -65,6 +98,24 @@ impl CrashPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hang_clock() {
+        let mut h = HangClock::new(10);
+        assert!(!h.observe(false, 1000));
+        assert!(!h.observe(false, 9000));
+        assert_eq!(h.silent_ms(9000), 8000);
+        // An answer starts it over.
+        assert!(!h.observe(true, 10_000));
+        assert!(!h.observe(false, 12_000));
+        assert!(!h.observe(false, 21_000));
+        assert!(h.observe(false, 22_000));
+        assert!(!HangClock::new(0).observe(false, 1_000_000), "0 is off");
+        // A hang counts as a crash.
+        let mut p = CrashPolicy::new(1, 60);
+        assert_eq!(p.on_exit(EXIT_HUNG, 0, false), Decision::Restart);
+        assert_eq!(p.on_exit(EXIT_HUNG, 1000, false), Decision::Fallback);
+    }
 
     #[test]
     fn clean_and_special_exits() {
