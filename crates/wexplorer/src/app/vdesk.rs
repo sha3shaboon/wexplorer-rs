@@ -155,30 +155,46 @@ fn take<T: Interface>(raw: *mut c_void) -> Option<T> {
 }
 
 impl VDesks {
-    /// Connect to the immersive shell's desktop manager.
-    pub fn connect() -> Result<VDesks, String> {
+    /// Connect to the immersive shell's desktop manager. On a build newer
+    /// than any known, the newest known layout is tried, and used only if
+    /// harmless read calls answer sensibly (M26). Returns the manager and
+    /// how it was checked.
+    pub fn connect() -> Result<(VDesks, String), String> {
+        use wex_core::guard::{vdesk_layout, VdeskLayout};
         let build = windows_build();
+        let Some((layout, known)) = vdesk_layout(build) else {
+            return Err(format!("Windows build {build} is older than any with a known desktop manager"));
+        };
         let shell: IServiceProvider =
             unsafe { CoCreateInstance(&CLSID_IMMERSIVE_SHELL, None, CLSCTX_LOCAL_SERVER) }.map_err(|e| format!("immersive shell: {e}"))?;
-        let mgr = match build {
-            22621..=22631 => Manager::V23(unsafe { shell.QueryService(&CLSID_VDM_INTERNAL) }.map_err(|e| format!("desktop manager: {e}"))?),
-            26100..=26999 => Manager::V24(unsafe { shell.QueryService(&CLSID_VDM_INTERNAL) }.map_err(|e| format!("desktop manager: {e}"))?),
-            b => return Err(format!("no known desktop manager layout for build {b}")),
+        let mgr = match layout {
+            VdeskLayout::V23 => {
+                Manager::V23(unsafe { shell.QueryService(&CLSID_VDM_INTERNAL) }.map_err(|e| format!("desktop manager: {e}"))?)
+            }
+            VdeskLayout::V24 => {
+                Manager::V24(unsafe { shell.QueryService(&CLSID_VDM_INTERNAL) }.map_err(|e| format!("desktop manager: {e}"))?)
+            }
         };
         let views: IApplicationViewCollection =
             unsafe { shell.QueryService(&IApplicationViewCollection::IID) }.map_err(|e| format!("view collection: {e}"))?;
         let pinned = unsafe { shell.QueryService::<IVirtualDesktopPinnedApps>(&CLSID_PINNED_APPS) }.ok();
         let public = unsafe { CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_ALL) }.ok();
         let v = VDesks { mgr, views, pinned, public, build };
-        // Check the layout with calls at places both layouts share: the
-        // current desktop must be one of the listed ones.
+        // Check the layout with read calls only, at places both layouts
+        // share: a sensible list of desktops, the current one among them.
         let all = v.desktops();
-        let cur = v.current().ok_or("no current desktop")?;
-        if !all.iter().any(|d| d.id == cur.id) {
-            return Err("the desktop manager's answers do not match".into());
-        }
-        log::info(&format!("virtual desktops: {} (build {build})", all.len()));
-        Ok(v)
+        let cur = v.current().ok_or("the desktop manager names no current desktop")?;
+        let ids: Vec<u128> = all.iter().map(|d| d.id.to_u128()).collect();
+        wex_core::guard::vdesk_answers_sensible(&ids, cur.id.to_u128())
+            .map_err(|e| format!("the desktop manager's answers do not make sense: {e}"))?;
+        let how = format!(
+            "{} layout on build {build}{}; {} desktops",
+            if layout == VdeskLayout::V23 { "23H2" } else { "24H2" },
+            if known { "" } else { " (a newer build: read calls checked first)" },
+            all.len()
+        );
+        log::info(&format!("virtual desktops: {how}"));
+        Ok((v, how))
     }
 
     pub fn count(&self) -> usize {

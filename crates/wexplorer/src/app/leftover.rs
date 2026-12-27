@@ -19,6 +19,33 @@ use super::log;
 /// 0: hide nothing; 2: every leftover.
 static MODE: AtomicU8 = AtomicU8::new(0);
 static HIDDEN: AtomicU32 = AtomicU32::new(0);
+/// Whether Windows' toast banner is recognised and hidden (M26: off when
+/// its guard is hidden).
+static BANNERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn banners_on() -> bool {
+    BANNERS.load(Ordering::Relaxed)
+}
+
+pub fn set_banners(on: bool) {
+    BANNERS.store(on, Ordering::Relaxed);
+}
+
+/// Its screen's scale, and whether its outer corner sits at the work
+/// area's bottom corner (right, or left for a right-to-left banner).
+fn corner_of(hwnd: HWND, r: &RECT) -> (f32, bool) {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    let scale = (unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0).max(1.0);
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let ok = unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) }.as_bool();
+    if !ok {
+        return (scale, false);
+    }
+    let w = mi.rcWork;
+    let near = |a: i32, b: i32| (a - b).abs() as f32 <= 72.0 * scale;
+    (scale, near(r.bottom, w.bottom) && (near(r.right, w.right) || near(r.left, w.left)))
+}
 
 /// Off, or every leftover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,8 +145,18 @@ fn leftover(hwnd: HWND) -> Option<(String, String, i32, i32)> {
         let _ = GetWindowRect(hwnd, &mut r);
     }
     let title = super::tracker::title(hwnd);
-    let shown = Shown { process: &process, class: &class, title: &title, top_level, width: r.right - r.left, height: r.bottom - r.top };
-    if !is_leftover(&shown, true) {
+    let (scale, at_corner) = corner_of(hwnd, &r);
+    let shown = Shown {
+        process: &process,
+        class: &class,
+        title: &title,
+        top_level,
+        width: r.right - r.left,
+        height: r.bottom - r.top,
+        scale,
+        at_corner,
+    };
+    if !is_leftover(&shown, true, BANNERS.load(Ordering::Relaxed)) {
         // Windows' own pop-ups that stay, named, so a new host can be added.
         if class == "Windows.UI.Core.CoreWindow" && shown.width > 1 && shown.height > 1 {
             log::info(&format!("pop-up kept: {process} {class} {title:?} ({}x{})", shown.width, shown.height));

@@ -146,16 +146,27 @@ impl Shell {
             if self.vdesk_error.is_some() && !stale {
                 return None;
             }
-            match VDesks::connect() {
-                Ok(v) => {
+            let found = if self.guards.is_forced(wex_core::guard::Guard::VirtualDesktops) {
+                Err("turned off for a test (WEX_BREAK)".to_owned())
+            } else {
+                VDesks::connect()
+            };
+            let before = self.guards.hidden(wex_core::guard::Guard::VirtualDesktops);
+            match found {
+                Ok((v, how)) => {
                     self.vdesk = Some(v);
                     self.vdesk_error = None;
+                    self.guard(wex_core::guard::Guard::VirtualDesktops, Ok(how));
                 }
                 Err(e) => {
                     log::warn(&format!("virtual desktops unavailable: {e}"));
                     self.vdesk = None;
-                    self.vdesk_error = Some(e);
+                    self.vdesk_error = Some(e.clone());
+                    self.guard(wex_core::guard::Guard::VirtualDesktops, Err(e));
                 }
+            }
+            if before != self.guards.hidden(wex_core::guard::Guard::VirtualDesktops) {
+                self.guards_changed();
             }
         }
         self.vdesk.as_ref()

@@ -52,7 +52,7 @@ checks on a real Windows desktop with `explorer.exe` gone.
   back when started with another's. CI checks each of these (a second
   user and a DWM restart included), and the nightly soak runs two
   hours. [Test plan](M25-TEST-PLAN.md).
-- ⏳ **M26 — Guarded internals.** Every undocumented Windows interface
+- 🚧 **M26 — Guarded internals.** Every undocumented Windows interface
   (virtual desktops, parts of quick settings and notifications) is
   probed at start. When a Windows update changes one, only that feature
   hides itself, with a note in Settings; CI forces each probe to fail
@@ -67,6 +67,15 @@ checks on a real Windows desktop with `explorer.exe` gone.
   decade-old taskbar, tray and dock message formats keep their sanity
   checks); Windows' toast banner is recognised by its shape and owner,
   not its English title.
+  Done so far: every check runs at start and records why it failed
+  (`wex_core::guard`); each feature hides or falls back on its own; the
+  Settings > Windows compatibility page; the one notice, remembered
+  across restarts and never shown for a forced failure; virtual
+  desktops on an unknown build only after their read calls answer
+  sensibly; the toast banner recognised by its corner, size and
+  owner; `compat_*` self-test checks in every run and a CI step with
+  `WEX_BREAK=all`. Waiting for CI. Plan:
+  [M26-TEST-PLAN.md](M26-TEST-PLAN.md).
 - ⏳ **M27 — Speaks your language.** Every string through one
   translation table, following Windows' display language: English,
   Arabic (right to left), Spanish, French, German, Chinese (Simplified),

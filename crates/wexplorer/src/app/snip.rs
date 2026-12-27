@@ -462,6 +462,10 @@ impl Shell {
 
     /// A local toast's button or body was used: `args` is what it carries.
     pub fn local_toast_action(&mut self, args: &str) {
+        if args == "compat:open" {
+            self.open_settings(Some(wex_core::settings::PageId::Compatibility));
+            return;
+        }
         if let Some(verb) = args.strip_prefix("update:") {
             return self.update_action(verb);
         }

@@ -50,6 +50,18 @@ pub fn night_light() -> Option<bool> {
     nightlight::parse_state(&night_light_raw()?).map(|s| s.active)
 }
 
+/// The start-up check of night light (M26): its stored state, if any, is
+/// in the form this version reads and writes.
+pub fn probe_night_light() -> Result<String, String> {
+    match night_light_raw() {
+        None => Ok("not used on this PC yet; first use writes its state".into()),
+        Some(raw) => match nightlight::parse_state(&raw) {
+            Some(s) => Ok(format!("reads its state ({})", if s.active { "on" } else { "off" })),
+            None => Err(format!("its stored state ({} bytes) is in a form this version does not know", raw.len())),
+        },
+    }
+}
+
 pub fn set_night_light(on: bool) -> bool {
     let cur = night_light_raw();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

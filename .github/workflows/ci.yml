@@ -125,6 +125,33 @@ jobs:
           if ($left) { "::warning::wex-media still running after the shell self-test: $($left.Id -join ', ')"; $left | Stop-Process -Force }
           exit $p.ExitCode
 
+      - name: Guarded internals fall back (every Windows-internal check forced to fail)
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          # WEX_BREAK=all makes every check of an undocumented part of
+          # Windows fail, as a Windows update might: each feature must hide
+          # or fall back, the shell must keep drawing, and no notice may be
+          # shown for a failure that was forced. Only that stage runs.
+          $out = Join-Path $PWD 'selftest-break'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $env:WEX_BREAK = 'all'
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--dev','--selftest',"`"$out`"" -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          Remove-Item Env:WEX_BREAK
+          if (-not $p.WaitForExit(240000)) {
+            "self-test still running after 4 minutes; stopping it"
+            Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
+            Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          if (Test-Path "$out\report.json") { Get-Content "$out\report.json" } else { Get-Content "$out\wexplorer.log" -ErrorAction SilentlyContinue }
+          $checks = (Get-Content "$out\report.json" -Raw | ConvertFrom-Json).checks
+          $compat = @($checks | Where-Object { $_.name -like 'compat_*' })
+          if ($compat.Count -lt 8) { "::error::only $($compat.Count) compat checks ran"; exit 1 }
+          "exit code: $($p.ExitCode)"
+          exit $p.ExitCode
+
       - name: Task Manager self-test (every page, ending processes, light and dark)
         timeout-minutes: 8
         shell: pwsh
@@ -444,6 +471,7 @@ jobs:
             selftest-hang
             selftest-dwm
             selftest-user2
+            selftest-break
           if-no-files-found: warn
 
       - name: Upload build

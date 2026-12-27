@@ -405,9 +405,18 @@ impl Shell {
 
     /// The notifications to show and their apps' names.
     fn center_data(&self) -> (Vec<Notification>, Vec<String>) {
-        let list = self.quick.notifications.as_ref().map(|n| n.visible()).unwrap_or_default();
+        let list = if self.guards.hidden(wex_core::guard::Guard::NotificationStore) {
+            Vec::new()
+        } else {
+            self.quick.notifications.as_ref().map(|n| n.visible()).unwrap_or_default()
+        };
         let names = list.iter().map(|n| notify::app_display_name(&n.app, &self.catalog.apps)).collect();
         (list, names)
+    }
+
+    /// How many notifications the center shows, when it is open.
+    pub fn center_count(&self) -> Option<usize> {
+        self.quick.center.as_ref().map(|c| c.list.len())
     }
 
     pub fn close_center(&mut self) -> bool {
@@ -441,6 +450,7 @@ impl Shell {
         let theme = self.cfg.theme.clone();
         let week_numbers = self.cfg.quick.week_numbers;
         let focus = self.quick.focus;
+        let store_off = self.guards.hidden(wex_core::guard::Guard::NotificationStore);
         let Some(c) = &mut self.quick.center else { return };
         shell::validate_paint(c.hwnd);
         let lay = &c.lay;
@@ -506,7 +516,13 @@ impl Shell {
             }
             p.push_clip(Rect::new(0.0, NOTIF_HEADER_H, w, cal_top - NOTIF_HEADER_H));
             if empty {
-                let msg = if focus { "Do not disturb is on" } else { "No new notifications" };
+                let msg = if store_off {
+                    "Notifications can't be read on this Windows"
+                } else if focus {
+                    "Do not disturb is on"
+                } else {
+                    "No new notifications"
+                };
                 p.text(msg, Rect::new(0.0, NOTIF_HEADER_H, w, EMPTY_H - 16.0), &text.clone().align(Align::Center), m.on_surface_variant);
             }
             let mut n = 0usize;

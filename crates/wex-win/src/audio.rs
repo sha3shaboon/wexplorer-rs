@@ -275,6 +275,33 @@ mod policy {
     }
 }
 
+/// The start-up check of output switching (M26): `IPolicyConfig` is made
+/// and answers a harmless read (the default output's mix format) with a
+/// sensible format. Nothing is changed.
+pub fn probe_output_switching() -> std::result::Result<String, String> {
+    use windows::Win32::Media::Audio::WAVEFORMATEX;
+    unsafe {
+        let pc = CoCreateInstance::<_, policy::IPolicyConfig>(&policy::CLSID_POLICY_CONFIG, None, CLSCTX_ALL)
+            .map_err(|e| format!("the policy interface is gone: {e}"))?;
+        let Some(default) = outputs().into_iter().find(|o| o.default) else {
+            return Ok("answers; no sound output to read".into());
+        };
+        let w: Vec<u16> = default.id.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut fmt: *mut core::ffi::c_void = std::ptr::null_mut();
+        pc.GetMixFormat(PCWSTR(w.as_ptr()), &mut fmt).ok().map_err(|e| format!("it did not answer a read: {e}"))?;
+        if fmt.is_null() {
+            return Err("it answered a read with nothing".into());
+        }
+        let f = &*(fmt as *const WAVEFORMATEX);
+        let (ch, rate) = (f.nChannels, f.nSamplesPerSec);
+        windows::Win32::System::Com::CoTaskMemFree(Some(fmt as *const _));
+        if !(1..=32).contains(&ch) || !(8_000..=768_000).contains(&rate) {
+            return Err(format!("it answered a read with nonsense ({ch} channels at {rate} Hz)"));
+        }
+        Ok(format!("answers ({ch} channels at {rate} Hz)"))
+    }
+}
+
 /// Make `id` the default playback device for every role.
 pub fn set_default_output(id: &str) -> bool {
     let w: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();

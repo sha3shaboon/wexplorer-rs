@@ -129,6 +129,8 @@ pub struct Stats {
     /// Returns to this session (unlock, switching back, reconnecting).
     pub session_returns: u32,
     pub memory_trims: u32,
+    /// Compatibility notices shown (M26).
+    pub compat_notices: u32,
     /// Times a restarted compositor made the shell start afresh.
     pub compositor_restarts: u32,
 }
@@ -203,6 +205,8 @@ pub struct Shell {
     pub task_view: Option<super::taskview::TaskView>,
     pub vdesk: Option<super::vdesk::VDesks>,
     pub vdesk_error: Option<String>,
+    /// What each undocumented piece's check found (M26).
+    pub guards: wex_core::guard::Guards,
     pub snap: super::snapping::SnapState,
     pub snap_flyout: Option<super::snapping::SnapFlyout>,
     /// Snap assist's panel over an empty zone.
@@ -618,7 +622,11 @@ pub fn run(opts: Options) -> u32 {
     log::info(&format!("mode: {mode:?}; folder handler registered: {}", super::openfolder::registered()));
     // Before any of our windows claim the shell: Store apps need the host to own the shell window.
     let apphost = if mode == Mode::Shell {
-        super::apphost::AppHost::begin(cfg.shell.app_host)
+        if super::guards::forced_early(wex_core::guard::Guard::StoreApps) {
+            super::apphost::AppHost::off("turned off for a test (WEX_BREAK)")
+        } else {
+            super::apphost::AppHost::begin(cfg.shell.app_host)
+        }
     } else {
         super::apphost::AppHost::off("dev mode: explorer.exe hosts Store apps")
     };
@@ -726,6 +734,7 @@ pub fn run(opts: Options) -> u32 {
         task_view: None,
         vdesk: None,
         vdesk_error: None,
+        guards: wex_core::guard::Guards::new(super::guards::break_spec().as_deref()),
         snap: Default::default(),
         snap_flyout: None,
         assist: None,
@@ -1088,6 +1097,7 @@ impl Shell {
         self.apply_leftovers();
         self.island_init();
         self.awake_restore();
+        self.run_guards();
         let (setup, apps) = (self.cfg.shell.active_setup, self.cfg.shell.run_startup_apps);
         if self.mode == Mode::Shell && (setup || apps) && self.selftest.is_none() && startup::first_run_this_session() {
             startup::spawn(None, setup, apps);
@@ -1180,6 +1190,8 @@ impl Shell {
                         }
                     } else if wp.0 == super::quickhost::CHANGED_BLUETOOTH {
                         self.island_bluetooth();
+                    } else if wp.0 == super::quickhost::CHANGED_RADIOS {
+                        self.guard_airplane();
                     }
                     self.refresh_flyout();
                     self.settings_invalidate();
@@ -1349,7 +1361,10 @@ impl Shell {
                     super::weather::TIMER_WEATHER => self.refresh_weather(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
                     // The host never took the shell window: take it ourselves.
-                    super::apphost::TIMER_APPHOST if self.apphost.tick(hwnd) => self.claim_shell_window(),
+                    super::apphost::TIMER_APPHOST if self.apphost.tick(hwnd) => {
+                        self.claim_shell_window();
+                        self.guard_store_apps();
+                    }
                     _ => {}
                 }
                 Some(LRESULT(0))

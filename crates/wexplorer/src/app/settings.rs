@@ -175,6 +175,9 @@ pub struct SettingsWindow {
     /// The Shell page's crash reports card, and the reports (newest first).
     pub crash_card: Rect,
     pub crashes: Vec<(std::path::PathBuf, wex_core::crash::Report)>,
+    /// The Windows compatibility page's card, and every guard's status (M26).
+    pub compat_card: Rect,
+    pub compat: Vec<(wex_core::guard::Guard, wex_core::guard::Status)>,
     /// The Taskbar page's card of each monitor's edge, and the monitors.
     pub edges_card: Rect,
     pub monitors: Vec<MonitorRow>,
@@ -263,6 +266,15 @@ impl SettingsWindow {
         } else {
             self.crash_card = Rect::default();
             self.crashes.clear();
+        }
+        if !self.searching() && self.page == PageId::Compatibility {
+            self.compat = super::guards::snapshot();
+            let y = (height + model::CARD_GAP).max(0.0) + 30.0;
+            self.compat_card = Rect::new(0.0, y, cw, compat_card_h(self.compat.len()));
+            height = self.compat_card.bottom();
+        } else {
+            self.compat_card = Rect::default();
+            self.compat.clear();
         }
         if !self.searching() && self.page == PageId::Taskbar {
             self.monitors = monitor_rows();
@@ -354,6 +366,33 @@ impl SettingsWindow {
         }
         out
     }
+}
+
+/// The compatibility card's height, for `n` features.
+pub fn compat_card_h(n: usize) -> f32 {
+    84.0 + n as f32 * COMPAT_ROW_H + 12.0
+}
+
+pub const COMPAT_ROW_H: f32 = 66.0;
+
+/// The compatibility card's row for the `k`th feature.
+pub fn compat_row(card: Rect, k: usize) -> Rect {
+    Rect::new(card.x + 22.0, card.y + 84.0 + k as f32 * COMPAT_ROW_H, card.w - 44.0, COMPAT_ROW_H)
+}
+
+/// One line for the card's head: how many work, how many are hidden.
+pub fn compat_summary(list: &[(wex_core::guard::Guard, wex_core::guard::Status)]) -> (bool, String) {
+    let hidden = list.iter().filter(|(_, s)| s.is_hidden()).count();
+    let working = list.iter().filter(|(_, s)| matches!(s, wex_core::guard::Status::Working(_))).count();
+    let unchecked = list.len() - hidden - working;
+    let mut text = format!("{working} working");
+    if hidden > 0 {
+        text += &format!(", {hidden} turned off");
+    }
+    if unchecked > 0 {
+        text += &format!(", {unchecked} not checked on this PC");
+    }
+    (hidden == 0, text)
 }
 
 /// How many crash reports the card lists.
@@ -630,6 +669,8 @@ impl Shell {
             edit_config: Rect::default(),
             crash_card: Rect::default(),
             crashes: Vec::new(),
+            compat_card: Rect::default(),
+            compat: Vec::new(),
             edges_card: Rect::default(),
             monitors: Vec::new(),
             scroll: 0.0,
@@ -795,6 +836,16 @@ impl Shell {
         let info = self.device_info();
         for sw in &mut self.settings {
             sw.info = info.clone();
+        }
+        self.settings_invalidate();
+    }
+
+    /// A guard's status changed (M26): the compatibility page shows it.
+    pub fn settings_compat_changed(&mut self) {
+        for sw in &mut self.settings {
+            if sw.page == PageId::Compatibility {
+                sw.relayout();
+            }
         }
         self.settings_invalidate();
     }
@@ -1668,6 +1719,21 @@ impl Shell {
                 tree.add(card, Node::button(id(sax::CRASH, k), CRASH_BUTTONS[k], px(sw.place(r))));
             }
         }
+        if sw.compat_card.h > 0.0 {
+            let card = tree.add(content, Node::new(id(sax::COMPAT, 0), Role::Group, "Windows compatibility", px(sw.place(sw.compat_card))));
+            let (_, summary) = compat_summary(&sw.compat);
+            tree.add(card, Node::new(id(sax::COMPAT_ROW, 0), Role::Text, summary, px(sw.place(sw.compat_card))));
+            for (k, (g, s)) in sw.compat.iter().enumerate() {
+                let mut text = format!("{}: {}", g.title(), s.label());
+                if !s.detail().is_empty() {
+                    text += &format!(". {}", s.detail());
+                }
+                if s.is_hidden() {
+                    text += &format!(". {}", g.fallback());
+                }
+                tree.add(card, Node::new(id(sax::COMPAT_ROW, k + 1), Role::Text, text, px(sw.place(compat_row(sw.compat_card, k)))));
+            }
+        }
         if sw.edges_card.h > 0.0 {
             let card = tree.add(content, Node::new(id(sax::EDGES, 0), Role::Group, "Monitors", px(sw.place(sw.edges_card))));
             for (i, m) in sw.monitors.iter().enumerate() {
@@ -1779,6 +1845,8 @@ mod sax {
     pub const EDGES: u32 = 21;
     pub const EDGE_ROW: u32 = 22;
     pub const EDGE_CHIP: u32 = 23;
+    pub const COMPAT: u32 = 24;
+    pub const COMPAT_ROW: u32 = 25;
 }
 
 /// A monitor on the Taskbar page's edges card.

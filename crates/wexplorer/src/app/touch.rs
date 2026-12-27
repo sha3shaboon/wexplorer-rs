@@ -274,7 +274,11 @@ impl Shell {
             Gesture::Tap { at, double } => {
                 let at = client_of(hwnd, at);
                 post_click(hwnd, at, false, double);
-                if self.cfg.surface.active && self.cfg.surface.touch_keyboard && self.touch_text(kind, hwnd, at) {
+                if self.cfg.surface.active
+                    && self.cfg.surface.touch_keyboard
+                    && !self.guards.hidden(wex_core::guard::Guard::TouchKeyboard)
+                    && self.touch_text(kind, hwnd, at)
+                {
                     if let Err(e) = wex_win::touch::show_keyboard() {
                         super::log::warn(&format!("touch keyboard: {e}"));
                     }

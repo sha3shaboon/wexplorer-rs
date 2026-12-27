@@ -235,6 +235,7 @@ fn paint(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     paint_links(p, sw, l);
     paint_edit_config(p, sw, l);
     paint_crashes(p, sw, l);
+    paint_compat(p, sw, l);
     paint_edges(p, sw, l);
     if sw.searching() && sw.groups.is_empty() && sw.links.is_empty() {
         let r = Rect::new(f.content.x, f.content.y + 40.0, f.content.w, 40.0);
@@ -837,6 +838,54 @@ fn paint_crashes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
         let st = wex_win::calm::State::new(lift(sw, h, l.now) > 0.5, pressed(sw, h));
         let font = wex_win::calm::label(&l.family, 13.0);
         wex_win::calm::button_with(p, r, icons[k], CRASH_BUTTONS[k], &font, wex_win::calm::Kind::Secondary, st, l.tk());
+    }
+}
+
+/// The Windows compatibility page (M26): each feature built on an
+/// undocumented part of Windows, whether it works, and if not why and what
+/// to do instead.
+fn paint_compat(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
+    use super::settings::{compat_row, compat_summary};
+    use wex_core::guard::Status;
+    if sw.compat_card.h <= 0.0 {
+        return;
+    }
+    let m = l.m;
+    let card = sw.place(sw.compat_card);
+    let clip = sw.frame.content;
+    if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
+        return;
+    }
+    p.text("Checked at start", Rect::new(card.x + 4.0, card.y - 30.0, card.w, 24.0), &l.section(), m.on_surface);
+    p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
+    let (all_fine, summary) = compat_summary(&sw.compat);
+    let (icon, tone) = if all_fine { (symbols::CHECK_CIRCLE, l.tk().success) } else { (symbols::WARNING, l.tk().caution) };
+    p.fill_round(Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), wex_core::design::shape::CONTROL, tone.with_alpha(0.14));
+    p.text(&sym(icon), Rect::new(card.x + 20.0, card.y + 18.0, 40.0, 40.0), &mat::sym(22.0).align(Align::Center), tone);
+    let head = if all_fine { "Everything wexplorer relies on answers as it should" } else { "A Windows update changed something" };
+    p.text(head, Rect::new(card.x + 74.0, card.y + 16.0, card.w - 96.0, 22.0), &l.t(14.5, Weight::Medium), m.on_surface);
+    p.text(&summary, Rect::new(card.x + 74.0, card.y + 38.0, card.w - 96.0, 20.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
+    for (k, (g, s)) in sw.compat.iter().enumerate() {
+        let row = sw.place(compat_row(sw.compat_card, k));
+        if row.bottom() < clip.y || row.y > clip.bottom() {
+            continue;
+        }
+        p.line(row.x, row.y, row.right(), row.y, l.tk().divider, 1.0);
+        let chip_w = 104.0;
+        let (label, tone) = match s {
+            Status::Working(_) => ("Working", l.tk().success),
+            Status::Hidden { .. } => ("Turned off", l.tk().caution),
+            Status::Untested => ("Not checked", m.on_surface_variant),
+        };
+        let chip = Rect::new(row.right() - chip_w, row.y + 12.0, chip_w, 24.0);
+        p.fill_round(chip, 12.0, tone.with_alpha(0.14));
+        p.text(label, chip, &l.t(12.0, Weight::Medium).align(Align::Center), tone);
+        p.text(g.title(), Rect::new(row.x, row.y + 8.0, row.w - chip_w - 12.0, 22.0), &l.t(13.5, Weight::Medium), m.on_surface);
+        let line = match s {
+            Status::Hidden { reason, .. } => format!("{reason} {}", g.fallback()),
+            other => other.detail().to_owned(),
+        };
+        p.text(&line, Rect::new(row.x, row.y + 30.0, row.w - chip_w - 12.0, 32.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
     }
 }
 

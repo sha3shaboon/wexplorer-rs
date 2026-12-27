@@ -178,6 +178,41 @@ pub fn keyboard_shown() -> bool {
     }
 }
 
+fn tabtip_exe() -> std::path::PathBuf {
+    let common = std::env::var("CommonProgramW6432")
+        .or_else(|_| std::env::var("CommonProgramFiles"))
+        .unwrap_or_else(|_| r"C:\Program Files\Common Files".into());
+    std::path::Path::new(&common).join(r"microsoft shared\ink\TabTip.exe")
+}
+
+/// The start-up check of the touch keyboard (M26), without opening it:
+/// `TabTip.exe` is there and the invocation class is registered.
+pub fn probe_keyboard() -> std::result::Result<String, String> {
+    let exe = tabtip_exe();
+    if !exe.exists() {
+        return Err(format!("{} is not on this Windows", exe.display()));
+    }
+    let key = r"CLSID\{4CE576FA-83DC-4F88-951C-9D0782B4E376}";
+    let wide: Vec<u16> = key.encode_utf16().chain(Some(0)).collect();
+    let mut h = windows::Win32::System::Registry::HKEY::default();
+    let found = unsafe {
+        windows::Win32::System::Registry::RegOpenKeyExW(
+            windows::Win32::System::Registry::HKEY_CLASSES_ROOT,
+            windows::core::PCWSTR(wide.as_ptr()),
+            Some(0),
+            windows::Win32::System::Registry::KEY_READ,
+            &mut h,
+        )
+    };
+    if found.is_err() {
+        return Err("its invocation class is not registered".into());
+    }
+    unsafe {
+        let _ = windows::Win32::System::Registry::RegCloseKey(h);
+    }
+    Ok("TabTip and its invocation class are there".into())
+}
+
 /// Bring up the touch keyboard (Windows' own, `TabTip`), if it is not up.
 pub fn show_keyboard() -> Result<()> {
     use windows::core::{GUID, HRESULT, PCWSTR};
@@ -189,11 +224,7 @@ pub fn show_keyboard() -> Result<()> {
     // Its host must be running for the invocation interface to answer.
     let running = unsafe { FindWindowW(windows::core::w!("IPTip_Main_Window"), PCWSTR::null()) }.is_ok_and(|h| !h.is_invalid());
     if !running {
-        let common = std::env::var("CommonProgramW6432")
-            .or_else(|_| std::env::var("CommonProgramFiles"))
-            .unwrap_or_else(|_| r"C:\Program Files\Common Files".into());
-        let exe = std::path::Path::new(&common).join(r"microsoft shared\ink\TabTip.exe");
-        let _ = std::process::Command::new(exe).spawn();
+        let _ = std::process::Command::new(tabtip_exe()).spawn();
         std::thread::sleep(std::time::Duration::from_millis(150));
     }
     // ITipInvocation (undocumented, stable since Windows 8): Toggle(HWND).

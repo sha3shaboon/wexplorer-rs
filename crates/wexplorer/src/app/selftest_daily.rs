@@ -35,7 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use wex_core::config::ThemeMode;
 
 use super::log;
-use super::selftest::{SelfTest, AFTER, DAILY};
+use super::selftest::{SelfTest, COMPAT as AFTER, DAILY};
 use super::shell::{Mode, Shell};
 
 const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");

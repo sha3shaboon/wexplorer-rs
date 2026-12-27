@@ -574,8 +574,16 @@ pub(super) const REAL: u32 = 2400;
 /// What a PC goes through in a day: sleep and wake, a new resolution,
 /// light and dark switched (M25).
 pub(super) const DAILY: u32 = 2500;
+/// Guarded internals: the compatibility page and each feature's fallback
+/// (M26). A run with `WEX_BREAK` set comes straight here.
+pub(super) const COMPAT: u32 = 2600;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
+
+/// End the self-test now (a run that checks one stage only).
+pub(super) fn finish_now(sh: &mut Shell, st: &mut SelfTest) {
+    finish(sh, st)
+}
 
 /// Write the report and end the self-test.
 fn finish(sh: &mut Shell, st: &mut SelfTest) {
@@ -602,6 +610,13 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
     }
     if sh.opts.clips {
         return super::selftest_clips::step(sh, st);
+    }
+    // A run with checks forced to fail (WEX_BREAK) checks their fallbacks only.
+    if st.step == START && super::selftest_compat::forced_run(sh) {
+        if st.waited(2500) {
+            st.goto(COMPAT);
+        }
+        return;
     }
     match st.step {
         START if st.waited(1500) => {
@@ -1306,6 +1321,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             );
             finish(sh, st);
         }
+        n if n >= COMPAT => super::selftest_compat::step(sh, st),
         n if n >= DAILY => super::selftest_daily::step(sh, st),
         n if n >= REAL => super::selftest_real::step(sh, st),
         n if n >= M24 => super::selftest_m24::step(sh, st),

@@ -49,6 +49,8 @@ pub struct RadioSnapshot {
     pub bluetooth: Option<bool>,
     /// None: airplane mode can't be read here.
     pub airplane: Option<bool>,
+    /// Windows' radio manager (undocumented) could be made.
+    pub airplane_manager: bool,
     /// The worker has read the state at least once.
     pub ready: bool,
 }
@@ -118,6 +120,7 @@ impl Radios {
                 wifi: read(RadioKind::WiFi),
                 bluetooth: read(RadioKind::Bluetooth),
                 airplane: airplane(m),
+                airplane_manager: m.is_some(),
                 ready: true,
             };
             *shared.lock().unwrap_or_else(|e| e.into_inner()) = snapshot(&manager);

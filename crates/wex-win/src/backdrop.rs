@@ -32,9 +32,34 @@ const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
 
 type SetWindowCompositionAttribute = unsafe extern "system" fn(HWND, *mut CompositionAttribData) -> i32;
 
+static BLUR_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether blur may be asked of the undocumented call (M26: off when its
+/// check failed, or a test forces it off). Windows then keep plain alpha.
+pub fn set_blur_allowed(on: bool) {
+    BLUR_ALLOWED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn blur_allowed() -> bool {
+    BLUR_ALLOWED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The start-up check of blur (M26): user32 still exports the call.
+pub fn probe_blur() -> Result<String, String> {
+    unsafe {
+        let user32 = GetModuleHandleW(w!("user32.dll")).map_err(|e| format!("user32: {e}"))?;
+        GetProcAddress(user32, s!("SetWindowCompositionAttribute"))
+            .map(|_| "user32 exports SetWindowCompositionAttribute".to_owned())
+            .ok_or_else(|| "user32 no longer exports SetWindowCompositionAttribute".to_owned())
+    }
+}
+
 /// `SetWindowCompositionAttribute` is undocumented but stable since Windows
 /// 10 1803 and is what every third-party taskbar uses for blur on popups.
 fn set_accent(hwnd: HWND, state: u32, tint: Color) -> bool {
+    if state != ACCENT_DISABLED && !BLUR_ALLOWED.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
     unsafe {
         let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return false };
         let Some(f) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) else { return false };

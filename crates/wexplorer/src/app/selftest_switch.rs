@@ -290,7 +290,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 _ => {
                     let why = sh.vdesk_error.clone().unwrap_or_else(|| "no current desktop".to_owned());
                     // Only builds with a known layout are expected to work.
-                    let known = matches!(super::vdesk::windows_build(), 22621..=22631 | 26100..=26999);
+                    let known = wex_core::guard::vdesk_layout(super::vdesk::windows_build()).is_some_and(|(_, known)| known)
+                        && !sh.guards.is_forced(wex_core::guard::Guard::VirtualDesktops);
                     st.check("virtual_desktops", !known, format!("skipped: {why}"));
                     st.goto(SWITCH + SNAP);
                 }

@@ -398,7 +398,7 @@ impl Shell {
             // The header fades in, the tiles pop in one after another, the
             // sliders fill up, the media card and the footer rise.
             let now = mat::now();
-            let n = quick::tiles_from_config(&self.cfg.quick.tiles).len();
+            let n = self.quick_tiles().len();
             if let Some(f) = &mut self.flyout {
                 let tw = &mut f.tweens;
                 tw.set(ENTER_HEAD, Tween::new(now, 0.0, 1.0, 0.4, Easing::EmphasizedDecelerate));
@@ -489,7 +489,12 @@ impl Shell {
     }
 
     pub fn quick_page(&mut self, page: Page) {
-        let outputs = if page == Page::Sound { wex_win::audio::outputs() } else { Vec::new() };
+        // Without a working way to switch outputs, the list is not offered.
+        let outputs = if page == Page::Sound && !self.guards.hidden(wex_core::guard::Guard::AudioOutput) {
+            wex_win::audio::outputs()
+        } else {
+            Vec::new()
+        };
         let was = self.flyout.as_ref().map(|f| f.page);
         if let Some(b) = &self.quick.backends {
             match page {
@@ -517,6 +522,20 @@ impl Shell {
         self.refresh_flyout();
     }
 
+    /// The configured tiles, less those whose undocumented piece failed its
+    /// check (M26): they hide rather than show a switch that does nothing.
+    pub(super) fn quick_tiles(&self) -> Vec<TileKind> {
+        use wex_core::guard::Guard;
+        quick::tiles_from_config(&self.cfg.quick.tiles)
+            .into_iter()
+            .filter(|k| match k {
+                TileKind::Airplane => !self.guards.hidden(Guard::Airplane),
+                TileKind::NightLight => !self.guards.hidden(Guard::NightLight),
+                _ => true,
+            })
+            .collect()
+    }
+
     pub(super) fn quick_view(&self) -> View {
         let b = self.quick.backends.as_ref();
         let radios = b.map(|b| b.radios.snapshot()).unwrap_or_default();
@@ -526,7 +545,8 @@ impl Shell {
         let sys = self.flyout.as_ref().map(|f| f.sys).unwrap_or_default();
         let connected = wlan.networks.iter().find(|n| n.connected).map(|n| n.name.clone());
         let bt = b.map(|b| b.bluetooth.snapshot()).unwrap_or_default();
-        let tiles = quick::tiles_from_config(&self.cfg.quick.tiles)
+        let tiles = self
+            .quick_tiles()
             .into_iter()
             .map(|kind| {
                 let (on, available, detail) = match kind {
@@ -1304,7 +1324,7 @@ impl Shell {
 
     fn quick_click(&mut self, part: Part, pt: Point) {
         let page = self.flyout.as_ref().map(|f| f.page).unwrap_or(Page::Main);
-        let kinds = quick::tiles_from_config(&self.cfg.quick.tiles);
+        let kinds = self.quick_tiles();
         match part {
             Part::Tile(i) => {
                 if let Some(&k) = kinds.get(i) {

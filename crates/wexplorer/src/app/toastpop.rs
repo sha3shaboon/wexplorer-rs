@@ -264,6 +264,10 @@ impl Shell {
             return;
         }
         let list = store.visible();
+        self.guard_notifications(snap.error.as_deref(), snap.list.len());
+        if self.guards.hidden(wex_core::guard::Guard::NotificationStore) {
+            return;
+        }
         let live: std::collections::HashSet<i64> = snap.list.iter().map(|n| n.id).collect();
         if !std::mem::replace(&mut self.quick.primed, true) {
             // What is in the store at start was there before us: not new.

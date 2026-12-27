@@ -59,11 +59,13 @@ pub enum PageId {
     Weather,
     Accessibility,
     Shell,
+    /// What each undocumented piece of Windows the shell uses is doing (M26).
+    Compatibility,
     Windows,
 }
 
 impl PageId {
-    pub const ALL: [PageId; 14] = [
+    pub const ALL: [PageId; 15] = [
         PageId::Home,
         PageId::Personalization,
         PageId::Taskbar,
@@ -77,6 +79,7 @@ impl PageId {
         PageId::Weather,
         PageId::Accessibility,
         PageId::Shell,
+        PageId::Compatibility,
         PageId::Windows,
     ];
 
@@ -96,6 +99,7 @@ impl PageId {
             PageId::Weather => "weather",
             PageId::Accessibility => "accessibility",
             PageId::Shell => "shell",
+            PageId::Compatibility => "compatibility",
             PageId::Windows => "windows",
         }
     }
@@ -932,6 +936,14 @@ pub const PAGES: &[Page] = &[
         icon: symbols::TERMINAL,
         tint: tint::TEAL,
         groups: SHELL,
+    },
+    Page {
+        id: PageId::Compatibility,
+        title: "Windows compatibility",
+        subtitle: "Features built on parts of Windows that updates can change",
+        icon: symbols::SHIELD,
+        tint: tint::BLUE,
+        groups: &[],
     },
     Page {
         id: PageId::Windows,
