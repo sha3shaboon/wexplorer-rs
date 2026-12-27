@@ -2699,7 +2699,9 @@ impl Shell {
             }
             WM_GETMINMAXINFO => {
                 let mmi = unsafe { &mut *(lp.0 as *mut MINMAXINFO) };
-                mmi.ptMinTrackSize = POINT { x: (520.0 * scale) as i32, y: (360.0 * scale) as i32 };
+                // Tiled, the tile decides; still not so small it can't be read.
+                let (mw, mh) = if self.tile_sizes(hwnd) { (200.0, 160.0) } else { (520.0, 360.0) };
+                mmi.ptMinTrackSize = POINT { x: (mw * scale) as i32, y: (mh * scale) as i32 };
             }
             WM_ACTIVATE => {
                 let active = loword(wp) != WA_INACTIVE;

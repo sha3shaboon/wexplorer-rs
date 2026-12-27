@@ -199,6 +199,15 @@ fn on_path(exe: &str) -> bool {
 }
 
 impl Shell {
+    /// Whether tiling decides `h`'s size (tiled, not floating): our own
+    /// windows then drop their minimum size, or they would stay wider
+    /// than their tile and cover a neighbour.
+    pub fn tile_sizes(&self, h: HWND) -> bool {
+        let k = h.0 as isize;
+        self.tiling_on()
+            && self.tiling.homes.get(&k).and_then(|key| self.tiling.spaces.get(key)).is_some_and(|sp| !sp.is_floating(k as WinId))
+    }
+
     pub fn tiling_on(&self) -> bool {
         self.cfg.tiling.enabled
     }
