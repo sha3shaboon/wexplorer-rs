@@ -32,6 +32,7 @@ pub struct Config {
     pub widgets: WidgetsConfig,
     pub island: IslandConfig,
     pub downloads: DownloadsConfig,
+    pub lock: crate::lock::LockConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
     #[serde(skip)]
@@ -1250,6 +1251,7 @@ impl Config {
     }
 
     pub fn sanitized(mut self) -> Config {
+        self.lock = self.lock.sanitized();
         let t = &mut self.theme;
         t.font_size = clamp_or(t.font_size, 6.0, 48.0, 12.0);
         t.corner_radius = clamp_or(t.corner_radius, 0.0, 24.0, 6.0);

@@ -245,3 +245,11 @@ start_page = "processes"     # processes, performance, startup, users, details o
 always_on_top = false        # keep its window above others
 group_by_type = true         # processes grouped as Apps, Background processes and Windows processes
 cpu_graph = "overall"        # the processor graph: "overall" or "cores" (one per logical processor)
+
+[lock]                       # wexplorer's lock screen (needs the install for every account; Windows' sign-in options stay one tap away)
+enabled = false              # show it in place of Windows' lock screen
+media = true                 # what's playing, with its controls
+notifications = true         # waiting notifications, as app and count only ("Mail · 3"), never their text
+status = true                # battery and network in the corner
+pin_first = false            # open on the PIN rather than the password
+back_after_s = 30            # seconds without input before the sign-in goes back to the curtain (10 to 600)

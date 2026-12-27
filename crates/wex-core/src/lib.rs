@@ -37,6 +37,7 @@ pub mod island;
 pub mod jumplist;
 pub mod keys;
 pub mod leftovers;
+pub mod lock;
 pub mod material;
 pub mod media;
 pub mod menu;
