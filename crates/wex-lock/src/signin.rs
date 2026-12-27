@@ -4,7 +4,7 @@
 //! back to the window as [`WM_WEX_ANSWER`].
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE, HWND, LPARAM, WPARAM};
 use windows::Win32::Storage::FileSystem::{CreateFileW, ReadFile, WriteFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, OPEN_EXISTING};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
@@ -43,26 +43,41 @@ pub fn hand_over(hwnd: HWND, session: u32, submit: Submit) {
 
 pub fn exchange(session: u32, submit: &Submit) -> Option<(i32, i32)> {
     let name: Vec<u16> = lock::pipe_name(session).encode_utf16().chain([0]).collect();
-    // The provider makes one pipe instance at a time: wait a little for it.
-    unsafe {
-        let _ = WaitNamedPipeW(PCWSTR(name.as_ptr()), 3000);
-    }
-    let h = unsafe {
-        CreateFileW(
-            PCWSTR(name.as_ptr()),
-            (GENERIC_READ | GENERIC_WRITE).0,
-            FILE_SHARE_NONE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            None,
-        )
-    };
-    let h = match h {
-        Ok(h) => h,
-        Err(e) => {
-            crate::log(&format!("wexplorer's credential provider isn't listening ({}); Windows' own sign-in takes over", e.message()));
-            return None;
+    // Windows' sign-in loads the provider as the session locks, the curtain
+    // starts at the same time, and the provider makes one pipe instance at
+    // a time: so the pipe may not be there yet, or busy. WaitNamedPipe
+    // waits only for a busy one; a missing one is tried again until the
+    // deadline.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(3000);
+    let h = loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now()).as_millis() as u32;
+        unsafe {
+            let _ = WaitNamedPipeW(PCWSTR(name.as_ptr()), left.max(1));
+        }
+        let opened = unsafe {
+            CreateFileW(
+                PCWSTR(name.as_ptr()),
+                (GENERIC_READ | GENERIC_WRITE).0,
+                FILE_SHARE_NONE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                None,
+            )
+        };
+        match opened {
+            Ok(h) => break h,
+            Err(e) => {
+                let again = e.code() == ERROR_FILE_NOT_FOUND.to_hresult() || e.code() == ERROR_PIPE_BUSY.to_hresult();
+                if !again || std::time::Instant::now() >= deadline {
+                    crate::log(&format!(
+                        "wexplorer's credential provider isn't listening ({}); Windows' own sign-in takes over",
+                        e.message()
+                    ));
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
         }
     };
     let mut msg = submit.encode();
