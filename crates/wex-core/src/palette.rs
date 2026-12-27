@@ -468,7 +468,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
         })
     };
     let web = |q: &str| Item {
-        title: format!("Search Google for \u{201C}{q}\u{201D}"),
+        title: tr_fmt("Search Google for \u{201C}{query}\u{201D}", &[("query", &q)]),
         subtitle: tr("Opens in your browser").into(),
         symbol: s::TRAVEL_EXPLORE,
         kind: Kind::Web,
@@ -476,7 +476,7 @@ pub fn results(query: &str, src: &Sources) -> Vec<Item> {
         score: 0,
     };
     let run = |q: &str| Item {
-        title: format!("Run \u{201C}{q}\u{201D}"),
+        title: tr_fmt("Run \u{201C}{command}\u{201D}", &[("command", &q)]),
         subtitle: tr("Shift+Enter runs it as administrator").into(),
         symbol: s::TERMINAL,
         kind: Kind::Run,
