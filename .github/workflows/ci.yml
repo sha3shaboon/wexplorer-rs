@@ -291,6 +291,59 @@ jobs:
           if (-not $dumps) { "no dump of the hung shell"; exit 1 }
           "hang detected, dumped and restarted"
 
+      - name: Shell comes back after the window compositor (DWM) restarts
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest-dwm'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          # The screen, saved; and how many colours its bottom strip (the
+          # taskbar) has: a drawn taskbar has icons and text, a lost one is flat.
+          function Shot($name) {
+            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+            $g = [Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path $out "$name.png"))
+            $colors = @{}
+            for ($y = $b.Height - 44; $y -lt $b.Height - 4; $y += 3) {
+              for ($x = 0; $x -lt $b.Width; $x += 3) { $colors[$bmp.GetPixel($x, $y).ToArgb()] = 1 }
+            }
+            $g.Dispose(); $bmp.Dispose()
+            $colors.Count
+          }
+          function Shell($sup) {
+            Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe' AND ParentProcessId=$($sup.Id)" | Select-Object -First 1
+          }
+          $sup = Start-Process target\release\wexplorer.exe -PassThru
+          Start-Sleep -Seconds 8
+          $first = Shell $sup
+          if (-not $first) { "no shell started"; Stop-Process -Id $sup.Id -Force; exit 1 }
+          $before = Shot 'dwm-before'
+          "shell $($first.ProcessId) drawn: $before colours in the taskbar strip"
+          taskkill /f /im dwm.exe
+          $dwm = $null
+          foreach ($i in 1..30) { Start-Sleep -Seconds 1; $dwm = Get-Process dwm -ErrorAction SilentlyContinue; if ($dwm) { "DWM back after $i s"; break } }
+          if (-not $dwm) { "DWM did not come back"; Stop-Process -Id $sup.Id -Force; exit 1 }
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep -Seconds 1
+            $c = Shell $sup
+            if (-not $c) { continue }
+            $p = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+            if (-not $p -or -not $p.Responding) { continue }
+            $after = Shot 'dwm-after'
+            if ($after -ge [math]::Min(8, [math]::Max(2, [int]($before / 2)))) {
+              "shell $($c.ProcessId) answering and drawn $i s after DWM came back: $after colours"
+              $ok = $true; break
+            }
+          }
+          Get-Content "$env:LOCALAPPDATA\wexplorer\wexplorer.log" -ErrorAction SilentlyContinue | Select-String 'composition|compositor|starting shell|shell exited' | Select-Object -Last 10
+          Stop-Process -Id $sup.Id -Force -ErrorAction SilentlyContinue
+          Get-CimInstance Win32_Process -Filter "Name='wexplorer.exe' AND ParentProcessId=$($sup.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          if (-not $ok) { "the shell did not come back drawn after DWM restarted"; exit 1 }
+
       - name: Supervisor restarts a crashed shell and falls back to explorer
         shell: pwsh
         run: |
@@ -330,6 +383,7 @@ jobs:
             selftest-search
             selftest-soak
             selftest-hang
+            selftest-dwm
           if-no-files-found: warn
 
       - name: Upload build

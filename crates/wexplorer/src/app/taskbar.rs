@@ -1244,7 +1244,16 @@ impl Shell {
                 }
                 Some(LRESULT(0))
             }
+            WM_DWMCOMPOSITIONCHANGED => {
+                self.check_composition("composition changed (taskbar)");
+                Some(LRESULT(0))
+            }
             WM_TIMER if wp.0 == TIMER_CLOCK => {
+                // A compositor restart that sent no message is caught here,
+                // within a minute.
+                if !self.check_composition_quietly() {
+                    return Some(LRESULT(0));
+                }
                 if self.taskbar.update_clock(&self.gfx, &self.cfg) {
                     self.taskbar.invalidate();
                 }

@@ -126,6 +126,8 @@ pub struct Stats {
     /// Times the PC went to sleep and woke, as Windows told us.
     pub suspends: u32,
     pub resumes: u32,
+    /// Times a restarted compositor made the shell start afresh.
+    pub compositor_restarts: u32,
 }
 
 pub struct Shell {
@@ -1187,6 +1189,12 @@ impl Shell {
                 self.settings_invalidate();
                 Some(LRESULT(0))
             }
+            // Sent to top-level windows when the window compositor (DWM)
+            // restarts, after a crash or a graphics driver update.
+            WM_DWMCOMPOSITIONCHANGED => {
+                self.check_composition("composition changed");
+                None
+            }
             WM_TIMECHANGE => {
                 log::info("system time changed");
                 self.refresh_clock();
@@ -1605,6 +1613,33 @@ impl Shell {
     }
 
     /// The system's high contrast, animation or color settings changed.
+    /// Whether our DirectComposition device survived: a restarted DWM takes
+    /// every composition device with it, and nothing we draw shows until
+    /// they are made again. The shell starts afresh (the supervisor, or we
+    /// ourselves, start it again) rather than rebuild each surface. True
+    /// when it is still good.
+    pub fn check_composition(&mut self, why: &str) -> bool {
+        let ok = unsafe { self.gfx.dcomp.CheckDeviceState() }.map(|b| b.as_bool()).unwrap_or(false);
+        if ok {
+            log::info(&format!("{why}: the composition device is still good"));
+            self.taskbar.invalidate();
+            if let Some(h) = self.desktop.as_ref().map(|d| d.hwnd) {
+                invalidate(h);
+            }
+        } else {
+            log::warn(&format!("{why}: the window compositor restarted and our composition device went with it; restarting the shell"));
+            self.stats.compositor_restarts += 1;
+            self.quit(EXIT_RESTART);
+        }
+        ok
+    }
+
+    /// [`Self::check_composition`] without a log line when all is well.
+    pub fn check_composition_quietly(&mut self) -> bool {
+        let ok = unsafe { self.gfx.dcomp.CheckDeviceState() }.map(|b| b.as_bool()).unwrap_or(true);
+        ok || self.check_composition("minute check")
+    }
+
     /// The clock shows the time now, and wakes at the next minute.
     pub fn refresh_clock(&mut self) {
         let _ = self.taskbar.update_clock(&self.gfx, &self.cfg);
