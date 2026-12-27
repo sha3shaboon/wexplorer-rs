@@ -4,6 +4,7 @@
 //! account's subscriptions and playlists). yt-dlp is the user's own copy;
 //! wexplorer only runs it.
 
+use crate::i18n::{tr, tr_fmt};
 use serde_json::Value;
 
 /// A stream yt-dlp offers.
@@ -455,28 +456,34 @@ impl Job {
     /// The line under the title.
     pub fn status(&self) -> String {
         let what = match self.keep {
-            Keep::Audio => "Audio".to_string(),
-            Keep::Video(0) => "Video".to_string(),
+            Keep::Audio => tr("Audio").to_string(),
+            Keep::Video(0) => tr("Video").to_string(),
             Keep::Video(h) => format!("{h}p"),
         };
         match &self.state {
-            JobState::Queued => format!("{what} · Waiting"),
-            JobState::Paused => format!("{what} · Paused at {:.0}%", self.fraction() * 100.0),
-            JobState::Running if self.total == 0 => format!("{what} · Starting…"),
+            JobState::Queued => format!("{what} · {}", tr("Waiting")),
+            JobState::Paused => format!("{what} · {}", tr_fmt("Paused at {pct}", &[("pct", &format!("{:.0}%", self.fraction() * 100.0))])),
+            JobState::Running if self.total == 0 => format!("{what} · {}", tr("Starting…")),
             JobState::Running => {
-                let mut s = format!("{what} · {:.0}% of {}", self.fraction() * 100.0, fmt_bytes(self.total as f64));
+                let mut s = format!(
+                    "{what} · {}",
+                    tr_fmt(
+                        "{pct} of {size}",
+                        &[("pct", &format!("{:.0}%", self.fraction() * 100.0)), ("size", &fmt_bytes(self.total as f64))]
+                    )
+                );
                 if self.speed > 0.0 {
                     s.push_str(&format!(" · {}/s", fmt_bytes(self.speed)));
                 }
                 if self.eta > 0.0 {
                     let e = self.eta as u64;
-                    s.push_str(&format!(" · {}:{:02} left", e / 60, e % 60));
+                    s.push_str(&format!(" · {}", tr_fmt("{time} left", &[("time", &format!("{}:{:02}", e / 60, e % 60))])));
                 }
                 s
             }
             JobState::Done(path) => {
                 let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
-                format!("{what} · Saved as {name}")
+                format!("{what} · {}", tr_fmt("Saved as {name}", &[("name", &name)]))
             }
             JobState::Failed(e) => format!("{what} · {e}"),
         }

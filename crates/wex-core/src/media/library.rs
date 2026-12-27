@@ -3,6 +3,7 @@
 //! saved playlists. Kept as JSON between runs; a rescan only reads the
 //! files that are new or changed.
 
+use crate::i18n::{tr, tx};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -29,9 +30,9 @@ pub struct Track {
     pub added: u64,
 }
 
-pub const UNKNOWN_ARTIST: &str = "Unknown artist";
-pub const UNKNOWN_ALBUM: &str = "Unknown album";
-pub const UNKNOWN_GENRE: &str = "Unknown genre";
+pub const UNKNOWN_ARTIST: &str = tx("Unknown artist");
+pub const UNKNOWN_ALBUM: &str = tx("Unknown album");
+pub const UNKNOWN_GENRE: &str = tx("Unknown genre");
 
 impl Track {
     /// A track from a file's tags (FFmpeg's metadata keys, any case), its
@@ -68,7 +69,7 @@ impl Track {
 
     pub fn artist_or_unknown(&self) -> &str {
         if self.artist.is_empty() {
-            UNKNOWN_ARTIST
+            tr(UNKNOWN_ARTIST)
         } else {
             &self.artist
         }
@@ -85,7 +86,7 @@ impl Track {
 
     pub fn album_or_unknown(&self) -> &str {
         if self.album.is_empty() {
-            UNKNOWN_ALBUM
+            tr(UNKNOWN_ALBUM)
         } else {
             &self.album
         }
@@ -93,7 +94,7 @@ impl Track {
 
     pub fn genre_or_unknown(&self) -> &str {
         if self.genre.is_empty() {
-            UNKNOWN_GENRE
+            tr(UNKNOWN_GENRE)
         } else {
             &self.genre
         }

@@ -3,6 +3,8 @@
 //! and saturation; applied to BGRA pixels for both the preview and the
 //! saved file.
 
+use crate::i18n::tr;
+
 /// A quarter-turn rotation and mirror: the eight ways a photo can face.
 /// The source is mirrored first (if `flip`), then turned `rot` quarter
 /// turns clockwise.
@@ -144,9 +146,9 @@ impl Aspect {
 
     pub fn label(self) -> &'static str {
         match self {
-            Aspect::Free => "Free",
-            Aspect::Original => "Original",
-            Aspect::Square => "Square",
+            Aspect::Free => tr("Free"),
+            Aspect::Original => tr("Original"),
+            Aspect::Square => tr("Square"),
             Aspect::FourThree => "4:3",
             Aspect::SixteenNine => "16:9",
             Aspect::ThreeTwo => "3:2",

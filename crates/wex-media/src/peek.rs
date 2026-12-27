@@ -2,6 +2,7 @@
 //! engine) and text files. Both load on a thread and arrive in the inbox.
 
 use std::path::Path;
+use wex_core::i18n::tr_fmt;
 
 use windows::core::HSTRING;
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
@@ -26,7 +27,7 @@ pub fn load_pdf(hwnd: isize, path: &Path, width: u32) {
             Ok(pages) => post(hwnd, Event::Pages(pages)),
             Err(e) => {
                 crate::log(&format!("PDF {}: {e}", path.display()));
-                post(hwnd, Event::Text(format!("This PDF can't be shown: {}", e.message())));
+                post(hwnd, Event::Text(tr_fmt("This PDF can't be shown: {error}", &[("error", &e.message())])));
             }
         }
     });
@@ -61,7 +62,7 @@ pub fn load_text(hwnd: isize, path: &Path) {
     std::thread::spawn(move || {
         let text = match read_text(&path) {
             Ok(t) => t,
-            Err(e) => format!("This file can't be read: {e}"),
+            Err(e) => tr_fmt("This file can't be read: {error}", &[("error", &e)]),
         };
         post(hwnd, Event::Text(text));
     });

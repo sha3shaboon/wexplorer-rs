@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
+use wex_core::i18n::{tr, tr_fmt};
 
 use wex_core::media::oauth::{Account, Accounts, Tokens, GOOGLE, SPOTIFY};
 use wex_core::media::spotify::{self as sp, Command as SpCmd};
@@ -173,9 +174,9 @@ impl Online {
     pub fn new(file: PathBuf, style: wex_win::gfx::TextStyle) -> Online {
         let acc = net::load_accounts(&file);
         let mut fields: Vec<TextBox> = (0..3).map(|_| TextBox::new(style.clone())).collect();
-        fields[0].placeholder = "Google OAuth client ID (Desktop app)".into();
-        fields[1].placeholder = "Client secret".into();
-        fields[2].placeholder = "Spotify app client ID".into();
+        fields[0].placeholder = tr("Google OAuth client ID (Desktop app)").into();
+        fields[1].placeholder = tr("Client secret").into();
+        fields[2].placeholder = tr("Spotify app client ID").into();
         fields[0].edit.set_text(&acc.google_client_id);
         fields[1].edit.set_text(&acc.google_client_secret);
         fields[2].edit.set_text(&acc.spotify_client_id);
@@ -272,7 +273,7 @@ impl Auth {
         let t = self.token(hwnd)?;
         let r = net::get(url, Some(&t))?;
         if r.status == 401 {
-            return Err("The account's sign-in has expired. Sign in again on the Accounts page.".into());
+            return Err(tr("The account's sign-in has expired. Sign in again on the Accounts page.").into());
         }
         Ok(r.text())
     }
@@ -290,12 +291,12 @@ impl Auth {
         }
         let text = r.text();
         if r.status == 404 && text.contains("NO_ACTIVE_DEVICE") {
-            return Err("No Spotify device is active. Open Spotify on a device, or choose one under Devices.".into());
+            return Err(tr("No Spotify device is active. Open Spotify on a device, or choose one under Devices.").into());
         }
         let msg = serde_json::from_str::<serde_json::Value>(&text)
             .ok()
             .and_then(|v| v.get("error").and_then(|e| e.get("message")).and_then(|m| m.as_str()).map(str::to_string));
-        Err(msg.unwrap_or_else(|| format!("Spotify answered {}", r.status)))
+        Err(msg.unwrap_or_else(|| tr_fmt("Spotify answered {status}", &[("status", &r.status)])))
     }
 }
 
@@ -383,7 +384,7 @@ impl App {
                 if let Some(exe) = self.online.ytdlp.clone() {
                     work(self.hwnd_isize(), move || match ytdlp::version(&exe) {
                         Some(v) => Reply::Tool(Ok((exe, v))),
-                        None => Reply::Tool(Err("yt-dlp doesn't run".into())),
+                        None => Reply::Tool(Err(tr("yt-dlp doesn't run").into())),
                     });
                 }
             }
@@ -438,7 +439,7 @@ impl App {
                             self.online.acc.spotify = Some(a);
                         }
                         self.online.save();
-                        self.snack(format!("Signed in as {name}"));
+                        self.snack(tr_fmt("Signed in as {name}", &[("name", &name)]));
                         if svc == 1 {
                             self.online.sp.clear();
                         } else {
@@ -528,11 +529,11 @@ impl App {
             (self.online.acc.spotify_client_id.clone(), String::new())
         };
         if id.is_empty() {
-            self.snack(if svc == 0 { "Enter your Google client ID first." } else { "Enter your Spotify client ID first." });
+            self.snack(if svc == 0 { tr("Enter your Google client ID first.") } else { tr("Enter your Spotify client ID first.") });
             return;
         }
         self.online.signing[svc as usize] = true;
-        self.snack("Finish signing in in your browser.");
+        self.snack(tr("Finish signing in in your browser."));
         work(self.hwnd_isize(), move || {
             let p = if svc == 0 { &GOOGLE } else { &SPOTIFY };
             let res = net::sign_in(p, &id, &secret).map(|tokens| {
@@ -570,7 +571,7 @@ impl App {
                 (true, Some(exe)) => ytdlp::update(&exe).map(|_| exe),
                 _ => ytdlp::install(&|d, t| post(hwnd, Reply::ToolProgress(d, t))),
             };
-            Reply::Tool(res.and_then(|exe| ytdlp::version(&exe).map(|v| (exe, v)).ok_or_else(|| "yt-dlp doesn't run".to_string())))
+            Reply::Tool(res.and_then(|exe| ytdlp::version(&exe).map(|v| (exe, v)).ok_or_else(|| tr("yt-dlp doesn't run").to_string())))
         });
     }
 
@@ -592,14 +593,14 @@ impl App {
                     self.online.yt = vec![ListPage {
                         title: String::new(),
                         error: Some(
-                            "Sign in with Google on the Accounts page to see your subscriptions, playlists and liked videos.".into(),
+                            tr("Sign in with Google on the Accounts page to see your subscriptions, playlists and liked videos.").into(),
                         ),
                         key,
                         ..Default::default()
                     }];
                     return;
                 };
-                let title = ["Search", "Subscriptions", "Playlists", "Liked videos"][tab.min(3) as usize];
+                let title = [tr("Search"), tr("Subscriptions"), tr("Playlists"), tr("Liked videos")][tab.min(3) as usize];
                 self.online.yt = vec![ListPage::loading(title, &key)];
                 let hwnd = self.hwnd_isize();
                 work(hwnd, move || {
@@ -644,7 +645,7 @@ impl App {
         let Some(exe) = self.need_tool() else { return };
         self.online.yt_tab = 0;
         let key = format!("yt-search-{}", now());
-        self.online.yt = vec![ListPage::loading(&format!("Results for “{q}”"), &key)];
+        self.online.yt = vec![ListPage::loading(&tr_fmt("Results for “{q}”", &[("q", &q)]), &key)];
         self.scroll = 0.0;
         work(self.hwnd_isize(), move || {
             let rows =
@@ -659,7 +660,7 @@ impl App {
             self.online.ytdlp = ytdlp::find();
         }
         if self.online.ytdlp.is_none() {
-            self.snack("YouTube needs yt-dlp. Install it on the Accounts page.");
+            self.snack(tr("YouTube needs yt-dlp. Install it on the Accounts page."));
         }
         self.online.ytdlp.clone()
     }
@@ -689,7 +690,7 @@ impl App {
                 self.open_yt(&c.title, move |a, hwnd| {
                     let j = a.get(hwnd, &yt::api_url("channels", &format!("part=contentDetails&id={id}"), None))?;
                     let (_, uploads) = yt::related_playlists(&j)?;
-                    let up = uploads.ok_or("This channel has no uploads list.")?;
+                    let up = uploads.ok_or(tr("This channel has no uploads list."))?;
                     yt_pages(a, hwnd, "playlistItems", &format!("part=snippet&playlistId={up}"), 2, yt::playlist_items)
                         .map(|v| v.into_iter().map(Row::Video).collect())
                 });
@@ -752,7 +753,7 @@ impl App {
             let res = (|| {
                 let video = yt::Video::parse(&ytdlp::run(&exe, &yt::info_args(&url))?)?;
                 if video.live {
-                    return Err("Live streams aren't supported yet.".to_string());
+                    return Err(tr("Live streams aren't supported yet.").to_string());
                 }
                 resolve_streams(video, height, subs_on)
             })();
@@ -799,7 +800,7 @@ impl App {
             }
             Err(e) => {
                 crate::log(&format!("can't play {}: {e}", r.video.url));
-                self.snack(format!("This video can't be played. {e}"));
+                self.snack(tr_fmt("This video can't be played. {error}", &[("error", &e)]));
             }
         }
         self.invalidate();
@@ -822,7 +823,7 @@ impl App {
         let items = yt::heights(&v.formats)
             .into_iter()
             .map(|x| MenuEntry { label: format!("{x}p"), cmd: Some(Cmd::Quality(x)), checked: x == *h })
-            .chain(std::iter::once(MenuEntry { label: "Audio only".into(), cmd: Some(Cmd::Quality(0)), checked: *h == 0 }))
+            .chain(std::iter::once(MenuEntry { label: tr("Audio only").into(), cmd: Some(Cmd::Quality(0)), checked: *h == 0 }))
             .collect();
         self.open_menu(items, at);
     }
@@ -856,7 +857,7 @@ impl App {
         let id = self.online.next_id;
         self.online.next_id += 1;
         self.online.jobs.push(Job::new(id, url, title, keep));
-        self.snack(format!("Downloading “{title}”"));
+        self.snack(tr_fmt("Downloading “{title}”", &[("title", &title)]));
         self.start_jobs();
     }
 
@@ -929,14 +930,14 @@ impl App {
             match (&job.state, ok) {
                 (JobState::Done(_), _) => {}
                 (JobState::Running, true) => job.state = JobState::Done(String::new()),
-                (JobState::Running, false) => job.state = JobState::Failed("yt-dlp stopped".into()),
+                (JobState::Running, false) => job.state = JobState::Failed(tr("yt-dlp stopped").into()),
                 _ => {}
             }
             if let JobState::Done(p) = &job.state {
                 crate::log(&format!("downloaded {}", p));
                 music |= job.keep == Keep::Audio;
                 let t = job.title.clone();
-                self.snack(format!("Downloaded “{t}”"));
+                self.snack(tr_fmt("Downloaded “{title}”", &[("title", &t)]));
             }
         }
         if music {
@@ -990,7 +991,7 @@ impl App {
             return;
         };
         let key = format!("sp-tab-{tab}-{}", now());
-        let title = ["Playlists", "Liked songs", "Albums"][tab.min(2) as usize];
+        let title = [tr("Playlists"), tr("Liked songs"), tr("Albums")][tab.min(2) as usize];
         let mut page = ListPage::loading(title, &key);
         if tab == 1 {
             page.context = None;
@@ -1014,7 +1015,7 @@ impl App {
     pub fn sp_search(&mut self, q: &str) {
         let q = q.trim().to_string();
         let Some(mut a) = self.auth(1) else {
-            self.snack("Sign in to Spotify on the Accounts page first.");
+            self.snack(tr("Sign in to Spotify on the Accounts page first."));
             return;
         };
         if q.is_empty() {
@@ -1022,7 +1023,7 @@ impl App {
         }
         let key = format!("sp-search-{}", now());
         self.online.sp.truncate(1);
-        self.online.sp.push(ListPage::loading(&format!("Results for “{q}”"), &key));
+        self.online.sp.push(ListPage::loading(&tr_fmt("Results for “{q}”", &[("q", &q)]), &key));
         self.scroll = 0.0;
         let hwnd = self.hwnd_isize();
         work(hwnd, move || {
@@ -1074,7 +1075,7 @@ impl App {
 
     pub fn sp_send(&mut self, cmd: SpCmd) {
         let Some(mut a) = self.auth(1) else {
-            self.snack("Sign in to Spotify on the Accounts page first.");
+            self.snack(tr("Sign in to Spotify on the Accounts page first."));
             return;
         };
         // Show the change at once; the next poll confirms it.
@@ -1112,7 +1113,7 @@ impl App {
 
     pub fn sp_devices_menu(&mut self, at: wex_core::Point) {
         let items: Vec<MenuEntry> = if self.online.sp_devices.is_empty() {
-            vec![MenuEntry { label: "No devices: open Spotify somewhere".into(), cmd: None, checked: false }]
+            vec![MenuEntry { label: tr("No devices: open Spotify somewhere").into(), cmd: None, checked: false }]
         } else {
             self.online
                 .sp_devices
@@ -1183,7 +1184,7 @@ impl App {
             On::DownloadLink => {
                 let q = self.search.edit.text().trim().to_string();
                 if q.is_empty() {
-                    self.snack("Paste a YouTube link in the search field, then choose Download.");
+                    self.snack(tr("Paste a YouTube link in the search field, then choose Download."));
                 } else {
                     self.add_download(&q, &q, false);
                     self.search.edit.set_text("");
@@ -1272,12 +1273,12 @@ fn resolve_streams(video: yt::Video, height: u32, subs_on: bool) -> Result<Resol
 }
 
 fn resolve_streams_at(video: yt::Video, height: u32, subs: Vec<(String, Vec<Cue>)>) -> Result<Resolved, String> {
-    let s = yt::pick(&video.formats, height, height == 0).ok_or("yt-dlp found no stream Media can play.")?;
+    let s = yt::pick(&video.formats, height, height == 0).ok_or(tr("yt-dlp found no stream Media can play."))?;
     let headers = s.video.as_ref().or(s.audio.as_ref()).map(|f| f.headers.clone()).unwrap_or_default();
     let src = match (&s.video, &s.audio) {
         (Some(v), a) => Source { url: v.url.clone(), audio: a.as_ref().map(|a| a.url.clone()), headers },
         (None, Some(a)) => Source { url: a.url.clone(), audio: None, headers },
-        (None, None) => return Err("No stream to play.".into()),
+        (None, None) => return Err(tr("No stream to play.").into()),
     };
     let info = ff::probe_source(&src)?;
     let got = s.video.as_ref().map(|v| v.height).unwrap_or(0);
@@ -1300,7 +1301,7 @@ fn fetch_subs(video: &yt::Video) -> Vec<(String, Vec<Cue>)> {
             };
             let cues = subs::parse(&text);
             let label = if t.name.is_empty() { ff::language_name(&t.lang) } else { t.name.clone() };
-            let label = if t.auto { format!("{label} (automatic)") } else { label };
+            let label = if t.auto { tr_fmt("{label} (automatic)", &[("label", &label)]) } else { label };
             (!cues.is_empty()).then_some((label, cues))
         })
         .collect()

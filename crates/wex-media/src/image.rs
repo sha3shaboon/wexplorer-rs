@@ -3,6 +3,7 @@
 //! without the extension, odd formats); and saved back after editing.
 
 use std::path::Path;
+use wex_core::i18n::tr;
 
 use windows::core::{Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::GENERIC_READ;
@@ -47,7 +48,7 @@ fn load_wic(path: &Path, max: u32) -> windows::core::Result<Photo> {
         let frame = dec.GetFrame(0)?;
         let mut details = Vec::new();
         let container = dec.GetContainerFormat().unwrap_or_default();
-        details.push(("Format".to_string(), format_name(&container).to_string()));
+        details.push((tr("Format").to_string(), format_name(&container).to_string()));
         let meta = frame.GetMetadataQueryReader().ok();
         let orient = meta
             .as_ref()
@@ -56,9 +57,9 @@ fn load_wic(path: &Path, max: u32) -> windows::core::Result<Photo> {
             .unwrap_or_default();
         if let Some(m) = &meta {
             for (label, q) in [
-                ("Taken", "/app1/ifd/exif/{ushort=36867}"),
-                ("Camera maker", "/app1/ifd/{ushort=271}"),
-                ("Camera model", "/app1/ifd/{ushort=272}"),
+                (tr("Taken"), "/app1/ifd/exif/{ushort=36867}"),
+                (tr("Camera maker"), "/app1/ifd/{ushort=271}"),
+                (tr("Camera model"), "/app1/ifd/{ushort=272}"),
             ] {
                 if let Some(v) = query_string(m, q) {
                     details.push((label.to_string(), v.trim().trim_end_matches('\0').to_string()));
@@ -115,12 +116,12 @@ fn format_name(g: &GUID) -> &'static str {
         x if x == GUID_ContainerFormatGif => "GIF",
         x if x == GUID_ContainerFormatBmp => "BMP",
         x if x == GUID_ContainerFormatTiff => "TIFF",
-        x if x == GUID_ContainerFormatIco => "Icon",
+        x if x == GUID_ContainerFormatIco => tr("Icon"),
         x if x == GUID_ContainerFormatWebp => "WebP",
         x if x == GUID_ContainerFormatHeif => "HEIF",
         x if x == GUID_ContainerFormatWmp => "JPEG XR",
         x if x == GUID_ContainerFormatDds => "DDS",
-        _ => "Image",
+        _ => tr("Image"),
     }
 }
 
@@ -187,7 +188,7 @@ fn load_ffmpeg(path: &Path, max: u32) -> Result<Photo, String> {
         px,
         source: (iw as u32, ih as u32),
         frames: 1,
-        details: vec![("Format".into(), format.to_uppercase())],
+        details: vec![(tr("Format").into(), format.to_uppercase())],
     })
 }
 
@@ -246,7 +247,7 @@ fn encoder_for(path: &Path) -> Option<GUID> {
 /// Writes straight BGRA pixels to `path` in the format its extension
 /// names, through a temporary file so a failure leaves the old one.
 pub fn save(path: &Path, px: &[u8], w: u32, h: u32) -> Result<(), String> {
-    let fmt = encoder_for(path).ok_or("Windows can't write this format")?;
+    let fmt = encoder_for(path).ok_or(tr("Windows can't write this format"))?;
     let tmp = path.with_extension(format!("{}.wex-tmp", path.extension().and_then(|e| e.to_str()).unwrap_or("img")));
     let r = unsafe { save_wic(&tmp, fmt, px, w, h) };
     if let Err(e) = r {

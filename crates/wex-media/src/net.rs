@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{LocalFree, HLOCAL};
@@ -238,7 +239,7 @@ pub fn wait_for_code(listener: &TcpListener, state: &str, deadline: Instant) -> 
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     loop {
         if Instant::now() > deadline {
-            return Err("Signing in took too long.".into());
+            return Err(tr("Signing in took too long.").into());
         }
         let (mut sock, _) = match listener.accept() {
             Ok(s) => s,
@@ -256,7 +257,7 @@ pub fn wait_for_code(listener: &TcpListener, state: &str, deadline: Instant) -> 
         let line = req.lines().next().unwrap_or("");
         let (result, msg) = match oauth::callback(line, state) {
             Callback::Code(c) => (Some(Ok(c)), "Signed in"),
-            Callback::Denied(e) => (Some(Err(format!("Signing in was cancelled ({e})."))), "Signing in was cancelled"),
+            Callback::Denied(e) => (Some(Err(tr_fmt("Signing in was cancelled ({error}).", &[("error", &e)]))), "Signing in was cancelled"),
             // The browser asking for a favicon, or a stale tab.
             Callback::Other => (None, "Nothing to do here"),
         };
@@ -276,7 +277,7 @@ pub fn wait_for_code(listener: &TcpListener, state: &str, deadline: Instant) -> 
 /// for tokens. Runs on a worker thread.
 pub fn sign_in(p: &Provider, client_id: &str, secret: &str) -> Result<Tokens, String> {
     if client_id.trim().is_empty() {
-        return Err(format!("Enter your {} client ID first.", p.name));
+        return Err(tr_fmt("Enter your {service} client ID first.", &[("service", &p.name)]));
     }
     let listener = TcpListener::bind(("127.0.0.1", p.port)).map_err(|e| format!("the sign-in port {}: {e}", p.port))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -297,7 +298,7 @@ pub fn fresh_token(p: &Provider, client_id: &str, secret: &str, account: &mut Ac
         return Ok((account.tokens.access.clone(), false));
     }
     if account.tokens.refresh.is_empty() {
-        return Err(format!("Sign in to {} again.", p.name));
+        return Err(tr_fmt("Sign in to {service} again.", &[("service", &p.name)]));
     }
     let body = oauth::refresh_body(client_id.trim(), secret.trim(), &account.tokens.refresh);
     let r = request("POST", p.token_url, &[("Content-Type", "application/x-www-form-urlencoded".into())], body.as_bytes(), Sink::Memory)?;

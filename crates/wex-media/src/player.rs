@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use wex_core::i18n::tr;
 
 use wex_core::media::stretch::Stretch;
 use wex_core::media::subs;
@@ -484,7 +485,7 @@ impl Inputs {
 }
 
 fn decode_thread(shared: &Arc<Shared>, src: &Source) -> Result<(), String> {
-    let api = ff::api().ok_or("FFmpeg isn't loaded")?;
+    let api = ff::api().ok_or(tr("FFmpeg isn't loaded"))?;
     let main = Input::open_url(api, &src.url, &src.headers, Some(&shared.abort))?;
     main.find_info()?;
     let extra = match &src.audio {

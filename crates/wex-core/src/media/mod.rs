@@ -17,6 +17,7 @@ pub mod sync;
 pub mod view;
 pub mod yt;
 
+use crate::i18n::tr;
 use std::path::Path;
 
 /// What kind of file a path is, by its extension.
@@ -111,7 +112,7 @@ pub fn step_speed(now: f64, up: bool) -> f64 {
 /// A speed as a menu shows it: "Normal", "0.25×", "1.5×".
 pub fn speed_label(s: f64) -> String {
     if (s - 1.0).abs() < 1e-6 {
-        "Normal".into()
+        tr("Normal").into()
     } else {
         let t = format!("{s:.2}");
         let t = t.trim_end_matches('0').trim_end_matches('.');

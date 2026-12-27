@@ -9,6 +9,7 @@ use std::ffi::{c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::core::{PCSTR, PCWSTR};
 use windows::Win32::Foundation::HMODULE;
@@ -91,7 +92,7 @@ fn load() -> Result<Api, String> {
             return Ok(api);
         }
     }
-    Err("FFmpeg isn't installed next to wex-media (the ffmpeg folder).".into())
+    Err(tr("FFmpeg isn't installed next to wex-media (the ffmpeg folder).").into())
 }
 
 fn version(api: &Api) -> String {
@@ -430,15 +431,15 @@ impl StreamInfo {
         }
         if self.kind == StreamKind::Audio && self.channels > 0 {
             parts.push(match self.channels {
-                1 => "Mono".to_string(),
-                2 => "Stereo".to_string(),
+                1 => tr("Mono").to_string(),
+                2 => tr("Stereo").to_string(),
                 6 => "5.1".to_string(),
                 8 => "7.1".to_string(),
                 c => format!("{c} ch"),
             });
         }
         if parts.is_empty() {
-            parts.push(format!("Track {}", n + 1));
+            parts.push(tr_fmt("Track {n}", &[("n", &(n + 1))]));
         }
         parts.push(self.codec.clone());
         parts.join(" · ")

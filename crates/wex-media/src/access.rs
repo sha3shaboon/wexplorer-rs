@@ -2,6 +2,7 @@
 //! (`App::targets`), and what a screen reader's or test client's requests
 //! do (the same as a click).
 
+use wex_core::i18n::tr;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 
@@ -33,7 +34,7 @@ pub fn tree(hwnd: HWND) -> Option<Tree> {
 pub fn build(a: &App) -> Tree {
     let s = a.scale();
     let (w, h) = a.size();
-    let title = if a.is_peek() { "Quick Look" } else { "Media" };
+    let title = if a.is_peek() { tr("Quick Look") } else { tr("Media") };
     let mut t = Tree::new(Role::Window, title, px(a.hwnd, s, Rect::new(0.0, 0.0, w, h)));
     let window = Rect::new(0.0, 0.0, w, h);
     for (i, tg) in a.targets.iter().enumerate() {

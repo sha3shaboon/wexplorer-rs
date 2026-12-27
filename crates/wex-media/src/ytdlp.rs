@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use wex_core::i18n::tr;
 
 /// No console window for the child.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -75,7 +76,7 @@ pub fn install(progress: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
     crate::net::download(RELEASE_URL, &to, progress)?;
     if version(&to).is_none() {
         let _ = std::fs::remove_file(&to);
-        return Err("The downloaded yt-dlp doesn't run.".into());
+        return Err(tr("The downloaded yt-dlp doesn't run.").into());
     }
     Ok(to)
 }

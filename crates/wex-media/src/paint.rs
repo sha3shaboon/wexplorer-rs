@@ -4,6 +4,7 @@
 //! Every control drawn is recorded as a target for clicks and UI Automation.
 
 use std::time::Instant;
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
@@ -153,7 +154,7 @@ fn slider(p: &mut Painter, app: &mut App, r: Rect, v: f32, hit: Hit, label: &str
 fn caption(p: &mut Painter, app: &mut App, right: f32, top: f32, fg: Color) -> f32 {
     let zoomed = unsafe { IsZoomed(app.hwnd).as_bool() };
     let icons = [symbols::MINIMIZE, if zoomed { symbols::FILTER_NONE } else { symbols::CROP_SQUARE }, symbols::CLOSE];
-    let names = ["Minimize", "Maximize", "Close"];
+    let names = [tr("Minimize"), tr("Maximize"), tr("Close")];
     let mut x = right - 46.0 * 3.0;
     let left = x;
     for (i, ic) in icons.iter().enumerate() {
@@ -247,15 +248,15 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     }
     let right = if app.fullscreen.is_some() { w } else { caption(p, app, w, 0.0, fg) - 8.0 };
     let tools: [(char, Tool, &str); 9] = [
-        (symbols::INFO, Tool::Info, "Info"),
-        (symbols::SLIDESHOW, Tool::Slideshow, "Slideshow"),
-        (symbols::DELETE, Tool::Delete, "Delete"),
-        (symbols::EDIT, Tool::Edit, "Edit"),
-        (symbols::ROTATE_RIGHT, Tool::RotateRight, "Rotate"),
-        (symbols::FOLDER_OPEN, Tool::OpenFolder, "Open folder"),
-        (symbols::ZOOM_IN, Tool::ZoomIn, "Zoom in"),
-        (symbols::ZOOM_OUT, Tool::ZoomOut, "Zoom out"),
-        (symbols::FILTER_CENTER_FOCUS, Tool::Fit, "Fit"),
+        (symbols::INFO, Tool::Info, tr("Info")),
+        (symbols::SLIDESHOW, Tool::Slideshow, tr("Slideshow")),
+        (symbols::DELETE, Tool::Delete, tr("Delete")),
+        (symbols::EDIT, Tool::Edit, tr("Edit")),
+        (symbols::ROTATE_RIGHT, Tool::RotateRight, tr("Rotate")),
+        (symbols::FOLDER_OPEN, Tool::OpenFolder, tr("Open folder")),
+        (symbols::ZOOM_IN, Tool::ZoomIn, tr("Zoom in")),
+        (symbols::ZOOM_OUT, Tool::ZoomOut, tr("Zoom out")),
+        (symbols::FILTER_CENTER_FOCUS, Tool::Fit, tr("Fit")),
     ];
     let mut x = right;
     for (icon, tool, label) in tools {
@@ -265,7 +266,7 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             let r = Rect::new(x - 64.0, 8.0, 60.0, 40.0);
             state(p, app, r, wex_core::design::shape::CONTROL, Hit::Tool(tool), fg);
             p.text(&lbl, r, &l.t(13.0, Weight::Medium).align(Align::Center), fg);
-            reg(app, r, Hit::Tool(tool), &format!("Zoom {lbl}, fit"), Role::Button);
+            reg(app, r, Hit::Tool(tool), &tr_fmt("Zoom {zoom}, fit", &[("zoom", &lbl)]), Role::Button);
             x -= 68.0;
             continue;
         }
@@ -283,7 +284,9 @@ fn draw_photo(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     // Previous and next.
     if count > 1 {
         for (i, (icon, hit, label)) in
-            [(symbols::CHEVRON_LEFT, Hit::Prev, "Previous photo"), (symbols::CHEVRON_RIGHT, Hit::Next, "Next photo")].iter().enumerate()
+            [(symbols::CHEVRON_LEFT, Hit::Prev, tr("Previous photo")), (symbols::CHEVRON_RIGHT, Hit::Next, tr("Next photo"))]
+                .iter()
+                .enumerate()
         {
             let x = if i == 0 { 16.0 } else { canvas.w - 64.0 };
             let r = Rect::new(x, canvas.y + canvas.h / 2.0 - 24.0, 48.0, 48.0);
@@ -302,20 +305,20 @@ fn draw_info(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     p.line(r.x + 0.5, r.y, r.x + 0.5, r.bottom(), l.tk().divider, 1.0);
     let Some(pv) = app.photo.as_ref() else { return };
     let mut rows: Vec<(String, String)> = Vec::new();
-    rows.push(("Name".into(), pv.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    rows.push((tr("Name").into(), pv.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
     if let Some(ph) = &pv.photo {
-        rows.push(("Dimensions".into(), format!("{} × {}", ph.source.0, ph.source.1)));
+        rows.push((tr("Dimensions").into(), format!("{} × {}", ph.source.0, ph.source.1)));
         let mp = ph.source.0 as f64 * ph.source.1 as f64 / 1e6;
         if mp >= 0.1 {
-            rows.push(("Resolution".into(), format!("{mp:.1} megapixels")));
+            rows.push((tr("Resolution").into(), tr_fmt("{n} megapixels", &[("n", &format!("{mp:.1}"))])));
         }
         rows.extend(ph.details.iter().cloned());
     }
     if let Ok(md) = std::fs::metadata(&pv.path) {
-        rows.push(("Size".into(), wex_core::taskmgr::fmt_size(md.len())));
+        rows.push((tr("Size").into(), wex_core::taskmgr::fmt_size(md.len())));
     }
     rows.push(("Folder".into(), pv.path.parent().map(|p| p.display().to_string()).unwrap_or_default()));
-    p.text("Info", Rect::new(r.x + 24.0, TOP_H + 16.0, r.w - 48.0, 32.0), &l.t(16.0, Weight::SemiBold), l.m.on_surface);
+    p.text(tr("Info"), Rect::new(r.x + 24.0, TOP_H + 16.0, r.w - 48.0, 32.0), &l.t(16.0, Weight::SemiBold), l.m.on_surface);
     let mut y = TOP_H + 64.0;
     for (k, v) in rows {
         p.text(&k, Rect::new(r.x + 24.0, y, r.w - 48.0, 18.0), &l.t(12.0, Weight::Medium), l.m.on_surface_variant);
@@ -333,17 +336,17 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     p.fill_rect(Rect::new(0.0, 0.0, w, TOP_H + 8.0), l.tk().chrome);
     let right = if app.fullscreen.is_some() { w } else { caption(p, app, w, 0.0, fg) - 12.0 };
     let r = Rect::new(12.0, 8.0, 40.0, 40.0);
-    icon_button(p, app, r, symbols::CLOSE, Hit::Tool(Tool::Cancel), "Cancel", fg, false);
-    p.text("Edit", Rect::new(60.0, 8.0, 200.0, 40.0), &l.t(16.0, Weight::Medium), fg);
+    icon_button(p, app, r, symbols::CLOSE, Hit::Tool(Tool::Cancel), tr("Cancel"), fg, false);
+    p.text(tr("Edit"), Rect::new(60.0, 8.0, 200.0, 40.0), &l.t(16.0, Weight::Medium), fg);
     let style = l.t(l.th.font_size, Weight::Medium);
-    let save_w = p.gfx.measure("Save", &style).0 + 32.0;
-    let copy_w = p.gfx.measure("Save a copy", &style).0 + 32.0;
+    let save_w = p.gfx.measure(tr("Save"), &style).0 + 32.0;
+    let copy_w = p.gfx.measure(tr("Save a copy"), &style).0 + 32.0;
     let can_save = app.photo.as_ref().is_some_and(|pv| crate::image::can_save(&pv.path));
     if can_save {
-        pill(p, app, right - save_w, 8.0, None, "Save", Hit::Tool(Tool::Save), 0, l);
-        pill(p, app, right - save_w - 8.0 - copy_w, 8.0, None, "Save a copy", Hit::Tool(Tool::SaveCopy), 1, l);
+        pill(p, app, right - save_w, 8.0, None, tr("Save"), Hit::Tool(Tool::Save), 0, l);
+        pill(p, app, right - save_w - 8.0 - copy_w, 8.0, None, tr("Save a copy"), Hit::Tool(Tool::SaveCopy), 1, l);
     } else {
-        pill(p, app, right - copy_w, 8.0, None, "Save a copy", Hit::Tool(Tool::SaveCopy), 0, l);
+        pill(p, app, right - copy_w, 8.0, None, tr("Save a copy"), Hit::Tool(Tool::SaveCopy), 0, l);
     }
     // The photo, with the crop frame when cropping.
     let canvas = app.canvas();
@@ -354,7 +357,7 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let preview = e.preview.as_ref().map(|(b, _, _)| b.clone());
     if let (Some(b), Some(d)) = (preview, dest) {
         p.bitmap(&b, d, 1.0);
-        reg(app, d, Hit::None, "Photo being edited", Role::Image);
+        reg(app, d, Hit::None, tr("Photo being edited"), Role::Image);
         if tab == 0 {
             let (cl, ct) = (d.x + crop.x as f32 * d.w, d.y + crop.y as f32 * d.h);
             let (cw, ch) = (crop.w as f32 * d.w, crop.h as f32 * d.h);
@@ -373,14 +376,14 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             for (x, y) in [(cl, ct), (cl + cw, ct), (cl, ct + ch), (cl + cw, ct + ch)] {
                 p.fill_round(Rect::new(x - 7.0, y - 7.0, 14.0, 14.0), 7.0, Color::WHITE);
             }
-            reg(app, frame, Hit::None, "Crop frame", Role::Group);
+            reg(app, frame, Hit::None, tr("Crop frame"), Role::Group);
         }
     }
     // The panel.
     let r = Rect::new(w - PANEL_W, TOP_H + 8.0, PANEL_W, h - TOP_H - 8.0);
     p.fill_rect(r, l.tk().chrome);
     p.line(r.x + 0.5, r.y, r.x + 0.5, r.bottom(), l.tk().divider, 1.0);
-    let tabs = ["Crop", "Adjust"];
+    let tabs = [tr("Crop"), tr("Adjust")];
     let tw = (PANEL_W - 48.0) / 2.0;
     let seg = Rect::new(r.x + 24.0, r.y + 16.0, PANEL_W - 48.0, 36.0);
     wex_win::calm::button_back(p, seg, wex_win::calm::Kind::Secondary, wex_win::calm::State::default(), l.tk());
@@ -401,7 +404,7 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     }
     let mut y = seg.bottom() + 24.0;
     if tab == 0 {
-        p.text("Aspect ratio", Rect::new(r.x + 24.0, y, 200.0, 20.0), &l.t(12.0, Weight::Medium), l.m.on_surface_variant);
+        p.text(tr("Aspect ratio"), Rect::new(r.x + 24.0, y, 200.0, 20.0), &l.t(12.0, Weight::Medium), l.m.on_surface_variant);
         y += 28.0;
         let mut x = r.x + 24.0;
         for (i, a) in Aspect::ALL.iter().enumerate() {
@@ -423,13 +426,13 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             x += cw + 8.0;
         }
         y += 56.0;
-        p.text("Rotate and flip", Rect::new(r.x + 24.0, y, 200.0, 20.0), &l.t(12.0, Weight::Medium), l.m.on_surface_variant);
+        p.text(tr("Rotate and flip"), Rect::new(r.x + 24.0, y, 200.0, 20.0), &l.t(12.0, Weight::Medium), l.m.on_surface_variant);
         y += 28.0;
         let tools = [
-            (symbols::ROTATE_LEFT, Tool::RotateLeft, "Rotate left"),
-            (symbols::ROTATE_RIGHT, Tool::RotateRight, "Rotate right"),
-            (symbols::FLIP, Tool::FlipH, "Flip horizontally"),
-            (symbols::SWAP_VERT, Tool::FlipV, "Flip vertically"),
+            (symbols::ROTATE_LEFT, Tool::RotateLeft, tr("Rotate left")),
+            (symbols::ROTATE_RIGHT, Tool::RotateRight, tr("Rotate right")),
+            (symbols::FLIP, Tool::FlipH, tr("Flip horizontally")),
+            (symbols::SWAP_VERT, Tool::FlipV, tr("Flip vertically")),
         ];
         for (i, (icon, tool, label)) in tools.iter().enumerate() {
             let br = Rect::new(r.x + 24.0 + i as f32 * 56.0, y, 48.0, 48.0);
@@ -439,9 +442,9 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         y += 72.0;
     } else {
         let items = [
-            ("Brightness", adjust.brightness, symbols::BRIGHTNESS_6),
-            ("Contrast", adjust.contrast, symbols::CONTRAST),
-            ("Saturation", adjust.saturation, symbols::PALETTE),
+            (tr("Brightness"), adjust.brightness, symbols::BRIGHTNESS_6),
+            (tr("Contrast"), adjust.contrast, symbols::CONTRAST),
+            (tr("Saturation"), adjust.saturation, symbols::PALETTE),
         ];
         for (i, (label, v, icon)) in items.iter().enumerate() {
             p.text(&s(*icon), Rect::new(r.x + 24.0, y, 24.0, 24.0), &sym(20.0), l.m.on_surface_variant);
@@ -457,7 +460,7 @@ fn draw_editor(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             y += 80.0;
         }
     }
-    pill(p, app, r.x + 24.0, y, Some(symbols::UNDO), "Reset", Hit::Tool(Tool::Reset), 2, l);
+    pill(p, app, r.x + 24.0, y, Some(symbols::UNDO), tr("Reset"), Hit::Tool(Tool::Reset), 2, l);
 }
 
 // ---- The player ----
@@ -489,7 +492,7 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
             p.fill_rect(area, bg.with_alpha(0.55));
         }
     }
-    reg(app, area, Hit::Canvas, if video { "Video" } else { "Now playing" }, Role::Pane);
+    reg(app, area, Hit::Canvas, if video { tr("Video") } else { tr("Now playing") }, Role::Pane);
     if mini {
         draw_mini(p, app, l, area, video, pos, dur, paused, show);
         return;
@@ -556,7 +559,7 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
             );
         }
         let br = Rect::new(area.x + 8.0, area.y + 4.0, 40.0, 40.0);
-        icon_button(p, app, br, symbols::ARROW_BACK, Hit::Tool(Tool::Library), "Music library", fg, false);
+        icon_button(p, app, br, symbols::ARROW_BACK, Hit::Tool(Tool::Library), tr("Music library"), fg, false);
         if video {
             p.text(&app.pv.title.clone(), Rect::new(br.right() + 8.0, area.y + 4.0, area.w * 0.5, 40.0), &l.t(15.0, Weight::Medium), fg);
         }
@@ -582,7 +585,7 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
     p.text(&fmt_time(pos), Rect::new(cr.x + 8.0, seek.y, 56.0, 24.0), &l.t(12.0, Weight::Medium).align(Align::Trailing), sub);
     p.text(&fmt_time(dur), Rect::new(seek.right() + 8.0, seek.y, 56.0, 24.0), &l.t(12.0, Weight::Medium), sub);
     let frac = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
-    slider(p, app, seek, frac, Hit::Seek, "Seek", track, accent, false);
+    slider(p, app, seek, frac, Hit::Seek, tr("Seek"), track, accent, false);
     if let Some(tg) = app.targets.last_mut() {
         tg.range = Some((pos, 0.0, dur.max(0.0)));
     }
@@ -598,25 +601,25 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
         big,
         play_icon,
         Hit::Tool(Tool::Play),
-        if paused { "Play" } else { "Pause" },
+        if paused { tr("Play") } else { tr("Pause") },
         if video { Color::BLACK } else { l.m.on_primary },
         true,
     );
     let small = |x: f32| Rect::new(x, row + 8.0, 40.0, 40.0);
     let many = app.queue.len() > 1;
     if many {
-        icon_button(p, app, small(mid - 84.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), "Previous", fg, true);
-        icon_button(p, app, small(mid + 44.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), "Next", fg, true);
+        icon_button(p, app, small(mid - 84.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), fg, true);
+        icon_button(p, app, small(mid + 44.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), fg, true);
     }
     let off = if many { 132.0 } else { 84.0 };
-    icon_button(p, app, small(mid - off), symbols::REPLAY_10, Hit::Tool(Tool::Back10), "Back 10 seconds", fg, false);
-    icon_button(p, app, small(mid + off - 40.0), symbols::FORWARD_10, Hit::Tool(Tool::Fwd10), "Forward 10 seconds", fg, false);
+    icon_button(p, app, small(mid - off), symbols::REPLAY_10, Hit::Tool(Tool::Back10), tr("Back 10 seconds"), fg, false);
+    icon_button(p, app, small(mid + off - 40.0), symbols::FORWARD_10, Hit::Tool(Tool::Fwd10), tr("Forward 10 seconds"), fg, false);
     if !video && !compact {
         let shuffle = app.queue.shuffled();
         let repeat = app.queue.repeat;
-        toggle_button(p, app, small(mid - off - 52.0), symbols::SHUFFLE, Hit::Tool(Tool::Shuffle), "Shuffle", shuffle, l);
+        toggle_button(p, app, small(mid - off - 52.0), symbols::SHUFFLE, Hit::Tool(Tool::Shuffle), tr("Shuffle"), shuffle, l);
         let ri = if repeat == Repeat::One { symbols::REPEAT_ONE } else { symbols::REPEAT };
-        toggle_button(p, app, small(mid + off + 12.0), ri, Hit::Tool(Tool::Repeat), "Repeat", repeat != Repeat::Off, l);
+        toggle_button(p, app, small(mid + off + 12.0), ri, Hit::Tool(Tool::Repeat), tr("Repeat"), repeat != Repeat::Off, l);
     }
     // Right: volume, speed, tracks, mini player, full screen.
     let mut x = cr.right() - 16.0;
@@ -629,7 +632,7 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
             small(x),
             if fs { symbols::FULLSCREEN_EXIT } else { symbols::FULLSCREEN },
             Hit::Tool(Tool::Fullscreen),
-            "Full screen",
+            tr("Full screen"),
             fg,
             false,
         );
@@ -648,14 +651,14 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
                 small(x),
                 if on { symbols::SUBTITLES } else { symbols::SUBTITLES_OFF },
                 Hit::Tool(Tool::Subtitles),
-                "Subtitles",
+                tr("Subtitles"),
                 fg,
                 on,
             );
         }
         if naudio > 1 {
             x -= 44.0;
-            icon_button(p, app, small(x), symbols::AUDIOTRACK, Hit::Tool(Tool::AudioTracks), "Audio track", fg, false);
+            icon_button(p, app, small(x), symbols::AUDIOTRACK, Hit::Tool(Tool::AudioTracks), tr("Audio track"), fg, false);
         }
     }
     let speed = app.pv.player.as_ref().map(|pl| pl.speed()).unwrap_or(1.0);
@@ -664,23 +667,23 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
     p.stroke_round(sr.inset(0.5, 0.5), 16.0, fg.with_alpha(0.4), 1.0);
     state(p, app, sr, 16.0, Hit::Tool(Tool::Speed), fg);
     p.text(&sl, sr, &l.t(13.0, Weight::Medium).align(Align::Center), fg);
-    reg(app, sr, Hit::Tool(Tool::Speed), &format!("Playback speed {sl}"), Role::SplitButton);
+    reg(app, sr, Hit::Tool(Tool::Speed), &tr_fmt("Playback speed {speed}", &[("speed", &sl)]), Role::SplitButton);
     x = sr.x;
     // YouTube: the picture's height.
     if let Some((_, h)) = &app.online.current {
-        let ql = if *h == 0 { "Audio".to_string() } else { format!("{h}p") };
+        let ql = if *h == 0 { tr("Audio").to_string() } else { format!("{h}p") };
         let qr = Rect::new(x - 72.0, row + 12.0, 64.0, 32.0);
         p.stroke_round(qr.inset(0.5, 0.5), 16.0, fg.with_alpha(0.4), 1.0);
         let hit = Hit::On(crate::online::On::Quality);
         state(p, app, qr, 16.0, hit, fg);
         p.text(&ql, qr, &l.t(13.0, Weight::Medium).align(Align::Center), fg);
-        reg(app, qr, hit, &format!("Quality {ql}"), Role::SplitButton);
+        reg(app, qr, hit, &tr_fmt("Quality {quality}", &[("quality", &ql)]), Role::SplitButton);
         x = qr.x;
     }
     if x - 150.0 > mid + off + 60.0 {
         let vr = Rect::new(x - 108.0, row + 14.0, 92.0, 28.0);
         let (vol, muted) = (app.volume, app.muted);
-        slider(p, app, vr, if muted { 0.0 } else { vol }, Hit::Volume, "Volume", track, accent, false);
+        slider(p, app, vr, if muted { 0.0 } else { vol }, Hit::Volume, tr("Volume"), track, accent, false);
         let mr = Rect::new(vr.x - 44.0, row + 8.0, 40.0, 40.0);
         icon_button(
             p,
@@ -688,7 +691,7 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
             mr,
             if muted || vol == 0.0 { symbols::VOLUME_OFF } else { symbols::VOLUME_UP },
             Hit::Tool(Tool::Mute),
-            "Mute",
+            tr("Mute"),
             fg,
             false,
         );
@@ -728,7 +731,7 @@ fn draw_mini(p: &mut Painter, app: &mut App, l: &Look, area: Rect, video: bool, 
         p.text(&app.pv.artist.clone(), Rect::new(tx, area.y + 46.0, tw, 20.0), &l.t(12.0, Weight::Normal), fg.with_alpha(0.7));
         let bx = area.right() - 136.0;
         let y = area.y + (area.h - 40.0) / 2.0 - 6.0;
-        icon_button(p, app, Rect::new(bx, y, 40.0, 40.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), "Previous", fg, true);
+        icon_button(p, app, Rect::new(bx, y, 40.0, 40.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), fg, true);
         let pr = Rect::new(bx + 44.0, y, 40.0, 40.0);
         p.fill_round(pr, 20.0, l.m.primary);
         icon_button(
@@ -737,11 +740,11 @@ fn draw_mini(p: &mut Painter, app: &mut App, l: &Look, area: Rect, video: bool, 
             pr,
             if paused { symbols::PLAY_ARROW } else { symbols::PAUSE },
             Hit::Tool(Tool::Play),
-            if paused { "Play" } else { "Pause" },
+            if paused { tr("Play") } else { tr("Pause") },
             l.m.on_primary,
             true,
         );
-        icon_button(p, app, Rect::new(bx + 88.0, y, 40.0, 40.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), "Next", fg, true);
+        icon_button(p, app, Rect::new(bx + 88.0, y, 40.0, 40.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), fg, true);
         let frac = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
         p.fill_rect(Rect::new(area.x, area.bottom() - 3.0, area.w, 3.0), fg.with_alpha(0.15));
         p.fill_rect(Rect::new(area.x, area.bottom() - 3.0, area.w * frac, 3.0), l.m.primary);
@@ -752,7 +755,7 @@ fn draw_mini(p: &mut Painter, app: &mut App, l: &Look, area: Rect, video: bool, 
                 Rect::new(area.right() - 32.0, area.y + 4.0, 28.0, 28.0),
                 symbols::OPEN_IN_FULL,
                 Hit::Tool(Tool::Mini),
-                "Back to full size",
+                tr("Back to full size"),
                 fg,
                 false,
             );
@@ -771,7 +774,7 @@ fn draw_mini(p: &mut Painter, app: &mut App, l: &Look, area: Rect, video: bool, 
         c,
         if paused { symbols::PLAY_ARROW } else { symbols::PAUSE },
         Hit::Tool(Tool::Play),
-        if paused { "Play" } else { "Pause" },
+        if paused { tr("Play") } else { tr("Pause") },
         fg,
         true,
     );
@@ -781,14 +784,14 @@ fn draw_mini(p: &mut Painter, app: &mut App, l: &Look, area: Rect, video: bool, 
         Rect::new(area.right() - 76.0, area.y + 6.0, 32.0, 32.0),
         symbols::OPEN_IN_FULL,
         Hit::Tool(Tool::Mini),
-        "Back to full size",
+        tr("Back to full size"),
         fg,
         false,
     );
-    icon_button(p, app, Rect::new(area.right() - 40.0, area.y + 6.0, 32.0, 32.0), symbols::CLOSE, Hit::Caption(2), "Close", fg, false);
+    icon_button(p, app, Rect::new(area.right() - 40.0, area.y + 6.0, 32.0, 32.0), symbols::CLOSE, Hit::Caption(2), tr("Close"), fg, false);
     let seek = Rect::new(area.x + 12.0, area.bottom() - 28.0, area.w - 24.0, 20.0);
     let frac = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
-    slider(p, app, seek, frac, Hit::Seek, "Seek", fg.with_alpha(0.3), Color::WHITE, false);
+    slider(p, app, seek, frac, Hit::Seek, tr("Seek"), fg.with_alpha(0.3), Color::WHITE, false);
 }
 
 /// Subtitles over the video `d`: the file's own (text or pictures) or a
@@ -848,7 +851,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     wex_win::calm::window(p, Rect::new(0.0, 0.0, w, h), l.tk());
     // The rail.
     p.text(&s(symbols::LIBRARY_MUSIC), Rect::new(16.0, 12.0, 32.0, 32.0), &sym_filled(24.0), l.tk().text_accent);
-    p.text("Media", Rect::new(52.0, 12.0, 140.0, 32.0), &l.t(16.0, Weight::SemiBold), m.on_surface);
+    p.text(tr("Media"), Rect::new(52.0, 12.0, 140.0, 32.0), &l.t(16.0, Weight::SemiBold), m.on_surface);
     let bar = !app.queue.is_empty();
     // Eleven pages and a heading: tighter when the window is short.
     let room = h - TOP_H - 16.0 - if bar { BAR_H } else { 0.0 } - 48.0 - 28.0;
@@ -857,7 +860,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     for (i, v) in LibView::ALL.iter().enumerate() {
         if i == LibView::FIRST_ONLINE {
             p.fill_rect(Rect::new(28.0, y + 4.0, RAIL_W - 56.0, 1.0), l.tk().divider);
-            p.text("Online", Rect::new(28.0, y + 8.0, RAIL_W - 56.0, 20.0), &l.t(12.0, Weight::Medium), m.on_surface_variant);
+            p.text(tr("Online"), Rect::new(28.0, y + 8.0, RAIL_W - 56.0, 20.0), &l.t(12.0, Weight::Medium), m.on_surface_variant);
             y += 28.0;
         }
         let r = Rect::new(12.0, y, RAIL_W - 24.0, step - 4.0);
@@ -891,8 +894,8 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     // The library's state, at the rail's foot.
     let foot = h - if bar { BAR_H } else { 0.0 } - 40.0;
     let status = match app.scanning {
-        Some((d, t)) if t > 0 => format!("Reading {d} of {t}…"),
-        Some(_) => "Looking for music…".to_string(),
+        Some((d, t)) if t > 0 => tr_fmt("Reading {d} of {of}…", &[("d", &d), ("of", &t)]),
+        Some(_) => tr("Looking for music…").to_string(),
         None => format!("{} songs", app.lib.tracks.len()),
     };
     p.text(&status, Rect::new(24.0, foot, RAIL_W - 48.0, 24.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
@@ -909,26 +912,26 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     p.text(&s(symbols::SEARCH), Rect::new(sr.x + 10.0, sr.y, 24.0, sr.h), &sym(20.0), m.on_surface_variant);
     let field = Rect::new(sr.x + 34.0, sr.y, sr.w - 70.0, sr.h);
     app.search.placeholder = match app.lib_view {
-        LibView::YouTube => "Search YouTube or paste a link",
-        LibView::Spotify => "Search Spotify",
-        LibView::Downloads => "Paste a YouTube link to download",
-        LibView::Accounts => "Search your music",
-        _ => "Search your music",
+        LibView::YouTube => tr("Search YouTube or paste a link"),
+        LibView::Spotify => tr("Search Spotify"),
+        LibView::Downloads => tr("Paste a YouTube link to download"),
+        LibView::Accounts => tr("Search your music"),
+        _ => tr("Search your music"),
     }
     .into();
     let (focus, caret) = (app.search_focus, app.caret_on);
     let th = app.theme.clone();
     app.search.paint_text(p, field, &th, focus, caret);
-    app.targets.push(Target { r: sr, hit: Hit::Search, label: "Search".into(), role: Role::Edit, on: None, range: None });
+    app.targets.push(Target { r: sr, hit: Hit::Search, label: tr("Search").into(), role: Role::Edit, on: None, range: None });
     if !app.search.edit.text().is_empty() {
         let cr = Rect::new(sr.right() - 34.0, sr.y + 2.0, 32.0, 32.0);
-        icon_button(p, app, cr, symbols::CLOSE, Hit::SearchClear, "Clear search", m.on_surface_variant, false);
+        icon_button(p, app, cr, symbols::CLOSE, Hit::SearchClear, tr("Clear search"), m.on_surface_variant, false);
     }
     // The page.
     let body = app.body();
     let header = Rect::new(body.x + 24.0, TOP_H + 8.0, body.w - 24.0, 48.0);
     let title = if app.found.is_some() {
-        format!("Results for “{}”", app.search.edit.text().trim())
+        tr_fmt("Results for “{q}”", &[("q", &app.search.edit.text().trim())])
     } else if app.detail.is_some() {
         String::new()
     } else if let Some(pg) = app.online.page(app.lib_view).filter(|_| online_deep(app)) {
@@ -943,7 +946,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             Rect::new(body.x + 16.0, TOP_H + 12.0, 40.0, 40.0),
             symbols::ARROW_BACK,
             Hit::Back,
-            "Back",
+            tr("Back"),
             m.on_surface,
             false,
         );
@@ -955,7 +958,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             Rect::new(body.x + 16.0, TOP_H + 12.0, 40.0, 40.0),
             symbols::ARROW_BACK,
             Hit::Back,
-            "Back",
+            tr("Back"),
             m.on_surface,
             false,
         );
@@ -972,20 +975,32 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     };
     match (app.detail, app.lib_view, app.found.is_some()) {
         (None, LibView::Songs, false) | (None, LibView::Recent, false) | (_, _, true) if !app.list().is_empty() => {
-            action(p, app, symbols::SHUFFLE, "Shuffle", Tool::ShuffleAll, 1);
+            action(p, app, symbols::SHUFFLE, tr("Shuffle"), Tool::ShuffleAll, 1);
         }
-        (None, LibView::Playlists, false) => action(p, app, symbols::ADD, "New playlist", Tool::NewPlaylist, 1),
+        (None, LibView::Playlists, false) => action(p, app, symbols::ADD, tr("New playlist"), Tool::NewPlaylist, 1),
         (None, LibView::Queue, false) if app.queue.len() > 1 => action(p, app, symbols::CLEAR_ALL, "Clear", Tool::ClearQueue, 2),
-        (None, LibView::Albums | LibView::Artists | LibView::Genres, false) => action(p, app, symbols::REFRESH, "Rescan", Tool::Rescan, 2),
+        (None, LibView::Albums | LibView::Artists | LibView::Genres, false) => {
+            action(p, app, symbols::REFRESH, tr("Rescan"), Tool::Rescan, 2)
+        }
         (_, LibView::Downloads, _) => {
             if app.online.jobs.iter().any(|j| matches!(j.state, wex_core::media::yt::JobState::Done(_))) {
-                let w = p.gfx.measure("Clear finished", &style).0 + 52.0;
+                let w = p.gfx.measure(tr("Clear finished"), &style).0 + 52.0;
                 ax -= w + 8.0;
-                pill(p, app, ax, header.y + 4.0, Some(symbols::CLEAR_ALL), "Clear finished", Hit::On(crate::online::On::ClearDone), 2, l);
+                pill(
+                    p,
+                    app,
+                    ax,
+                    header.y + 4.0,
+                    Some(symbols::CLEAR_ALL),
+                    tr("Clear finished"),
+                    Hit::On(crate::online::On::ClearDone),
+                    2,
+                    l,
+                );
             }
-            let w = p.gfx.measure("Download link", &style).0 + 52.0;
+            let w = p.gfx.measure(tr("Download link"), &style).0 + 52.0;
             ax -= w + 8.0;
-            pill(p, app, ax, header.y + 4.0, Some(symbols::DOWNLOAD), "Download link", Hit::On(crate::online::On::DownloadLink), 1, l);
+            pill(p, app, ax, header.y + 4.0, Some(symbols::DOWNLOAD), tr("Download link"), Hit::On(crate::online::On::DownloadLink), 1, l);
         }
         _ => {}
     }
@@ -995,7 +1010,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         online::draw(p, app, l, body, y0);
         p.pop_clip();
         if let Some((_, title)) = app.online.resolving.clone() {
-            let text = format!("Opening “{title}”…");
+            let text = tr_fmt("Opening “{title}”…", &[("title", &title)]);
             let r = Rect::new(body.x + 24.0, body.bottom() - 64.0, (body.w - 48.0).min(560.0), 48.0);
             wex_win::calm::floating(p, r, wex_core::design::shape::CARD, l.tk());
             p.text(&text, Rect::new(r.x + 20.0, r.y, r.w - 40.0, r.h), &l.t(14.0, Weight::Medium), m.on_surface);
@@ -1024,11 +1039,11 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         let list = app.list();
         if list.is_empty() && app.scanning.is_none() {
             let empty = if app.found.is_some() {
-                "Nothing matches.".to_string()
+                tr("Nothing matches.").to_string()
             } else if app.lib_view == LibView::Recent {
-                "Songs you play show here.".to_string()
+                tr("Songs you play show here.").to_string()
             } else {
-                format!("No music found in {}.", app.lib_dir.display())
+                tr_fmt("No music found in {folder}.", &[("folder", &app.lib_dir.display())])
             };
             p.text(
                 &empty,
@@ -1076,7 +1091,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
                         if i == n { l.tk().group_hover } else { wex_win::calm::accent_veil(l.tk()) },
                     );
                     let (icon, name, info) = if i == n {
-                        (symbols::ADD, "New playlist".to_string(), String::new())
+                        (symbols::ADD, tr("New playlist").to_string(), String::new())
                     } else {
                         let pl = &app.lib.playlists[i];
                         (symbols::QUEUE_MUSIC, pl.name.clone(), format!("{} songs", pl.paths.len()))
@@ -1096,7 +1111,7 @@ fn draw_library(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
                 let items: Vec<String> = app.queue.in_order().cloned().collect();
                 if items.is_empty() {
                     p.text(
-                        "Nothing is playing. Play a song and it shows here with what plays next.",
+                        tr("Nothing is playing. Play a song and it shows here with what plays next."),
                         Rect::new(body.x + 24.0, list_y + 16.0, body.w - 48.0, 40.0),
                         &l.t(14.0, Weight::Normal).wrapped(),
                         m.on_surface_variant,
@@ -1171,7 +1186,7 @@ fn draw_detail_header(p: &mut Painter, app: &mut App, l: &Look, r: Rect, d: Deta
             let tracks = app.lib.playlist_tracks(i);
             (
                 pl.name.clone(),
-                format!("Playlist · {} songs · {}", tracks.len(), fmt_total(app.lib.total(&tracks))),
+                tr_fmt("Playlist · {n} songs · {time}", &[("n", &tracks.len()), ("time", &fmt_total(app.lib.total(&tracks)))]),
                 None,
                 symbols::QUEUE_MUSIC,
             )
@@ -1193,10 +1208,10 @@ fn draw_detail_header(p: &mut Painter, app: &mut App, l: &Look, r: Rect, d: Deta
     p.text(&title, Rect::new(tx, r.y + 24.0, r.right() - tx, 40.0), &l.t(28.0, Weight::SemiBold), m.on_surface);
     p.text(&line, Rect::new(tx, r.y + 70.0, r.right() - tx, 24.0), &l.t(14.0, Weight::Normal), m.on_surface_variant);
     reg(app, Rect::new(tx, r.y + 24.0, r.right() - tx, 70.0), Hit::None, &format!("{title}, {line}"), Role::Text);
-    let b = pill(p, app, tx, r.y + 116.0, Some(symbols::PLAY_ARROW), "Play", Hit::Tool(Tool::PlayAll), 0, l);
-    let b2 = pill(p, app, b.right() + 8.0, r.y + 116.0, Some(symbols::SHUFFLE), "Shuffle", Hit::Tool(Tool::ShuffleAll), 1, l);
+    let b = pill(p, app, tx, r.y + 116.0, Some(symbols::PLAY_ARROW), tr("Play"), Hit::Tool(Tool::PlayAll), 0, l);
+    let b2 = pill(p, app, b.right() + 8.0, r.y + 116.0, Some(symbols::SHUFFLE), tr("Shuffle"), Hit::Tool(Tool::ShuffleAll), 1, l);
     if matches!(d, Detail::Playlist(_)) {
-        pill(p, app, b2.right() + 8.0, r.y + 116.0, Some(symbols::DELETE), "Delete", Hit::Tool(Tool::DeletePlaylist), 2, l);
+        pill(p, app, b2.right() + 8.0, r.y + 116.0, Some(symbols::DELETE), tr("Delete"), Hit::Tool(Tool::DeletePlaylist), 2, l);
     }
 }
 
@@ -1300,7 +1315,7 @@ fn draw_albums(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     let (cols, cw, ch) = grid(body.w - 16.0);
     if app.albums.is_empty() && app.scanning.is_none() {
         p.text(
-            "Albums show here once the Music folder has songs.",
+            tr("Albums show here once the Music folder has songs."),
             Rect::new(body.x + 24.0, y0 + 16.0, body.w - 48.0, 40.0),
             &l.t(14.0, Weight::Normal),
             m.on_surface_variant,
@@ -1360,7 +1375,7 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
     let tw = info.right() - ar.right() - 16.0;
     p.text(&app.pv.title.clone(), Rect::new(ar.right() + 12.0, r.y + 22.0, tw, 22.0), &l.t(14.0, Weight::Medium), m.on_surface);
     p.text(&app.pv.artist.clone(), Rect::new(ar.right() + 12.0, r.y + 44.0, tw, 20.0), &l.t(12.0, Weight::Normal), m.on_surface_variant);
-    reg(app, info, Hit::Tool(Tool::NowPlaying), &format!("Now playing: {}", app.pv.title), Role::Button);
+    reg(app, info, Hit::Tool(Tool::NowPlaying), &tr_fmt("Now playing: {title}", &[("title", &app.pv.title)]), Role::Button);
     // The transport.
     let mid = r.x + r.w / 2.0;
     let y = r.y + 8.0;
@@ -1372,17 +1387,17 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
         pr,
         if paused { symbols::PLAY_ARROW } else { symbols::PAUSE },
         Hit::Tool(Tool::Play),
-        if paused { "Play" } else { "Pause" },
+        if paused { tr("Play") } else { tr("Pause") },
         m.on_primary,
         true,
     );
     let small = |x: f32| Rect::new(x, y + 4.0, 40.0, 40.0);
-    icon_button(p, app, small(mid - 76.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), "Previous", m.on_surface, true);
-    icon_button(p, app, small(mid + 36.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), "Next", m.on_surface, true);
+    icon_button(p, app, small(mid - 76.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), m.on_surface, true);
+    icon_button(p, app, small(mid + 36.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), m.on_surface, true);
     let (shuffle, repeat) = (app.queue.shuffled(), app.queue.repeat);
-    toggle_button(p, app, small(mid - 124.0), symbols::SHUFFLE, Hit::Tool(Tool::Shuffle), "Shuffle", shuffle, l);
+    toggle_button(p, app, small(mid - 124.0), symbols::SHUFFLE, Hit::Tool(Tool::Shuffle), tr("Shuffle"), shuffle, l);
     let ri = if repeat == Repeat::One { symbols::REPEAT_ONE } else { symbols::REPEAT };
-    toggle_button(p, app, small(mid + 84.0), ri, Hit::Tool(Tool::Repeat), "Repeat", repeat != Repeat::Off, l);
+    toggle_button(p, app, small(mid + 84.0), ri, Hit::Tool(Tool::Repeat), tr("Repeat"), repeat != Repeat::Off, l);
     let sw = (r.w * 0.36).min(520.0);
     let seek = Rect::new(mid - sw / 2.0, r.y + 58.0, sw, 20.0);
     p.text(
@@ -1393,7 +1408,7 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
     );
     p.text(&fmt_time(dur), Rect::new(seek.right() + 8.0, seek.y, 48.0, 20.0), &l.t(11.0, Weight::Normal), m.on_surface_variant);
     let frac = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
-    slider(p, app, seek, frac, Hit::Seek, "Seek", l.tk().control_stroke, l.tk().accent, false);
+    slider(p, app, seek, frac, Hit::Seek, tr("Seek"), l.tk().control_stroke, l.tk().accent, false);
     if let Some(t) = app.targets.last_mut() {
         t.range = Some((pos, 0.0, dur.max(0.0)));
     }
@@ -1418,7 +1433,7 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
             Rect::new(x, y + 18.0, 100.0, 28.0),
             if muted { 0.0 } else { vol },
             Hit::Volume,
-            "Volume",
+            tr("Volume"),
             l.tk().control_stroke,
             l.tk().accent,
             false,
@@ -1429,7 +1444,7 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
             Rect::new(x - 44.0, y + 12.0, 40.0, 40.0),
             if muted || vol == 0.0 { symbols::VOLUME_OFF } else { symbols::VOLUME_UP },
             Hit::Tool(Tool::Mute),
-            "Mute",
+            tr("Mute"),
             m.on_surface_variant,
             false,
         );
@@ -1445,8 +1460,8 @@ fn draw_peek(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
         app.peek.as_ref().map(|pk| pk.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).unwrap_or_default();
     p.text(&name, Rect::new(20.0, 4.0, w - 260.0, 40.0), &l.t(14.0, Weight::SemiBold), m.on_surface);
     let cr = Rect::new(w - 48.0, 4.0, 40.0, 40.0);
-    icon_button(p, app, cr, symbols::CLOSE, Hit::Caption(2), "Close", m.on_surface, false);
-    let label = if app.peek.as_ref().is_some_and(|pk| media::is_media(&pk.path)) { "Open in Media" } else { "Open" };
+    icon_button(p, app, cr, symbols::CLOSE, Hit::Caption(2), tr("Close"), m.on_surface, false);
+    let label = if app.peek.as_ref().is_some_and(|pk| media::is_media(&pk.path)) { tr("Open in Media") } else { tr("Open") };
     let style = l.t(l.th.font_size, Weight::Medium);
     let bw = p.gfx.measure(label, &style).0 + 52.0;
     pill(p, app, cr.x - bw - 8.0, 4.0, Some(symbols::OPEN_IN_NEW), label, Hit::Tool(Tool::PeekOpen), 1, l);
@@ -1498,7 +1513,7 @@ fn draw_peek(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
                 let max = (y + scroll - body.y - body.h).max(0.0);
                 pk.scroll = pk.scroll.min(max);
             }
-            reg(app, body, Hit::None, &format!("{name}, {} pages", pages.len()), Role::Pane);
+            reg(app, body, Hit::None, &tr_fmt("{name}, {n} pages", &[("name", &name), ("n", &pages.len())]), Role::Pane);
         }
         Some(3) => {
             let scroll = app.peek.as_ref().map(|pk| pk.scroll).unwrap_or(0.0);
@@ -1523,7 +1538,7 @@ fn draw_peek(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
             let preview: String = lines.iter().take(3).cloned().collect::<Vec<_>>().join(" ");
             reg(app, body, Hit::None, &format!("{name}: {preview}"), Role::Text);
         }
-        Some(4) => p.text("Loading…", body, &l.t(14.0, Weight::Normal).align(Align::Center), m.on_surface_variant),
+        Some(4) => p.text(tr("Loading…"), body, &l.t(14.0, Weight::Normal).align(Align::Center), m.on_surface_variant),
         _ => {
             p.text(
                 &s(symbols::DESCRIPTION),
@@ -1532,7 +1547,7 @@ fn draw_peek(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
                 m.on_surface_variant,
             );
             p.text(
-                "No preview for this kind of file.",
+                tr("No preview for this kind of file."),
                 Rect::new(body.x, body.y + body.h / 2.0, body.w, 30.0),
                 &l.t(14.0, Weight::Normal).align(Align::Center),
                 m.on_surface_variant,
@@ -1583,7 +1598,7 @@ fn draw_dialog(p: &mut Painter, app: &mut App, l: &Look, w: f32, h: f32) {
     let style = l.t(14.0, Weight::Medium);
     let okw = p.gfx.measure(&d.ok, &style).0 + 32.0;
     let ok = pill(p, app, r.right() - 24.0 - okw, r.bottom() - 64.0, None, &d.ok.clone(), Hit::Dialog(0), 0, l);
-    let cw = p.gfx.measure("Cancel", &style).0 + 32.0;
-    pill(p, app, ok.x - 8.0 - cw, r.bottom() - 64.0, None, "Cancel", Hit::Dialog(1), 2, l);
+    let cw = p.gfx.measure(tr("Cancel"), &style).0 + 32.0;
+    pill(p, app, ok.x - 8.0 - cw, r.bottom() - 64.0, None, tr("Cancel"), Hit::Dialog(1), 2, l);
     app.dialog = Some(d);
 }

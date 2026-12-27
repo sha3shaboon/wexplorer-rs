@@ -2,6 +2,7 @@
 //! downloads queue and the accounts page.
 
 use wex_core::a11y::Role;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::media::fmt_time;
 use wex_core::media::spotify::fmt_ms;
 use wex_core::media::yt::{self, JobState};
@@ -85,11 +86,11 @@ fn rows(p: &mut Painter, app: &mut App, l: &Look, body: Rect, top: f32, row_h: f
     let m = l.m;
     let Some(page) = app.online.page(app.lib_view).cloned() else { return };
     if page.loading {
-        empty_text(p, l, Rect::new(body.x + 24.0, top + 8.0, body.w - 48.0, 40.0), "Loading…");
+        empty_text(p, l, Rect::new(body.x + 24.0, top + 8.0, body.w - 48.0, 40.0), tr("Loading…"));
     } else if let Some(e) = &page.error {
         empty_text(p, l, Rect::new(body.x + 24.0, top + 8.0, body.w - 48.0, 60.0), e);
     } else if page.rows.is_empty() && !page.key.starts_with("yt-search") {
-        empty_text(p, l, Rect::new(body.x + 24.0, top + 8.0, body.w - 48.0, 40.0), "Nothing here.");
+        empty_text(p, l, Rect::new(body.x + 24.0, top + 8.0, body.w - 48.0, 40.0), tr("Nothing here."));
     }
     let first = ((body.y - top) / row_h).floor().max(0.0) as usize;
     let now_uri = app.online.sp_player.track.as_ref().map(|t| t.uri.clone()).unwrap_or_default();
@@ -117,13 +118,17 @@ fn rows(p: &mut Painter, app: &mut App, l: &Look, body: Rect, top: f32, row_h: f
                     true,
                 )
             }
-            Row::Channel(c) => (c.title.clone(), "Channel".into(), String::new(), false, true, symbols::PERSON, false),
+            Row::Channel(c) => (c.title.clone(), tr("Channel").into(), String::new(), false, true, symbols::PERSON, false),
             Row::YtList(pl) => {
-                (pl.title.clone(), format!("{} videos", pl.count), String::new(), false, false, symbols::PLAYLIST_PLAY, false)
+                (pl.title.clone(), tr_fmt("{n} videos", &[("n", &pl.count)]), String::new(), false, false, symbols::PLAYLIST_PLAY, false)
             }
             Row::Track(t) => (t.name.clone(), t.artists.clone(), fmt_ms(t.ms), t.uri == now_uri, false, symbols::MUSIC_NOTE, false),
             Row::SpList(it, album) => {
-                let sub = if *album { format!("Album · {}", it.sub) } else { format!("Playlist · {} songs", it.count) };
+                let sub = if *album {
+                    tr_fmt("Album · {artist}", &[("artist", &it.sub)])
+                } else {
+                    tr_fmt("Playlist · {n} songs", &[("n", &it.count)])
+                };
                 (it.name.clone(), sub, String::new(), it.uri == app.online.sp_player.context, false, symbols::QUEUE_MUSIC, false)
             }
         };
@@ -164,7 +169,7 @@ fn rows(p: &mut Painter, app: &mut App, l: &Look, body: Rect, top: f32, row_h: f
                 b,
                 symbols::MUSIC_NOTE,
                 Hit::On(On::Download(i, true)),
-                &format!("Download the sound of {title}"),
+                &tr_fmt("Download the sound of {title}", &[("title", &title)]),
                 m.on_surface_variant,
                 false,
             );
@@ -175,7 +180,7 @@ fn rows(p: &mut Painter, app: &mut App, l: &Look, body: Rect, top: f32, row_h: f
                 b,
                 symbols::DOWNLOAD,
                 Hit::On(On::Download(i, false)),
-                &format!("Download {title}"),
+                &tr_fmt("Download {title}", &[("title", &title)]),
                 m.on_surface_variant,
                 false,
             );
@@ -196,7 +201,7 @@ fn draw_youtube(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     let x = body.x + 24.0;
     let deep = app.online.yt.len() > 1;
     if !deep {
-        chips(p, app, l, x, y0 + 8.0, &["Search", "Subscriptions", "Playlists", "Liked"], app.online.yt_tab);
+        chips(p, app, l, x, y0 + 8.0, &[tr("Search"), tr("Subscriptions"), tr("Playlists"), tr("Liked")], app.online.yt_tab);
     }
     let top = y0 + YT_TOP;
     if app.online.ytdlp.is_none() {
@@ -207,13 +212,13 @@ fn draw_youtube(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
             l,
             r,
             symbols::SMART_DISPLAY,
-            "YouTube plays through yt-dlp",
+            tr("YouTube plays through yt-dlp"),
             "wexplorer Media plays YouTube natively (no browser) with yt-dlp, a free program you install once. \
              It is downloaded from its official releases and keeps itself up to date.",
             Some(if app.online.tool_busy {
-                ("Installing…", On::InstallTool, symbols::DOWNLOAD)
+                (tr("Installing…"), On::InstallTool, symbols::DOWNLOAD)
             } else {
-                ("Install yt-dlp", On::InstallTool, symbols::DOWNLOAD)
+                (tr("Install yt-dlp"), On::InstallTool, symbols::DOWNLOAD)
             }),
         );
         return;
@@ -224,7 +229,7 @@ fn draw_youtube(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
             p,
             l,
             Rect::new(x, top + 8.0, body.w - 48.0, 60.0),
-            "Search YouTube in the field above, or paste a link to play it. Downloads go to your Videos and Music folders.",
+            tr("Search YouTube in the field above, or paste a link to play it. Downloads go to your Videos and Music folders."),
         );
     }
     rows(p, app, l, body, top, ROW_YT);
@@ -242,13 +247,13 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
             l,
             Rect::new(x, y0 + 8.0, w.min(680.0), 168.0),
             symbols::SPEAKER,
-            "Control Spotify from here",
+            tr("Control Spotify from here"),
             "Sign in to browse your playlists, liked songs and albums, search, and play on the Spotify app or any Spotify Connect device. \
              Spotify needs a client ID from your own Spotify developer app (see Accounts).",
             Some(if has_id {
-                ("Sign in to Spotify", On::SignIn(1), symbols::LOGIN)
+                (tr("Sign in to Spotify"), On::SignIn(1), symbols::LOGIN)
             } else {
-                ("Open Accounts", On::Accounts, symbols::ACCOUNT_CIRCLE)
+                (tr("Open Accounts"), On::Accounts, symbols::ACCOUNT_CIRCLE)
             }),
         );
         return;
@@ -261,7 +266,7 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     let art = Rect::new(card.x + 12.0, card.y + 12.0, 128.0, 128.0);
     let (title, artist, art_url, dur) = match &pl.track {
         Some(t) => (t.name.clone(), t.artists.clone(), t.art.clone(), t.ms),
-        None => ("Nothing playing".to_string(), "Play something from your library below".to_string(), String::new(), 0),
+        None => (tr("Nothing playing").to_string(), tr("Play something from your library below").to_string(), String::new(), 0),
     };
     web_picture(p, app, l, art, &art_url, 16.0, symbols::MUSIC_NOTE);
     let tx = art.right() + 20.0;
@@ -282,9 +287,18 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     // Controls.
     let cy = card.bottom() - 52.0;
     let mut bx = tx - 8.0;
-    toggle_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), symbols::SHUFFLE, Hit::On(On::SpShuffle), "Shuffle", pl.shuffle, l);
+    toggle_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), symbols::SHUFFLE, Hit::On(On::SpShuffle), tr("Shuffle"), pl.shuffle, l);
     bx += 44.0;
-    icon_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), symbols::SKIP_PREVIOUS, Hit::On(On::SpPrev), "Previous", m.on_surface, true);
+    icon_button(
+        p,
+        app,
+        Rect::new(bx, cy + 4.0, 40.0, 40.0),
+        symbols::SKIP_PREVIOUS,
+        Hit::On(On::SpPrev),
+        tr("Previous"),
+        m.on_surface,
+        true,
+    );
     bx += 44.0;
     let play = Rect::new(bx, cy, 48.0, 48.0);
     p.fill_round(play, 24.0, l.tk().accent);
@@ -294,18 +308,18 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
         play,
         if pl.playing { symbols::PAUSE } else { symbols::PLAY_ARROW },
         Hit::On(On::SpPlay),
-        if pl.playing { "Pause" } else { "Play" },
+        if pl.playing { tr("Pause") } else { tr("Play") },
         l.tk().text_on_accent,
         true,
     );
     bx += 52.0;
-    icon_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), symbols::SKIP_NEXT, Hit::On(On::SpNext), "Next", m.on_surface, true);
+    icon_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), symbols::SKIP_NEXT, Hit::On(On::SpNext), tr("Next"), m.on_surface, true);
     bx += 44.0;
     let rep_icon = if pl.repeat == "track" { symbols::REPEAT_ONE } else { symbols::REPEAT };
     toggle_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), rep_icon, Hit::On(On::SpRepeat), "Repeat", pl.repeat != "off", l);
     bx += 56.0;
     // Device and its volume.
-    let dev = pl.device.as_ref().map(|d| d.name.clone()).unwrap_or_else(|| "No device".into());
+    let dev = pl.device.as_ref().map(|d| d.name.clone()).unwrap_or_else(|| tr("No device").into());
     let dr = pill(p, app, bx, cy + 4.0, Some(symbols::CAST), &dev, Hit::On(On::SpDevices), 2, l);
     if let Some(v) = pl.device.as_ref().and_then(|d| d.volume) {
         let vx = dr.right() + 16.0;
@@ -317,7 +331,7 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
                 Rect::new(vx, cy + 8.0, vw, 32.0),
                 v as f32 / 100.0,
                 Hit::On(On::SpVolume),
-                "Spotify volume",
+                tr("Spotify volume"),
                 l.tk().control_stroke,
                 l.tk().accent,
                 false,
@@ -327,7 +341,7 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     // The library.
     let deep = app.online.sp.len() > 1;
     if !deep {
-        chips(p, app, l, x, y0 + 176.0, &["Playlists", "Liked songs", "Albums"], app.online.sp_tab);
+        chips(p, app, l, x, y0 + 176.0, &[tr("Playlists"), tr("Liked songs"), tr("Albums")], app.online.sp_tab);
     }
     rows(p, app, l, body, y0 + SP_TOP, ROW_H);
 }
@@ -335,10 +349,9 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
 fn draw_downloads(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     let m = l.m;
     let x = body.x + 24.0;
-    let where_ = format!(
-        "Videos are saved in {}, sound in {} (and join your music library). Paste a link in the field above and press Enter to download it.",
-        crate::online::videos_dir().display(),
-        app.lib_dir.display()
+    let where_ = tr_fmt(
+        "Videos are saved in {videos}, sound in {music} (and join your music library). Paste a link in the field above and press Enter to download it.",
+        &[("videos", &crate::online::videos_dir().display()), ("music", &app.lib_dir.display())],
     );
     p.text(&where_, Rect::new(x, y0 + 4.0, body.w - 48.0, 44.0), &l.t(13.0, Weight::Normal).wrapped(), m.on_surface_variant);
     if app.online.jobs.is_empty() {
@@ -346,7 +359,7 @@ fn draw_downloads(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32)
             p,
             l,
             Rect::new(x, y0 + 64.0, body.w - 48.0, 40.0),
-            "Nothing downloaded yet. The download buttons on YouTube's lists put videos here.",
+            tr("Nothing downloaded yet. The download buttons on YouTube's lists put videos here."),
         );
         return;
     }
@@ -380,8 +393,11 @@ fn draw_downloads(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32)
         reg(app, r, Hit::None, &format!("{}, {st}", j.title), Role::ListItem);
         let mut bx = r.right() - 52.0;
         let cy = r.y + 16.0;
-        let (rm_icon, rm_label) =
-            if j.active() || j.state == JobState::Paused { (symbols::CLOSE, "Cancel") } else { (symbols::DELETE, "Remove from the list") };
+        let (rm_icon, rm_label) = if j.active() || j.state == JobState::Paused {
+            (symbols::CLOSE, tr("Cancel"))
+        } else {
+            (symbols::DELETE, tr("Remove from the list"))
+        };
         icon_button(
             p,
             app,
@@ -401,7 +417,7 @@ fn draw_downloads(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32)
                     Rect::new(bx, cy, 40.0, 40.0),
                     symbols::PAUSE,
                     Hit::On(On::Job(i, 0)),
-                    &format!("Pause {}", j.title),
+                    &tr_fmt("Pause {title}", &[("title", &j.title)]),
                     m.on_surface_variant,
                     false,
                 );
@@ -413,7 +429,7 @@ fn draw_downloads(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32)
                     Rect::new(bx, cy, 40.0, 40.0),
                     symbols::PLAY_ARROW,
                     Hit::On(On::Job(i, 0)),
-                    &format!("Resume {}", j.title),
+                    &tr_fmt("Resume {title}", &[("title", &j.title)]),
                     m.on_surface_variant,
                     false,
                 );
@@ -469,7 +485,7 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
     let mut y = y0 + 4.0;
 
     // The YouTube engine.
-    section(p, l, x, y, "YouTube engine");
+    section(p, l, x, y, tr("YouTube engine"));
     y += 34.0;
     let card = Rect::new(x, y, w, 132.0);
     wex_win::calm::card(p, card, wex_core::design::shape::CARD + 2.0, false, l.tk());
@@ -477,19 +493,19 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
     let status = match (&app.online.ytdlp, app.online.ytdlp_version.is_empty()) {
         (Some(p), false) => format!("yt-dlp {} · {}", app.online.ytdlp_version, p.display()),
         (Some(p), true) => format!("yt-dlp · {}", p.display()),
-        (None, _) => "yt-dlp isn't installed.".into(),
+        (None, _) => tr("yt-dlp isn't installed.").into(),
     };
     p.text(&status, Rect::new(card.x + 20.0, card.y + 14.0, card.w - 40.0, 22.0), &l.t(14.0, Weight::Medium), m.on_surface);
     let ff = match crate::ytdlp::ffmpeg_dir() {
-        Some(d) => format!("FFmpeg for downloads: {}", d.display()),
-        None => "FFmpeg for downloads isn't there: videos download as single files, without covers.".into(),
+        Some(d) => tr_fmt("FFmpeg for downloads: {folder}", &[("folder", &d.display())]),
+        None => tr("FFmpeg for downloads isn't there: videos download as single files, without covers.").into(),
     };
     let mut line2 = ff;
     if let Some((d, t)) = app.online.tool_progress {
         line2 = if t > 0 {
-            format!("Downloading yt-dlp: {:.0}%", d as f64 * 100.0 / t as f64)
+            tr_fmt("Downloading yt-dlp: {done}", &[("done", &format!("{:.0}%", d as f64 * 100.0 / t as f64))])
         } else {
-            format!("Downloading yt-dlp: {}", yt::fmt_bytes(d as f64))
+            tr_fmt("Downloading yt-dlp: {done}", &[("done", &yt::fmt_bytes(d as f64))])
         };
     } else if !app.online.tool_msg.is_empty() {
         line2 = app.online.tool_msg.clone();
@@ -504,7 +520,7 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
             card.x + 20.0,
             card.bottom() - 52.0,
             Some(symbols::UPDATE),
-            if busy { "Updating…" } else { "Update yt-dlp" },
+            if busy { tr("Updating…") } else { tr("Update yt-dlp") },
             Hit::On(On::UpdateTool),
             1,
             l,
@@ -516,7 +532,7 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
             card.x + 20.0,
             card.bottom() - 52.0,
             Some(symbols::DOWNLOAD),
-            if busy { "Installing…" } else { "Install yt-dlp" },
+            if busy { tr("Installing…") } else { tr("Install yt-dlp") },
             Hit::On(On::InstallTool),
             0,
             l,
@@ -525,7 +541,7 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
     y = card.bottom() + 24.0;
 
     // Google.
-    section(p, l, x, y, "YouTube account (Google)");
+    section(p, l, x, y, tr("YouTube account (Google)"));
     y += 34.0;
     let card = Rect::new(x, y, w, 250.0);
     wex_win::calm::card(p, card, wex_core::design::shape::CARD + 2.0, false, l.tk());
@@ -533,8 +549,8 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
     let help = "For subscriptions, playlists and liked videos: create an OAuth client of type “Desktop app” in Google Cloud Console \
                 with the YouTube Data API v3 turned on, and enter its ID and secret. Searching and playing need no account.";
     p.text(help, Rect::new(card.x + 20.0, card.y + 12.0, card.w - 40.0, 56.0), &small, m.on_surface_variant);
-    field(p, app, l, Rect::new(card.x + 20.0, card.y + 74.0, card.w - 40.0, 44.0), 0, "Google client ID", false);
-    field(p, app, l, Rect::new(card.x + 20.0, card.y + 126.0, card.w - 40.0, 44.0), 1, "Google client secret", true);
+    field(p, app, l, Rect::new(card.x + 20.0, card.y + 74.0, card.w - 40.0, 44.0), 0, tr("Google client ID"), false);
+    field(p, app, l, Rect::new(card.x + 20.0, card.y + 126.0, card.w - 40.0, 44.0), 1, tr("Google client secret"), true);
     account_line(p, app, l, card, 0);
     y = card.bottom() + 24.0;
 
@@ -544,12 +560,12 @@ fn draw_accounts(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) 
     let card = Rect::new(x, y, w, 210.0);
     wex_win::calm::card(p, card, wex_core::design::shape::CARD + 2.0, false, l.tk());
     p.stroke_round(card.inset(0.5, 0.5), wex_core::design::shape::CARD + 1.5, l.tk().stroke, 1.0);
-    let help = format!(
-        "Create an app at developer.spotify.com, add {} as its Redirect URI, and enter its client ID. Playback needs Spotify Premium.",
-        wex_core::media::oauth::redirect_uri(wex_core::media::oauth::SPOTIFY.port)
+    let help = tr_fmt(
+        "Create an app at developer.spotify.com, add {uri} as its Redirect URI, and enter its client ID. Playback needs Spotify Premium.",
+        &[("uri", &wex_core::media::oauth::redirect_uri(wex_core::media::oauth::SPOTIFY.port))],
     );
     p.text(&help, Rect::new(card.x + 20.0, card.y + 12.0, card.w - 40.0, 56.0), &small, m.on_surface_variant);
-    field(p, app, l, Rect::new(card.x + 20.0, card.y + 74.0, card.w - 40.0, 44.0), 2, "Spotify client ID", false);
+    field(p, app, l, Rect::new(card.x + 20.0, card.y + 74.0, card.w - 40.0, 44.0), 2, tr("Spotify client ID"), false);
     account_line(p, app, l, card, 1);
     let _ = y;
 }
@@ -561,17 +577,17 @@ fn account_line(p: &mut Painter, app: &mut App, l: &Look, card: Rect, svc: u8) {
     let y = card.bottom() - 56.0;
     match acc {
         Some(a) => {
-            let name = if a.name.is_empty() { "Signed in".to_string() } else { format!("Signed in as {}", a.name) };
+            let name = if a.name.is_empty() { tr("Signed in").to_string() } else { tr_fmt("Signed in as {name}", &[("name", &a.name)]) };
             let ir = Rect::new(card.x + 20.0, y + 4.0, 32.0, 32.0);
             p.fill_round(ir, 16.0, wex_win::calm::accent_veil(l.tk()));
             p.text(&s(symbols::PERSON), ir, &sym_filled(18.0), wex_win::calm::on_accent_veil(l.tk()));
             p.text(&name, Rect::new(ir.right() + 12.0, y, card.w - 220.0, 40.0), &l.t(14.0, Weight::Medium), m.on_surface);
             reg(app, Rect::new(ir.x, y, card.w - 200.0, 40.0), Hit::None, &name, Role::Text);
-            pill(p, app, card.right() - 140.0, y, Some(symbols::LOGOUT), "Sign out", Hit::On(On::SignOut(svc)), 2, l);
+            pill(p, app, card.right() - 140.0, y, Some(symbols::LOGOUT), tr("Sign out"), Hit::On(On::SignOut(svc)), 2, l);
         }
         None => {
             let busy = app.online.signing[svc as usize];
-            let label = if busy { "Waiting for the browser…" } else { "Sign in" };
+            let label = if busy { tr("Waiting for the browser…") } else { tr("Sign in") };
             pill(p, app, card.x + 20.0, y, Some(symbols::LOGIN), label, Hit::On(On::SignIn(svc)), 0, l);
         }
     }

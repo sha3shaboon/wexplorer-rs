@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use wex_core::i18n::{tr, tr_fmt};
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -119,17 +120,17 @@ impl LibView {
 
     pub fn title(self) -> &'static str {
         match self {
-            LibView::Songs => "Songs",
-            LibView::Albums => "Albums",
-            LibView::Artists => "Artists",
-            LibView::Genres => "Genres",
-            LibView::Playlists => "Playlists",
-            LibView::Recent => "Recently played",
-            LibView::Queue => "Now playing",
+            LibView::Songs => tr("Songs"),
+            LibView::Albums => tr("Albums"),
+            LibView::Artists => tr("Artists"),
+            LibView::Genres => tr("Genres"),
+            LibView::Playlists => tr("Playlists"),
+            LibView::Recent => tr("Recently played"),
+            LibView::Queue => tr("Now playing"),
             LibView::YouTube => "YouTube",
             LibView::Spotify => "Spotify",
             LibView::Downloads => "Downloads",
-            LibView::Accounts => "Accounts",
+            LibView::Accounts => tr("Accounts"),
         }
     }
 
@@ -453,7 +454,7 @@ impl App {
         };
         let hwnd = window::create_window(&CreateSpec {
             class,
-            title: if peek { "Quick Look" } else { "Media" },
+            title: if peek { tr("Quick Look") } else { tr("Media") },
             style,
             ex_style: ex,
             rect: PxRect::new(left, top, left + w, top + h),
@@ -472,7 +473,7 @@ impl App {
         wex_win::backdrop::apply_window(hwnd, backdrop(&cfg), th.tokens.dark);
         let mut search = TextBox::new(text(&th, th.font_size + 0.5));
         let field_style = text(&th, th.font_size + 0.5);
-        search.placeholder = "Search songs, artists, albums".into();
+        search.placeholder = tr("Search songs, artists, albums").into();
         let lib_file = library::library_file(opts.selftest.as_deref());
         let lib_dir = opts.music_dir.clone().unwrap_or_else(|| library::music_dir(&raw.media.music_folder));
         let mut queue = Queue::new().with_seed((now() * 1e9) as u64 ^ std::process::id() as u64);
@@ -610,7 +611,7 @@ impl App {
     pub fn show_library(&mut self) {
         self.mode = Mode::Library;
         self.ensure_library();
-        self.set_title("Music");
+        self.set_title(tr("Music"));
         self.invalidate();
     }
 
@@ -706,11 +707,11 @@ impl App {
                 pv.bmp = bitmap(&self.gfx, &photo.px, photo.w, photo.h);
                 pv.photo = Some(photo);
             }
-            Err(e) => pv.error = Some(format!("This photo can't be opened. {e}")),
+            Err(e) => pv.error = Some(tr_fmt("This photo can't be opened. {error}", &[("error", &e)])),
         }
         crate::log(&format!("photo {} in {:.0} ms", path.display(), t0.elapsed().as_secs_f64() * 1000.0));
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.set_title(&format!("{name} - Photos"));
+        self.set_title(&tr_fmt("{name} - Photos", &[("name", &name)]));
         self.invalidate();
     }
 
@@ -787,7 +788,7 @@ impl App {
         if image::can_save(&path) && whole {
             let r = image::save(&path, &photo.px, w, h);
             if let Err(e) = r {
-                self.snack(format!("Couldn't save the turn: {e}"));
+                self.snack(tr_fmt("Couldn't save the turn: {error}", &[("error", &e)]));
             }
         }
         self.invalidate();
@@ -801,16 +802,16 @@ impl App {
             pv.siblings.remove(pv.at);
             if pv.siblings.is_empty() {
                 self.photo = None;
-                self.snack("Moved to the Recycle Bin");
+                self.snack(tr("Moved to the Recycle Bin"));
                 self.show_library();
                 return;
             }
             pv.at = pv.at.min(pv.siblings.len() - 1);
             pv.path = pv.siblings[pv.at].clone();
             self.load_photo();
-            self.snack("Moved to the Recycle Bin");
+            self.snack(tr("Moved to the Recycle Bin"));
         } else {
-            self.snack("Couldn't delete this photo");
+            self.snack(tr("Couldn't delete this photo"));
         }
     }
 
@@ -962,7 +963,7 @@ impl App {
                 crate::log(&format!("can't play {}: {e}", path.display()));
                 self.pv.error = Some(match crate::ff::load_error() {
                     Some(why) => why,
-                    None => format!("This file can't be played. {e}"),
+                    None => tr_fmt("This file can't be played. {error}", &[("error", &e)]),
                 });
                 self.pv.title = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             }
@@ -1092,7 +1093,7 @@ impl App {
     pub fn set_speed(&mut self, s: f64) {
         if let Some(p) = &self.pv.player {
             p.set_speed(s);
-            self.snack(format!("Speed: {}", media::speed_label(s)));
+            self.snack(tr_fmt("Speed: {speed}", &[("speed", &media::speed_label(s))]));
         }
     }
 
@@ -1484,12 +1485,12 @@ impl App {
 
     fn new_playlist(&mut self, paths: Vec<String>) {
         let n = self.lib.playlists.len() + 1;
-        let at = self.lib.new_playlist(&format!("Playlist {n}"), paths);
+        let at = self.lib.new_playlist(&tr_fmt("Playlist {n}", &[("n", &n)]), paths);
         library::save_library(&self.lib_file, &self.lib);
         let mut field = TextBox::new(text(&self.theme, self.theme.font_size + 1.0));
         field.edit.set_text(&self.lib.playlists[at].name);
         field.edit.select_all();
-        self.dialog = Some(Dialog { title: "Name the playlist".into(), field, ok: "Save".into(), playlist: Some(at) });
+        self.dialog = Some(Dialog { title: tr("Name the playlist").into(), field, ok: tr("Save").into(), playlist: Some(at) });
         self.invalidate();
     }
 
@@ -1499,25 +1500,29 @@ impl App {
         }
         let mut items = Vec::new();
         if self.lib_view == LibView::Queue && self.detail.is_none() && self.found.is_none() {
-            items.push(MenuEntry { label: "Play".into(), cmd: Some(Cmd::PlayNow(i)), checked: false });
-            items.push(MenuEntry { label: "Remove from Now playing".into(), cmd: Some(Cmd::RemoveFromQueue(i)), checked: false });
+            items.push(MenuEntry { label: tr("Play").into(), cmd: Some(Cmd::PlayNow(i)), checked: false });
+            items.push(MenuEntry { label: tr("Remove from Now playing").into(), cmd: Some(Cmd::RemoveFromQueue(i)), checked: false });
         } else {
             let Some(&track) = self.list().get(i) else { return };
-            items.push(MenuEntry { label: "Play".into(), cmd: Some(Cmd::PlayNow(i)), checked: false });
-            items.push(MenuEntry { label: "Play next".into(), cmd: Some(Cmd::PlayNext(track)), checked: false });
-            items.push(MenuEntry { label: "Add to Now playing".into(), cmd: Some(Cmd::AddToQueue(track)), checked: false });
+            items.push(MenuEntry { label: tr("Play").into(), cmd: Some(Cmd::PlayNow(i)), checked: false });
+            items.push(MenuEntry { label: tr("Play next").into(), cmd: Some(Cmd::PlayNext(track)), checked: false });
+            items.push(MenuEntry { label: tr("Add to Now playing").into(), cmd: Some(Cmd::AddToQueue(track)), checked: false });
             for (k, p) in self.lib.playlists.iter().enumerate() {
-                items.push(MenuEntry { label: format!("Add to {}", p.name), cmd: Some(Cmd::AddToPlaylist(track, k)), checked: false });
+                items.push(MenuEntry {
+                    label: tr_fmt("Add to {name}", &[("name", &p.name)]),
+                    cmd: Some(Cmd::AddToPlaylist(track, k)),
+                    checked: false,
+                });
             }
-            items.push(MenuEntry { label: "Add to a new playlist".into(), cmd: Some(Cmd::NewPlaylistWith(track)), checked: false });
+            items.push(MenuEntry { label: tr("Add to a new playlist").into(), cmd: Some(Cmd::NewPlaylistWith(track)), checked: false });
             if let Some(Detail::Playlist(p)) = self.detail {
                 items.push(MenuEntry {
-                    label: "Remove from this playlist".into(),
+                    label: tr("Remove from this playlist").into(),
                     cmd: Some(Cmd::RemoveFromPlaylist(p, i)),
                     checked: false,
                 });
             }
-            items.push(MenuEntry { label: "Open file location".into(), cmd: Some(Cmd::OpenLocation(track)), checked: false });
+            items.push(MenuEntry { label: tr("Open file location").into(), cmd: Some(Cmd::OpenLocation(track)), checked: false });
         }
         self.open_menu(items, at);
     }
@@ -1545,12 +1550,16 @@ impl App {
         let Some(p) = &self.pv.player else { return };
         let cur = p.sub_stream();
         let mut items =
-            vec![MenuEntry { label: "Off".into(), cmd: Some(Cmd::SubOff), checked: cur.is_none() && self.pv.ext_sub.is_none() }];
+            vec![MenuEntry { label: tr("Off").into(), cmd: Some(Cmd::SubOff), checked: cur.is_none() && self.pv.ext_sub.is_none() }];
         for (n, s) in p.info.of(crate::ff::StreamKind::Subtitle).iter().enumerate() {
             items.push(MenuEntry { label: s.label(n), cmd: Some(Cmd::Sub(Some(s.index))), checked: cur == Some(s.index) });
         }
         for (n, (label, _)) in self.pv.ext_subs.iter().enumerate() {
-            items.push(MenuEntry { label: format!("{label} (file)"), cmd: Some(Cmd::ExtSub(n)), checked: self.pv.ext_sub == Some(n) });
+            items.push(MenuEntry {
+                label: tr_fmt("{label} (file)", &[("label", &label)]),
+                cmd: Some(Cmd::ExtSub(n)),
+                checked: self.pv.ext_sub == Some(n),
+            });
         }
         self.open_menu(items, at);
     }
@@ -1603,23 +1612,23 @@ impl App {
             }
             Cmd::PlayNow(i) => self.activate_row(i),
             Cmd::PlayNext(t) => {
-                if let Some(tr) = self.lib.tracks.get(t) {
+                if let Some(track) = self.lib.tracks.get(t) {
                     let was_empty = self.queue.is_empty();
-                    self.queue.play_next(tr.path.clone());
+                    self.queue.play_next(track.path.clone());
                     if was_empty {
                         self.play_current(true);
                     }
-                    self.snack("Plays next");
+                    self.snack(tr("Plays next"));
                 }
             }
             Cmd::AddToQueue(t) => {
-                if let Some(tr) = self.lib.tracks.get(t) {
+                if let Some(track) = self.lib.tracks.get(t) {
                     let was_empty = self.queue.is_empty();
-                    self.queue.add(tr.path.clone());
+                    self.queue.add(track.path.clone());
                     if was_empty {
                         self.play_current(true);
                     }
-                    self.snack("Added to Now playing");
+                    self.snack(tr("Added to Now playing"));
                 }
             }
             Cmd::AddToPlaylist(t, p) => {
@@ -1628,7 +1637,7 @@ impl App {
                     self.lib.add_to_playlist(p, &[path]);
                     library::save_library(&self.lib_file, &self.lib);
                     let name = self.lib.playlists[p].name.clone();
-                    self.snack(format!("Added to {name}"));
+                    self.snack(tr_fmt("Added to {name}", &[("name", &name)]));
                 }
             }
             Cmd::NewPlaylistWith(t) => {
@@ -1782,9 +1791,9 @@ impl App {
                 Tool::Save | Tool::SaveCopy => match self.save_edit(t == Tool::SaveCopy) {
                     Ok(p) => {
                         let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        self.snack(format!("Saved {n}"));
+                        self.snack(tr_fmt("Saved {name}", &[("name", &n)]));
                     }
-                    Err(e) => self.snack(format!("Couldn't save: {e}")),
+                    Err(e) => self.snack(tr_fmt("Couldn't save: {error}", &[("error", &e)])),
                 },
                 Tool::Cancel => {
                     if let Some(pv) = self.photo.as_mut() {
@@ -2283,13 +2292,13 @@ impl App {
         let at = options.iter().position(|o| *o == cur).unwrap_or(0);
         let next = options[(at + 1) % options.len()].clone();
         let label = match &next {
-            Cmd::SubOff => "Subtitles off".to_string(),
+            Cmd::SubOff => tr("Subtitles off").to_string(),
             Cmd::Sub(Some(i)) => {
                 let subs = p.info.of(crate::ff::StreamKind::Subtitle);
                 let n = subs.iter().position(|s| s.index == *i).unwrap_or(0);
-                format!("Subtitles: {}", subs[n].label(n))
+                tr_fmt("Subtitles: {name}", &[("name", &subs[n].label(n))])
             }
-            Cmd::ExtSub(n) => format!("Subtitles: {}", self.pv.ext_subs[*n].0),
+            Cmd::ExtSub(n) => tr_fmt("Subtitles: {name}", &[("name", &self.pv.ext_subs[*n].0)]),
             _ => String::new(),
         };
         self.run_cmd(next);
