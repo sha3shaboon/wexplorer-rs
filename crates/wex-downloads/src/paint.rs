@@ -1,6 +1,7 @@
 //! Drawing the window: glass with a title bar, the add bar, filters, and a
 //! card per download whose bar shows each connection's part filling in.
 
+use wex_core::i18n::{tr, tr_fmt, tx};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 
 use wex_core::design::{shape, Tokens};
@@ -14,14 +15,14 @@ use crate::layout::{self as lay, Filter};
 
 /// Under each setting's title.
 pub const SETTING_HELP: [&str; 8] = [
-    "A folder; empty: your Downloads folder",
-    "More connections fetch a file faster from servers that allow it",
-    "The rest wait their turn",
-    "For all downloads together",
-    "Times such as 1:00-7:00; empty: any time",
-    "Every download in Edge, Chrome or Firefox comes here (with the wexplorer extension)",
-    "Sites separated by semicolons; their downloads stay in the browser",
-    "With Open and Show in folder",
+    tx("A folder; empty: your Downloads folder"),
+    tx("More connections fetch a file faster from servers that allow it"),
+    tx("The rest wait their turn"),
+    tx("For all downloads together"),
+    tx("Times such as 1:00-7:00; empty: any time"),
+    tx("Every download in Edge, Chrome or Firefox comes here (with the wexplorer extension)"),
+    tx("Sites separated by semicolons; their downloads stay in the browser"),
+    tx("With Open and Show in folder"),
 ];
 
 fn t(app: &App, size: f32, w: Weight) -> TextStyle {
@@ -62,7 +63,7 @@ fn draw(p: &mut Painter, app: &mut App, rows: &[usize], first: usize, icons: &[O
     calm::window(p, Rect::new(0.0, 0.0, f.w, f.h), &tk);
     // Title bar.
     p.text(&symbols::DOWNLOAD.to_string(), Rect::new(14.0, 8.0, 28.0, 30.0), &calm::sym(20.0), tk.accent);
-    let title = if app.view == View::Settings { "Downloads · Settings" } else { "Downloads" };
+    let title = if app.view == View::Settings { tr("Downloads · Settings") } else { tr("Downloads") };
     p.text(
         title,
         Rect::new(48.0, 8.0, 300.0, 30.0),
@@ -87,7 +88,7 @@ fn draw(p: &mut Painter, app: &mut App, rows: &[usize], first: usize, icons: &[O
     if app.view == View::List {
         let any_pending = app.items.iter().any(|d| d.state.pending());
         let any_paused = app.items.iter().any(|d| matches!(d.state, State::Paused | State::Failed));
-        let (g, label) = if any_pending { (symbols::PAUSE, "Pause all") } else { (symbols::PLAY_ARROW, "Resume all") };
+        let (g, label) = if any_pending { (symbols::PAUSE, tr("Pause all")) } else { (symbols::PLAY_ARROW, tr("Resume all")) };
         let s = st(app, Hit::PauseAll).off(!any_pending && !any_paused);
         calm::button_with(p, f.pause_all, g, label, &calm::label(&app.theme.font_family, 13.0), Kind::Quiet, s, &tk);
         draw_list(p, app, &tk, rows, first, icons);
@@ -110,7 +111,7 @@ fn draw(p: &mut Painter, app: &mut App, rows: &[usize], first: usize, icons: &[O
         p.stroke_round(r.inset(1.0, 1.0), shape::SURFACE - 1.0, tk.accent, 2.0);
         p.text(&symbols::DOWNLOAD.to_string(), Rect::new(r.x, r.y + r.h / 2.0 - 70.0, r.w, 60.0), &calm::sym(44.0), tk.accent);
         p.text(
-            "Drop to download",
+            tr("Drop to download"),
             Rect::new(r.x, r.y + r.h / 2.0, r.w, 30.0),
             &t(app, 18.0, Weight::SemiBold).align(Align::Center),
             tk.text,
@@ -135,37 +136,41 @@ pub fn status(app: &App, d: &Download) -> String {
             };
             let pol = app.cfg.downloads.policy();
             match pol.window {
-                Some((a, _)) if !pol.open_at(minute) => format!("Waits until {}:{:02} · {host}", a / 60, a % 60),
-                _ => format!("Waiting · {host}"),
+                Some((a, _)) if !pol.open_at(minute) => {
+                    tr_fmt("Waits until {time} · {host}", &[("time", &format!("{}:{:02}", a / 60, a % 60)), ("host", &host)])
+                }
+                _ => tr_fmt("Waiting · {host}", &[("host", &host)]),
             }
         }
         State::Running => {
             let speed = app.engine.speed(d.id);
             let done = d.done_bytes();
             if done == 0 && speed < 1.0 {
-                return format!("Connecting to {host}…");
+                return tr_fmt("Connecting to {host}…", &[("host", &host)]);
             }
             let mut s = match d.size {
-                Some(n) => format!("{} of {}", dl::fmt_bytes(done), dl::fmt_bytes(n)),
+                Some(n) => tr_fmt("{done} of {size}", &[("done", &dl::fmt_bytes(done)), ("size", &dl::fmt_bytes(n))]),
                 None => dl::fmt_bytes(done),
             };
             if speed >= 1.0 {
                 s.push_str(&format!(" · {}", dl::fmt_speed(speed)));
                 if let Some(eta) = d.left().and_then(|l| (speed > 1.0).then_some(l as f64 / speed)) {
-                    s.push_str(&format!(" · {} left", dl::fmt_eta(eta)));
+                    s.push_str(&format!(" · {}", tr_fmt("{time} left", &[("time", &dl::fmt_eta(eta))])));
                 }
             }
             let parts = d.segments.iter().filter(|s| !s.finished()).count();
             if parts > 1 {
-                s.push_str(&format!(" · {parts} connections"));
+                s.push_str(&format!(" · {}", tr_fmt("{n} connections", &[("n", &parts)])));
             }
             s
         }
         State::Paused => match d.size {
-            Some(n) if d.done_bytes() > 0 => format!("Paused · {} of {}", dl::fmt_bytes(d.done_bytes()), dl::fmt_bytes(n)),
-            _ => format!("Paused · {host}"),
+            Some(n) if d.done_bytes() > 0 => {
+                tr_fmt("Paused · {done} of {size}", &[("done", &dl::fmt_bytes(d.done_bytes())), ("size", &dl::fmt_bytes(n))])
+            }
+            _ => tr_fmt("Paused · {host}", &[("host", &host)]),
         },
-        State::Failed => format!("Failed: {}", d.error),
+        State::Failed => tr_fmt("Failed: {error}", &[("error", &d.error)]),
         State::Done => format!("{} · {host}", dl::fmt_bytes(d.size.unwrap_or(d.written))),
     }
 }
@@ -187,7 +192,7 @@ fn draw_list(
     let (focused, caret) = (app.focus == Focus::Field && app.focused, app.caret_on);
     app.field.paint_text(p, inner, &th, focused, caret);
     let s = st(app, Hit::Add).off(app.field.edit.text().trim().is_empty());
-    calm::button_with(p, f.add, symbols::DOWNLOAD, "Download", &calm::label(&th.font_family, 13.0), Kind::Primary, s, tk);
+    calm::button_with(p, f.add, symbols::DOWNLOAD, tr("Download"), &calm::label(&th.font_family, 13.0), Kind::Primary, s, tk);
     // Filters and the summary.
     let chip_font = calm::label(&th.font_family, 12.5);
     for (i, flt) in Filter::ALL.iter().enumerate() {
@@ -195,15 +200,15 @@ fn draw_list(
     }
     p.text(&summary(app), f.summary, &t(app, 12.5, Weight::Normal), tk.text_secondary);
     if app.items.iter().any(|d| d.state == State::Done) {
-        calm::button(p, f.clear, "Clear finished", &calm::label(&th.font_family, 12.5), Kind::Quiet, st(app, Hit::Clear), tk);
+        calm::button(p, f.clear, tr("Clear finished"), &calm::label(&th.font_family, 12.5), Kind::Quiet, st(app, Hit::Clear), tk);
     }
     // The list.
     if rows.is_empty() {
         let b = f.body;
         let msg = match app.filter {
-            Filter::All => "Paste a link above, drop one here,\nor let your browser hand its downloads over",
-            Filter::Active => "Nothing downloading",
-            Filter::Done => "Nothing finished yet",
+            Filter::All => tr("Paste a link above, drop one here,\nor let your browser hand its downloads over"),
+            Filter::Active => tr("Nothing downloading"),
+            Filter::Done => tr("Nothing finished yet"),
         };
         p.text(&symbols::DOWNLOAD.to_string(), Rect::new(b.x, b.y + b.h * 0.3 - 40.0, b.w, 56.0), &calm::sym(48.0), tk.text_tertiary);
         p.text(
@@ -310,8 +315,8 @@ fn draw_settings(p: &mut Painter, app: &mut App, tk: &Tokens) {
     p.push_clip(Rect::new(0.0, lay::TITLE_H, f.w, f.h - lay::TITLE_H));
     for (i, r) in rows.iter().enumerate() {
         calm::card(p, r.rect, shape::CARD, false, tk);
-        p.text(lay::SETTINGS[i], Rect::new(r.text.x, r.text.y, r.text.w, 22.0), &t(app, 14.0, Weight::Normal), tk.text);
-        p.text(SETTING_HELP[i], Rect::new(r.text.x, r.text.y + 22.0, r.text.w, 20.0), &t(app, 12.0, Weight::Normal), tk.text_secondary);
+        p.text(tr(lay::SETTINGS[i]), Rect::new(r.text.x, r.text.y, r.text.w, 22.0), &t(app, 14.0, Weight::Normal), tk.text);
+        p.text(tr(SETTING_HELP[i]), Rect::new(r.text.x, r.text.y + 22.0, r.text.w, 20.0), &t(app, 12.0, Weight::Normal), tk.text_secondary);
         if !r.chips.is_empty() {
             let chosen = app.chosen_chip(i);
             for (j, c) in r.chips.iter().enumerate() {
@@ -341,7 +346,7 @@ fn draw_settings(p: &mut Painter, app: &mut App, tk: &Tokens) {
     if let Some(last) = rows.last() {
         let r = Rect::new(f.body.x, last.rect.bottom() + 16.0, f.body.w, 60.0);
         p.text(
-            "To hand browser downloads over, load the extension from the \"extension\" folder next to wex-downloads.exe (Edge, Chrome: Extensions, Developer mode, Load unpacked; Firefox: about:debugging).",
+            tr("To hand browser downloads over, load the extension from the \"extension\" folder next to wex-downloads.exe (Edge, Chrome: Extensions, Developer mode, Load unpacked; Firefox: about:debugging)."),
             r,
             &t(app, 12.0, Weight::Normal).wrapped(),
             tk.text_secondary,

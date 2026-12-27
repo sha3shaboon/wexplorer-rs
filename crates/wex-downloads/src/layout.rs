@@ -2,6 +2,7 @@
 //! a title bar, the add bar (a link field and Download), a summary line
 //! with filters, then the list or the settings.
 
+use wex_core::i18n::{tr, tx};
 use wex_core::Rect;
 
 pub const TITLE_H: f32 = 48.0;
@@ -27,9 +28,9 @@ impl Filter {
 
     pub fn label(self) -> &'static str {
         match self {
-            Filter::All => "All",
-            Filter::Active => "In progress",
-            Filter::Done => "Finished",
+            Filter::All => tr("All"),
+            Filter::Active => tr("In progress"),
+            Filter::Done => tr("Finished"),
         }
     }
 
@@ -136,14 +137,14 @@ pub fn row_parts(r: Rect) -> RowParts {
 
 /// The settings page's rows.
 pub const SETTINGS: [&str; 8] = [
-    "Save downloads to",
-    "Connections per file",
-    "Downloads at once",
-    "Speed limit",
-    "Download only between",
-    "Take over browser downloads",
-    "Sites the browser keeps",
-    "Tell me when a download finishes",
+    tx("Save downloads to"),
+    tx("Connections per file"),
+    tx("Downloads at once"),
+    tx("Speed limit"),
+    tx("Download only between"),
+    tx("Take over browser downloads"),
+    tx("Sites the browser keeps"),
+    tx("Tell me when a download finishes"),
 ];
 
 pub const CONNECTIONS: [u32; 5] = [1, 2, 4, 8, 16];

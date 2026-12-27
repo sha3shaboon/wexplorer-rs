@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
+use wex_core::i18n::tr;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -204,7 +205,7 @@ impl App {
         let top = mon.work.top + (mon.work.height() - h) / 2;
         let hwnd = window::create_window(&CreateSpec {
             class: CLASS,
-            title: "Downloads",
+            title: tr("Downloads"),
             style: WS_OVERLAPPEDWINDOW,
             ex_style: WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP,
             rect: PxRect::new(left, top, left + w, top + h),
@@ -231,10 +232,10 @@ impl App {
         let store = opts.store.clone().unwrap_or_else(store_file);
         let engine = Engine::new(std::sync::Arc::new(transport), engine_settings(&cfg), Some(store), notify);
         let mut field = TextBox::new(text(&th, th.font_size + 1.0));
-        field.placeholder = "Paste a link to download, or drop one here".into();
+        field.placeholder = tr("Paste a link to download, or drop one here").into();
         field.a11y = Some((hwnd, crate::access::FIELD));
         let mut schedule = TextBox::new(text(&th, th.font_size));
-        schedule.placeholder = "Any time (e.g. 1:00-7:00)".into();
+        schedule.placeholder = tr("Any time (e.g. 1:00-7:00)").into();
         schedule.edit.set_text(&raw.downloads.schedule);
         let mut exclude = TextBox::new(text(&th, th.font_size));
         exclude.placeholder = "e.g. bank.example.com; drive.google.com".into();
@@ -369,7 +370,7 @@ impl App {
     pub fn add_text(&mut self, text: &str, origin: Origin) -> usize {
         let links = dl::links_in(text);
         if links.is_empty() {
-            self.snack(if text.trim().is_empty() { "Paste a link first" } else { "That isn't a web address" });
+            self.snack(if text.trim().is_empty() { tr("Paste a link first") } else { tr("That isn't a web address") });
             return 0;
         }
         let n = links.len();
@@ -398,7 +399,7 @@ impl App {
                 self.selected = Some(id);
                 self.tick();
             }
-            None => self.snack("Only http and https links can be downloaded"),
+            None => self.snack(tr("Only http and https links can be downloaded")),
         }
         id
     }
@@ -516,7 +517,7 @@ impl App {
             }
             Cmd::CopyLink => {
                 wex_win::clipboard::set_text(self.hwnd, &d.url);
-                self.snack("Link copied");
+                self.snack(tr("Link copied"));
             }
             Cmd::Pause => self.engine.pause(id),
             Cmd::Resume => self.engine.resume(id),
@@ -526,7 +527,7 @@ impl App {
                     self.engine.cancel(id);
                 } else {
                     self.engine.cancel(id);
-                    self.snack("Download cancelled");
+                    self.snack(tr("Download cancelled"));
                 }
             }
             Cmd::Cancel => self.engine.cancel(id),
@@ -538,39 +539,39 @@ impl App {
     pub fn row_buttons(d: &Download) -> [(char, &'static str, Cmd, bool); 3] {
         use wex_core::symbols as sy;
         let main = match d.state {
-            State::Running | State::Queued => (sy::PAUSE, "Pause", Cmd::Pause, true),
-            State::Paused => (sy::PLAY_ARROW, "Resume", Cmd::Resume, true),
-            State::Failed => (sy::REPLAY, "Try again", Cmd::Resume, true),
-            State::Done => (sy::OPEN_IN_NEW, "Open", Cmd::Open, true),
+            State::Running | State::Queued => (sy::PAUSE, tr("Pause"), Cmd::Pause, true),
+            State::Paused => (sy::PLAY_ARROW, tr("Resume"), Cmd::Resume, true),
+            State::Failed => (sy::REPLAY, tr("Try again"), Cmd::Resume, true),
+            State::Done => (sy::OPEN_IN_NEW, tr("Open"), Cmd::Open, true),
         };
         let remove = if d.state == State::Done {
-            (sy::CLOSE, "Remove from list", Cmd::Remove, true)
+            (sy::CLOSE, tr("Remove from list"), Cmd::Remove, true)
         } else {
-            (sy::CLOSE, "Cancel", Cmd::Cancel, true)
+            (sy::CLOSE, tr("Cancel"), Cmd::Cancel, true)
         };
-        [main, (sy::FOLDER_OPEN, "Show in folder", Cmd::ShowInFolder, true), remove]
+        [main, (sy::FOLDER_OPEN, tr("Show in folder"), Cmd::ShowInFolder, true), remove]
     }
 
     pub fn open_menu(&mut self, row: usize, at: Point) {
         let Some(d) = self.row_item(row).cloned() else { return };
         let mut items: Vec<(&'static str, Cmd)> = Vec::new();
         if d.state == State::Done {
-            items.push(("Open", Cmd::Open));
+            items.push((tr("Open"), Cmd::Open));
         }
-        items.push(("Show in folder", Cmd::ShowInFolder));
-        items.push(("Copy link", Cmd::CopyLink));
+        items.push((tr("Show in folder"), Cmd::ShowInFolder));
+        items.push((tr("Copy link"), Cmd::CopyLink));
         match d.state {
-            State::Running | State::Queued => items.push(("Pause", Cmd::Pause)),
-            State::Paused => items.push(("Resume", Cmd::Resume)),
-            State::Failed => items.push(("Try again", Cmd::Resume)),
+            State::Running | State::Queued => items.push((tr("Pause"), Cmd::Pause)),
+            State::Paused => items.push((tr("Resume"), Cmd::Resume)),
+            State::Failed => items.push((tr("Try again"), Cmd::Resume)),
             State::Done => {}
         }
         if d.state != State::Done {
-            items.push(("Start over", Cmd::Restart));
-            items.push(("Cancel and delete", Cmd::Cancel));
+            items.push((tr("Start over"), Cmd::Restart));
+            items.push((tr("Cancel and delete"), Cmd::Cancel));
         } else {
-            items.push(("Download again", Cmd::Restart));
-            items.push(("Remove from list", Cmd::Remove));
+            items.push((tr("Download again"), Cmd::Restart));
+            items.push((tr("Remove from list"), Cmd::Remove));
         }
         let w = 220.0;
         let h = items.len() as f32 * MENU_ROW + 12.0;
@@ -639,7 +640,7 @@ impl App {
             Focus::Schedule => {
                 let v = self.schedule.edit.text().trim().to_owned();
                 if !v.is_empty() && dl::parse_window(&v).is_none() {
-                    self.snack("Times look like 1:00-7:00");
+                    self.snack(tr("Times look like 1:00-7:00"));
                     return;
                 }
                 ("schedule", v)

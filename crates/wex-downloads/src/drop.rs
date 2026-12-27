@@ -1,6 +1,7 @@
 //! Dropping links on the window: a link dragged from a browser, text with
 //! links in it, or `.url` shortcut files.
 
+use wex_core::i18n::tr;
 use windows::core::{implement, Ref, Result as WinResult, PCWSTR};
 use windows::Win32::Foundation::{HWND, POINT, POINTL};
 use windows::Win32::System::Com::{CoCreateInstance, IDataObject, CLSCTX_INPROC_SERVER, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
@@ -191,7 +192,7 @@ impl IDropTarget_Impl for Target_Impl {
             with(|a| {
                 a.drag_over = false;
                 if got.is_empty() {
-                    a.snack("No link in what was dropped");
+                    a.snack(tr("No link in what was dropped"));
                 } else {
                     a.add_text(&got.join("\n"), Origin::Dropped);
                 }

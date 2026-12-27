@@ -10,6 +10,7 @@
 //! picks up where each part stopped, after a restart too, as long as the
 //! server's file hasn't changed.
 
+use crate::i18n::{tr, tr_fmt};
 use serde::{Deserialize, Serialize};
 
 /// The suffix of a file still downloading.
@@ -37,10 +38,10 @@ pub enum State {
 impl State {
     pub fn label(self) -> &'static str {
         match self {
-            State::Queued => "Waiting",
-            State::Running => "Downloading",
-            State::Paused => "Paused",
-            State::Done => "Done",
+            State::Queued => tr("Waiting"),
+            State::Running => tr("Downloading"),
+            State::Paused => tr("Paused"),
+            State::Done => tr("Done"),
             State::Failed => "Failed",
         }
     }
@@ -767,11 +768,11 @@ pub fn fmt_speed(bytes_per_sec: f64) -> String {
 pub fn fmt_eta(secs: f64) -> String {
     let s = secs.max(0.0).round() as u64;
     if s < 60 {
-        format!("{s} s")
+        tr_fmt("{n} s", &[("n", &s)])
     } else if s < 3600 {
-        format!("{} min", s.div_ceil(60))
+        tr_fmt("{n} min", &[("n", &s.div_ceil(60))])
     } else {
-        format!("{} h {:02} min", s / 3600, (s % 3600) / 60)
+        tr_fmt("{h} h {m} min", &[("h", &(s / 3600)), ("m", &format!("{:02}", (s % 3600) / 60))])
     }
 }
 

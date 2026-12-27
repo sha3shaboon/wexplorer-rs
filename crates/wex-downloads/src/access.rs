@@ -1,6 +1,7 @@
 //! UI Automation: the window's tree for screen readers and test clients,
 //! and what their requests do.
 
+use wex_core::i18n::tr;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 
@@ -52,13 +53,13 @@ fn build(a: &App) -> Tree {
     let h = a.hwnd;
     let f = &a.frame;
     let r = |x: Rect| px(h, s, x);
-    let mut t = Tree::new(Role::Window, "Downloads", r(Rect::new(0.0, 0.0, f.w, f.h)));
-    for (i, name) in ["Minimize", "Maximize", "Close"].iter().enumerate() {
+    let mut t = Tree::new(Role::Window, tr("Downloads"), r(Rect::new(0.0, 0.0, f.w, f.h)));
+    for (i, name) in [tr("Minimize"), tr("Maximize"), tr("Close")].iter().enumerate() {
         t.add(0, Node::button(CAPTION + i as u32, *name, r(f.caption[i])));
     }
-    t.add(0, Node::button(SETTINGS, "Settings", r(f.settings)).with_toggle(a.view == View::Settings));
+    t.add(0, Node::button(SETTINGS, tr("Settings"), r(f.settings)).with_toggle(a.view == View::Settings));
     if let Some(m) = &a.menu {
-        let menu = t.add(0, Node::new(MENU + 100, Role::Menu, "Download", r(m.rect)));
+        let menu = t.add(0, Node::new(MENU + 100, Role::Menu, tr("Download"), r(m.rect)));
         for (i, (label, _)) in m.items.iter().enumerate() {
             t.add(menu, Node::item(MENU + i as u32, Role::MenuItem, *label, r(App::menu_item_rect(m, i))));
         }
@@ -66,21 +67,21 @@ fn build(a: &App) -> Tree {
     match a.view {
         View::List => {
             let pending = a.items.iter().any(|d| d.state.pending());
-            t.add(0, Node::button(PAUSE_ALL, if pending { "Pause all" } else { "Resume all" }, r(f.pause_all)));
+            t.add(0, Node::button(PAUSE_ALL, if pending { tr("Pause all") } else { tr("Resume all") }, r(f.pause_all)));
             t.add(
                 0,
-                Node { focusable: true, ..Node::new(FIELD, Role::Edit, "Link to download", r(f.field)) }
+                Node { focusable: true, ..Node::new(FIELD, Role::Edit, tr("Link to download"), r(f.field)) }
                     .with_text(a.field.edit.text(), true, a.field.sel_chars())
                     .with_focus(a.focus == Focus::Field),
             );
-            t.add(0, Node::button(ADD, "Download", r(f.add)));
+            t.add(0, Node::button(ADD, tr("Download"), r(f.add)));
             for (i, flt) in Filter::ALL.iter().enumerate() {
                 t.add(0, Node::item(FILTER + i as u32, Role::TabItem, flt.label(), r(f.filters[i])).with_selected(a.filter == *flt));
             }
             if a.items.iter().any(|d| d.state == State::Done) {
-                t.add(0, Node::button(CLEAR, "Clear finished", r(f.clear)));
+                t.add(0, Node::button(CLEAR, tr("Clear finished"), r(f.clear)));
             }
-            let list = t.add(0, Node::new(LIST, Role::List, "Downloads", r(f.body)).with_help(crate::paint::summary(a)));
+            let list = t.add(0, Node::new(LIST, Role::List, tr("Downloads"), r(f.body)).with_help(crate::paint::summary(a)));
             let rows = a.rows();
             let (first, n) = lay::visible(rows.len(), a.scroll, f.body.h);
             for (k, &i) in rows[first..first + n].iter().enumerate() {
@@ -114,7 +115,8 @@ fn build(a: &App) -> Tree {
             for (i, row) in a.setting_rows().iter().enumerate() {
                 let g = t.add(
                     0,
-                    Node::new(SETTING + i as u32, Role::Group, lay::SETTINGS[i], r(row.rect)).with_help(crate::paint::SETTING_HELP[i]),
+                    Node::new(SETTING + i as u32, Role::Group, tr(lay::SETTINGS[i]), r(row.rect))
+                        .with_help(tr(crate::paint::SETTING_HELP[i])),
                 );
                 if !row.chips.is_empty() {
                     let chosen = a.chosen_chip(i);
@@ -128,7 +130,7 @@ fn build(a: &App) -> Tree {
                 }
                 match i {
                     5 | 7 => {
-                        t.add(g, Node::button(CONTROL + i as u32, lay::SETTINGS[i], r(row.control)).with_toggle(a.switch_on(i)));
+                        t.add(g, Node::button(CONTROL + i as u32, tr(lay::SETTINGS[i]), r(row.control)).with_toggle(a.switch_on(i)));
                     }
                     0 | 4 | 6 => {
                         let (b, fo) = match i {
@@ -138,7 +140,7 @@ fn build(a: &App) -> Tree {
                         };
                         t.add(
                             g,
-                            Node { focusable: true, ..Node::new(CONTROL + i as u32, Role::Edit, lay::SETTINGS[i], r(row.control)) }
+                            Node { focusable: true, ..Node::new(CONTROL + i as u32, Role::Edit, tr(lay::SETTINGS[i]), r(row.control)) }
                                 .with_text(b.edit.text(), true, b.sel_chars())
                                 .with_focus(a.focus == fo),
                         );
