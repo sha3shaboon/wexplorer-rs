@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use wex_archive::{Listing, NewFormat};
 use wex_core::files::entry::{attr, Entry};
+use wex_core::i18n::tr;
 
 /// The archive and the path inside it, if `loc` is in one.
 pub fn split(loc: &str) -> Option<(String, String)> {
@@ -167,7 +168,7 @@ pub fn compress_dest(keys: &[String], format: NewFormat) -> Option<PathBuf> {
     let stem = if keys.len() == 1 {
         first.file_name()?.to_string_lossy().into_owned()
     } else {
-        dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Archive".into())
+        dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| tr("Archive").into())
     };
     let ext = format.ext();
     let mut p = dir.join(format!("{stem}.{ext}"));

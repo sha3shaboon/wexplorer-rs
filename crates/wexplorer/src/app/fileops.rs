@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
+use wex_core::i18n::tr;
 
 use windows::core::{implement, Ref, Result, HRESULT, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -96,14 +97,14 @@ impl FileOp {
     /// What the status bar says while it runs.
     pub fn progress_label(&self) -> &'static str {
         match self {
-            FileOp::Rename { .. } => "Renaming…",
-            FileOp::Delete { permanent: true, .. } => "Deleting…",
-            FileOp::Delete { .. } => "Moving to the Recycle Bin…",
-            FileOp::Paste { .. } => "Pasting…",
-            FileOp::NewFolder { .. } => "Creating a folder…",
-            FileOp::NewFile { .. } => "Creating a file…",
-            FileOp::Extract { .. } => "Extracting…",
-            FileOp::Compress { .. } => "Compressing…",
+            FileOp::Rename { .. } => tr("Renaming…"),
+            FileOp::Delete { permanent: true, .. } => tr("Deleting…"),
+            FileOp::Delete { .. } => tr("Moving to the Recycle Bin…"),
+            FileOp::Paste { .. } => tr("Pasting…"),
+            FileOp::NewFolder { .. } => tr("Creating a folder…"),
+            FileOp::NewFile { .. } => tr("Creating a file…"),
+            FileOp::Extract { .. } => tr("Extracting…"),
+            FileOp::Compress { .. } => tr("Compressing…"),
         }
     }
 }

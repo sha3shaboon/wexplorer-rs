@@ -1,5 +1,6 @@
 //! A file operation's progress over time: how far it is, how fast it went
 //! (the speed graph of the progress card) and how long it has to go.
+use crate::i18n::{tr, tr_fmt};
 
 /// Progress reports: (seconds since the start, fraction done 0..=1).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -82,19 +83,24 @@ impl Progress {
 /// "About 5 minutes and 23 seconds", "About 40 seconds".
 pub fn remaining_text(secs: f32) -> String {
     let s = secs.max(0.0).round() as u64;
-    let plural = |n: u64, w: &str| if n == 1 { format!("1 {w}") } else { format!("{n} {w}s") };
+    let unit = |n: u64, one: &'static str, many: &'static str| if n == 1 { tr(one).to_owned() } else { tr_fmt(many, &[("n", &n)]) };
+    let secs = |n| unit(n, "1 second", "{n} seconds");
+    let mins = |n| unit(n, "1 minute", "{n} minutes");
+    let hours = |n| unit(n, "1 hour", "{n} hours");
+    let about = |a: String| tr_fmt("About {time}", &[("time", &a)]);
+    let about2 = |a: String, b: String| tr_fmt("About {a} and {b}", &[("a", &a), ("b", &b)]);
     if s < 60 {
-        format!("About {}", plural(s.max(1), "second"))
+        about(secs(s.max(1)))
     } else if s < 3600 {
         let (m, r) = (s / 60, s % 60);
         if r == 0 {
-            format!("About {}", plural(m, "minute"))
+            about(mins(m))
         } else {
-            format!("About {} and {}", plural(m, "minute"), plural(r, "second"))
+            about2(mins(m), secs(r))
         }
     } else {
         let (h, m) = (s / 3600, s % 3600 / 60);
-        format!("About {} and {}", plural(h, "hour"), plural(m, "minute"))
+        about2(hours(h), mins(m))
     }
 }
 

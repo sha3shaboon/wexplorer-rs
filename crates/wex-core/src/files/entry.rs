@@ -1,6 +1,7 @@
 //! Folder entries and what is done with them before they are drawn:
 //! sorting, filtering, name checks and formatting.
 
+use crate::i18n::tr;
 use std::cmp::Ordering;
 
 use crate::desktop::natural_cmp;
@@ -104,10 +105,10 @@ impl Kind {
         match self {
             Kind::All => "All",
             Kind::Folders => "Folders",
-            Kind::Images => "Images",
-            Kind::Documents => "Documents",
-            Kind::Videos => "Videos",
-            Kind::Music => "Music",
+            Kind::Images => tr("Images"),
+            Kind::Documents => tr("Documents"),
+            Kind::Videos => tr("Videos"),
+            Kind::Music => tr("Music"),
         }
     }
 

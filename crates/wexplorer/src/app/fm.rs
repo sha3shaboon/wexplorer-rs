@@ -29,6 +29,7 @@ use wex_core::files::view::HeaderHit;
 use wex_core::files::{Column, Columns, Entry, Filter, Kind, Layout, NavHistory, NavKey, Remembered, Selection, Sort, Tabs, ViewMode};
 use wex_core::filetools;
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::menu::MenuItem;
 use wex_core::{Point, Rect};
 use wex_win::gfx::{DecodeFit, DecodedImage, Surface, TextStyle};
@@ -142,16 +143,16 @@ impl CmdButton {
 
     pub fn tip(self) -> &'static str {
         match self {
-            CmdButton::New => "Create a new item",
-            CmdButton::Cut => "Cut (Ctrl+X)",
-            CmdButton::Copy => "Copy (Ctrl+C)",
-            CmdButton::Paste => "Paste (Ctrl+V)",
-            CmdButton::Rename => "Rename (F2)",
-            CmdButton::Delete => "Delete (Delete)",
-            CmdButton::Select => "Select",
-            CmdButton::View => "View",
-            CmdButton::Sort => "Sort",
-            CmdButton::More => "See more",
+            CmdButton::New => tr("Create a new item"),
+            CmdButton::Cut => tr("Cut (Ctrl+X)"),
+            CmdButton::Copy => tr("Copy (Ctrl+C)"),
+            CmdButton::Paste => tr("Paste (Ctrl+V)"),
+            CmdButton::Rename => tr("Rename (F2)"),
+            CmdButton::Delete => tr("Delete (Delete)"),
+            CmdButton::Select => tr("Select"),
+            CmdButton::View => tr("View"),
+            CmdButton::Sort => tr("Sort"),
+            CmdButton::More => tr("See more"),
         }
     }
 }
@@ -955,15 +956,15 @@ fn nav_entries() -> Vec<NavEntry> {
     use windows::Win32::UI::Shell::*;
     let mut out = Vec::new();
     let known = [
-        (&FOLDERID_Desktop, "Desktop", '\u{E8FC}'),
-        (&FOLDERID_Downloads, "Downloads", '\u{E896}'),
-        (&FOLDERID_Documents, "Documents", '\u{E8A5}'),
-        (&FOLDERID_Pictures, "Pictures", '\u{EB9F}'),
-        (&FOLDERID_Music, "Music", '\u{EC4F}'),
-        (&FOLDERID_Videos, "Videos", '\u{E714}'),
+        (&FOLDERID_Desktop, tr("Desktop"), '\u{E8FC}'),
+        (&FOLDERID_Downloads, tr("Downloads"), '\u{E896}'),
+        (&FOLDERID_Documents, tr("Documents"), '\u{E8A5}'),
+        (&FOLDERID_Pictures, tr("Pictures"), '\u{EB9F}'),
+        (&FOLDERID_Music, tr("Music"), '\u{EC4F}'),
+        (&FOLDERID_Videos, tr("Videos"), '\u{E714}'),
     ];
     let home = super::paths::user_profile().display().to_string();
-    out.push(NavEntry::new("Quick access", home, '\u{E734}').in_group(GROUP_QUICK, true));
+    out.push(NavEntry::new(tr("Quick access"), home, '\u{E734}').in_group(GROUP_QUICK, true));
     for (id, label, glyph) in known {
         if let Ok(p) = unsafe { SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None) } {
             let path = unsafe { super::shellitem::take_string(p) };
@@ -972,7 +973,7 @@ fn nav_entries() -> Vec<NavEntry> {
             }
         }
     }
-    out.push(NavEntry::new("This PC", THIS_PC, '\u{E7F8}').gap().in_group(GROUP_PC, true));
+    out.push(NavEntry::new(tr("This PC"), THIS_PC, '\u{E7F8}').gap().in_group(GROUP_PC, true));
     let mask = unsafe { GetLogicalDrives() };
     for i in 0..26u32 {
         if mask & (1 << i) == 0 {
@@ -997,7 +998,7 @@ fn nav_entries() -> Vec<NavEntry> {
     if let Some(od) = std::env::var_os("OneDrive").map(|v| v.to_string_lossy().into_owned()).filter(|p| std::path::Path::new(p).is_dir()) {
         out.push(NavEntry::new("OneDrive", od, '\u{E753}').gap());
     }
-    out.push(NavEntry::new("Recycle Bin", nav::RECYCLE_BIN, '\u{E74D}').gap());
+    out.push(NavEntry::new(tr("Recycle Bin"), nav::RECYCLE_BIN, '\u{E74D}').gap());
     out
 }
 
@@ -1042,13 +1043,13 @@ pub fn breadcrumbs(loc: &str, drives: &mut HashMap<String, String>, title: &str)
     if let Some((scope, q)) = nav::parse_search(loc) {
         let scope_title = location_title(scope, drives);
         let mut v = breadcrumbs(scope, drives, &scope_title);
-        v.push(nav::Crumb { label: format!("Search \u{201c}{q}\u{201d}"), target: loc.to_owned() });
+        v.push(nav::Crumb { label: tr_fmt("Search \u{201c}{q}\u{201d}", &[("q", &q)]), target: loc.to_owned() });
         return v;
     }
     if nav::is_shell(loc) {
         let mut v = Vec::new();
         if loc != THIS_PC && loc.contains('\\') {
-            v.push(nav::Crumb { label: "This PC".into(), target: THIS_PC.into() });
+            v.push(nav::Crumb { label: tr("This PC").into(), target: THIS_PC.into() });
         }
         v.push(nav::Crumb { label: title.to_owned(), target: loc.to_owned() });
         return v;
@@ -1057,7 +1058,7 @@ pub fn breadcrumbs(loc: &str, drives: &mut HashMap<String, String>, title: &str)
     if let Some(first) = c.first_mut() {
         if !loc.starts_with(r"\\") {
             first.label = drive_label(drives, &first.target);
-            c.insert(0, nav::Crumb { label: "This PC".into(), target: THIS_PC.into() });
+            c.insert(0, nav::Crumb { label: tr("This PC").into(), target: THIS_PC.into() });
         }
     }
     c
@@ -1262,7 +1263,7 @@ impl Shell {
         let rect = PxRect::new(left.max(mon.work.left), top.max(mon.work.top), left.max(mon.work.left) + w, top.max(mon.work.top) + h);
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_FOLDER,
-            title: "File Explorer",
+            title: tr("File Explorer"),
             style: WS_OVERLAPPEDWINDOW,
             ex_style: WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP,
             rect,
@@ -1299,7 +1300,7 @@ impl Shell {
         set_window_icon(hwnd);
         let theme = &self.cfg.theme;
         let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
-        search.placeholder = "Search".into();
+        search.placeholder = tr("Search").into();
         search.a11y = Some((hwnd, wex_core::a11y::id(fax::EDIT, 1)));
         let mode = ViewMode::parse(&self.cfg.files.view).unwrap_or_default();
         let sort = Sort { column: Column::parse(&self.cfg.files.sort).unwrap_or_default(), descending: self.cfg.files.sort_descending };
@@ -1841,7 +1842,7 @@ impl Shell {
                 PathKind::File => self.launch_simple(&p, "", Origin::Menu),
                 PathKind::Missing => {
                     if let Some(fw) = self.fm(hwnd) {
-                        fw.set_status(format!("Can't find '{p}'."));
+                        fw.set_status(tr_fmt("Can't find '{p}'.", &[("p", &p)]));
                     }
                 }
             },
@@ -1964,13 +1965,15 @@ impl Shell {
                     Ok(()) => {
                         fw.cut = if cut { keys.iter().map(|k| k.to_lowercase()).collect() } else { HashSet::new() };
                         let n = keys.len();
-                        fw.set_status(format!(
-                            "{} {n} item{} to the clipboard",
-                            if cut { "Cut" } else { "Copied" },
-                            if n == 1 { "" } else { "s" }
-                        ));
+                        let a: [(&str, &dyn std::fmt::Display); 1] = [("n", &n)];
+                        fw.set_status(match (cut, n == 1) {
+                            (true, true) => tr("Cut 1 item to the clipboard").to_owned(),
+                            (true, false) => tr_fmt("Cut {n} items to the clipboard", &a),
+                            (false, true) => tr("Copied 1 item to the clipboard").to_owned(),
+                            (false, false) => tr_fmt("Copied {n} items to the clipboard", &a),
+                        });
                     }
-                    Err(e) => fw.set_status(format!("Clipboard: {}", e.message())),
+                    Err(e) => fw.set_status(tr_fmt("Clipboard: {error}", &[("error", &e.message())])),
                 }
                 shell::invalidate(hwnd);
             }
@@ -2004,7 +2007,7 @@ impl Shell {
                     return true;
                 }
                 let taken: Vec<&str> = fw.tab().all.iter().map(|e| e.file_name.as_str()).collect();
-                let name = unique_name("New folder", "", &taken);
+                let name = unique_name(tr("New folder"), "", &taken);
                 fw.rename_new = Some(format!("{}\\{name}", loc.trim_end_matches('\\')));
                 self.fm_fileop(hwnd, FileOp::NewFolder { dest: loc, name });
             }
@@ -2013,7 +2016,7 @@ impl Shell {
                     return true;
                 }
                 let taken: Vec<&str> = fw.tab().all.iter().map(|e| e.file_name.as_str()).collect();
-                let name = unique_name("New Text Document", "txt", &taken);
+                let name = unique_name(tr("New Text Document"), "txt", &taken);
                 fw.rename_new = Some(format!("{}\\{name}", loc.trim_end_matches('\\')));
                 self.fm_fileop(hwnd, FileOp::NewFile { dest: loc, name });
             }
@@ -2053,7 +2056,7 @@ impl Shell {
             COPY_PATH => {
                 let text = if keys.is_empty() { loc } else { keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join("\r\n") };
                 wex_win::clipboard::set_text(hwnd, &text);
-                fw.set_status("Copied the path");
+                fw.set_status(tr("Copied the path"));
             }
             NEW_TAB => {
                 let home = super::paths::user_profile().display().to_string();
@@ -2152,18 +2155,21 @@ impl Shell {
         log::info(&format!("folder {}: {op:?}", op.name()));
         let ui = if self.selftest.is_some() { Ui::Quiet } else { Ui::OwnProgress };
         let title = match &op {
-            FileOp::Paste { .. } => self.fm(hwnd).map(|fw| format!("Pasting into {}", fw.tab().title)),
+            FileOp::Paste { .. } => self.fm(hwnd).map(|fw| tr_fmt("Pasting into {folder}", &[("folder", &fw.tab().title)])),
             FileOp::Delete { keys, permanent } => {
                 let n = keys.len();
-                let what = if n == 1 { "1 item".to_owned() } else { format!("{n} items") };
-                Some(if *permanent { format!("Deleting {what}") } else { format!("Moving {what} to the Recycle Bin") })
+                let what = if n == 1 { tr("1 item").to_owned() } else { tr_fmt("{n} items", &[("n", &n)]) };
+                let a: [(&str, &dyn std::fmt::Display); 1] = [("what", &what)];
+                Some(if *permanent { tr_fmt("Deleting {what}", &a) } else { tr_fmt("Moving {what} to the Recycle Bin", &a) })
             }
-            FileOp::Extract { archive, then: Then::Show, .. } => {
-                Some(format!("Extracting {}", Path::new(archive).file_name().map(|n| n.to_string_lossy()).unwrap_or_default()))
-            }
-            FileOp::Compress { out, .. } => {
-                Some(format!("Compressing to {}", Path::new(out).file_name().map(|n| n.to_string_lossy()).unwrap_or_default()))
-            }
+            FileOp::Extract { archive, then: Then::Show, .. } => Some(tr_fmt(
+                "Extracting {name}",
+                &[("name", &Path::new(archive).file_name().map(|n| n.to_string_lossy()).unwrap_or_default())],
+            )),
+            FileOp::Compress { out, .. } => Some(tr_fmt(
+                "Compressing to {name}",
+                &[("name", &Path::new(out).file_name().map(|n| n.to_string_lossy()).unwrap_or_default())],
+            )),
             _ => None,
         };
         let label = op.progress_label().to_owned();
@@ -2217,9 +2223,13 @@ impl Shell {
                     match fileops::set_clipboard(&done.created, false) {
                         Ok(()) => {
                             let n = done.created.len();
-                            fw.set_status(format!("Copied {n} item{} to the clipboard", if n == 1 { "" } else { "s" }));
+                            fw.set_status(if n == 1 {
+                                tr("Copied 1 item to the clipboard").to_owned()
+                            } else {
+                                tr_fmt("Copied {n} items to the clipboard", &[("n", &n)])
+                            });
                         }
-                        Err(e) => fw.set_status(format!("Clipboard: {}", e.message())),
+                        Err(e) => fw.set_status(tr_fmt("Clipboard: {error}", &[("error", &e.message())])),
                     }
                     shell::invalidate(hwnd);
                     return;
@@ -2301,62 +2311,62 @@ impl Shell {
             let one = sel.len() == 1;
             let virt = keys.iter().any(|k| k.starts_with("::"));
             let noteable = one && !virt && !fw.tab().in_archive();
-            let mut items = vec![MenuItem::action(dcmd::OPEN, "&Open").hint("Enter")];
+            let mut items = vec![MenuItem::action(dcmd::OPEN, tr("&Open")).hint("Enter")];
             if fw.tab().in_archive() {
                 // Nothing here is on disk: no shell menu, nothing that changes the archive.
                 items.push(MenuItem::Separator);
-                items.push(MenuItem::action(dcmd::COPY, "&Copy").hint("Ctrl+C"));
-                items.push(MenuItem::action(EXTRACT, "E&xtract here").hint("beside the archive"));
-                items.push(MenuItem::action(EXTRACT_ALL, "Extract &all"));
+                items.push(MenuItem::action(dcmd::COPY, tr("&Copy")).hint("Ctrl+C"));
+                items.push(MenuItem::action(EXTRACT, tr("E&xtract here")).hint(tr("beside the archive")));
+                items.push(MenuItem::action(EXTRACT_ALL, tr("Extract &all")));
                 let builtin = wex_core::menu::tidy(items);
                 let raw = hwnd.0 as isize;
                 self.open_context_menu(Purpose::FolderItems(raw, keys), builtin, None, at);
                 return;
             }
             if any_folder {
-                items.push(MenuItem::action(OPEN_NEW_TAB, "Open in new &tab"));
-                items.push(MenuItem::action(OPEN_NEW_WINDOW, "Open in new &window"));
+                items.push(MenuItem::action(OPEN_NEW_TAB, tr("Open in new &tab")));
+                items.push(MenuItem::action(OPEN_NEW_WINDOW, tr("Open in new &window")));
                 if one && !virt {
                     let pinned = self.stack_pinned(&keys[0]);
-                    items.push(MenuItem::action(PIN_STACK, "Pin to taskbar as a &stack").enabled(!pinned));
+                    items.push(MenuItem::action(PIN_STACK, tr("Pin to taskbar as a &stack")).enabled(!pinned));
                 }
             }
             items.push(MenuItem::Separator);
             if !virt {
                 items.push(MenuItem::action(dcmd::CUT, "Cu&t").hint("Ctrl+X"));
-                items.push(MenuItem::action(dcmd::COPY, "&Copy").hint("Ctrl+C"));
-                items.push(MenuItem::action(COPY_PATH, "Copy as &path").hint("Ctrl+Shift+C"));
-                items.push(MenuItem::action(dcmd::DELETE, "&Delete").hint("Delete"));
+                items.push(MenuItem::action(dcmd::COPY, tr("&Copy")).hint("Ctrl+C"));
+                items.push(MenuItem::action(COPY_PATH, tr("Copy as &path")).hint("Ctrl+Shift+C"));
+                items.push(MenuItem::action(dcmd::DELETE, tr("&Delete")).hint("Delete"));
                 if one {
-                    items.push(MenuItem::action(dcmd::RENAME, "Rena&me").hint("F2"));
+                    items.push(MenuItem::action(dcmd::RENAME, tr("Rena&me")).hint("F2"));
                 }
                 items.push(MenuItem::Separator);
                 if one && archives::is_archive_name(&keys[0]) && !any_folder {
-                    items.push(MenuItem::action(EXTRACT_ALL, "Extract &all"));
+                    items.push(MenuItem::action(EXTRACT_ALL, tr("Extract &all")));
                 }
                 if !shell_loc {
-                    let mut tools = vec![MenuItem::action(BATCH_RENAME, "&Rename\u{2026}").hint(if one { "" } else { "F2" })];
+                    let mut tools = vec![MenuItem::action(BATCH_RENAME, tr("&Rename\u{2026}")).hint(if one { "" } else { "F2" })];
                     if pictures {
-                        tools.push(MenuItem::action(RESIZE, "Resize &pictures\u{2026}"));
+                        tools.push(MenuItem::action(RESIZE, tr("Resize &pictures\u{2026}")));
                     }
                     if any_file {
-                        tools.push(MenuItem::action(HOLDERS, "What's &using this?"));
+                        tools.push(MenuItem::action(HOLDERS, tr("What's &using this?")));
                     }
                     if any_folder {
-                        tools.push(MenuItem::action(DUPLICATES, "Find &duplicates\u{2026}"));
+                        tools.push(MenuItem::action(DUPLICATES, tr("Find &duplicates\u{2026}")));
                     }
-                    items.push(MenuItem::submenu("Too&ls", tools));
+                    items.push(MenuItem::submenu(tr("Too&ls"), tools));
                     items.push(MenuItem::submenu(
-                        "Compress t&o",
-                        vec![MenuItem::action(COMPRESS_ZIP, "&ZIP file"), MenuItem::action(COMPRESS_7Z, "&7z file")],
+                        tr("Compress t&o"),
+                        vec![MenuItem::action(COMPRESS_ZIP, tr("&ZIP file")), MenuItem::action(COMPRESS_7Z, tr("&7z file"))],
                     ));
                 }
             }
             items.push(MenuItem::Separator);
             if noteable {
-                items.push(MenuItem::action(ADD_NOTE, "Add a &note"));
+                items.push(MenuItem::action(ADD_NOTE, tr("Add a &note")));
             }
-            items.push(MenuItem::action(dcmd::PROPERTIES, "P&roperties").hint("Alt+Enter"));
+            items.push(MenuItem::action(dcmd::PROPERTIES, tr("P&roperties")).hint("Alt+Enter"));
             let builtin = wex_core::menu::tidy(items);
             let raw = hwnd.0 as isize;
             self.open_context_menu(Purpose::FolderItems(raw, keys.clone()), builtin, Some(Target::Items(keys)), at);
@@ -2372,30 +2382,30 @@ impl Shell {
                 .map(|(i, c)| MenuItem::action(SORT_BASE + i as u32, c.title()).checked(fw.sort.column == *c))
                 .collect();
             sort.push(MenuItem::Separator);
-            sort.push(MenuItem::action(SORT_ASC, "&Ascending").checked(!fw.sort.descending));
-            sort.push(MenuItem::action(SORT_DESC, "&Descending").checked(fw.sort.descending));
+            sort.push(MenuItem::action(SORT_ASC, tr("&Ascending")).checked(!fw.sort.descending));
+            sort.push(MenuItem::action(SORT_DESC, tr("&Descending")).checked(fw.sort.descending));
             let mut builtin = vec![
-                MenuItem::submenu("&View", views),
-                MenuItem::submenu("&Sort by", sort),
-                MenuItem::action(REFRESH, "R&efresh").hint("F5"),
+                MenuItem::submenu(tr("&View"), views),
+                MenuItem::submenu(tr("&Sort by"), sort),
+                MenuItem::action(REFRESH, tr("R&efresh")).hint("F5"),
                 MenuItem::Separator,
             ];
             let in_archive = fw.tab().in_archive();
             if in_archive {
-                builtin.push(MenuItem::action(EXTRACT_ALL, "Extract &all"));
+                builtin.push(MenuItem::action(EXTRACT_ALL, tr("Extract &all")));
                 builtin.push(MenuItem::Separator);
             } else if !shell_loc {
-                builtin.push(MenuItem::action(dcmd::PASTE, "&Paste").hint("Ctrl+V").enabled(can_paste));
+                builtin.push(MenuItem::action(dcmd::PASTE, tr("&Paste")).hint("Ctrl+V").enabled(can_paste));
                 builtin.push(MenuItem::Separator);
-                builtin.push(MenuItem::action(TERMINAL_HERE, "Open in &Terminal"));
-                builtin.push(MenuItem::action(DUPLICATES, "Find d&uplicates here\u{2026}"));
+                builtin.push(MenuItem::action(TERMINAL_HERE, tr("Open in &Terminal")));
+                builtin.push(MenuItem::action(DUPLICATES, tr("Find d&uplicates here\u{2026}")));
                 if self.rename_undo.is_some() {
-                    builtin.push(MenuItem::action(UNDO_RENAME, "&Undo the rename").hint("Ctrl+Z"));
+                    builtin.push(MenuItem::action(UNDO_RENAME, tr("&Undo the rename")).hint("Ctrl+Z"));
                 }
             }
-            builtin.push(MenuItem::action(SELECT_ALL, "Select &all").hint("Ctrl+A"));
+            builtin.push(MenuItem::action(SELECT_ALL, tr("Select &all")).hint("Ctrl+A"));
             builtin.push(MenuItem::Separator);
-            builtin.push(MenuItem::action(dcmd::PROPERTIES, "P&roperties"));
+            builtin.push(MenuItem::action(dcmd::PROPERTIES, tr("P&roperties")));
             let target = (!shell_loc && !in_archive).then(|| Target::Background(loc.clone()));
             let raw = hwnd.0 as isize;
             self.open_context_menu(Purpose::FolderBackground(raw, loc), builtin, target, at);
@@ -2413,22 +2423,22 @@ impl Shell {
         let n_sel = fw.tab().sel.count();
         let items = match b {
             CmdButton::New => vec![
-                MenuItem::action(dcmd::NEW_FOLDER, "&Folder").hint("Ctrl+Shift+N").enabled(!shell_loc),
+                MenuItem::action(dcmd::NEW_FOLDER, tr("&Folder")).hint("Ctrl+Shift+N").enabled(!shell_loc),
                 MenuItem::Separator,
-                MenuItem::action(NEW_TEXT, "&Text document").enabled(!shell_loc),
+                MenuItem::action(NEW_TEXT, tr("&Text document")).enabled(!shell_loc),
             ],
             CmdButton::Select => vec![
-                MenuItem::action(SELECT_ALL, "Select &all").hint("Ctrl+A"),
-                MenuItem::action(SELECT_NONE, "Select &none").enabled(n_sel > 0),
-                MenuItem::action(INVERT, "&Invert selection"),
+                MenuItem::action(SELECT_ALL, tr("Select &all")).hint("Ctrl+A"),
+                MenuItem::action(SELECT_NONE, tr("Select &none")).enabled(n_sel > 0),
+                MenuItem::action(INVERT, tr("&Invert selection")),
             ],
             CmdButton::More => vec![
-                MenuItem::action(COPY_PATH, "Copy as &path").hint("Ctrl+Shift+C").enabled(n_sel > 0),
-                MenuItem::action(dcmd::PROPERTIES, "P&roperties").hint("Alt+Enter"),
+                MenuItem::action(COPY_PATH, tr("Copy as &path")).hint("Ctrl+Shift+C").enabled(n_sel > 0),
+                MenuItem::action(dcmd::PROPERTIES, tr("P&roperties")).hint("Alt+Enter"),
                 MenuItem::Separator,
-                MenuItem::action(TERMINAL_HERE, "Open in &Terminal").enabled(!shell_loc),
-                MenuItem::action(PREVIEW, "&Preview pane").checked(fw.preview_on).hint("Alt+P"),
-                MenuItem::action(SHOW_HIDDEN, "&Hidden items").checked(fw.prefs.show_hidden),
+                MenuItem::action(TERMINAL_HERE, tr("Open in &Terminal")).enabled(!shell_loc),
+                MenuItem::action(PREVIEW, tr("&Preview pane")).checked(fw.preview_on).hint("Alt+P"),
+                MenuItem::action(SHOW_HIDDEN, tr("&Hidden items")).checked(fw.prefs.show_hidden),
             ],
             CmdButton::View => {
                 let mut v: Vec<MenuItem> = ViewMode::ALL
@@ -2437,9 +2447,9 @@ impl Shell {
                     .map(|(i, m)| MenuItem::action(VIEW_BASE + i as u32, m.title()).checked(fw.mode == *m))
                     .collect();
                 v.push(MenuItem::Separator);
-                v.push(MenuItem::action(PREVIEW, "&Preview pane").checked(fw.preview_on).hint("Alt+P"));
-                v.push(MenuItem::action(SHOW_HIDDEN, "&Hidden items").checked(fw.prefs.show_hidden));
-                v.push(MenuItem::action(SHOW_EXTENSIONS, "File name &extensions").checked(!fw.prefs.hide_extensions));
+                v.push(MenuItem::action(PREVIEW, tr("&Preview pane")).checked(fw.preview_on).hint("Alt+P"));
+                v.push(MenuItem::action(SHOW_HIDDEN, tr("&Hidden items")).checked(fw.prefs.show_hidden));
+                v.push(MenuItem::action(SHOW_EXTENSIONS, tr("File name &extensions")).checked(!fw.prefs.hide_extensions));
                 let cols: Vec<MenuItem> = Column::ALL
                     .iter()
                     .enumerate()
@@ -3203,7 +3213,7 @@ impl Shell {
                 Hit::OpCancel => {
                     if let Some(op) = &mut self.folders[idx].op {
                         op.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                        op.title = "Cancelling…".into();
+                        op.title = tr("Cancelling…").into();
                     }
                 }
                 _ => {}
@@ -3278,13 +3288,13 @@ impl Shell {
         let (x, y) = fw.screen_px(Point::new(r.x, r.bottom()));
         let pt = POINT { x, y };
         let items = vec![
-            MenuItem::action(NEW_TAB, "New &tab").hint("Ctrl+T"),
-            MenuItem::action(OPEN_NEW_WINDOW, "New &window").hint("Ctrl+N"),
-            MenuItem::action(TERMINAL_HERE, "Open in &Terminal"),
+            MenuItem::action(NEW_TAB, tr("New &tab")).hint("Ctrl+T"),
+            MenuItem::action(OPEN_NEW_WINDOW, tr("New &window")).hint("Ctrl+N"),
+            MenuItem::action(TERMINAL_HERE, tr("Open in &Terminal")),
             MenuItem::Separator,
-            MenuItem::action(PREVIEW, "&Preview pane").checked(fw.preview_on).hint("Alt+P"),
-            MenuItem::action(SHOW_HIDDEN, "&Hidden items").checked(fw.prefs.show_hidden),
-            MenuItem::action(SHOW_EXTENSIONS, "File name &extensions").checked(!fw.prefs.hide_extensions),
+            MenuItem::action(PREVIEW, tr("&Preview pane")).checked(fw.preview_on).hint("Alt+P"),
+            MenuItem::action(SHOW_HIDDEN, tr("&Hidden items")).checked(fw.prefs.show_hidden),
+            MenuItem::action(SHOW_EXTENSIONS, tr("File name &extensions")).checked(!fw.prefs.hide_extensions),
         ];
         let raw = hwnd.0 as isize;
         let loc = fw.tab().loc.clone();
@@ -3644,18 +3654,22 @@ impl Shell {
         // Tabs.
         let n = fw.tabs.len();
         let tw = f.tab_w(n);
-        let strip = tree.add(0, Node::new(id(fax::SECTION, 0), Role::Tab, "Tabs", px(f.tabs)));
+        let strip = tree.add(0, Node::new(id(fax::SECTION, 0), Role::Tab, tr("Tabs"), px(f.tabs)));
         let current = fw.tabs.active;
         for (i, tab) in fw.tabs.list.iter().enumerate() {
             let r = f.tab_rect(i, tw);
             let item = tree.add(strip, Node::item(id(fax::TAB, i), Role::TabItem, tab.title.clone(), px(r)).with_selected(i == current));
-            tree.add(item, Node::button(id(fax::TAB_CLOSE, i), format!("Close {}", tab.title), px(f.tab_close(i, tw))));
+            tree.add(item, Node::button(id(fax::TAB_CLOSE, i), tr_fmt("Close {name}", &[("name", &tab.title)]), px(f.tab_close(i, tw))));
         }
-        tree.add(strip, Node::button(id(fax::NEW_TAB, 0), "New tab", px(f.new_tab(n, tw))));
-        for (k, (r, name, keys)) in
-            [(f.back, "Back", "Alt+Left"), (f.forward, "Forward", "Alt+Right"), (f.up, "Up", "Alt+Up"), (f.refresh, "Refresh", "F5")]
-                .into_iter()
-                .enumerate()
+        tree.add(strip, Node::button(id(fax::NEW_TAB, 0), tr("New tab"), px(f.new_tab(n, tw))));
+        for (k, (r, name, keys)) in [
+            (f.back, tr("Back"), "Alt+Left"),
+            (f.forward, tr("Forward"), "Alt+Right"),
+            (f.up, "Up", "Alt+Up"),
+            (f.refresh, tr("Refresh"), "F5"),
+        ]
+        .into_iter()
+        .enumerate()
         {
             tree.add(0, Node::button(id(fax::NAV_BUTTON, k), name, px(r)).with_shortcut(keys));
         }
@@ -3664,21 +3678,21 @@ impl Shell {
         let focus = if fw.focused { Some(fw.focus) } else { None };
         tree.add(
             0,
-            Node::new(id(fax::EDIT, 0), Role::Edit, "Address", px(f.address))
+            Node::new(id(fax::EDIT, 0), Role::Edit, tr("Address"), px(f.address))
                 .with_text(addr, true, addr_sel)
                 .with_focus(focus == Some(Focus::Address))
                 .with_shortcut("Alt+D"),
         );
         tree.add(
             0,
-            Node::new(id(fax::EDIT, 1), Role::Edit, format!("Search {}", t.title), px(f.search))
+            Node::new(id(fax::EDIT, 1), Role::Edit, tr_fmt("Search {folder}", &[("folder", &t.title)]), px(f.search))
                 .with_text(fw.search.edit.text(), true, fw.search.sel_chars())
                 .with_focus(focus == Some(Focus::Search))
                 .with_shortcut("Ctrl+F"),
         );
         let toolbar = fw.toolbar(fileops::can_paste());
         let span = toolbar.iter().map(|c| c.1).reduce(|a, b| a.union(b)).unwrap_or_default();
-        let bar = tree.add(0, Node::new(id(fax::SECTION, 1), Role::ToolBar, "Command bar", px(span)));
+        let bar = tree.add(0, Node::new(id(fax::SECTION, 1), Role::ToolBar, tr("Command bar"), px(span)));
         for (k, (c, r)) in toolbar.iter().enumerate() {
             let tip = c.tip();
             let (name, keys) = match tip.split_once(" (") {
@@ -3694,22 +3708,22 @@ impl Shell {
         }
         let n_sel = t.sel.count();
         if n_sel > 0 {
-            tree.add(0, Node::button(id(fax::CLEAR_SEL, 0), format!("Clear selection ({n_sel} selected)"), px(f.clear_sel)));
+            tree.add(0, Node::button(id(fax::CLEAR_SEL, 0), tr_fmt("Clear selection ({n} selected)", &[("n", &n_sel)]), px(f.clear_sel)));
         }
         let span = f.chips.iter().map(|c| c.1).reduce(|a, b| a.union(b)).unwrap_or_default();
-        let chips = tree.add(0, Node::new(id(fax::SECTION, 4), Role::Group, "Show", px(span)));
+        let chips = tree.add(0, Node::new(id(fax::SECTION, 4), Role::Group, tr("Show"), px(span)));
         for (k, r) in f.chips.iter().filter(|_| n_sel == 0) {
             let i = Kind::ALL.iter().position(|x| x == k).unwrap_or(0);
             tree.add(chips, Node::item(id(fax::CHIP, i), Role::ToggleButton, k.label(), px(*r)).with_toggle(t.kind == *k));
         }
-        for (k, name) in ["Cards", "Details"].into_iter().enumerate() {
+        for (k, name) in [tr("Cards"), tr("Details")].into_iter().enumerate() {
             let on = (k == 0 && fw.mode == ViewMode::Cards) || (k == 1 && fw.mode == ViewMode::Details);
             tree.add(0, Node::item(id(fax::VIEW, k), Role::ToggleButton, name, px(f.view_seg[k])).with_toggle(on));
         }
         if f.storage.h > 0.0 {
-            tree.add(0, Node::button(id(fax::STORAGE, 0), "This PC", px(f.storage)).with_help("How full the system drive is"));
+            tree.add(0, Node::button(id(fax::STORAGE, 0), tr("This PC"), px(f.storage)).with_help(tr("How full the system drive is")));
         }
-        let pane = tree.add(0, Node::new(id(fax::SECTION, 2), Role::Tree, "Navigation pane", px(f.nav)));
+        let pane = tree.add(0, Node::new(id(fax::SECTION, 2), Role::Tree, tr("Navigation pane"), px(f.nav)));
         let mut parent = pane;
         for (i, r) in nav_rows(fw) {
             let e = &fw.nav[i];
@@ -3729,17 +3743,17 @@ impl Shell {
                 }
             }
         }
-        tree.add(0, Node::button(id(fax::CHROME, 0), "Options", px(f.nav_more)));
-        tree.add(0, Node::button(id(fax::CHROME, 1), "Settings", px(f.settings)));
-        for (k, name) in ["Minimize", "Maximize", "Close"].into_iter().enumerate() {
+        tree.add(0, Node::button(id(fax::CHROME, 0), tr("Options"), px(f.nav_more)));
+        tree.add(0, Node::button(id(fax::CHROME, 1), tr("Settings"), px(f.settings)));
+        for (k, name) in [tr("Minimize"), tr("Maximize"), tr("Close")].into_iter().enumerate() {
             tree.add(0, Node::button(id(fax::CHROME, 2 + k), name, px(f.caption[k])));
         }
-        let list = tree.add(0, Node::new(id(fax::SECTION, 3), Role::List, "Items View", px(f.items)));
+        let list = tree.add(0, Node::new(id(fax::SECTION, 3), Role::List, tr("Items View"), px(f.items)));
         for i in t.layout.visible() {
             let Some(e) = t.entry(i) else { continue };
             let r = t.layout.rect(i);
             let r = Rect::new(f.items.x + r.x, f.items.y + r.y, r.w, r.h);
-            let help = if e.folder { "Folder".to_string() } else { wex_core::files::entry::size_short(e.size) };
+            let help = if e.folder { tr("Folder").to_string() } else { wex_core::files::entry::size_short(e.size) };
             let has_focus = focus == Some(Focus::Items) && t.sel.focus == Some(i);
             tree.add(
                 list,

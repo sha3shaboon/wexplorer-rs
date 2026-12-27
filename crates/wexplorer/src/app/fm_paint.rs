@@ -16,6 +16,7 @@ use wex_core::files::entry::{civil, format_datetime, group_digits, size_kb, size
 use wex_core::files::nav::{self, Crumb};
 use wex_core::files::view::{HeaderHit, PAD};
 use wex_core::files::{Column, Entry, Kind, ViewMode};
+use wex_core::i18n::{tr, tr_fmt};
 use wex_core::material::{Scheme, Tint};
 use wex_core::motion::{stagger, Easing};
 use wex_core::{symbols, Color, Point, Rect};
@@ -343,7 +344,7 @@ fn paint_rail_header(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     p.fill_round(mark, 11.0, m.primary);
     p.text(&symbols::FOLDER.to_string(), mark, &mat::sym_filled(20.0), m.on_primary);
     let name = Rect::new(mark.right() + 12.0, r.y, (f.settings.x - mark.right() - 16.0).max(0.0), r.h);
-    p.text("Files", name, &l.st.t(20.0, Weight::Medium), m.on_surface);
+    p.text(tr("Files"), name, &l.st.t(20.0, Weight::Medium), m.on_surface);
     round_button(p, fw, l, f.settings, Hit::Settings, symbols::SETTINGS, Color::TRANSPARENT, m.on_surface_variant, true);
     round_button(p, fw, l, f.nav_more, Hit::NavMore, symbols::MORE_VERT, Color::TRANSPARENT, m.on_surface_variant, true);
 }
@@ -359,7 +360,7 @@ fn paint_new(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let fg = wex_win::calm::button_back(p, r, wex_win::calm::Kind::Secondary, st, l.tk());
     let plus = if enabled { l.tk().text_accent } else { fg };
     p.text(&symbols::ADD.to_string(), Rect::new(r.x + 12.0, r.y, 24.0, r.h), &mat::sym(22.0), plus);
-    p.text("New", Rect::new(r.x + 42.0, r.y, r.w - 48.0, r.h), &l.st.t(14.0, Weight::SemiBold), fg);
+    p.text(tr("New"), Rect::new(r.x + 42.0, r.y, r.w - 48.0, r.h), &l.st.t(14.0, Weight::SemiBold), fg);
     let _ = m;
 }
 
@@ -480,7 +481,7 @@ fn paint_toolbar(p: &mut Painter, fw: &mut FolderWindow, l: &Look, crumbs: &[Cru
     wex_win::calm::field(p, s, s.h / 2.0, searching, lift(fw, Hit::Search, l.now) > 0.5, l.tk());
     p.text(&symbols::SEARCH.to_string(), Rect::new(s.x + 8.0, s.y, 28.0, s.h), &mat::sym(20.0), m.on_surface_variant);
     let title = fw.tab().title.clone();
-    fw.search.placeholder = if title.is_empty() { "Search".into() } else { format!("Search in {title}") };
+    fw.search.placeholder = if title.is_empty() { tr("Search").into() } else { tr_fmt("Search in {folder}", &[("folder", &title)]) };
     fw.search.paint_text(p, Rect::new(s.x + 34.0, s.y, (s.w - 44.0).max(0.0), s.h), th, searching, caret);
 }
 
@@ -543,7 +544,7 @@ fn paint_storage(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
     state(p, r2, wex_core::design::shape::CARD, m.on_surface, k, pressed(fw, Hit::Storage));
     let x = r2.x + 16.0;
     p.text(&symbols::COMPUTER.to_string(), Rect::new(x - 2.0, r2.y + 12.0, 22.0, 22.0), &mat::sym(18.0), m.on_surface_variant);
-    p.text("This PC", Rect::new(x + 26.0, r2.y + 12.0, r2.w - 50.0, 22.0), &l.st.t(13.5, Weight::Medium), m.on_surface);
+    p.text(tr("This PC"), Rect::new(x + 26.0, r2.y + 12.0, r2.w - 50.0, 22.0), &l.st.t(13.5, Weight::Medium), m.on_surface);
     let bar = Rect::new(x, r2.y + 46.0, r2.w - 32.0, 6.0);
     let text = match fw.drive_space.get(&root).copied().flatten() {
         Some((free, total)) => {
@@ -553,7 +554,7 @@ fn paint_storage(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
         }
         None => {
             wex_win::calm::bar(p, bar, 0.0, None, l.tk());
-            "Local disk".into()
+            tr("Local disk").into()
         }
     };
     p.text(&text, Rect::new(x, bar.bottom() + 4.0, r2.w - 32.0, 20.0), &l.st.t(12.0, Weight::Normal), m.on_surface_variant);
@@ -832,9 +833,9 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
             let group = t.entry(first).map_or(0, |e| wex_core::files::nav::this_pc_group(&e.key));
             format!("{} ({})", wex_core::files::nav::THIS_PC_GROUPS[group], end - first)
         } else if t.entry(first).is_some_and(|e| e.folder) {
-            "Folders".to_owned()
+            tr("Folders").to_owned()
         } else {
-            "Files".to_owned()
+            tr("Files").to_owned()
         };
         p.text(&label, Rect::new(r.x + 8.0, r.y + 10.0, r.w - 16.0, r.h - 14.0), &head_style, m.primary);
     }
@@ -974,13 +975,13 @@ fn paint_items(p: &mut Painter, fw: &mut FolderWindow, l: &Look) {
         let msg = if let Some(e) = &t.error {
             e.clone()
         } else if t.loading {
-            "Working on it…".to_owned()
+            tr("Working on it…").to_owned()
         } else if !t.filter.is_empty() {
-            "No items match your search.".to_owned()
+            tr("No items match your search.").to_owned()
         } else if t.kind != Kind::All {
-            format!("No {} here.", t.kind.label().to_lowercase())
+            tr_fmt("No {kind} here.", &[("kind", &t.kind.label().to_lowercase())])
         } else {
-            "This folder is empty.".to_owned()
+            tr("This folder is empty.").to_owned()
         };
         let c = Rect::new(f.items.x + f.items.w / 2.0 - 40.0, f.items.y + 40.0, 80.0, 80.0);
         let s = if t.loading { symbols::HOURGLASS_TOP } else { symbols::FOLDER_OPEN };
@@ -1137,7 +1138,7 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let t = fw.tab();
     let n = t.sel.count();
     let Some(ps) = &fw.preview else {
-        let msg = if n > 1 { format!("{n} items selected") } else { "Select a file to preview.".to_owned() };
+        let msg = if n > 1 { tr_fmt("{n} items selected", &[("n", &n)]) } else { tr("Select a file to preview.").to_owned() };
         p.text(&msg, Rect::new(inner.x, inner.y + inner.h * 0.4, inner.w, 28.0), &st.center, m.on_surface_variant);
         return;
     };
@@ -1146,7 +1147,12 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     let mut y = inner.y;
     match &ps.content {
         PreviewContent::Loading => {
-            p.text("Loading the preview…", Rect::new(inner.x, inner.y + inner.h * 0.4, inner.w, 28.0), &st.center, m.on_surface_variant);
+            p.text(
+                tr("Loading the preview…"),
+                Rect::new(inner.x, inner.y + inner.h * 0.4, inner.w, 28.0),
+                &st.center,
+                m.on_surface_variant,
+            );
             y = inner.bottom();
         }
         PreviewContent::Image(b, iw, ih) => {
@@ -1200,12 +1206,12 @@ fn paint_preview(p: &mut Painter, fw: &FolderWindow, l: &Look) {
             let line = p.gfx.measure("Ag", &st.text).1 + 6.0;
             p.text(&e.name, Rect::new(inner.x, y, inner.w, line + 6.0), &st.t(17.0, Weight::Medium), m.on_surface);
             y += line + 12.0;
-            let mut facts = vec![("Type", e.kind_or_ext().into_owned())];
+            let mut facts = vec![(tr("Type"), e.kind_or_ext().into_owned())];
             if !e.folder {
-                facts.push(("Size", size_kb(e.size)));
+                facts.push((tr("Size"), size_kb(e.size)));
             }
-            facts.push(("Modified", date(e.modified, fw.utc_offset_min)));
-            facts.push(("Created", date(e.created, fw.utc_offset_min)));
+            facts.push((tr("Modified"), date(e.modified, fw.utc_offset_min)));
+            facts.push((tr("Created"), date(e.created, fw.utc_offset_min)));
             for (k, v) in facts {
                 if v.is_empty() || y + line > inner.bottom() {
                     continue;
@@ -1295,11 +1301,11 @@ fn paint_op_card(p: &mut Painter, fw: &FolderWindow, l: &Look) {
     p.fill_circle(mx, g.y + 6.0, 5.0, l.tk().accent);
     p.fill_circle(mx, g.y + 6.0, 2.5, l.tk().flyout.with_alpha(1.0));
     let left = match op.progress.eta(3.0) {
-        Some(s) => format!("Time remaining: {}", wex_core::files::progress::remaining_text(s).to_lowercase()),
-        None => "Working out the time remaining…".into(),
+        Some(s) => tr_fmt("Time remaining: {time}", &[("time", &wex_core::files::progress::remaining_text(s).to_lowercase())]),
+        None => tr("Working out the time remaining…").into(),
     };
     let cb = super::fm::op_cancel_rect(f);
     p.text(&left, Rect::new(c.x + 18.0, cb.y, (cb.x - c.x - 26.0).max(0.0), cb.h), &st.dim, m.on_surface_variant);
     let look = wex_win::calm::State::new(lift(fw, Hit::OpCancel, l.now) > 0.5, pressed(fw, Hit::OpCancel));
-    wex_win::calm::button(p, cb, "Cancel", &wex_win::calm::label(&st.family, 13.0), wex_win::calm::Kind::Secondary, look, l.tk());
+    wex_win::calm::button(p, cb, tr("Cancel"), &wex_win::calm::label(&st.family, 13.0), wex_win::calm::Kind::Secondary, look, l.tk());
 }

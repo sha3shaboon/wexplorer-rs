@@ -33,6 +33,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 use wex_core::files::entry::{attr, extension, Entry};
+use wex_core::i18n::{tr, tr_fmt};
 use wex_win::util::{from_wide, wide};
 
 use super::shellitem::{display_name, icon_pixels, item_from_parsing_name};
@@ -111,7 +112,7 @@ pub fn spawn_list(target: HWND, generation: u64, loc: String, hide_ext: bool) {
                 Ok(mut entries) => {
                     let mut types = TypeNames::default();
                     for e in &mut entries {
-                        e.kind = if e.folder { "File folder".into() } else { types.get(&e.ext()) };
+                        e.kind = if e.folder { tr("File folder").into() } else { types.get(&e.ext()) };
                     }
                     (entries, None)
                 }
@@ -223,7 +224,7 @@ fn list_path(target: isize, generation: u64, dir: &str, hide_ext: bool, t0: Inst
                 modified: filetime(data.ftLastWriteTime.dwLowDateTime, data.ftLastWriteTime.dwHighDateTime),
                 created: filetime(data.ftCreationTime.dwLowDateTime, data.ftCreationTime.dwHighDateTime),
                 attrs: data.dwFileAttributes,
-                kind: if folder { "File folder".into() } else { types.get(&ext) },
+                kind: if folder { tr("File folder").into() } else { types.get(&ext) },
                 file_name,
             });
             if batch_due(sent, batch.len(), posted.elapsed()) {
@@ -255,7 +256,7 @@ fn list_search(target: isize, generation: u64, scope: &str, query: &str, hide_ex
                 .map(|h| {
                     let file_name = h.name().to_owned();
                     let ext = if h.dir { String::new() } else { extension(&file_name).to_lowercase() };
-                    let kind = if h.dir { "File folder".to_owned() } else { types.get(&ext) };
+                    let kind = if h.dir { tr("File folder").to_owned() } else { types.get(&ext) };
                     Entry {
                         name: shown_name(&file_name, h.dir, hide_ext),
                         key: h.path.clone(),
@@ -270,7 +271,7 @@ fn list_search(target: isize, generation: u64, scope: &str, query: &str, hide_ex
                     }
                 })
                 .collect();
-            let error = r.error.clone().or_else(|| (r.hits.is_empty() && !r.ready).then(|| "Search is still indexing".to_owned()));
+            let error = r.error.clone().or_else(|| (r.hits.is_empty() && !r.ready).then(|| tr("Search is still indexing").to_owned()));
             post(target, FolderMsg::Entries { generation, entries, done: true, ms: ms(t0), error });
         }
         Err(e) => {
@@ -282,7 +283,7 @@ fn list_search(target: isize, generation: u64, scope: &str, query: &str, hide_ex
                     entries: Vec::new(),
                     done: true,
                     ms: ms(t0),
-                    error: Some(format!("Search is not available: {e}")),
+                    error: Some(tr_fmt("Search is not available: {error}", &[("error", &e)])),
                 },
             );
         }

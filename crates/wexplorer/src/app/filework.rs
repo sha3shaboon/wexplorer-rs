@@ -13,6 +13,7 @@ use windows::Win32::System::RestartManager::*;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use wex_core::filetools::{self, Dup, Format, ResizeSpec};
+use wex_core::i18n::tx;
 
 /// News from a worker (lParam: a boxed [`News`]).
 pub const WM_WEX_FILETOOL: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 0x71;
@@ -211,15 +212,15 @@ pub fn spawn_resize(to: isize, id: u64, paths: Vec<String>, spec: ResizeSpec) {
 
 fn app_kind(t: RM_APP_TYPE) -> &'static str {
     if t == RmService {
-        "Service"
+        tx("Service")
     } else if t == RmExplorer {
-        "Explorer"
+        tx("Explorer")
     } else if t == RmConsole {
-        "Console"
+        tx("Console")
     } else if t == RmCritical {
-        "Critical"
+        tx("Critical")
     } else {
-        "App"
+        tx("App")
     }
 }
 
@@ -281,7 +282,7 @@ fn holders(paths: &[String], close: bool) -> Result<Vec<Holder>, String> {
                     Holder {
                         pid: p.Process.dwProcessId,
                         name: String::from_utf16_lossy(&p.strAppName[..len]),
-                        kind: if ours { "This shell" } else { app_kind(p.ApplicationType) },
+                        kind: if ours { tx("This shell") } else { app_kind(p.ApplicationType) },
                     }
                 })
                 .collect())

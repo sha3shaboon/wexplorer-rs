@@ -10,6 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::filetools::{self, Case, Dup, Fit, Format, Outcome, Part, RenameIn, RenameSpec, ResizeSpec, Size};
 use wex_core::geom::PxRect;
+use wex_core::i18n::{tr, tr_fmt, tx};
 use wex_core::{symbols, Point, Rect};
 use wex_win::calm::{self, Kind, State};
 use wex_win::gfx::{Align, Surface, TextStyle, Weight};
@@ -42,10 +43,10 @@ pub enum Tool {
 impl Tool {
     fn title(self) -> &'static str {
         match self {
-            Tool::Rename => "Rename",
-            Tool::Resize => "Resize pictures",
-            Tool::Holders => "What's using this",
-            Tool::Duplicates => "Find duplicates",
+            Tool::Rename => tr("Rename"),
+            Tool::Resize => tr("Resize pictures"),
+            Tool::Holders => tr("What's using this"),
+            Tool::Duplicates => tr("Find duplicates"),
         }
     }
 }
@@ -145,9 +146,9 @@ fn flow(gfx: &wex_win::gfx::Gfx, font: &TextStyle, rows: Vec<(f32, Vec<(String, 
 }
 
 const SIZES: [Size; 4] = Size::PRESETS;
-const FITS: [(Fit, &str); 3] = [(Fit::Fit, "Fit inside"), (Fit::Fill, "Fill and crop"), (Fit::Stretch, "Stretch")];
-const FORMATS: [(Format, &str); 3] = [(Format::Keep, "Same format"), (Format::Jpeg, "JPEG"), (Format::Png, "PNG")];
-const PARTS: [(Part, &str); 3] = [(Part::Stem, "Name"), (Part::Ext, "Extension"), (Part::Whole, "Whole name")];
+const FITS: [(Fit, &str); 3] = [(Fit::Fit, tx("Fit inside")), (Fit::Fill, tx("Fill and crop")), (Fit::Stretch, tx("Stretch"))];
+const FORMATS: [(Format, &str); 3] = [(Format::Keep, tx("Same format")), (Format::Jpeg, "JPEG"), (Format::Png, "PNG")];
+const PARTS: [(Part, &str); 3] = [(Part::Stem, tx("Name")), (Part::Ext, tx("Extension")), (Part::Whole, tx("Whole name"))];
 
 fn size_text(bytes: u64) -> String {
     wex_core::files::entry::size_short(bytes)
@@ -160,21 +161,22 @@ impl FileTool {
         match self.tool {
             Tool::Rename => {
                 let mut one = vec![
-                    ("Regex".to_string(), s.regex),
-                    ("Match case".into(), s.match_case),
-                    ("First match only".into(), s.first_only),
+                    (tr("Regex").to_string(), s.regex),
+                    (tr("Match case").into(), s.match_case),
+                    (tr("First match only").into(), s.first_only),
                     (String::new(), false),
                 ];
-                one.extend(PARTS.iter().map(|(p, l)| (l.to_string(), s.part == *p)));
+                one.extend(PARTS.iter().map(|(p, l)| (tr(l).to_string(), s.part == *p)));
                 let two = Case::ALL.iter().map(|c| (c.label().to_string(), s.case == *c)).collect();
                 flow(gfx, font, vec![(96.0 + FIELD_H + 12.0, one), (96.0 + FIELD_H + 12.0 + CHIP_H + 8.0, two)])
             }
             Tool::Resize => {
                 let one = SIZES.iter().map(|z| (z.label(), r.size == *z)).collect();
-                let mut two: Vec<(String, bool)> = FITS.iter().map(|(f, l)| (l.to_string(), r.fit == *f)).collect();
+                let mut two: Vec<(String, bool)> = FITS.iter().map(|(f, l)| (tr(l).to_string(), r.fit == *f)).collect();
                 two.push((String::new(), false));
-                two.extend(FORMATS.iter().map(|(f, l)| (l.to_string(), r.format == *f)));
-                let three = vec![("Only make them smaller".to_string(), r.shrink_only), ("Replace the originals".into(), r.in_place)];
+                two.extend(FORMATS.iter().map(|(f, l)| (tr(l).to_string(), r.format == *f)));
+                let three =
+                    vec![(tr("Only make them smaller").to_string(), r.shrink_only), (tr("Replace the originals").into(), r.in_place)];
                 flow(gfx, font, vec![(96.0, one), (96.0 + CHIP_H + 8.0, two), (96.0 + 2.0 * (CHIP_H + 8.0), three)])
             }
             _ => Vec::new(),
@@ -201,42 +203,43 @@ impl FileTool {
 
     fn subtitle(&self) -> String {
         let n = self.paths.len();
-        let items = |n: usize| if n == 1 { "1 item".to_string() } else { format!("{n} items") };
+        let items = |n: usize| if n == 1 { tr("1 item").to_string() } else { tr_fmt("{n} items", &[("n", &n)]) };
         match self.tool {
             Tool::Rename => match &self.outcomes {
                 Ok(o) => {
                     let changes = o.iter().filter(|x| matches!(x, Outcome::Rename(_))).count();
                     let problems = o.iter().filter(|x| x.is_problem()).count();
                     if problems > 0 {
-                        format!("{} \u{b7} {changes} renamed \u{b7} {problems} can't be", items(n))
+                        tr_fmt(
+                            "{items} \u{b7} {changes} renamed \u{b7} {problems} can't be",
+                            &[("items", &items(n)), ("changes", &changes), ("problems", &problems)],
+                        )
                     } else {
-                        format!("{} \u{b7} {changes} renamed", items(n))
+                        tr_fmt("{items} \u{b7} {changes} renamed", &[("items", &items(n)), ("changes", &changes)])
                     }
                 }
-                Err(e) => format!("The pattern doesn't read: {e}"),
+                Err(e) => tr_fmt("The pattern doesn't read: {error}", &[("error", &e)]),
             },
             Tool::Resize => match self.progress {
-                Some((d, of)) if d < of => format!("Resizing {d} of {of}\u{2026}"),
-                Some((_, of)) if !self.failed.is_empty() => format!("{} of {of} couldn't be resized", self.failed.len()),
-                _ => format!("{} \u{b7} copies are made beside them unless you replace the originals", items(n)),
+                Some((d, of)) if d < of => tr_fmt("Resizing {d} of {of}\u{2026}", &[("d", &d), ("of", &of)]),
+                Some((_, of)) if !self.failed.is_empty() => {
+                    tr_fmt("{n} of {of} couldn't be resized", &[("n", &self.failed.len()), ("of", &of)])
+                }
+                _ => tr_fmt("{items} \u{b7} copies are made beside them unless you replace the originals", &[("items", &items(n))]),
             },
             Tool::Holders => match &self.holders {
-                None => "Looking\u{2026}".into(),
-                Some(Ok(h)) if h.is_empty() => "Nothing has it open".into(),
-                Some(Ok(h)) => format!(
-                    "{} program{} {} it open",
-                    h.len(),
-                    if h.len() == 1 { "" } else { "s" },
-                    if h.len() == 1 { "has" } else { "have" }
-                ),
+                None => tr("Looking\u{2026}").into(),
+                Some(Ok(h)) if h.is_empty() => tr("Nothing has it open").into(),
+                Some(Ok(h)) if h.len() == 1 => tr("1 program has it open").into(),
+                Some(Ok(h)) => tr_fmt("{n} programs have it open", &[("n", &h.len())]),
                 Some(Err(e)) => e.clone(),
             },
             Tool::Duplicates => match &self.groups {
-                None => format!("Looking through {} files\u{2026}", self.scanned),
-                Some(g) if g.is_empty() => format!("No duplicates among {} files", self.scanned),
+                None => tr_fmt("Looking through {n} files\u{2026}", &[("n", &self.scanned)]),
+                Some(g) if g.is_empty() => tr_fmt("No duplicates among {n} files", &[("n", &self.scanned)]),
                 Some(g) => {
                     let wasted = filetools::wasted(g);
-                    format!("{} sets of duplicates \u{b7} {} could be freed", g.len(), size_text(wasted))
+                    tr_fmt("{n} sets of duplicates \u{b7} {size} could be freed", &[("n", &g.len()), ("size", &size_text(wasted))])
                 }
             },
         }
@@ -252,9 +255,9 @@ impl FileTool {
                     .zip(outs)
                     .map(|(i, o)| match o {
                         Outcome::Rename(n) => row(i.name.clone(), format!("\u{2192} {n}"), Tone::Normal),
-                        Outcome::Same => row(i.name.clone(), "unchanged".into(), Tone::Dim),
+                        Outcome::Same => row(i.name.clone(), tr("unchanged").into(), Tone::Dim),
                         Outcome::Invalid(n, why) => row(i.name.clone(), format!("{n} \u{b7} {why}"), Tone::Bad),
-                        Outcome::Clash(n) => row(i.name.clone(), format!("{n} \u{b7} name taken"), Tone::Bad),
+                        Outcome::Clash(n) => row(i.name.clone(), tr_fmt("{name} \u{b7} name taken", &[("name", &n)]), Tone::Bad),
                     })
                     .collect()
             }
@@ -271,23 +274,30 @@ impl FileTool {
                             Some(&(0, _)) => row(name, "can't read this picture".into(), Tone::Bad),
                             Some(&(w, h)) => match filetools::target(w, h, &self.rspec) {
                                 Some((_, (_, _, cw, ch))) => row(name, format!("{w} \u{d7} {h} \u{2192} {cw} \u{d7} {ch}"), Tone::Normal),
-                                None => row(name, format!("{w} \u{d7} {h} \u{b7} stays as it is"), Tone::Dim),
+                                None => row(name, tr_fmt("{w} \u{d7} {h} \u{b7} stays as it is", &[("w", &w), ("h", &h)]), Tone::Dim),
                             },
                         }
                     })
                     .collect()
             }
             Tool::Holders => match &self.holders {
-                Some(Ok(h)) => {
-                    h.iter().map(|x| row(x.name.clone(), format!("{} \u{b7} process {}", x.kind, x.pid), Tone::Normal)).collect()
-                }
+                Some(Ok(h)) => h
+                    .iter()
+                    .map(|x| {
+                        row(x.name.clone(), tr_fmt("{kind} \u{b7} process {pid}", &[("kind", &tr(x.kind)), ("pid", &x.pid)]), Tone::Normal)
+                    })
+                    .collect(),
                 _ => Vec::new(),
             },
             Tool::Duplicates => {
                 let mut out = Vec::new();
                 for g in self.groups.iter().flatten() {
                     let size = g.first().map(|d| d.size).unwrap_or(0);
-                    out.push(row(format!("{} alike", g.len()), format!("{} each", size_text(size)), Tone::Head));
+                    out.push(row(
+                        tr_fmt("{n} alike", &[("n", &g.len())]),
+                        tr_fmt("{size} each", &[("size", &size_text(size))]),
+                        Tone::Head,
+                    ));
                     for d in g {
                         let marked = self.marked.contains(&d.path);
                         out.push(Row {
@@ -338,24 +348,27 @@ impl FileTool {
 
     /// The buttons, left to right: label, kind, usable, what it does.
     fn buttons(&self) -> Vec<(String, Kind, bool, Act)> {
-        let cancel = ("Cancel".to_string(), Kind::Quiet, true, Act::Cancel);
+        let cancel = (tr("Cancel").to_string(), Kind::Quiet, true, Act::Cancel);
         match self.tool {
             Tool::Rename => {
                 let ok = self.outcomes.as_ref().is_ok_and(|o| !o.iter().any(Outcome::is_problem));
                 let n = self.renames().len();
-                vec![cancel, (if n > 0 { format!("Rename {n}") } else { "Rename".into() }, Kind::Primary, ok && n > 0, Act::Go)]
+                vec![
+                    cancel,
+                    (if n > 0 { tr_fmt("Rename {n}", &[("n", &n)]) } else { tr("Rename").into() }, Kind::Primary, ok && n > 0, Act::Go),
+                ]
             }
             Tool::Resize => {
                 let running = self.progress.is_some_and(|(d, of)| d < of);
                 if self.progress.is_some() && !running {
-                    return vec![("Close".into(), Kind::Primary, true, Act::Cancel)];
+                    return vec![(tr("Close").into(), Kind::Primary, true, Act::Cancel)];
                 }
                 let n = self
                     .paths
                     .iter()
                     .filter(|p| self.sizes.get(*p).is_some_and(|&(w, h)| w > 0 && filetools::target(w, h, &self.rspec).is_some()))
                     .count();
-                let label = if n > 0 { format!("Resize {n}") } else { "Resize".into() };
+                let label = if n > 0 { tr_fmt("Resize {n}", &[("n", &n)]) } else { tr("Resize").into() };
                 vec![cancel, (label, Kind::Primary, n > 0 && !running, Act::Go)]
             }
             Tool::Holders => {
@@ -364,14 +377,14 @@ impl FileTool {
                     .as_ref()
                     .is_some_and(|h| h.as_ref().is_ok_and(|h| h.iter().any(|x| x.kind != "Critical" && x.kind != "This shell")));
                 vec![
-                    ("Look again".into(), Kind::Secondary, !self.busy, Act::Refresh),
-                    ("Close".into(), Kind::Quiet, true, Act::Cancel),
-                    ("Ask them to close".into(), Kind::Primary, any && !self.busy, Act::Go),
+                    (tr("Look again").into(), Kind::Secondary, !self.busy, Act::Refresh),
+                    (tr("Close").into(), Kind::Quiet, true, Act::Cancel),
+                    (tr("Ask them to close").into(), Kind::Primary, any && !self.busy, Act::Go),
                 ]
             }
             Tool::Duplicates => {
                 let n = self.marked.len();
-                let label = if n > 0 { format!("Delete {n}") } else { "Delete".into() };
+                let label = if n > 0 { tr_fmt("Delete {n}", &[("n", &n)]) } else { tr("Delete").into() };
                 vec![cancel, (label, Kind::Danger, n > 0, Act::Go)]
             }
         }
@@ -443,8 +456,8 @@ impl Shell {
         let theme = &self.cfg.theme;
         let style = TextStyle::new(&theme.font_family, theme.font_size);
         let mut fields = [TextBox::new(style.clone()), TextBox::new(style)];
-        fields[0].placeholder = "Find (empty: the whole name)".into();
-        fields[1].placeholder = "Replace with \u{b7} {name} {n} {n:3} {date} {ext}".into();
+        fields[0].placeholder = tr("Find (empty: the whole name)").into();
+        fields[1].placeholder = tr("Replace with \u{b7} {name} {n} {n:3} {date} {ext}").into();
         fields[0].a11y = Some((hwnd, wex_core::a11y::id(2, 0)));
         fields[1].a11y = Some((hwnd, wex_core::a11y::id(2, 1)));
         let to = self.controller.0 as isize;
@@ -542,7 +555,7 @@ impl Shell {
                         self.close_file_tool();
                         self.show_osd(OsdKind::Note(
                             symbols::PHOTO_SIZE_SELECT_LARGE,
-                            format!("Resized {ok} picture{}", if ok == 1 { "" } else { "s" }),
+                            if ok == 1 { tr("Resized 1 picture").into() } else { tr_fmt("Resized {n} pictures", &[("n", &ok)]) },
                         ));
                         return;
                     }
@@ -585,8 +598,8 @@ impl Shell {
                 }
                 self.fm_refresh(owner);
                 let text = match err {
-                    Some(e) => format!("Renamed {} \u{b7} stopped at {e}", done.len()),
-                    None => format!("Renamed {} \u{b7} Ctrl+Z in Files undoes it", done.len()),
+                    Some(e) => tr_fmt("Renamed {n} \u{b7} stopped at {error}", &[("n", &done.len()), ("error", &e)]),
+                    None => tr_fmt("Renamed {n} \u{b7} Ctrl+Z in Files undoes it", &[("n", &done.len())]),
                 };
                 self.show_osd(OsdKind::Note(symbols::FIND_REPLACE, text));
             }
@@ -706,8 +719,14 @@ impl Shell {
         let (undone, err) = filework::rename_all(&dir, &back);
         log::info(&format!("file tool: undid {} rename(s) in {dir}", undone.len()));
         let text = match err {
-            Some(e) => format!("Undid {} renames \u{b7} stopped at {e}", undone.len()),
-            None => format!("Undid {} rename{}", undone.len(), if undone.len() == 1 { "" } else { "s" }),
+            Some(e) => tr_fmt("Undid {n} renames \u{b7} stopped at {error}", &[("n", &undone.len()), ("error", &e)]),
+            None => {
+                if undone.len() == 1 {
+                    tr("Undid 1 rename").into()
+                } else {
+                    tr_fmt("Undid {n} renames", &[("n", &undone.len())])
+                }
+            }
         };
         self.show_osd(OsdKind::Note(symbols::FIND_REPLACE, text));
         let owners: Vec<HWND> = self.folders.iter().filter(|f| f.tab().loc.eq_ignore_ascii_case(&dir)).map(|f| f.hwnd).collect();
@@ -784,7 +803,7 @@ impl Shell {
                     f.paint_text(p, r.inset(2.0, 6.0), &theme, focus == i, caret_on && focus == i);
                 }
                 let y = list.y - 26.0;
-                p.text("Tokens: {name} {n} {n:3} {date} {ext}", Rect::new(PAD, y, W - 2.0 * PAD, 20.0), &small, t.text_secondary);
+                p.text(tr("Tokens: {name} {n} {n:3} {date} {ext}"), Rect::new(PAD, y, W - 2.0 * PAD, 20.0), &small, t.text_secondary);
             }
             for (i, c) in chips.iter().enumerate() {
                 let st = State::new(hover == Some(Hit::Chip(i)), pressed == Some(Hit::Chip(i)));
@@ -824,7 +843,7 @@ impl Shell {
             if rows.is_empty() {
                 let note = match tool {
                     Tool::Holders | Tool::Duplicates => "",
-                    _ => "Nothing to show",
+                    _ => tr("Nothing to show"),
                 };
                 p.text(note, Rect::new(list.x + 12.0, list.y + 8.0, list.w - 24.0, ROW), &body, t.text_secondary);
             }
