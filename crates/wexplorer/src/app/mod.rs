@@ -56,6 +56,7 @@ mod openfolder;
 mod osd;
 mod palette;
 mod paths;
+mod peek;
 mod popup;
 mod privacy;
 mod props;

@@ -42,6 +42,7 @@ pub mod motion;
 pub mod nightlight;
 pub mod notes;
 pub mod palette;
+pub mod peek;
 pub mod perf;
 pub mod props;
 pub mod quick;

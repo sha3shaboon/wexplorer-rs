@@ -1147,6 +1147,7 @@ impl Shell {
                     _ => BTN_LEFT,
                 };
                 self.hide_tip();
+                self.close_peek();
                 let hit = self.taskbar_hit(pt_dip(lp, scale));
                 // A click on the button that opened the open menu or flyout just closes it.
                 let reopening_same = match (&self.menu, hit) {
@@ -1287,8 +1288,15 @@ impl Shell {
                 tb_rect.top + (r.bottom() * scale).round() as i32,
             )
         };
+        if !matches!(hit, Hit::Button(_)) {
+            self.close_peek();
+        }
         let (text, anchor) = match hit {
             Hit::Button(i) => {
+                // Running windows show as live previews; a pinned app's name as a tip.
+                if self.taskbar.monitor.is_none() && self.open_peek(i) {
+                    return;
+                }
                 let Some(g) = self.taskbar.last_groups.get(i).cloned() else { return };
                 let mut text = match g.windows.as_slice() {
                     [] | [_] => self.group_label(&g),

@@ -105,6 +105,7 @@ pub enum Kind {
     WidgetPanel,
     Island,
     TbPop,
+    Peek,
     FileTool,
     Shelf,
     Note,
@@ -155,6 +156,8 @@ pub struct Shell {
     pub pins: Vec<wex_core::taskbar::Pin>,
     /// A taskbar group's or folder stack's pop-up.
     pub tbpop: Option<super::tbpop::TbPop>,
+    /// The hover previews of a taskbar button's windows.
+    pub peek: Option<super::peek::Peek>,
     /// Which app each tracked window belongs to (looked up once per window).
     pub window_apps: HashMap<WindowId, AppInfo>,
     pub app_names: AppNames,
@@ -421,6 +424,7 @@ wndproc!(assist_proc, Kind::Assist);
 wndproc!(palette_proc, Kind::Palette);
 wndproc!(wpanel_proc, Kind::WidgetPanel);
 wndproc!(tbpop_proc, Kind::TbPop);
+wndproc!(peek_proc, Kind::Peek);
 wndproc!(filetool_proc, Kind::FileTool);
 wndproc!(shelf_proc, Kind::Shelf);
 wndproc!(note_proc, Kind::Note);
@@ -472,12 +476,13 @@ pub const CLASS_PALETTE: &str = "WexPalette";
 pub const CLASS_WPANEL: &str = "WexWidgets";
 pub const CLASS_ISLAND: &str = "WexIsland";
 pub const CLASS_TBPOP: &str = "WexTaskbarPop";
+pub const CLASS_PEEK: &str = "WexPeek";
 pub const CLASS_FILETOOL: &str = "WexFileTool";
 pub const CLASS_SHELF: &str = "WexShelf";
 pub const CLASS_NOTE: &str = "WexNote";
 
 fn register_classes() -> windows::core::Result<()> {
-    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 33] = [
+    let classes: [(&str, WNDPROC, WNDCLASS_STYLES); 34] = [
         (CLASS_CONTROLLER, Some(controller_proc), WNDCLASS_STYLES(0)),
         (CLASS_TASKBAR_SHELL, Some(taskbar_proc), CS_DBLCLKS),
         (CLASS_TASKBAR_DEV, Some(taskbar_proc), CS_DBLCLKS),
@@ -508,6 +513,7 @@ fn register_classes() -> windows::core::Result<()> {
         (CLASS_WPANEL, Some(wpanel_proc), CS_DBLCLKS),
         (CLASS_ISLAND, Some(island_proc), WNDCLASS_STYLES(0)),
         (CLASS_TBPOP, Some(tbpop_proc), CS_DBLCLKS | CS_DROPSHADOW),
+        (CLASS_PEEK, Some(peek_proc), CS_DROPSHADOW),
         (CLASS_FILETOOL, Some(filetool_proc), CS_DROPSHADOW),
         (CLASS_SHELF, Some(shelf_proc), CS_DBLCLKS),
         (CLASS_NOTE, Some(note_proc), CS_DBLCLKS | CS_DROPSHADOW),
@@ -684,6 +690,7 @@ pub fn run(opts: Options) -> u32 {
         pinned_keys,
         pins,
         tbpop: None,
+        peek: None,
         window_apps: HashMap::new(),
         app_names: AppNames::default(),
         tray: TrayHost::new(),
@@ -970,6 +977,7 @@ impl Shell {
             Kind::WidgetPanel => self.widget_panel_message(hwnd, msg, wp, lp),
             Kind::Island => self.island_message(hwnd, msg, wp, lp),
             Kind::TbPop => self.tbpop_message(hwnd, msg, wp, lp),
+            Kind::Peek => self.peek_message(hwnd, msg, wp, lp),
             Kind::FileTool => self.file_tool_message(hwnd, msg, wp, lp),
             Kind::Shelf => self.shelf_message(hwnd, msg, wp, lp),
             Kind::Note => self.note_message(hwnd, msg, wp, lp),

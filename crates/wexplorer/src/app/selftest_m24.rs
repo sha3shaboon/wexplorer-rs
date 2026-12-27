@@ -108,10 +108,47 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             );
             sh.paint_taskbar();
             st.shot(sh, "m24-progress-and-badge");
+            // Its previews, as resting the pointer on its button shows them.
+            let button = sh.taskbar.last_groups.iter().position(|g| g.windows.contains(&id));
+            let opened = button.is_some_and(|i| sh.open_peek(i));
+            if let Some(p) = &mut sh.peek {
+                p.held = true;
+            }
+            st.check("peek_opens", opened, format!("button {button:?}"));
+            st.next();
+        }
+        4 if st.waited(800) => {
+            let id = app().map(tracker::id_of).unwrap_or(0);
+            let shape = sh
+                .peek
+                .as_ref()
+                .map(|p| (p.windows.clone(), p.layout.list, p.layout.cards.iter().map(|c| c.buttons.len()).collect::<Vec<_>>()));
+            st.check(
+                "peek_shows_window_and_buttons",
+                shape.as_ref().is_some_and(|(w, list, b)| w == &[id] && !list && b == &[2]),
+                format!("{shape:?}"),
+            );
+            let names: Vec<String> = sh.peek_a11y().map(|t| t.nodes.iter().map(|n| n.name.clone()).collect()).unwrap_or_default();
+            st.check(
+                "peek_accessible",
+                names.iter().any(|n| n == "Taskbar list test: playing")
+                    && names.iter().any(|n| n == "Previous")
+                    && names.iter().any(|n| n == "Play"),
+                format!("{names:?}"),
+            );
+            st.shot(sh, "m24-preview");
+            // The app's own button, pressed in the preview.
+            sh.peek_click(wex_core::peek::Part::Button(0, 0));
+            st.next();
+        }
+        5 if st.waited(500) => {
+            let log = st.client_log("taskband");
+            st.check("peek_button_reaches_app", log.contains("clicked 1"), log.replace('\n', " | "));
+            sh.close_peek();
             ask(1);
             st.next();
         }
-        4 if st.waited(500) => {
+        6 if st.waited(500) => {
             let b = bar(sh);
             st.check("taskband_paused", near(b, 0.5, Tone::Paused), format!("{b:?}"));
             sh.paint_taskbar();
@@ -119,7 +156,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             ask(2);
             st.next();
         }
-        5 if st.waited(500) => {
+        7 if st.waited(500) => {
             let b = bar(sh);
             st.check("taskband_error", b.is_some_and(|b| b.tone == Tone::Error), format!("{b:?}"));
             sh.paint_taskbar();
@@ -127,13 +164,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             ask(3);
             st.next();
         }
-        6 if st.waited(500) => {
+        8 if st.waited(500) => {
             let b = bar(sh);
             st.check("taskband_indeterminate", b.is_some_and(|b| b.fraction.is_none()), format!("{b:?}"));
             ask(4);
             st.next();
         }
-        7 if st.waited(500) => {
+        9 if st.waited(500) => {
             let b = bar(sh);
             let id = app().map(tracker::id_of).unwrap_or(0);
             let badge = sh.button_badge(id).is_some();
@@ -145,19 +182,19 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("taskband_click_sent", sent, "");
             st.next();
         }
-        8 if st.waited(500) => {
+        10 if st.waited(500) => {
             let log = st.client_log("taskband");
             st.check("taskband_click_reaches_app", log.contains("clicked 2"), log.replace('\n', " | "));
             ask(5);
             st.next();
         }
-        9 if st.waited(500) => {
+        11 if st.waited(500) => {
             let marked = app().is_some_and(|h| sh.marked_full_screen(h));
             st.check("taskband_full_screen_mark", marked, "");
             ask(6);
             st.next();
         }
-        10 if st.waited(500) => {
+        12 if st.waited(500) => {
             let marked = app().is_some_and(|h| sh.marked_full_screen(h));
             st.check("taskband_full_screen_unmarked", !marked, "");
             if let Some(h) = app() {
@@ -165,7 +202,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        11 if st.waited(1200) => {
+        13 if st.waited(1200) => {
             // Closed: nothing of it is left behind.
             let id = app().map(tracker::id_of).unwrap_or(0);
             let left =

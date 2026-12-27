@@ -246,7 +246,7 @@ impl Shell {
     }
 
     /// The pop-up's window rect for `w` x `h` DIPs rising from `anchor`.
-    fn tbpop_rect(&self, anchor: PxRect, w: f32, h: f32, scale: f32) -> PxRect {
+    pub(super) fn tbpop_rect(&self, anchor: PxRect, w: f32, h: f32, scale: f32) -> PxRect {
         let work = window::monitor_of_window(self.taskbar.hwnd).map(|m| m.work).unwrap_or(self.taskbar.band);
         let px = |r: PxRect| Rect::new(r.left as f32, r.top as f32, r.width() as f32, r.height() as f32);
         let (pw, ph) = ((w * scale).round(), (h * scale).round());
