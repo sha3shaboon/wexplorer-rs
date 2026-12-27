@@ -92,9 +92,11 @@ taskbar answers these calls.
   balloon shows, and a click reaches it (`realapp_tray_icon`,
   `realapp_tray_icon_picture`, `realapp_tray_balloon`,
   `realapp_tray_click`).
-- [ ] ★ Opening a `.txt` file opens it in the app Windows has for it, and
+- [ ] ★ Opening a file opens it in the app Windows has for its type, and
   its window gets a button (`realapp_file_association`,
-  `realapp_window_on_taskbar`).
+  `realapp_window_on_taskbar`; CI uses a type it registers, since the apps
+  it installs all claim `.txt`). With several apps for one type, Windows'
+  "How do you want to open this file?" chooser shows and works.
 - [ ] ★ An app's Open dialog opens with its folder view and closes with
   Cancel (`realapp_open_dialog`, `realapp_open_dialog_folder_view`,
   `realapp_open_dialog_closes`).

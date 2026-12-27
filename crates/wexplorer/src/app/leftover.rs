@@ -117,8 +117,13 @@ fn leftover(hwnd: HWND) -> Option<(String, String, i32, i32)> {
     unsafe {
         let _ = GetWindowRect(hwnd, &mut r);
     }
-    let shown = Shown { process: &process, class: &class, top_level, width: r.right - r.left, height: r.bottom - r.top };
+    let title = super::tracker::title(hwnd);
+    let shown = Shown { process: &process, class: &class, title: &title, top_level, width: r.right - r.left, height: r.bottom - r.top };
     if !is_leftover(&shown, true) {
+        // Windows' own pop-ups that stay, named, so a new host can be added.
+        if class == "Windows.UI.Core.CoreWindow" && shown.width > 1 && shown.height > 1 {
+            log::info(&format!("pop-up kept: {process} {class} {title:?} ({}x{})", shown.width, shown.height));
+        }
         return None;
     }
     let name = process.rsplit('\\').next().unwrap_or(&process).to_owned();

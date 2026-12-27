@@ -680,8 +680,12 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             } else if st.waited(15_000) {
                 let fg = unsafe { GetForegroundWindow() };
-                let front =
-                    if fg.is_invalid() { "nothing".to_owned() } else { format!("{} {:?}", tracker::class_name(fg), tracker::title(fg)) };
+                let front = if fg.is_invalid() {
+                    "nothing".to_owned()
+                } else {
+                    let exe = wex_win::icons::window_exe(fg).unwrap_or_default();
+                    format!("{} {:?} of {exe}", tracker::class_name(fg), tracker::title(fg))
+                };
                 st.check(
                     "pinned_slot_merges",
                     false,

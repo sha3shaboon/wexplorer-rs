@@ -6,8 +6,10 @@
 //!
 //! * a Windows Forms tray icon (PowerShell's `NotifyIcon`): it shows with
 //!   its picture and tip, its balloon shows, and a click reaches it;
-//! * a file opened by its type: the app Windows has for `.txt` opens it
-//!   and its window gets a taskbar button;
+//! * a file opened by its type (one the test registers for this user, as
+//!   an installer would; the apps installed on CI all claim `.txt`, and
+//!   Windows then asks which to use): Notepad opens it and its window gets
+//!   a taskbar button;
 //! * a Windows Forms Open dialog (the common item dialog): it opens with
 //!   its folder view, and closes with Cancel;
 //! * a Windows Forms Save dialog: pressing Save saves;
@@ -43,6 +45,11 @@ use super::{log, tracker};
 const TRAY_TIP: &str = "Wex real tray";
 const DIALOG_TITLE: &str = "Wex real open";
 const TEXT_FILE: &str = "readme-wex.txt";
+/// A file of a type the test registers (per user) to open in Notepad: the
+/// apps CI installs all claim `.txt`, and Windows then asks which to use.
+const TYPED_FILE: &str = "readme-wex.wexreal";
+const TYPE_EXT: &str = ".wexreal";
+const TYPE_PROGID: &str = "Wexplorer.RealAppTest";
 const SAVE_TITLE: &str = "Wex real save";
 const SAVED_FILE: &str = "saved-by-dialog.txt";
 
@@ -214,7 +221,47 @@ fn has_label(items: &[MenuItem], part: &str) -> bool {
     items.iter().any(|m| m.display_label().contains(part) || m.children().is_some_and(|c| has_label(c, part)))
 }
 
+/// Register (or, with `on` false, remove) the test's file type for this user.
+fn register_type(on: bool) {
+    use windows::Win32::System::Registry::{RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+    use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+    let set = |key: &str, value: &str| {
+        let key = wex_win::util::wide(&format!(r"Software\Classes\{key}"));
+        let data: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
+        unsafe {
+            let _ = RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                PCWSTR(key.as_ptr()),
+                PCWSTR::null(),
+                REG_SZ.0,
+                Some(data.as_ptr() as *const _),
+                (data.len() * 2) as u32,
+            );
+        }
+    };
+    if on {
+        set(TYPE_EXT, TYPE_PROGID);
+        set(&format!(r"{TYPE_PROGID}\shell\open\command"), r#""C:\Windows\System32\notepad.exe" "%1""#);
+    } else {
+        for key in [TYPE_EXT, TYPE_PROGID] {
+            let key = wex_win::util::wide(&format!(r"Software\Classes\{key}"));
+            unsafe {
+                let _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()));
+            }
+        }
+    }
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+}
+
+/// Visible windows' titles, for a failure's detail.
+fn visible_titles() -> Vec<String> {
+    let mut v: Vec<String> = windows_titled("").into_iter().map(text_of).filter(|t| !t.is_empty()).collect();
+    v.truncate(12);
+    v
+}
+
 fn close_all() {
+    register_type(false);
     CTX.with(|c| {
         let mut c = c.borrow_mut();
         let edge = c.edge.take();
@@ -248,7 +295,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let written = std::fs::write(dir.join("tray.ps1"), TRAY_PS1)
                 .and_then(|_| std::fs::write(dir.join("dialog.ps1"), DIALOG_PS1))
                 .and_then(|_| std::fs::write(dir.join("save.ps1"), SAVE_PS1))
-                .and_then(|_| std::fs::write(dir.join(TEXT_FILE), "Opened by its type, with Explorer gone.\r\n"));
+                .and_then(|_| std::fs::write(dir.join(TEXT_FILE), "Opened by its type, with Explorer gone.\r\n"))
+                .and_then(|_| std::fs::write(dir.join(TYPED_FILE), "Opened by its type, with Explorer gone.\r\n"));
+            register_type(true);
             if let Err(e) = written {
                 st.check("realapp_setup", false, e.to_string());
                 st.goto(AFTER);
@@ -293,7 +342,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         // A file opened by its type.
         3 => {
-            let file = work(st).join(TEXT_FILE);
+            let file = work(st).join(TYPED_FILE);
             let r = unsafe {
                 ShellExecuteW(None, &HSTRING::from("open"), &HSTRING::from(file.as_os_str()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
             };
@@ -315,7 +364,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 CTX.with(|c| c.borrow_mut().windows.extend(found));
                 st.next();
             } else if st.waited(25_000) {
-                st.check("realapp_file_association", false, "no window titled readme-wex");
+                st.check("realapp_file_association", false, format!("no window titled readme-wex; windows: {:?}", visible_titles()));
                 st.next();
             }
         }
