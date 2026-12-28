@@ -415,6 +415,41 @@ impl Shell {
         }
     }
 
+    /// Win+PrtScn: every screen, straight into Pictures\Screenshots (no
+    /// picking); a short note says where.
+    pub fn save_full_screenshot(&mut self) {
+        let t0 = Instant::now();
+        let pic = match Shot::take(window::virtual_screen()) {
+            Ok(s) => s,
+            Err(e) => return log::error(&format!("screenshot: cannot copy the screen: {e}")),
+        };
+        let dir = screenshots_dir(&self.cfg.capture);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            log::warn(&format!("screenshot: cannot make {}: {e}", dir.display()));
+        }
+        let path = unique_in(&dir, &snip::file_name("Screenshot", now_stamp(), "png"));
+        let path_s = path.to_string_lossy().into_owned();
+        match pic.save_png(&self.gfx, &path_s) {
+            Ok(()) => {
+                log::info(&format!(
+                    "screenshot {}x{} saved to {path_s} in {:.1} ms",
+                    pic.width,
+                    pic.height,
+                    t0.elapsed().as_secs_f64() * 1000.0
+                ));
+                let folder = dir.to_string_lossy().into_owned();
+                self.show_local_toast(
+                    tr("Screenshot saved"),
+                    &tr_fmt("Saved to {folder}", &[("folder", &folder)]),
+                    Some(path_s.clone()),
+                    &format!("open:{path_s}"),
+                    &[(tr("Show in folder"), format!("folder:{path_s}"))],
+                );
+            }
+            Err(e) => log::warn(&format!("screenshot: cannot write {path_s}: {e}")),
+        }
+    }
+
     /// Clipboard, a file for the toast, and the toast.
     pub fn screenshot_taken(&mut self, pic: Shot) {
         let t0 = Instant::now();

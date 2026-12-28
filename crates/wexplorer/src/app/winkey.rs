@@ -35,6 +35,8 @@ static TARGET: AtomicIsize = AtomicIsize::new(0);
 /// Tiling is on: the hook's router hands Win+keys to i3's bindings.
 static TILING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
+/// The shell took the keyboard back from the taskbar (Win+T, Win+B).
+static END_NAV: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// The hook thread's router (both hooks run on that thread).
@@ -55,6 +57,11 @@ fn key_input(vk: u32, up: bool) -> INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk as u16), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT } },
     }
+}
+
+/// The taskbar gave the keyboard back: the hook stops steering it.
+pub fn end_nav() {
+    END_NAV.store(true, Ordering::Relaxed);
 }
 
 /// Tiling turned on or off.
@@ -110,6 +117,9 @@ unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let decided = ROUTER.with(|r| {
                 r.borrow_mut().as_mut().map(|r| {
                     r.set_tiling(tiling);
+                    if END_NAV.swap(false, Ordering::Relaxed) {
+                        r.end_nav();
+                    }
                     r.key(k.vkCode, down)
                 })
             });
@@ -140,11 +150,20 @@ unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
     if code == HC_ACTION as i32 {
         let m = wp.0 as u32;
         if m != WM_MOUSEMOVE {
-            ROUTER.with(|r| {
-                if let Some(r) = r.borrow_mut().as_mut() {
-                    r.mouse_click();
+            let left_nav = ROUTER.with(|r| {
+                let mut r = r.borrow_mut();
+                let r = r.as_mut()?;
+                r.mouse_click();
+                // A click anywhere: the taskbar lets the keyboard go.
+                let nav = r.navigating() && matches!(m, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
+                if nav {
+                    r.end_nav();
                 }
+                Some(nav)
             });
+            if left_nav == Some(true) {
+                post(Command::TaskbarNav(wex_core::taskbar::NavKey::Leave));
+            }
         }
         let info = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
         // Win+wheel while tiling: the column strip scrolls (the shell

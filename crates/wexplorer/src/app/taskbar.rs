@@ -103,6 +103,8 @@ pub struct Taskbar {
     tweens: Tweens,
     shown_hover: Hit,
     shown_pressed: Option<Hit>,
+    /// Where the keyboard is, after Win+T or Win+B (the main taskbar).
+    pub nav: Option<wex_core::taskbar::NavFocus>,
 }
 
 const BTN_LEFT: u32 = 0;
@@ -191,6 +193,7 @@ impl Taskbar {
             tweens: Tweens::default(),
             shown_hover: Hit::Empty,
             shown_pressed: None,
+            nav: None,
             collapsed: false,
         };
         t.update_clock(gfx, cfg);
@@ -749,7 +752,16 @@ impl Shell {
         let model = &self.model;
         let tb = &mut self.taskbar;
         let (w, bar_h) = tb.size_dip();
-        let hover = tb.hover;
+        // The keyboard's ring (Win+T, Win+B): the accent, round the item.
+        let ring = tb.nav.and_then(|f| f.hit(&layout)).and_then(|h| layout.hit_rect(h));
+        let ring_color = cfg.theme.accent;
+        let draw_ring = move |p: &mut Painter| {
+            if let Some(r) = ring {
+                let r = Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0);
+                p.stroke_round(r, wex_core::design::shape::SMALL.min(r.h / 2.0), ring_color, 2.0);
+            }
+        };
+        let hover = tb.nav.and_then(|f| f.hit(&layout)).unwrap_or(tb.hover);
         let pressed = tb.pressed.map(|(h, _)| h);
         let start_open = self.start.as_ref().is_some_and(|s| s.visible);
         let clock = tb.clock.clone();
@@ -823,7 +835,10 @@ impl Shell {
                 badges: &badges,
                 now: t_now,
             };
-            let r = tb.surface.draw(|p| paint_islands(p, &view));
+            let r = tb.surface.draw(|p| {
+                paint_islands(p, &view);
+                draw_ring(p);
+            });
             moving = tb.tweens.running(now);
             r
         } else {
@@ -1039,6 +1054,7 @@ impl Shell {
                         p.line(sd.x + 0.5, bar_h * 0.3, sd.x + 0.5, bar_h * 0.7, theme.menu_border, 1.0);
                     }
                 }
+                draw_ring(p);
             })
         };
         if moving {
@@ -1422,6 +1438,85 @@ impl Shell {
             (_, BTN_RIGHT) => self.open_taskbar_menu(screen),
             _ => {}
         }
+    }
+
+    /// Win+T or Win+B: the keyboard moves through the taskbar's apps or
+    /// its notification area (again: the next item).
+    pub fn taskbar_focus(&mut self, section: wex_core::taskbar::NavSection) {
+        use wex_core::taskbar::{NavFocus, NavKey};
+        if self.taskbar.collapsed {
+            self.set_taskbar_collapsed(false);
+        }
+        self.close_menu();
+        self.hide_start();
+        let Some(l) = self.taskbar.last_layout.clone() else { return };
+        match &mut self.taskbar.nav {
+            Some(f) if f.section == section => f.step(&l, NavKey::Next),
+            nav => *nav = Some(NavFocus::enter(&l, section)),
+        }
+        self.taskbar.invalidate();
+        self.nav_tip();
+    }
+
+    /// A key while the taskbar has the keyboard.
+    pub fn taskbar_nav(&mut self, key: wex_core::taskbar::NavKey) {
+        use wex_core::taskbar::NavKey;
+        let Some(mut f) = self.taskbar.nav else { return };
+        let Some(l) = self.taskbar.last_layout.clone() else { return };
+        let hit = f.hit(&l);
+        let center = hit.and_then(|h| l.hit_rect(h)).map(|r| {
+            let p = self.taskbar.to_screen(r);
+            ((p.left + p.right) / 2, (p.top + p.bottom) / 2)
+        });
+        match key {
+            NavKey::Leave => self.taskbar_nav_end(),
+            NavKey::Activate | NavKey::ActivateNew | NavKey::Menu => {
+                self.taskbar_nav_end();
+                let (Some(hit), Some(at)) = (hit, center) else { return };
+                match (key, hit) {
+                    (NavKey::ActivateNew, Hit::Button(i)) => self.launch_group(i),
+                    (NavKey::Menu, Hit::Tray(s)) => {
+                        if let Some(i) = self.tray_index(s) {
+                            self.tray_mouse(i, TrayMouse::RightDown, at);
+                            self.tray_mouse(i, TrayMouse::RightUp, at);
+                        }
+                    }
+                    (NavKey::Menu, h) => self.taskbar_click(h, BTN_RIGHT, at),
+                    (_, Hit::Tray(s)) => {
+                        if let Some(i) = self.tray_index(s) {
+                            self.tray_mouse(i, TrayMouse::LeftDown, at);
+                            self.tray_mouse(i, TrayMouse::LeftUp, at);
+                        }
+                    }
+                    (_, h) => self.taskbar_click(h, BTN_LEFT, at),
+                }
+            }
+            k => {
+                f.step(&l, k);
+                self.taskbar.nav = Some(f);
+                self.taskbar.invalidate();
+                self.nav_tip();
+            }
+        }
+    }
+
+    /// The taskbar lets the keyboard go.
+    pub fn taskbar_nav_end(&mut self) {
+        if self.taskbar.nav.take().is_some() {
+            super::winkey::end_nav();
+            self.taskbar.hover = Hit::Empty;
+            self.hide_tip();
+            self.taskbar.invalidate();
+        }
+    }
+
+    /// The item the keyboard is on says what it is (its tooltip).
+    fn nav_tip(&mut self) {
+        let Some(l) = self.taskbar.last_layout.clone() else { return };
+        let Some(hit) = self.taskbar.nav.and_then(|f| f.hit(&l)) else { return };
+        self.hide_tip();
+        self.taskbar.hover = hit;
+        self.on_taskbar_hover();
     }
 
     pub fn click_indicator(&mut self, i: usize) {

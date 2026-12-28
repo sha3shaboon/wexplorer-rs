@@ -261,6 +261,19 @@ impl Shell {
             Command::TextFromScreen => self.start_text_capture(),
             Command::Widgets => self.toggle_widget_panel(),
             Command::Tile(t) => self.tile_command(t),
+            Command::TaskbarApp { slot, how } => self.taskbar_app_key(slot, how),
+            Command::FocusTaskbar => self.focus_taskbar(false),
+            Command::FocusTray => self.focus_taskbar(true),
+            Command::TaskbarNav(k) => self.taskbar_nav(k),
+            Command::MinimizeAll => self.toggle_show_desktop(),
+            Command::MinimizeOthers => self.minimize_others(),
+            Command::PeekStart => self.peek_desktop(true),
+            Command::PeekEnd => self.peek_desktop(false),
+            Command::Project | Command::Cast => self.project_page(),
+            Command::Settings => self.open_settings_key(false),
+            Command::Accessibility => self.open_settings_key(true),
+            Command::ScreenshotSave => self.save_full_screenshot(),
+            Command::Copilot => self.copilot_key(),
         }
     }
 

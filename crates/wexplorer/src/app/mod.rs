@@ -135,6 +135,7 @@ mod wdata;
 mod weather;
 mod widgets;
 mod winkey;
+mod winkeys;
 mod wintools;
 mod wlan;
 mod workspaces;

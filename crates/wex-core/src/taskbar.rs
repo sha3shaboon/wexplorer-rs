@@ -461,6 +461,154 @@ pub enum Hit {
     Empty,
 }
 
+/// A key while the taskbar has the keyboard (Win+T, Win+B).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavKey {
+    Prev,
+    Next,
+    First,
+    Last,
+    /// Enter or Space: what a click does.
+    Activate,
+    /// Shift+Enter: a new instance.
+    ActivateNew,
+    /// The menu key or Shift+F10: its menu (a jump list).
+    Menu,
+    /// Tab: from the apps to the notification area and back.
+    Section,
+    /// Esc, or any other key: the keyboard goes back to the window.
+    Leave,
+}
+
+impl NavKey {
+    pub const ALL: [NavKey; 9] = [
+        NavKey::Prev,
+        NavKey::Next,
+        NavKey::First,
+        NavKey::Last,
+        NavKey::Activate,
+        NavKey::ActivateNew,
+        NavKey::Menu,
+        NavKey::Section,
+        NavKey::Leave,
+    ];
+}
+
+/// The two parts of the taskbar the keyboard moves through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavSection {
+    /// Start, search and the app buttons (Win+T).
+    Apps,
+    /// The notification area: tray icons, indicators, clock (Win+B).
+    Tray,
+}
+
+/// The items of `section` in the order they are drawn.
+pub fn nav_order(l: &Layout, section: NavSection) -> Vec<Hit> {
+    let mut v = Vec::new();
+    match section {
+        NavSection::Apps => {
+            v.push(Hit::Launcher);
+            if l.search.is_some() {
+                v.push(Hit::Search);
+            }
+            v.extend((0..l.buttons.len()).map(Hit::Button));
+            if l.overflow.is_some() {
+                v.push(Hit::Overflow);
+            }
+        }
+        NavSection::Tray => {
+            if l.weather.is_some() {
+                v.push(Hit::Weather);
+            }
+            if l.meters.is_some() {
+                v.push(Hit::Meters);
+            }
+            if l.tray_chevron.is_some() {
+                v.push(Hit::TrayChevron);
+            }
+            v.extend((0..l.tray.len()).map(Hit::Tray));
+            if l.status.is_some() {
+                v.push(Hit::Status);
+            } else {
+                v.extend((0..l.indicators.len()).map(Hit::Indicator));
+            }
+            v.push(Hit::Clock);
+            if l.bell.is_some() {
+                v.push(Hit::Bell);
+            }
+        }
+    }
+    v
+}
+
+impl Layout {
+    /// Where `hit` is drawn.
+    pub fn hit_rect(&self, hit: Hit) -> Option<Rect> {
+        match hit {
+            Hit::Launcher => Some(self.launcher),
+            Hit::Search => self.search,
+            Hit::Button(i) => self.buttons.get(i).copied(),
+            Hit::Overflow => self.overflow,
+            Hit::TrayChevron => self.tray_chevron,
+            Hit::Tray(i) => self.tray.get(i).copied(),
+            Hit::Indicator(i) => self.indicators.get(i).copied(),
+            Hit::Clock => Some(self.clock),
+            Hit::ShowDesktop => Some(self.show_desktop),
+            Hit::Weather => self.weather,
+            Hit::Bell => self.bell,
+            Hit::Status => self.status,
+            Hit::Meters => self.meters,
+            Hit::Empty => None,
+        }
+    }
+}
+
+/// Where the keyboard is on the taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NavFocus {
+    pub section: NavSection,
+    pub index: usize,
+}
+
+impl NavFocus {
+    /// Win+T starts on the first app button (or Start when there is
+    /// none); Win+B on the chevron or the first tray item.
+    pub fn enter(l: &Layout, section: NavSection) -> NavFocus {
+        let order = nav_order(l, section);
+        let index = match section {
+            NavSection::Apps => order.iter().position(|h| matches!(h, Hit::Button(_))).unwrap_or(0),
+            NavSection::Tray => 0,
+        };
+        NavFocus { section, index }
+    }
+
+    /// The item it is on (None if the layout has shrunk under it).
+    pub fn hit(&self, l: &Layout) -> Option<Hit> {
+        nav_order(l, self.section).get(self.index).copied()
+    }
+
+    /// Move for `key`; activation, menus and leaving are the caller's.
+    pub fn step(&mut self, l: &Layout, key: NavKey) {
+        let n = nav_order(l, self.section).len();
+        if n == 0 {
+            return;
+        }
+        self.index = match key {
+            NavKey::Prev => (self.index + n - 1) % n,
+            NavKey::Next => (self.index + 1) % n,
+            NavKey::First => 0,
+            NavKey::Last => n - 1,
+            NavKey::Section => {
+                let other = if self.section == NavSection::Apps { NavSection::Tray } else { NavSection::Apps };
+                *self = NavFocus::enter(l, other);
+                return;
+            }
+            _ => self.index.min(n - 1),
+        };
+    }
+}
+
 pub const PAD: f32 = 4.0;
 const GAP: f32 = 2.0;
 const SECTION_GAP: f32 = 8.0;
@@ -1078,6 +1226,44 @@ pub fn dock_rect(band: PxRect, edge: Edge, len: i32, thickness: i32, margin: i32
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_keyboard_walks_the_taskbar_in_drawn_order() {
+        let r = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let l = Layout {
+            launcher: r,
+            search: Some(r),
+            buttons: vec![r; 3],
+            overflow: None,
+            tray_chevron: Some(r),
+            tray: vec![r; 2],
+            indicators: vec![r; 2],
+            clock: r,
+            show_desktop: r,
+            weather: None,
+            bell: None,
+            status: None,
+            islands: vec![],
+            meters: None,
+        };
+        let mut f = NavFocus::enter(&l, NavSection::Apps);
+        assert_eq!(f.hit(&l), Some(Hit::Button(0)), "Win+T starts on the first app");
+        f.step(&l, NavKey::Prev);
+        f.step(&l, NavKey::Prev);
+        assert_eq!(f.hit(&l), Some(Hit::Launcher));
+        f.step(&l, NavKey::Prev);
+        assert_eq!(f.hit(&l), Some(Hit::Button(2)), "it wraps round");
+        f.step(&l, NavKey::Section);
+        assert_eq!(f.hit(&l), Some(Hit::TrayChevron), "Tab goes to the notification area");
+        f.step(&l, NavKey::Last);
+        assert_eq!(f.hit(&l), Some(Hit::Clock));
+        assert_eq!(
+            nav_order(&l, NavSection::Tray),
+            vec![Hit::TrayChevron, Hit::Tray(0), Hit::Tray(1), Hit::Indicator(0), Hit::Indicator(1), Hit::Clock]
+        );
+        f.step(&l, NavKey::Section);
+        assert_eq!(f, NavFocus { section: NavSection::Apps, index: 2 });
+    }
+
     use super::*;
 
     #[test]

@@ -1180,6 +1180,7 @@ impl Shell {
                 palette: self.cfg.tools.palette,
                 tools: self.cfg.tools.hotkeys,
                 tiling: true,
+                windows: true,
             };
             self.winkey = winkey::install(self.controller, flags);
         }
@@ -2118,15 +2119,7 @@ impl Shell {
     }
 
     pub fn toggle_show_desktop(&mut self) {
-        let still_minimized: Vec<WindowId> =
-            self.desktop_shown.iter().copied().filter(|id| self.model.get(*id).is_some_and(|i| i.minimized)).collect();
-        if !still_minimized.is_empty() {
-            for id in still_minimized {
-                unsafe {
-                    let _ = ShowWindowAsync(tracker::hwnd_of(id), SW_RESTORE);
-                }
-            }
-            self.desktop_shown.clear();
+        if self.restore_shown() {
             return;
         }
         self.desktop_shown = self.model.items().iter().filter(|i| !i.minimized).map(|i| i.id).collect();
@@ -2135,6 +2128,23 @@ impl Shell {
                 let _ = ShowWindowAsync(tracker::hwnd_of(id), SW_MINIMIZE);
             }
         }
+    }
+
+    /// The windows show desktop (or Win+Home) put down and that are still
+    /// down come back; false when there are none.
+    pub fn restore_shown(&mut self) -> bool {
+        let still_minimized: Vec<WindowId> =
+            self.desktop_shown.iter().copied().filter(|id| self.model.get(*id).is_some_and(|i| i.minimized)).collect();
+        self.desktop_shown.clear();
+        if still_minimized.is_empty() {
+            return false;
+        }
+        for id in still_minimized {
+            unsafe {
+                let _ = ShowWindowAsync(tracker::hwnd_of(id), SW_RESTORE);
+            }
+        }
+        true
     }
 
     pub fn request_exit(&mut self, to_fallback: bool) {

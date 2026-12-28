@@ -1701,3 +1701,4 @@
 "{what} in use" = "{what} 正在使用"
 "{what} in use by {app}" = "{app} 正在使用{what}"
 "{w} × {h} · stays as it is" = "{w} × {h} · 保持不变"
+"Saved to {folder}" = "已保存到 {folder}"

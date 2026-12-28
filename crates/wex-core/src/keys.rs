@@ -47,6 +47,20 @@ pub const VK_LMENU: u32 = 0xA4;
 pub const VK_RMENU: u32 = 0xA5;
 /// Unassigned; used as the mask key.
 pub const VK_MASK: u32 = 0xE8;
+pub const VK_B: u32 = 0x42;
+pub const VK_I: u32 = 0x49;
+pub const VK_K: u32 = 0x4B;
+pub const VK_P: u32 = 0x50;
+pub const VK_U: u32 = 0x55;
+pub const VK_HOME: u32 = 0x24;
+pub const VK_OEM_COMMA: u32 = 0xBC;
+/// The Copilot key sends Win+Shift+F23.
+pub const VK_F23: u32 = 0x86;
+pub const VK_APPS: u32 = 0x5D;
+pub const VK_F10: u32 = 0x79;
+pub const VK_END: u32 = 0x23;
+pub const VK_0: u32 = 0x30;
+pub const VK_9: u32 = 0x39;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arrow {
@@ -84,6 +98,19 @@ pub enum DesktopKey {
     Right,
     New,
     Close,
+}
+
+/// How Win+number reaches the taskbar's nth app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppKey {
+    /// Win+n: start it, bring its window up, or step through its windows.
+    Open = 0,
+    /// Win+Shift+n: another instance.
+    New = 1,
+    /// Win+Alt+n: its jump list.
+    JumpList = 2,
+    /// Win+Ctrl+n: the window of it used last.
+    Last = 3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +167,37 @@ pub enum Command {
     /// A tiling key (i3's bindings, Win as $mod): while tiling is on, and
     /// Win+Shift+E to turn it on.
     Tile(crate::tiling::TileCmd),
+    /// Win+1 to Win+9 and Win+0: the taskbar's app in that place (0 is the
+    /// first). While tiling is on, Win+number is i3's workspaces instead.
+    TaskbarApp {
+        slot: u8,
+        how: AppKey,
+    },
+    /// Win+T: keyboard focus on the taskbar's apps.
+    FocusTaskbar,
+    /// Win+B: keyboard focus on the notification area.
+    FocusTray,
+    /// Win+M: minimize every window (again: bring them back).
+    MinimizeAll,
+    /// Win+Home: minimize all but the window in front (again: back).
+    MinimizeOthers,
+    /// Win+, held: peek at the desktop until Win goes up.
+    PeekStart,
+    PeekEnd,
+    /// Win+P: the display (project) choices.
+    Project,
+    /// Win+K: cast to a display.
+    Cast,
+    /// Win+I: Settings.
+    Settings,
+    /// Win+U: Settings' accessibility page.
+    Accessibility,
+    /// Win+Print Screen: a screenshot of every screen, saved straight away.
+    ScreenshotSave,
+    /// The Copilot key (Win+Shift+F23).
+    Copilot,
+    /// A key while the taskbar has the keyboard (after Win+T or Win+B).
+    TaskbarNav(crate::taskbar::NavKey),
 }
 
 impl Command {
@@ -175,6 +233,20 @@ impl Command {
             Command::Shelf => 116,
             Command::Note => 117,
             Command::Tile(t) => 200 + t.code(),
+            Command::TaskbarApp { slot, how } => 300 + slot.min(9) as usize * 4 + how as usize,
+            Command::FocusTaskbar => 120,
+            Command::FocusTray => 121,
+            Command::MinimizeAll => 122,
+            Command::MinimizeOthers => 123,
+            Command::PeekStart => 124,
+            Command::PeekEnd => 125,
+            Command::Project => 126,
+            Command::Cast => 127,
+            Command::Settings => 128,
+            Command::Accessibility => 129,
+            Command::ScreenshotSave => 130,
+            Command::Copilot => 131,
+            Command::TaskbarNav(k) => 140 + crate::taskbar::NavKey::ALL.iter().position(|x| *x == k).unwrap_or(0),
         }
     }
 
@@ -210,6 +282,23 @@ impl Command {
             116 => Command::Shelf,
             117 => Command::Note,
             200..=299 => Command::Tile(crate::tiling::TileCmd::from_code(c - 200)?),
+            300..=339 => {
+                let how = [AppKey::Open, AppKey::New, AppKey::JumpList, AppKey::Last][(c - 300) % 4];
+                Command::TaskbarApp { slot: ((c - 300) / 4) as u8, how }
+            }
+            120 => Command::FocusTaskbar,
+            121 => Command::FocusTray,
+            122 => Command::MinimizeAll,
+            123 => Command::MinimizeOthers,
+            124 => Command::PeekStart,
+            125 => Command::PeekEnd,
+            126 => Command::Project,
+            127 => Command::Cast,
+            128 => Command::Settings,
+            129 => Command::Accessibility,
+            130 => Command::ScreenshotSave,
+            131 => Command::Copilot,
+            140..=148 => Command::TaskbarNav(crate::taskbar::NavKey::ALL[c - 140]),
             _ => return None,
         })
     }
@@ -246,6 +335,9 @@ pub struct KeyFlags {
     pub tools: bool,
     /// Win+Shift+E toggles tiling; while it's on, i3's keys.
     pub tiling: bool,
+    /// The rest of Windows' own Win keys that Explorer answers: Win+number,
+    /// Win+T/B/M/Home/,/P/K/I/U, Win+Print Screen and the Copilot key.
+    pub windows: bool,
 }
 
 impl KeyFlags {
@@ -262,6 +354,7 @@ impl KeyFlags {
         palette: true,
         tools: true,
         tiling: true,
+        windows: true,
     };
 }
 
@@ -284,6 +377,10 @@ pub struct Router {
     tiling: bool,
     /// i3's resize mode: plain arrows and j k l ; resize.
     resize: bool,
+    /// Win+, is showing the desktop until Win goes up.
+    peeking: bool,
+    /// The taskbar has the keyboard (Win+T, Win+B) until Esc or another key.
+    nav: bool,
 }
 
 impl Router {
@@ -301,7 +398,19 @@ impl Router {
             swallowed: [false; 256],
             tiling: false,
             resize: false,
+            peeking: false,
+            nav: false,
         }
+    }
+
+    /// The taskbar gave the keyboard back (a click elsewhere, a window
+    /// came up).
+    pub fn end_nav(&mut self) {
+        self.nav = false;
+    }
+
+    pub fn navigating(&self) -> bool {
+        self.nav
     }
 
     /// Tiling turned on or off (off ends resize mode too).
@@ -382,6 +491,35 @@ impl Router {
             };
             return self.swallow(vk, cmd);
         }
+        if self.nav && !self.win && !self.alt {
+            use crate::taskbar::NavKey;
+            let k = match vk {
+                VK_LEFT | VK_UP if !self.ctrl => Some(NavKey::Prev),
+                VK_RIGHT | VK_DOWN if !self.ctrl => Some(NavKey::Next),
+                VK_HOME if !self.ctrl => Some(NavKey::First),
+                VK_END if !self.ctrl => Some(NavKey::Last),
+                VK_RETURN | VK_SPACE if self.shift => Some(NavKey::ActivateNew),
+                VK_RETURN | VK_SPACE => Some(NavKey::Activate),
+                VK_APPS => Some(NavKey::Menu),
+                VK_F10 if self.shift => Some(NavKey::Menu),
+                VK_TAB => Some(NavKey::Section),
+                VK_ESCAPE => Some(NavKey::Leave),
+                _ => None,
+            };
+            return match k {
+                Some(k) => {
+                    if matches!(k, NavKey::Activate | NavKey::ActivateNew | NavKey::Menu | NavKey::Leave) {
+                        self.nav = false;
+                    }
+                    self.swallow(vk, Some(Command::TaskbarNav(k)))
+                }
+                // Any other key goes to the window, and the taskbar lets go.
+                None => {
+                    self.nav = false;
+                    (Verdict::Pass, Some(Command::TaskbarNav(NavKey::Leave)))
+                }
+            };
+        }
         if self.resize && !self.win && !self.ctrl && !self.alt {
             if let Some(t) = crate::tiling::keys::bind_resize(vk) {
                 if t == crate::tiling::TileCmd::ResizeEnd {
@@ -428,9 +566,47 @@ impl Router {
         if self.win {
             let f = self.flags;
             let arrow = Arrow::from_vk(vk);
+            let slot = match vk {
+                VK_0 => Some(9),
+                d if (VK_0 + 1..=VK_9).contains(&d) => Some((d - VK_0 - 1) as u8),
+                _ => None,
+            };
             let cmd = match (vk, self.ctrl, self.shift) {
                 (VK_D, false, false) if self.alt && f.flyouts => Some(Command::Calendar),
+                (_, false, false) if self.alt && f.windows && slot.is_some() => {
+                    slot.map(|slot| Command::TaskbarApp { slot, how: AppKey::JumpList })
+                }
                 _ if self.alt => None,
+                (_, ctrl, shift) if f.windows && slot.is_some() && !(ctrl && shift) => slot.map(|slot| Command::TaskbarApp {
+                    slot,
+                    how: if ctrl {
+                        AppKey::Last
+                    } else if shift {
+                        AppKey::New
+                    } else {
+                        AppKey::Open
+                    },
+                }),
+                (VK_T, false, false) if f.windows => {
+                    self.nav = true;
+                    Some(Command::FocusTaskbar)
+                }
+                (VK_B, false, false) if f.windows => {
+                    self.nav = true;
+                    Some(Command::FocusTray)
+                }
+                (VK_M, false, false) if f.windows => Some(Command::MinimizeAll),
+                (VK_HOME, false, false) if f.windows => Some(Command::MinimizeOthers),
+                (VK_OEM_COMMA, false, false) if f.windows => {
+                    self.peeking = true;
+                    Some(Command::PeekStart)
+                }
+                (VK_P, false, false) if f.windows => Some(Command::Project),
+                (VK_K, false, false) if f.windows => Some(Command::Cast),
+                (VK_I, false, false) if f.windows => Some(Command::Settings),
+                (VK_U, false, false) if f.windows => Some(Command::Accessibility),
+                (VK_SNAPSHOT, false, false) if f.windows && f.screenshot => Some(Command::ScreenshotSave),
+                (VK_F23, false, true) if f.windows => Some(Command::Copilot),
                 (VK_A, false, false) if f.flyouts => Some(Command::QuickSettings),
                 (VK_N, false, false) if f.flyouts => Some(Command::Calendar),
                 (VK_W, false, false) if f.flyouts => Some(Command::Widgets),
@@ -482,6 +658,9 @@ impl Router {
         self.win = false;
         let alone = std::mem::take(&mut self.alone);
         let mask = std::mem::take(&mut self.mask_win);
+        if std::mem::take(&mut self.peeking) {
+            return (Verdict::ReplayMasked, Some(Command::PeekEnd));
+        }
         if alone && self.flags.win_alone {
             (Verdict::ReplayMasked, Some(Command::WinAlone))
         } else if mask {
@@ -757,6 +936,96 @@ mod tests {
 
     const SHIFT: u32 = VK_LSHIFT;
     const J: u32 = 0x4A;
+
+    #[test]
+    fn win_number_is_the_taskbar_unless_tiling() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LWIN, D), (0x31, D), (0x31, U), (VK_LWIN, U)]);
+        assert_eq!(out[1], (Verdict::Swallow, Some(Command::TaskbarApp { slot: 0, how: AppKey::Open })));
+        assert_eq!(out[3], (Verdict::ReplayMasked, None), "Windows sees no lone Win tap");
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LSHIFT, D), (VK_0, D), (VK_0, U), (VK_LSHIFT, U), (VK_LWIN, U)]);
+        assert_eq!(out[2].1, Some(Command::TaskbarApp { slot: 9, how: AppKey::New }));
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LMENU, D), (0x33, D), (0x33, U), (VK_LMENU, U), (VK_LWIN, U)]);
+        assert_eq!(out[2].1, Some(Command::TaskbarApp { slot: 2, how: AppKey::JumpList }));
+        assert_eq!(out[4].0, Verdict::ReplayMasked, "nor a lone Alt tap");
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LCONTROL, D), (0x32, D)]);
+        assert_eq!(out[2].1, Some(Command::TaskbarApp { slot: 1, how: AppKey::Last }));
+        let mut t = Router::new(KeyFlags::ALL);
+        t.set_tiling(true);
+        let out = run(&mut t, &[(VK_LWIN, D), (0x31, D)]);
+        assert!(matches!(out[1].1, Some(Command::Tile(_))), "tiling keeps Win+1 for workspaces: {:?}", out[1]);
+        let mut off = Router::new(KeyFlags { windows: false, ..KeyFlags::ALL });
+        assert_eq!(run(&mut off, &[(VK_LWIN, D), (0x31, D)])[1], (Verdict::Pass, None));
+    }
+
+    #[test]
+    fn windows_own_win_keys() {
+        let mut r = Router::new(KeyFlags::ALL);
+        for (vk, shift, cmd) in [
+            (VK_T, false, Command::FocusTaskbar),
+            (VK_B, false, Command::FocusTray),
+            (VK_M, false, Command::MinimizeAll),
+            (VK_HOME, false, Command::MinimizeOthers),
+            (VK_P, false, Command::Project),
+            (VK_K, false, Command::Cast),
+            (VK_I, false, Command::Settings),
+            (VK_U, false, Command::Accessibility),
+            (VK_SNAPSHOT, false, Command::ScreenshotSave),
+            (VK_F23, true, Command::Copilot),
+            (VK_M, true, Command::Ruler),
+        ] {
+            let mut keys = vec![(VK_LWIN, D)];
+            if shift {
+                keys.push((VK_LSHIFT, D));
+            }
+            keys.extend([(vk, D), (vk, U)]);
+            if shift {
+                keys.push((VK_LSHIFT, U));
+            }
+            keys.push((VK_LWIN, U));
+            let out = run(&mut r, &keys);
+            let i = if shift { 2 } else { 1 };
+            assert_eq!(out[i], (Verdict::Swallow, Some(cmd)), "{vk:#x}");
+            assert_eq!(out[i + 1].0, Verdict::Swallow, "its release too");
+            assert_eq!(out.last().unwrap().0, Verdict::ReplayMasked);
+        }
+        // Every new command survives a window message.
+        for c in [Command::TaskbarApp { slot: 7, how: AppKey::Last }, Command::PeekEnd, Command::Copilot] {
+            assert_eq!(Command::from_code(c.code()), Some(c));
+        }
+    }
+
+    #[test]
+    fn win_t_lends_the_taskbar_the_keyboard() {
+        use crate::taskbar::NavKey;
+        let mut r = Router::new(KeyFlags::ALL);
+        run(&mut r, &[(VK_LWIN, D), (VK_T, D), (VK_T, U), (VK_LWIN, U)]);
+        assert!(r.navigating());
+        let out = run(&mut r, &[(VK_RIGHT, D), (VK_RIGHT, U), (VK_TAB, D), (VK_LSHIFT, D), (VK_F10, D)]);
+        assert_eq!(out[0], (Verdict::Swallow, Some(Command::TaskbarNav(NavKey::Next))));
+        assert_eq!(out[1], (Verdict::Swallow, None));
+        assert_eq!(out[2].1, Some(Command::TaskbarNav(NavKey::Section)));
+        assert_eq!(out[4].1, Some(Command::TaskbarNav(NavKey::Menu)));
+        assert!(!r.navigating(), "a menu takes over");
+        r.key(VK_LSHIFT, U);
+        // Win+B, then a letter: it goes to the window and the taskbar lets go.
+        run(&mut r, &[(VK_LWIN, D), (VK_B, D), (VK_B, U), (VK_LWIN, U)]);
+        assert_eq!(r.key(0x41, D), (Verdict::Pass, Some(Command::TaskbarNav(NavKey::Leave))));
+        assert!(!r.navigating());
+        assert_eq!(r.key(VK_RIGHT, D), (Verdict::Pass, None), "arrows are the window's again");
+    }
+
+    #[test]
+    fn win_comma_peeks_until_win_goes_up() {
+        let mut r = Router::new(KeyFlags::ALL);
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_OEM_COMMA, D), (VK_OEM_COMMA, U)]);
+        assert_eq!(out[1].1, Some(Command::PeekStart));
+        assert_eq!(out[2], (Verdict::Swallow, None), "letting go of the comma keeps the peek");
+        assert_eq!(r.key(VK_LWIN, U), (Verdict::ReplayMasked, Some(Command::PeekEnd)));
+        // The next Win tap is Start again.
+        let out = run(&mut r, &[(VK_LWIN, D), (VK_LWIN, U)]);
+        assert_eq!(out[1].1, Some(Command::WinAlone));
+    }
 
     #[test]
     fn win_wheel_we_take_masks_the_win_release() {

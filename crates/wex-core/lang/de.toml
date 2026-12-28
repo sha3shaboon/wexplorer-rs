@@ -1701,3 +1701,4 @@
 "{what} in use" = "{what} wird verwendet"
 "{what} in use by {app}" = "{what} wird von {app} verwendet"
 "{w} × {h} · stays as it is" = "{w} × {h} · bleibt unverändert"
+"Saved to {folder}" = "Gespeichert in {folder}"

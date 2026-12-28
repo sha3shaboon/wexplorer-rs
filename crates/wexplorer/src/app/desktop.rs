@@ -31,6 +31,8 @@ pub struct Desktop {
     origin: PxRect,
     wallpaper: Option<ID2D1Bitmap1>,
     wallpaper_path: String,
+    /// Win+, is held: the desktop is over the windows for now.
+    peeking: bool,
     /// What the wallpaper shown (or being decoded) was made from: the same
     /// again is not decoded again.
     wallpaper_key: String,
@@ -112,6 +114,7 @@ impl Desktop {
             origin: vs,
             wallpaper: None,
             wallpaper_path: String::new(),
+            peeking: false,
             wallpaper_key: String::new(),
             generation: 0,
         };
@@ -125,6 +128,19 @@ impl Desktop {
             let _ = SetWindowPos(self.hwnd, Some(HWND_BOTTOM), vs.left, vs.top, vs.width(), vs.height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
         shell::invalidate(self.hwnd);
+    }
+
+    /// Win+, down: over every window (none of them moves); up: back to
+    /// the bottom.
+    pub fn peek(&mut self, on: bool) {
+        if self.peeking == on {
+            return;
+        }
+        self.peeking = on;
+        let after = if on { HWND_TOP } else { HWND_BOTTOM };
+        unsafe {
+            let _ = SetWindowPos(self.hwnd, Some(after), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        }
     }
 
     /// Follow monitor changes: cover the whole virtual screen again.
@@ -497,8 +513,12 @@ impl Shell {
                 }
                 Some(LRESULT(0))
             }
-            // Stay at the bottom of the z-order whatever anyone asks.
+            // Stay at the bottom of the z-order whatever anyone asks
+            // (but while Win+, peeks).
             WM_WINDOWPOSCHANGING => {
+                if self.desktop.as_ref().is_some_and(|d| d.peeking) {
+                    return Some(LRESULT(0));
+                }
                 let wp = unsafe { &mut *(lp.0 as *mut WINDOWPOS) };
                 wp.hwndInsertAfter = HWND_BOTTOM;
                 wp.flags &= !SWP_NOZORDER;

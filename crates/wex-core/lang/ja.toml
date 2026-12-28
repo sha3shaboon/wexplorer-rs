@@ -1701,3 +1701,4 @@
 "{what} in use" = "{what} を使用中"
 "{what} in use by {app}" = "{app} が{what}を使用中"
 "{w} × {h} · stays as it is" = "{w} × {h} · そのまま"
+"Saved to {folder}" = "{folder} に保存しました"
