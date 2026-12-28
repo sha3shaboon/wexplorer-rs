@@ -52,7 +52,7 @@ pub struct SelfTest {
     /// The self-test's Active Setup components are registered (HKLM was writable).
     active_setup_planted: bool,
     notepads: Vec<WindowId>,
-    cpu_mark: Option<(Instant, u64)>,
+    cpu_mark: Option<CpuMark>,
     /// Frames drawn per surface when the idle measurement began.
     idle_frames: Vec<(String, u64)>,
     /// The idle measurement was taken again after a busy one.
@@ -88,6 +88,33 @@ pub struct SelfTest {
     pub(super) soak: Option<Box<super::selftest_soak::Run>>,
     /// The current step has started its work ([`SelfTest::step_just_started`]).
     entered: bool,
+}
+
+/// Where a CPU measurement starts: the wall clock, the process's times
+/// (in timer ticks) and its exact cycles.
+#[derive(Clone, Copy)]
+pub(super) struct CpuMark {
+    at: Instant,
+    times: u64,
+    exact: Option<wex_win::perf::CpuReading>,
+}
+
+impl CpuMark {
+    fn now() -> CpuMark {
+        CpuMark { at: Instant::now(), times: cpu_time_100ns(), exact: wex_win::perf::CpuReading::now() }
+    }
+
+    /// The share of one processor used since the mark: exactly, from
+    /// the cycles, where they can be read; and as the timer ticks say.
+    fn percent(&self) -> (f64, f64) {
+        let wall_100ns = self.at.elapsed().as_nanos() as f64 / 100.0;
+        let ticks = (cpu_time_100ns() - self.times) as f64 / wall_100ns.max(1.0) * 100.0;
+        let exact = match (self.exact, wex_win::perf::CpuReading::now()) {
+            (Some(a), Some(b)) => b.percent_since(&a),
+            _ => ticks,
+        };
+        (exact, ticks)
+    }
 }
 
 fn cpu_time_100ns() -> u64 {
@@ -1291,15 +1318,13 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 sh.wdata.want_meters(false, sh.controller);
                 st.meters_paused = true;
             }
-            st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
+            st.cpu_mark = Some(CpuMark::now());
             st.idle_frames = frame_counts();
             st.idle_threads = wex_win::perf::thread_times();
             st.restart();
         }
         36 if st.cpu_mark.is_some() && st.waited(3000) => {
-            let (t0, c0) = st.cpu_mark.unwrap_or((Instant::now(), cpu_time_100ns()));
-            let wall_100ns = t0.elapsed().as_nanos() as f64 / 100.0;
-            let pct = (cpu_time_100ns() - c0) as f64 / wall_100ns.max(1.0) * 100.0;
+            let (pct, ticks) = st.cpu_mark.unwrap_or_else(CpuMark::now).percent();
             // What drew while nothing should have: the first suspects.
             let before = std::mem::take(&mut st.idle_frames);
             let drew: Vec<String> = frame_counts()
@@ -1317,16 +1342,16 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             // clocks' minute coming round) is measured again once: a shell
             // that really keeps busy is busy the second time too.
             if pct >= 1.0 && !st.idle_retried {
-                log::info(&format!("idle CPU {pct:.3}% ({drew}): measuring again"));
+                log::info(&format!("idle CPU {pct:.3}% (by timer ticks {ticks:.2}%; {drew}): measuring again"));
                 st.idle_retried = true;
-                st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
+                st.cpu_mark = Some(CpuMark::now());
                 st.idle_frames = frame_counts();
                 st.idle_threads = wex_win::perf::thread_times();
                 st.restart();
                 return;
             }
             let again = if st.idle_retried { " (measured again)" } else { "" };
-            st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s{again}; {drew}"));
+            st.check("idle_cpu_below_1_percent", pct < 1.0, format!("{pct:.3}% over 3 s{again} (by timer ticks {ticks:.2}%); {drew}"));
             // Icons made for the size they are drawn at (animations scale
             // some for a moment): most are copied pixel for pixel.
             let icons = wex_win::gfx::icon_draws();
@@ -1389,7 +1414,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             if st.meters_paused {
                 sh.wdata.hold_meters(false);
                 sh.widgets_sync();
-                st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
+                st.cpu_mark = Some(CpuMark::now());
                 st.idle_frames = frame_counts();
                 st.idle_threads = wex_win::perf::thread_times();
                 st.next();
@@ -1399,9 +1424,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
         }
         // The live meters' own cost: a sample and a redraw each second.
         37 if st.waited(4000) => {
-            let (t0, c0) = st.cpu_mark.unwrap_or((Instant::now(), cpu_time_100ns()));
-            let wall_100ns = t0.elapsed().as_nanos() as f64 / 100.0;
-            let pct = (cpu_time_100ns() - c0) as f64 / wall_100ns.max(1.0) * 100.0;
+            let (pct, ticks) = st.cpu_mark.unwrap_or_else(CpuMark::now).percent();
             let before = std::mem::take(&mut st.idle_frames);
             let drew: Vec<String> = frame_counts()
                 .into_iter()
@@ -1415,7 +1438,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 "live_meters_cpu_below_3_percent",
                 pct < 3.0,
                 format!(
-                    "{pct:.3}% over 4 s with the meters on; frames: {}; busiest threads: {}",
+                    "{pct:.3}% over 4 s with the meters on (by timer ticks {ticks:.2}%); frames: {}; busiest threads: {}",
                     if drew.is_empty() { "none".into() } else { drew.join(", ") },
                     busy
                 ),

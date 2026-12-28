@@ -665,3 +665,40 @@ pub fn busiest_threads(before: &[(u32, String, u64)], after: &[(u32, String, u64
     d.sort_by_key(|e| std::cmp::Reverse(e.0));
     d.into_iter().take(n).map(|(t, l)| format!("{l} {:.1} ms", t as f64 / 10_000.0)).collect()
 }
+
+/// This process's CPU use, read so that two readings give it exactly:
+/// the processor cycles its threads ran and the time-stamp counter's,
+/// both in the same counter's ticks. `GetProcessTimes` only moves in
+/// whole timer ticks (15.6 ms) per thread, which over a few seconds is
+/// most of a budget of a few percent.
+#[derive(Debug, Clone, Copy)]
+pub struct CpuReading {
+    cycles: u64,
+    tsc: u64,
+}
+
+impl CpuReading {
+    pub fn now() -> Option<CpuReading> {
+        #[cfg(target_arch = "x86_64")]
+        {
+            let mut cycles = 0u64;
+            unsafe {
+                windows::Win32::System::WindowsProgramming::QueryProcessCycleTime(
+                    windows::Win32::System::Threading::GetCurrentProcess(),
+                    &mut cycles,
+                )
+                .ok()?;
+            }
+            let tsc = unsafe { core::arch::x86_64::_rdtsc() };
+            Some(CpuReading { cycles, tsc })
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        None
+    }
+
+    /// The share of one processor used since `earlier`, in percent.
+    pub fn percent_since(&self, earlier: &CpuReading) -> f64 {
+        let wall = self.tsc.saturating_sub(earlier.tsc).max(1);
+        self.cycles.saturating_sub(earlier.cycles) as f64 / wall as f64 * 100.0
+    }
+}
