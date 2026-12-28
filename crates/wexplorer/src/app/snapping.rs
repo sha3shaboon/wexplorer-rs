@@ -45,11 +45,24 @@ pub struct SnapState {
     pub snapped: Snapped,
 }
 
+/// How the layouts flyout came up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opened {
+    /// Win+Z: under the window's top-right corner, with the keyboard.
+    Keys,
+    /// The pointer rested on the maximize button at this point: under it,
+    /// and the window keeps the keyboard.
+    Hover(i32, i32),
+    /// A window dragged to the top of this work area: the snap bar.
+    Bar(PxRect),
+}
+
 pub struct SnapFlyout {
     pub hwnd: HWND,
     surface: Surface,
-    target: HWND,
-    hover: Option<(usize, usize)>,
+    pub(super) target: HWND,
+    pub(super) hover: Option<(usize, usize)>,
+    pub opened: Opened,
     /// Keyboard selection (index into `all_zones()`).
     sel: Option<usize>,
     /// First digit typed (layout), waiting for the zone digit.
@@ -68,7 +81,7 @@ fn zone_in_tile(tile: Rect, f: Frac) -> Rect {
     Rect::new(tile.x + f.0 * tile.w + g, tile.y + f.1 * tile.h + g, (f.2 - f.0) * tile.w - 2.0 * g, (f.3 - f.1) * tile.h - 2.0 * g)
 }
 
-fn flyout_size() -> (f32, f32) {
+pub(super) fn flyout_size() -> (f32, f32) {
     let rows = LAYOUTS.len().div_ceil(PER_ROW);
     (
         2.0 * PAD + PER_ROW as f32 * TILE_W + (PER_ROW - 1) as f32 * TILE_GAP,
@@ -76,7 +89,7 @@ fn flyout_size() -> (f32, f32) {
     )
 }
 
-fn zone_at(p: Point) -> Option<(usize, usize)> {
+pub(super) fn zone_at(p: Point) -> Option<(usize, usize)> {
     for (l, zs) in LAYOUTS.iter().enumerate() {
         let tile = tile_rect(l);
         if tile.contains(p) {
@@ -262,15 +275,32 @@ impl Shell {
         else {
             return;
         };
-        let Some(mon) = monitor_of(target) else { return };
+        self.open_snap_layouts(target, Opened::Keys);
+    }
+
+    /// The layouts flyout for `target`, placed as `opened` says.
+    pub fn open_snap_layouts(&mut self, target: HWND, opened: Opened) {
+        self.close_snap_flyout();
+        let mon = match opened {
+            Opened::Bar(work) => window::all_monitors().into_iter().find(|m| m.work == work),
+            _ => monitor_of(target),
+        };
+        let Some(mon) = mon else { return };
         let scale = wex_win::gfx::ui_scale(mon.dpi);
         let (w, h) = flyout_size();
         let (wp, hp) = ((w * scale).ceil() as i32, (h * scale).ceil() as i32);
-        // Under the window's top-right corner, like Windows' flyout under the maximize button.
-        let seen = backdrop::visible_bounds(target).unwrap_or(mon.work);
         let gap = (8.0 * scale) as i32;
-        let x = (seen.right - wp - gap).clamp(mon.work.left + gap, (mon.work.right - wp - gap).max(mon.work.left));
-        let y = (seen.top + (40.0 * scale) as i32).clamp(mon.work.top + gap, (mon.work.bottom - hp - gap).max(mon.work.top));
+        let (x, y) = match opened {
+            // Under the window's top-right corner, like Windows' flyout under the maximize button.
+            Opened::Keys => {
+                let seen = backdrop::visible_bounds(target).unwrap_or(mon.work);
+                (seen.right - wp - gap, seen.top + (40.0 * scale) as i32)
+            }
+            Opened::Hover(px, py) => (px - wp / 2, py + (18.0 * scale) as i32),
+            Opened::Bar(work) => ((work.left + work.right - wp) / 2, work.top + gap),
+        };
+        let x = x.clamp(mon.work.left + gap, (mon.work.right - wp - gap).max(mon.work.left));
+        let y = y.clamp(mon.work.top + gap, (mon.work.bottom - hp - gap).max(mon.work.top));
         let hwnd = match window::create_window(&CreateSpec {
             class: CLASS_SNAP,
             title: tr("Snap layouts"),
@@ -300,12 +330,20 @@ impl Shell {
         };
         backdrop::round_corners(hwnd, false);
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-        self.snap_flyout = Some(SnapFlyout { hwnd, surface, target, hover: None, sel: None, digit: None, tracking: false, size: (w, h) });
+        self.snap_flyout =
+            Some(SnapFlyout { hwnd, surface, target, hover: None, opened, sel: None, digit: None, tracking: false, size: (w, h) });
         self.paint_snap_flyout();
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOW);
+        if opened == Opened::Keys {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+            }
+            force_foreground(hwnd);
+        } else {
+            // The window being used keeps the keyboard (and a drag its capture).
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
         }
-        force_foreground(hwnd);
     }
 
     pub fn close_snap_flyout(&mut self) {
@@ -319,7 +357,7 @@ impl Shell {
     }
 
     /// Put the flyout's window into zone `z` of layout `l`.
-    fn snap_to_layout(&mut self, l: usize, z: usize) {
+    pub(super) fn snap_to_layout(&mut self, l: usize, z: usize) {
         let Some(f) = self.snap_flyout.as_ref() else { return };
         let target = f.target;
         let Some(&frac) = LAYOUTS.get(l).and_then(|zs| zs.get(z)) else { return };
@@ -337,7 +375,7 @@ impl Shell {
         log::info(&format!("snapped {:?} to layout {} zone {}", tracker::title(target), l + 1, z + 1));
     }
 
-    fn paint_snap_flyout(&mut self) {
+    pub(super) fn paint_snap_flyout(&mut self) {
         let theme = self.cfg.theme.clone();
         let Some(f) = &mut self.snap_flyout else { return };
         shell::validate_paint(f.hwnd);

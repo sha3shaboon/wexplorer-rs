@@ -135,6 +135,7 @@ mod watch;
 mod wdata;
 mod weather;
 mod widgets;
+mod windrag;
 mod winkey;
 mod winkeys;
 mod wintools;

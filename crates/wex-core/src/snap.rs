@@ -121,6 +121,23 @@ pub const LAYOUTS: &[&[Frac]] = &[
     &[(0.0, 0.0, 0.25, 1.0), (0.25, 0.0, 0.75, 1.0), (0.75, 0.0, 1.0, 1.0)],
 ];
 
+/// The snap bar comes up once a dragged window's pointer is this close
+/// to the top of its screen (DIPs)…
+pub const BAR_SHOW: f32 = 24.0;
+/// …and goes when it is this far below the bar.
+pub const BAR_HIDE: f32 = 96.0;
+
+/// Whether the snap bar shows while dragging: `from_top` is the pointer's
+/// distance below the top of the work area, `bar_bottom` the bar's height
+/// from there (DIPs).
+pub fn bar_shown(shown: bool, from_top: f32, bar_bottom: f32) -> bool {
+    if shown {
+        from_top < bar_bottom + BAR_HIDE
+    } else {
+        from_top < BAR_SHOW
+    }
+}
+
 /// The (layout, zone) pairs in reading order, for keyboard navigation.
 pub fn all_zones() -> Vec<(usize, usize)> {
     LAYOUTS.iter().enumerate().flat_map(|(l, zs)| (0..zs.len()).map(move |z| (l, z))).collect()
@@ -243,6 +260,15 @@ impl Snapped {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_snap_bar_comes_at_the_top_and_stays_while_used() {
+        assert!(!bar_shown(false, 200.0, 180.0), "not until the pointer nears the top");
+        assert!(bar_shown(false, 10.0, 180.0));
+        assert!(bar_shown(true, 150.0, 180.0), "down into the bar to pick a zone");
+        assert!(bar_shown(true, 250.0, 180.0));
+        assert!(!bar_shown(true, 300.0, 180.0), "well below it: gone");
+    }
+
     use super::*;
 
     #[test]

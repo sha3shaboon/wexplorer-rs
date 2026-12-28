@@ -208,6 +208,8 @@ pub struct Shell {
     pub mru: wex_core::switcher::Mru,
     /// Three- and four-finger gestures (shell mode).
     pub touchpad: super::touchpad::Touchpad,
+    /// The title bar: layouts on the maximize button, the snap bar, shake.
+    pub windrag: super::windrag::WinDrag,
     pub switch: Option<super::switcher::SwitchState>,
     pub task_view: Option<super::taskview::TaskView>,
     pub vdesk: Option<super::vdesk::VDesks>,
@@ -813,6 +815,7 @@ pub fn run(opts: Options) -> u32 {
         edges: Default::default(),
         mru: Default::default(),
         touchpad: Default::default(),
+        windrag: Default::default(),
         switch: None,
         task_view: None,
         vdesk: None,
@@ -1194,6 +1197,7 @@ impl Shell {
             self.tile_start(false);
         }
         winkey::set_shelf_triggers(self.cfg.tools.shelf_shake, self.cfg.tools.shelf_edge);
+        self.windrag_config();
         self.shelf_count();
         let state_dir = if self.selftest.is_some() { self.opts.selftest.clone() } else { Some(paths::state_dir()) };
         self.quick.start_notifications(self.controller, state_dir.as_deref());
@@ -1418,6 +1422,10 @@ impl Shell {
                 self.shelf_triggered(wp.0, (x, y));
                 Some(LRESULT(0))
             }
+            winkey::WM_WEX_HOVER => {
+                self.hover_moved();
+                Some(LRESULT(0))
+            }
             WM_INPUT => {
                 self.touchpad_input(lp);
                 // DefWindowProc frees the input.
@@ -1481,6 +1489,8 @@ impl Shell {
                     super::tileview::TIMER_TILE_SETTLE => self.tile_settle_timer(),
                     super::weather::TIMER_WEATHER => self.refresh_weather(),
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
+                    super::windrag::TIMER_HOVER => self.hover_timer(),
+                    super::windrag::TIMER_DRAG => self.drag_timer(),
                     TIMER_REPLAY => {
                         unsafe {
                             let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(hwnd), TIMER_REPLAY);
@@ -1592,8 +1602,12 @@ impl Shell {
                 }
             }
             // A window dragged to another monitor moves to that monitor's taskbar.
-            EVENT_SYSTEM_MOVESIZESTART => self.tile_drag_start(hwnd),
+            EVENT_SYSTEM_MOVESIZESTART => {
+                self.tile_drag_start(hwnd);
+                self.windrag_start(hwnd);
+            }
             EVENT_SYSTEM_MOVESIZEEND => {
+                self.windrag_end(hwnd);
                 self.tile_moved(hwnd);
                 if self.has_secondary_bars() && self.cfg.taskbar.buttons_on != wex_core::taskbar::ButtonsOn::All {
                     self.taskbar.invalidate();
@@ -2008,6 +2022,7 @@ impl Shell {
         let awake_screen_was = self.cfg.tools.awake_screen;
         let tiling_was = self.cfg.tiling.clone();
         self.cfg = cfg;
+        self.windrag_config();
         if tiling_was != self.cfg.tiling {
             self.tiling_config_changed(&tiling_was);
         }

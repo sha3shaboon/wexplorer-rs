@@ -509,6 +509,21 @@ const MULTITASKING: &[Group] = &[
             toggle("switcher", "virtual_desktops", "Virtual desktops", "Win+Ctrl+Left, Right, D and F4", "desktops workspaces"),
             toggle("switcher", "snap", "Snap", "Win+arrows and Win+Z snap layouts", "snap layouts tile windows"),
             toggle("switcher", "snap_assist", "Snap assist", "After a snap, pick what fills the rest of the screen", "snap assist groups"),
+            toggle(
+                "switcher",
+                "snap_hover",
+                "Layouts on the maximize button",
+                "Rest the pointer on a window's maximize button to pick a layout",
+                "snap layouts maximize button hover",
+            ),
+            toggle(
+                "switcher",
+                "snap_bar",
+                "Snap bar",
+                "Drag a window to the top of the screen and drop it into a layout",
+                "snap bar drag top layouts",
+            ),
+            toggle("switcher", "shake", "Title bar shake", "Shake a window by its title bar to minimize the others", "aero shake minimize"),
         ],
     },
     Group {

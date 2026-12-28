@@ -888,11 +888,30 @@ pub struct SwitcherConfig {
     /// After a snap, offer the other windows for the rest of the layout;
     /// windows snapped side by side become a group (Alt-Tab, the taskbar).
     pub snap_assist: bool,
+    /// The layouts come up under a window's maximize button when the
+    /// pointer rests on it.
+    pub snap_hover: bool,
+    /// Dragging a window to the top of the screen brings up the layouts
+    /// to drop it into.
+    pub snap_bar: bool,
+    /// Shaking a window by its title bar minimizes the others (again:
+    /// they come back). Off, as in Windows 11.
+    pub shake: bool,
 }
 
 impl Default for SwitcherConfig {
     fn default() -> Self {
-        Self { alt_tab: true, show_delay_ms: 120, task_view: true, virtual_desktops: true, snap: true, snap_assist: true }
+        Self {
+            alt_tab: true,
+            show_delay_ms: 120,
+            task_view: true,
+            virtual_desktops: true,
+            snap: true,
+            snap_assist: true,
+            snap_hover: true,
+            snap_bar: true,
+            shake: false,
+        }
     }
 }
 

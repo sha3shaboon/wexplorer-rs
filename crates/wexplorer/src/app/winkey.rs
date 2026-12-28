@@ -12,7 +12,7 @@
 //! alone (which would open the app's menu bar).
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -35,6 +35,29 @@ static TARGET: AtomicIsize = AtomicIsize::new(0);
 /// Tiling is on: the hook's router hands Win+keys to i3's bindings.
 static TILING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
+/// The pointer moved: `WM_WEX_HOVER` goes to the shell once, until it
+/// says it has looked ([`hover_done`]).
+pub const WM_WEX_HOVER: u32 = WM_APP + 0x76;
+static HOVER_ON: AtomicBool = AtomicBool::new(false);
+static HOVER_ARMED: AtomicBool = AtomicBool::new(false);
+static POINTER: AtomicU64 = AtomicU64::new(0);
+
+/// The shell wants to hear the pointer move (layouts on the maximize button).
+pub fn set_hover(on: bool) {
+    HOVER_ON.store(on, Ordering::Relaxed);
+}
+
+/// The shell has looked: the next move tells it again.
+pub fn hover_done() {
+    HOVER_ARMED.store(false, Ordering::Relaxed);
+}
+
+/// Where the hook last saw the pointer.
+pub fn pointer() -> (i32, i32) {
+    let v = POINTER.load(Ordering::Relaxed);
+    ((v >> 32) as u32 as i32, v as u32 as i32)
+}
+
 /// The shell took the keyboard back from the taskbar (Win+T, Win+B).
 static END_NAV: AtomicBool = AtomicBool::new(false);
 
@@ -180,6 +203,15 @@ unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
             }
         }
         let info = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
+        if m == WM_MOUSEMOVE && HOVER_ON.load(Ordering::Relaxed) {
+            POINTER.store(((info.pt.x as u32 as u64) << 32) | info.pt.y as u32 as u64, Ordering::Relaxed);
+            if !HOVER_ARMED.swap(true, Ordering::Relaxed) {
+                let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);
+                unsafe {
+                    let _ = PostMessageW(Some(target), WM_WEX_HOVER, WPARAM(0), LPARAM(0));
+                }
+            }
+        }
         // Win+wheel while tiling: the column strip scrolls (the shell
         // decides what it does), and the app under the pointer never sees it.
         if (m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL) && TILING.load(Ordering::Relaxed) {
