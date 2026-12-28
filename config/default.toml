@@ -40,6 +40,7 @@ alignment = "center"         # Start and the buttons: "center" or "left"
 dock_margin = 8.0            # gap between the dock (or the islands) and the screen edge
 indicator_style = "dot"      # running windows: "dot" or "line"
 search_button = true         # a search button next to Start
+auto_hide = false            # out of sight until the pointer reaches the screen's edge (Win, Win+T or an app asking for attention bring it up too)
 height = 48.0
 backdrop = "acrylic"         # with glass_source = "system": "none", "blur", "acrylic", "mica" or "mica_alt"
 show_labels = false          # window titles next to icons (bar style only)

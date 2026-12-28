@@ -1077,7 +1077,7 @@ impl Shell {
                 _ => {}
             }
         }
-        match kind {
+        let r = match kind {
             Kind::Controller => self.controller_message(hwnd, msg, wp, lp),
             Kind::Taskbar => match self.bar_index_of(hwnd) {
                 Some(k) if hwnd != self.taskbar.hwnd => self.secondary_bar_message(k, hwnd, msg, wp, lp),
@@ -1112,7 +1112,10 @@ impl Shell {
             Kind::Shelf => self.shelf_message(hwnd, msg, wp, lp),
             Kind::Note => self.note_message(hwnd, msg, wp, lp),
             Kind::Tile => self.tile_view_message(hwnd, msg, wp, lp),
-        }
+        };
+        // What opened from a hidden taskbar brings it up.
+        self.autohide_after_message();
+        r
     }
 
     /// Handle a failed draw: a lost GPU means restart (rebuilding every
@@ -1744,6 +1747,10 @@ impl Shell {
             if self.cfg.taskbar.yield_to_fullscreen {
                 self.taskbar.set_topmost(!(fullscreen && on_main));
                 self.yield_bars_to_fullscreen(fs_mon);
+                // No coming up at the pointer over a fullscreen app.
+                if was_topmost != self.taskbar.is_topmost() || self.has_secondary_bars() {
+                    self.autohide_sync_strips();
+                }
             }
             if was_topmost == fullscreen && !self.appbars.bars().is_empty() {
                 self.notify_appbars(wex_core::appbar::ABN_FULLSCREENAPP, fullscreen as isize, None);
@@ -1800,6 +1807,7 @@ impl Shell {
                 }
                 if self.model.set_flashing(tracker::id_of(hwnd), true) {
                     self.taskbar.invalidate();
+                    self.autohide_attention(tracker::id_of(hwnd));
                 }
             }
             HSHELL_REDRAW => {

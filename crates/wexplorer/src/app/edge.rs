@@ -65,7 +65,10 @@ impl Shell {
     pub fn sync_edges(&mut self) {
         let want = self.cfg.surface.active;
         if !want {
-            for (_, h) in std::mem::take(&mut self.edges.windows) {
+            // (The auto-hide taskbar's strip stays: see `sync_autohide_edge`.)
+            let (gone, keep) = std::mem::take(&mut self.edges.windows).into_iter().partition(|(s, _)| *s != Side::Taskbar);
+            self.edges.windows = keep;
+            for (_, h) in gone {
                 unsafe {
                     let _ = DestroyWindow(h);
                 }
@@ -133,6 +136,50 @@ impl Shell {
         log::info(&format!("edge swipes on: {w} px strips ({windows})"));
     }
 
+    /// The strip a finger swipes in from to bring up the auto-hidden
+    /// taskbar: on `edge` of `screen` while it is out of sight (None: gone).
+    pub fn sync_autohide_edge(&mut self, at: Option<(PxRect, wex_core::config::Edge)>) {
+        let existing = self.edges.windows.iter().find(|(s, _)| *s == Side::Taskbar).map(|(_, h)| *h);
+        let Some((screen, edge)) = at else {
+            if let Some(h) = existing {
+                unsafe {
+                    let _ = ShowWindow(h, SW_HIDE);
+                }
+            }
+            return;
+        };
+        let dpi = window::all_monitors().into_iter().find(|m| m.bounds == screen).map(|m| m.dpi).unwrap_or(96);
+        let w = (STRIP * wex_win::gfx::ui_scale(dpi)).round().max(2.0) as i32;
+        let rect = wex_core::taskbar::band_of(screen, edge, w);
+        let hwnd = match existing {
+            Some(h) => h,
+            None => {
+                let spec = CreateSpec {
+                    class: CLASS_EDGE,
+                    title: "",
+                    style: WS_POPUP,
+                    ex_style: WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+                    rect,
+                    owner: None,
+                };
+                match window::create_window(&spec) {
+                    Ok(h) => {
+                        self.edges.windows.push((Side::Taskbar, h));
+                        h
+                    }
+                    Err(e) => {
+                        log::error(&format!("auto-hide swipe strip: {e}"));
+                        return;
+                    }
+                }
+            }
+        };
+        unsafe {
+            let _ =
+                SetWindowPos(hwnd, Some(HWND_TOPMOST), rect.left, rect.top, rect.width(), rect.height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    }
+
     pub fn is_edge(&self, hwnd: HWND) -> Option<Side> {
         self.edges.windows.iter().find(|(_, h)| *h == hwnd).map(|(s, _)| *s)
     }
@@ -165,11 +212,14 @@ impl Shell {
                 let Some(c) = self.edges.contact.filter(|c| c.id == id && !c.done) else { return Some(LRESULT(0)) };
                 let (x, y) = screen_xy(lp);
                 let s = wex_win::gfx::ui_scale(unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) }.max(96));
-                let inward = match side {
-                    Side::Left => (x - c.x) as f32 / s,
-                    Side::Right | Side::Taskbar => (c.x - x) as f32 / s,
+                let bar = self.main_bar().edge;
+                let (inward, along) = match (side, bar) {
+                    (Side::Left, _) | (Side::Taskbar, wex_core::config::Edge::Left) => (x - c.x, y - c.y),
+                    (Side::Taskbar, wex_core::config::Edge::Bottom) => (c.y - y, x - c.x),
+                    (Side::Taskbar, wex_core::config::Edge::Top) => (y - c.y, x - c.x),
+                    (Side::Right | Side::Taskbar, _) => (c.x - x, y - c.y),
                 };
-                let along = (y - c.y).abs() as f32 / s;
+                let (inward, along) = (inward as f32 / s, along.abs() as f32 / s);
                 if inward >= SWIPE && inward > along {
                     self.edges.contact = Some(Contact { done: true, ..c });
                     self.edge_swiped(side);
@@ -208,7 +258,9 @@ impl Shell {
                 }
             }
             Side::Taskbar => {
-                if self.taskbar.collapsed {
+                if self.taskbar.autohide.on && self.taskbar.autohide.hidden {
+                    self.autohide_reveal(super::autohide::Why::Swipe);
+                } else if self.taskbar.collapsed {
                     self.set_taskbar_collapsed(false);
                 } else if !self.start_visible() {
                     self.show_start(false);

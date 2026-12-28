@@ -205,6 +205,12 @@ checks on a real Windows desktop with `explorer.exe` gone.
   drags only an outline. Every open has a budget about three times its
   slowest CI time, and the slowest first open of any surface one of
   150 ms ([test plan](M14-TEST-PLAN.md)).
+- ✅ **Taskbar auto-hide.** *Hide automatically* in Settings > Taskbar:
+  every taskbar slides out of sight and windows get the whole screen. It
+  comes up at the screen's edge, with Win, Win+T or Win+B, a swipe from
+  the edge, or an app asking for attention, and goes a second after the
+  pointer leaves. Apps asking Windows about an auto-hide bar are told
+  where it is ([test plan](M31-TEST-PLAN.md#taskbar-auto-hide)).
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 

@@ -94,6 +94,8 @@ pub struct Taskbar {
     clock_h: f32,
     /// Surface mode: the main taskbar is down to a thin bar (see `surface`).
     pub collapsed: bool,
+    /// Out of sight until wanted (see `autohide`).
+    pub autohide: super::autohide::AutoHide,
     /// What the last frame showed (hit testing between frames, menus, self-test).
     pub last_layout: Option<Layout>,
     pub last_groups: Vec<Group>,
@@ -195,6 +197,7 @@ impl Taskbar {
             shown_pressed: None,
             nav: None,
             collapsed: false,
+            autohide: Default::default(),
         };
         t.update_clock(gfx, cfg);
         if monitor.is_none() {
@@ -216,6 +219,20 @@ impl Taskbar {
 
     pub fn invalidate(&self) {
         shell::invalidate(self.hwnd);
+    }
+
+    /// The pointer is no longer over anything on the bar (it went out of sight).
+    pub fn hover_off(&mut self) {
+        if self.hover != Hit::Empty {
+            self.hover = Hit::Empty;
+            self.invalidate();
+        }
+        self.tracking_mouse = false;
+    }
+
+    /// A button is held down on the bar.
+    pub fn is_pressed(&self) -> bool {
+        self.pressed.is_some()
     }
 
     pub fn scale(&self) -> f32 {
@@ -561,7 +578,15 @@ impl Shell {
         if !collapsible {
             self.taskbar.collapsed = false;
         }
-        let reserve = if collapsible { (super::surface::COLLAPSED_H * s).round() as i32 } else { thickness + margin };
+        // Auto-hide: none of the screen is kept, and windows get it all.
+        let auto = self.autohide_wanted(collapsible);
+        let reserve = if collapsible {
+            (super::surface::COLLAPSED_H * s).round() as i32
+        } else if auto {
+            0
+        } else {
+            thickness + margin
+        };
         let band = match &self.taskbar.appbar {
             Some(ab) => ab.place(edge, b, reserve),
             None => taskbar::band_of(b, edge, reserve),
@@ -579,12 +604,20 @@ impl Shell {
         } else {
             full
         };
+        self.taskbar.band = band;
+        self.taskbar.rect = rect;
+        let show = self.autohide_placed(auto, b);
+        let sliding = self.autohide_sliding();
         let tb = &mut self.taskbar;
-        tb.band = band;
-        tb.rect = rect;
         unsafe {
             let after = if tb.topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
-            let _ = SetWindowPos(tb.hwnd, Some(after), rect.left, rect.top, rect.width(), rect.height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            if sliding {
+                // The slide has the window; only its size follows now.
+                let _ = SetWindowPos(tb.hwnd, None, 0, 0, rect.width(), rect.height(), SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER);
+            } else {
+                let vis = if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+                let _ = SetWindowPos(tb.hwnd, Some(after), rect.left, rect.top, rect.width(), rect.height(), SWP_NOACTIVATE | vis);
+            }
         }
         if let Err(e) = tb.surface.resize(rect.width() as u32, rect.height() as u32, tb.dpi) {
             self.render_failed("taskbar resize", &e);
@@ -592,6 +625,7 @@ impl Shell {
         if work_areas {
             self.apply_work_areas();
         }
+        self.autohide_sync_strips();
         self.taskbar.invalidate();
     }
 
@@ -1125,6 +1159,18 @@ impl Shell {
             }
             WM_TIMER if wp.0 == super::surface::TIMER_COLLAPSE => {
                 self.taskbar_collapse_timer();
+                Some(LRESULT(0))
+            }
+            WM_TIMER if wp.0 == super::autohide::TIMER_AUTOHIDE => {
+                self.autohide_poll();
+                Some(LRESULT(0))
+            }
+            WM_TIMER if wp.0 == super::autohide::TIMER_AUTOHIDE_SLIDE => {
+                self.autohide_slide_step();
+                Some(LRESULT(0))
+            }
+            super::autohide::WM_WEX_AUTOHIDE => {
+                self.autohide_message(wp);
                 Some(LRESULT(0))
             }
             WM_PAINT => {

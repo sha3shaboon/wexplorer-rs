@@ -27,10 +27,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_ESCAPE, VK_HOME, VK_I, VK_LWIN, VK_OEM_COMMA, VK_P, VK_RIGHT, VK_SNAPSHOT, VK_T, VK_U,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, IsWindowVisible, PostMessageW, ShowWindowAsync, DBT_DEVICEARRIVAL, HTCAPTION, SW_RESTORE, WM_CLOSE,
+    FlashWindowEx, IsIconic, IsWindowVisible, PostMessageW, ShowWindowAsync, DBT_DEVICEARRIVAL, FLASHWINFO, FLASHW_TIMERNOFG, FLASHW_TRAY,
+    HTCAPTION, SW_RESTORE, WM_CLOSE,
 };
 
-use wex_core::config::{Config, DesktopConfig, Indicator, SwitcherConfig};
+use wex_core::appbar::{AppBarMsg, ABM_GETAUTOHIDEBAR, ABM_GETSTATE, ABS_AUTOHIDE};
+use wex_core::config::{Config, DesktopConfig, Edge, Indicator, SwitcherConfig};
 use wex_core::gestures::{Action, Contact, Gesture, GesturesConfig, Kind};
 use wex_core::hardware::Arrival;
 use wex_core::keys::Command;
@@ -57,6 +59,9 @@ struct Ctx {
     shake_at: Option<Instant>,
     nav_at: Option<usize>,
     shots_before: Vec<PathBuf>,
+    /// Auto-hide: the work area before, and how often the bar had come up.
+    work_before: Option<wex_core::geom::PxRect>,
+    reveals: u32,
     folders_before: usize,
     pictures: Option<PathBuf>,
     /// Settings to put back: as written, and in use.
@@ -679,12 +684,159 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         35 if st.waited(1500) => {
             st.check("slideshow_off_puts_the_wallpaper_back", slideshow::current_slide().is_none(), "");
             let _ = std::fs::remove_file(super::paths::state_dir().join("slideshow.txt"));
+            st.next();
+        }
+        // Taskbar auto-hide: out of sight, the screen all the windows', and
+        // up at the edge, with Start and for an app asking for attention.
+        36 if st.waited(800) => {
+            let mon = wex_win::window::primary_monitor();
+            ctx(|c| c.work_before = mon.map(|m| m.work));
+            set(sh, |c| c.taskbar.auto_hide = true);
+            sh.position_taskbar();
+            sh.sync_bars();
+            if let Some(m) = mon {
+                play(vec![In::Move((m.bounds.left + m.bounds.right) / 2, (m.bounds.top + m.bounds.bottom) / 2)]);
+            }
+            st.next();
+        }
+        37 if st.waited(2500) => {
+            let tb = &sh.taskbar;
+            let shown = unsafe { IsWindowVisible(tb.hwnd).as_bool() };
+            st.check(
+                "autohide_taskbar_goes_out_of_sight",
+                tb.autohide.on && tb.autohide.hidden && !shown,
+                format!("on {}, hidden {}, window shown {shown}", tb.autohide.on, tb.autohide.hidden),
+            );
+            let edge = super::shellreg::abe_of(tb.edge);
+            if sh.mode == Mode::Shell {
+                let m = wex_win::window::primary_monitor();
+                st.check(
+                    "autohide_windows_get_the_whole_screen",
+                    m.is_some_and(|m| m.work == m.bounds),
+                    format!("{:?}", m.map(|m| (m.work, m.bounds))),
+                );
+                let state = sh.appbar_message(&AppBarMsg { message: ABM_GETSTATE, ..Default::default() });
+                let bar = sh.appbar_message(&AppBarMsg { message: ABM_GETAUTOHIDEBAR, edge, ..Default::default() });
+                st.check(
+                    "autohide_apps_are_told",
+                    state as u32 & ABS_AUTOHIDE != 0 && bar == sh.taskbar.hwnd.0 as isize,
+                    format!("state {state:#x}, the auto-hide bar on that edge {bar:#x}"),
+                );
+            } else {
+                let band = sh.taskbar.band;
+                st.check("autohide_keeps_no_space", band.width() == 0 || band.height() == 0, format!("{band:?}"));
+            }
+            if hooked(sh) {
+                // To the screen's edge under the bar.
+                let r = sh.taskbar.rect;
+                let (x, y) = match sh.taskbar.edge {
+                    Edge::Bottom => ((r.left + r.right) / 2, sh.taskbar.autohide.screen.bottom - 1),
+                    Edge::Top => ((r.left + r.right) / 2, sh.taskbar.autohide.screen.top),
+                    Edge::Left => (sh.taskbar.autohide.screen.left, (r.top + r.bottom) / 2),
+                    Edge::Right => (sh.taskbar.autohide.screen.right - 1, (r.top + r.bottom) / 2),
+                };
+                ctx(|c| c.reveals = sh.taskbar.autohide.reveals);
+                play(vec![In::Move(x, y)]);
+                st.next();
+            } else {
+                st.goto(M31 + 39);
+            }
+        }
+        38 if st.waited(1200) => {
+            let tb = &sh.taskbar;
+            let shown = unsafe { IsWindowVisible(tb.hwnd).as_bool() };
+            st.check(
+                "autohide_pointer_at_the_edge_brings_it_up",
+                !tb.autohide.hidden && shown && tb.autohide.reveals > ctx(|c| c.reveals),
+                format!("hidden {}, window shown {shown}, came up {} times", tb.autohide.hidden, tb.autohide.reveals),
+            );
+            if let Some(m) = wex_win::window::primary_monitor() {
+                play(vec![In::Move((m.bounds.left + m.bounds.right) / 2, (m.bounds.top + m.bounds.bottom) / 2)]);
+            }
+            st.next();
+        }
+        39 if st.waited(2500) => {
+            st.check("autohide_goes_again_once_the_pointer_leaves", sh.taskbar.autohide.hidden, "");
+            // The Win key: Start, and the bar with it.
+            if hooked(sh) {
+                send(&[key_event(VK_LWIN, false), key_event(VK_LWIN, true)]);
+            } else {
+                sh.show_start(false);
+            }
+            st.next();
+        }
+        40 if st.waited(1200) => {
+            let tb = &sh.taskbar;
+            let start = sh.start.as_ref().filter(|s| s.visible).map(|s| wex_win::window::window_rect(s.hwnd));
+            let clear = start.is_some_and(|s| match tb.edge {
+                Edge::Bottom => s.bottom <= tb.rect.top,
+                Edge::Top => s.top >= tb.rect.bottom,
+                Edge::Left => s.left >= tb.rect.right,
+                Edge::Right => s.right <= tb.rect.left,
+            });
+            st.check(
+                "autohide_start_brings_it_up_above_the_bar",
+                !tb.autohide.hidden && clear,
+                format!("hidden {}, Start {start:?}, bar {:?}", tb.autohide.hidden, tb.rect),
+            );
+            sh.hide_start();
+            // The first window in front, so the other can ask for attention.
+            if let Some(h) = ctx(|c| c.wins.first().copied()) {
+                bring_to_front(h);
+            }
+            st.next();
+        }
+        41 if st.waited(2500) => {
+            st.check("autohide_goes_again_once_start_closes", sh.taskbar.autohide.hidden, "");
+            // An app asks for attention.
+            let w = ctx(|c| c.wins.last().copied());
+            ctx(|c| c.reveals = sh.taskbar.autohide.reveals);
+            if let Some(h) = w {
+                let fi = FLASHWINFO {
+                    cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+                    hwnd: h,
+                    dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+                    uCount: 0,
+                    dwTimeout: 0,
+                };
+                unsafe {
+                    let _ = FlashWindowEx(&fi);
+                }
+            }
+            st.next();
+        }
+        42 if st.waited(1500) => {
+            let tb = &sh.taskbar;
+            let have = ctx(|c| !c.wins.is_empty());
+            st.check(
+                "autohide_comes_up_when_an_app_asks_for_attention",
+                !have || (!tb.autohide.hidden && tb.autohide.reveals > ctx(|c| c.reveals)),
+                format!("client {have}, hidden {}, came up {} times", tb.autohide.hidden, tb.autohide.reveals),
+            );
+            if let Some(h) = ctx(|c| c.wins.last().copied()) {
+                bring_to_front(h);
+            }
+            set(sh, |c| c.taskbar.auto_hide = false);
+            sh.position_taskbar();
+            sh.sync_bars();
+            st.next();
+        }
+        43 if st.waited(1500) => {
+            let tb = &sh.taskbar;
+            let shown = unsafe { IsWindowVisible(tb.hwnd).as_bool() };
+            let work = wex_win::window::primary_monitor().map(|m| m.work);
+            let before = ctx(|c| c.work_before);
+            st.check(
+                "autohide_off_gives_the_space_back",
+                !tb.autohide.on && shown && (sh.mode != Mode::Shell || work == before),
+                format!("shown {shown}, work area {work:?}, before {before:?}"),
+            );
             for h in ctx(|c| c.wins.clone()) {
                 close(h);
             }
             st.next();
         }
-        36 if st.waited(800) => st.goto(AFTER),
+        44 if st.waited(800) => st.goto(AFTER),
         _ => {}
     }
 }

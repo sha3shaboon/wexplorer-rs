@@ -104,6 +104,27 @@ track, or the volume up or down.
    again: they come back.
 4. With tiling on, the snap bar stays away (tiling places windows).
 
+## Taskbar auto-hide
+
+1. ★ Turn on *Hide automatically* (Settings > Taskbar): a second later
+   the taskbar slides out of sight, on every monitor, and a maximized
+   window fills the whole screen.
+2. ★ Move the pointer to the screen's edge under it: it slides up. Move
+   away: a second later it goes. Over another monitor's edge, the same
+   for that monitor's bar.
+3. ★ Press Win: Start opens above the taskbar, which comes up with it.
+   Close Start: the taskbar goes. Win+T and Win+B bring it up with the
+   keyboard on it; Win+A and Win+N with their panels.
+4. ★ Make an app ask for attention (a download finishing in the
+   background): the taskbar comes up and stays while its button
+   flashes.
+5. On a touch screen, swipe in from that edge: it comes up.
+6. Play a video full screen: the pointer at the edge does not bring the
+   taskbar over it.
+7. A taskbar on a side or the top hides and comes back the same way.
+8. ★ Turn it off: the taskbar is back, and maximized windows leave room
+   for it again.
+
 ## Notification area
 
 1. ★ Start something that uses the microphone (Voice Recorder): a

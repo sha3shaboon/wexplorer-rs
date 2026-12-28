@@ -323,6 +323,9 @@ impl Shell {
             .monitor
             .map(|m| if m.simulated { wex_core::taskbar::free_area(m.bounds, self.taskbar.rect, edge) } else { m.work })
             .unwrap_or(mon.work);
+        // An auto-hidden taskbar keeps none of the screen, but comes up with
+        // Start: above it, then.
+        let work = if self.taskbar.autohide.on { wex_core::taskbar::free_area(work, self.taskbar.rect, edge) } else { work };
         // Surface mode: the whole screen above the taskbar.
         if self.start_full() {
             let tb = self.taskbar.rect;

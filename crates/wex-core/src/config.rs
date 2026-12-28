@@ -524,6 +524,10 @@ pub struct TaskbarConfig {
     pub indicator_style: IndicatorStyle,
     /// A search button next to Start (opens Start with its search box).
     pub search_button: bool,
+    /// Out of sight until the pointer reaches the screen's edge, and
+    /// windows get the whole screen (every taskbar; not while surface
+    /// mode collapses the main one).
+    pub auto_hide: bool,
     /// Height in DIPs.
     pub height: f32,
     pub background: Color,
@@ -673,6 +677,7 @@ impl Default for TaskbarConfig {
             dock_margin: 8.0,
             indicator_style: IndicatorStyle::Dot,
             search_button: true,
+            auto_hide: false,
             height: 48.0,
             background: Color::parse("#1C1C1CD0").unwrap(),
             backdrop: Backdrop::Acrylic,

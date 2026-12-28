@@ -8,6 +8,7 @@ mod apphost;
 mod apps;
 mod archives;
 mod args;
+mod autohide;
 mod awake;
 mod bars;
 mod bluetooth;

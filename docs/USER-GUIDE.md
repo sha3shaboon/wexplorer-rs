@@ -138,7 +138,10 @@ settings say. The [M31 test plan](M31-TEST-PLAN.md) has the details.
 - **Colour:** pick a swatch on the *Dynamic colour* card, or let it follow
   your wallpaper.
 - **The taskbar:** Settings > Taskbar sets its style (islands, bar or dock),
-  its edge on each monitor, its alignment and the live meters.
+  its edge on each monitor, its alignment and the live meters. *Hide
+  automatically* keeps it out of sight until the pointer reaches the
+  screen's edge (or Win, Win+T, a swipe from the edge, or an app asking
+  for attention brings it up), so windows get the whole screen.
 - **Start:** Settings > Start sets the apps per row and the folders in the
   footer. Right-click an app in Start to pin it.
 - **Widgets:** press Win+W, then *Edit widgets* to add, move or resize them.

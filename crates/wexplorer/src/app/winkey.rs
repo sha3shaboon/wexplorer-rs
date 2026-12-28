@@ -202,6 +202,32 @@ pub fn left_down_within(ms: u32) -> Option<(i32, i32)> {
 
 /// Mouse clicks while Win is held (Win+click) cancel "Win alone"; a
 /// shake or the screen's edge while dragging calls the drop shelf.
+/// Hidden taskbars' screen edges (left, top, right, bottom) and the bar
+/// each brings up; see `autohide`.
+static AUTOHIDE: std::sync::Mutex<Vec<([i32; 4], isize)>> = std::sync::Mutex::new(Vec::new());
+static AUTOHIDE_ANY: AtomicBool = AtomicBool::new(false);
+
+/// Where the hidden taskbars' edges are (empty: none hidden).
+pub fn set_autohide_strips(strips: &[(wex_core::geom::PxRect, HWND)]) {
+    let v: Vec<([i32; 4], isize)> = strips.iter().map(|(r, h)| ([r.left, r.top, r.right, r.bottom], h.0 as isize)).collect();
+    AUTOHIDE_ANY.store(!v.is_empty(), Ordering::Relaxed);
+    if let Ok(mut a) = AUTOHIDE.lock() {
+        *a = v;
+    }
+}
+
+/// The pointer reached a hidden taskbar's edge: that bar comes up (once
+/// per hide).
+fn autohide_check(x: i32, y: i32) {
+    let Ok(mut a) = AUTOHIDE.lock() else { return };
+    let Some(i) = a.iter().position(|(r, _)| x >= r[0] && x < r[2] && y >= r[1] && y < r[3]) else { return };
+    let (_, h) = a.remove(i);
+    AUTOHIDE_ANY.store(!a.is_empty(), Ordering::Relaxed);
+    unsafe {
+        let _ = PostMessageW(Some(HWND(h as *mut _)), super::autohide::WM_WEX_AUTOHIDE, WPARAM(0), LPARAM(0));
+    }
+}
+
 unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let m = wp.0 as u32;
@@ -225,6 +251,9 @@ unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
         if m == WM_LBUTTONDOWN {
             LEFT_DOWN.store(((info.pt.x as u32 as u64) << 32) | info.pt.y as u32 as u64, Ordering::Relaxed);
             LEFT_DOWN_AT.store(info.time, Ordering::Relaxed);
+        }
+        if m == WM_MOUSEMOVE && AUTOHIDE_ANY.load(Ordering::Relaxed) {
+            autohide_check(info.pt.x, info.pt.y);
         }
         if m == WM_MOUSEMOVE && HOVER_ON.load(Ordering::Relaxed) {
             POINTER.store(((info.pt.x as u32 as u64) << 32) | info.pt.y as u32 as u64, Ordering::Relaxed);

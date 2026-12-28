@@ -39,7 +39,7 @@ impl Shell {
         LRESULT(r)
     }
 
-    fn appbar_message(&mut self, m: &AppBarMsg) -> isize {
+    pub(super) fn appbar_message(&mut self, m: &AppBarMsg) -> isize {
         match m.message {
             ABM_NEW => {
                 let ok = self.appbars.register(m.hwnd, m.callback);
@@ -70,7 +70,8 @@ impl Shell {
                 }
                 1
             }
-            ABM_GETSTATE | ABM_SETSTATE => ABS_ALWAYSONTOP as isize,
+            // (Auto-hide is set in wexplorer's settings, not by apps.)
+            ABM_GETSTATE | ABM_SETSTATE => (ABS_ALWAYSONTOP | if self.main_bar().autohide.on { ABS_AUTOHIDE } else { 0 }) as isize,
             ABM_GETTASKBARPOS => {
                 let rect = self.taskbar.band;
                 let edge = super::shellreg::abe_of(self.main_bar().edge);
@@ -80,8 +81,25 @@ impl Shell {
                 }) as isize
             }
             ABM_ACTIVATE | ABM_WINDOWPOSCHANGED => 1,
-            // No auto-hide bars yet: none registered, and registering one fails.
-            ABM_GETAUTOHIDEBAR | ABM_GETAUTOHIDEBAREX | ABM_SETAUTOHIDEBAR | ABM_SETAUTOHIDEBAREX => 0,
+            // The auto-hidden taskbar is the one auto-hide bar there is
+            // (fullscreen apps then leave its edge free to reach): on the
+            // edge asked about, of the monitor asked about (the main one
+            // without EX). Apps cannot register their own.
+            ABM_GETAUTOHIDEBAR | ABM_GETAUTOHIDEBAREX => {
+                let monitor = (m.message == ABM_GETAUTOHIDEBAREX).then_some(m.rect);
+                std::iter::once(&self.taskbar)
+                    .chain(self.bars.iter())
+                    .find(|t| {
+                        let here = match monitor {
+                            Some(r) => t.autohide.screen.contains((r.left + r.right) / 2, (r.top + r.bottom) / 2),
+                            None => t.monitor.is_none(),
+                        };
+                        t.autohide.on && here && super::shellreg::abe_of(t.edge) == m.edge
+                    })
+                    .map(|t| t.hwnd.0 as isize)
+                    .unwrap_or(0)
+            }
+            ABM_SETAUTOHIDEBAR | ABM_SETAUTOHIDEBAREX => 0,
             _ => 0,
         }
     }

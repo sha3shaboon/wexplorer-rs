@@ -85,7 +85,7 @@ away.
 ### A taskbar that does more
 
 Float it as islands or a dock, or keep a classic bar on any edge of any
-screen. Drop one app onto another to make a **group**. Pin a folder as a
+screen, or let it **hide** until the pointer reaches the edge. Drop one app onto another to make a **group**. Pin a folder as a
 **stack** of its newest files. Turn on **live meters** to watch your
 processor, memory and network.
 
@@ -399,6 +399,10 @@ again on every push.
   apps are in the middle; the tray and clock are on the right. Or choose
   one floating dock, or a classic full-width bar, centred or on the left.
   It can sit on any edge (bottom, top, left or right), set per monitor.
+- **Hide it automatically** (Settings > Taskbar > *Hide automatically*)
+  and windows get the whole screen. It slides up when the pointer
+  reaches the edge, with Win, Win+T or a swipe from the edge, and when
+  an app asks for attention; a second after you leave it, it goes again.
 - **Apps are grouped as in Windows 11.** Each group has a count badge and
   a window list on click. Ctrl+click cycles through the windows and
   Shift+click opens a new one. Active, flashing and minimized states,

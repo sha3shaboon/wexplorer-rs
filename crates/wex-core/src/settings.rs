@@ -320,6 +320,13 @@ const TASKBAR: &[Group] = &[
                 &[("dot", "Dot"), ("line", "Line")],
                 "indicator dot line",
             ),
+            toggle(
+                "taskbar",
+                "auto_hide",
+                "Hide automatically",
+                "Out of sight until the pointer reaches the screen's edge",
+                "autohide auto hide hidden full screen space",
+            ),
         ],
     },
     Group {
