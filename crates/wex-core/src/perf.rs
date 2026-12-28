@@ -424,3 +424,66 @@ mod tests {
         assert!(r.to_json().contains("\"start\": {\"frames\": 21"));
     }
 }
+
+/// The global allocator, counting what Rust code holds: what the shell's
+/// own data takes, told apart from what Windows' DLLs allocate on the
+/// same heaps (the self-test's memory notes give both).
+pub struct CountingAlloc;
+
+static RUST_LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc(layout) };
+        if !p.is_null() {
+            RUST_LIVE.fetch_add(layout.size(), std::sync::atomic::Ordering::Relaxed);
+        }
+        p
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc_zeroed(layout) };
+        if !p.is_null() {
+            RUST_LIVE.fetch_add(layout.size(), std::sync::atomic::Ordering::Relaxed);
+        }
+        p
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, layout: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(p, layout) };
+        RUST_LIVE.fetch_sub(layout.size(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    unsafe fn realloc(&self, p: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
+        let q = unsafe { std::alloc::System.realloc(p, layout, new_size) };
+        if !q.is_null() {
+            RUST_LIVE.fetch_add(new_size, std::sync::atomic::Ordering::Relaxed);
+            RUST_LIVE.fetch_sub(layout.size(), std::sync::atomic::Ordering::Relaxed);
+        }
+        q
+    }
+}
+
+/// Bytes Rust code holds now, when [`CountingAlloc`] is the global
+/// allocator (0 otherwise).
+pub fn rust_live_bytes() -> usize {
+    RUST_LIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod counting_tests {
+    #[test]
+    fn counts_what_is_held() {
+        let a = super::CountingAlloc;
+        let layout = std::alloc::Layout::from_size_align(4096, 8).unwrap();
+        let before = super::rust_live_bytes();
+        unsafe {
+            let p = std::alloc::GlobalAlloc::alloc(&a, layout);
+            assert_eq!(super::rust_live_bytes(), before + 4096);
+            let q = std::alloc::GlobalAlloc::realloc(&a, p, layout, 8192);
+            assert_eq!(super::rust_live_bytes(), before + 8192);
+            std::alloc::GlobalAlloc::dealloc(&a, q, std::alloc::Layout::from_size_align(8192, 8).unwrap());
+        }
+        assert_eq!(super::rust_live_bytes(), before);
+    }
+}

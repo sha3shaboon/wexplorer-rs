@@ -11,6 +11,10 @@
 #[cfg(windows)]
 mod app;
 
+/// Counts what Rust code holds, for the self-test's memory notes.
+#[global_allocator]
+static ALLOC: wex_core::perf::CountingAlloc = wex_core::perf::CountingAlloc;
+
 #[cfg(windows)]
 fn main() {
     std::process::exit(app::main() as i32);

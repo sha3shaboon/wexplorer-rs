@@ -110,9 +110,10 @@ fn working_set_mb() -> f64 {
 /// Log the memory now, at `what` (to see which step keeps what it used).
 pub(super) fn memory_note(what: &str) {
     log::info(&format!(
-        "memory {what}: private {:.1} MB, heap in use {:.1} MB; threads: {}",
+        "memory {what}: private {:.1} MB, heap in use {:.1} MB (Rust {:.1}); threads: {}",
         private_mb(),
         wex_win::perf::heap_in_use_mb(),
+        wex_core::perf::rust_live_bytes() as f64 / 1048576.0,
         thread_census()
     ));
 }
@@ -223,10 +224,11 @@ impl SelfTest {
         // Each stage's memory, to see which keeps what it used.
         if step / 100 != self.step / 100 {
             log::info(&format!(
-                "memory entering stage {}: private {:.1} MB, heap in use {:.1} MB; threads: {}",
+                "memory entering stage {}: private {:.1} MB, heap in use {:.1} MB (Rust {:.1}); threads: {}",
                 step / 100,
                 private_mb(),
                 wex_win::perf::heap_in_use_mb(),
+                wex_core::perf::rust_live_bytes() as f64 / 1048576.0,
                 thread_census()
             ));
         }
@@ -1371,9 +1373,10 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 "private_memory_breakdown",
                 true,
                 format!(
-                    "{:.1} MB: {}; pictures (MB, in video memory or not): {}",
+                    "{:.1} MB: {}; Rust's own data {:.1} MB; pictures (MB, in video memory or not): {}",
                     private_mb(),
                     wex_win::perf::private_memory_breakdown(),
+                    wex_core::perf::rust_live_bytes() as f64 / 1048576.0,
                     caches.join(", ")
                 ),
             );
