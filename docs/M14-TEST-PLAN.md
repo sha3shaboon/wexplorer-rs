@@ -8,8 +8,9 @@ so a real PC should do better than every number below.
 
 ## Budgets in CI
 - [ ] ★ Every surface's frames are timed (drawing, EndDraw, Present) and listed in `perf.measured.frames`, with the first frame apart.
-- [ ] ★ The worst surface's 95th-percentile frame stays under 34 ms (two refreshes at 60 Hz, counting at most one refresh of waiting for the screen; the report also gives the full time), and its work (drawing and EndDraw) under 16 ms (median under 8 ms).
-- [ ] ★ Start, quick settings, the switcher and menus open in under 50 ms; the notification center in under 60 ms; Task View in under 80 ms; a folder window in under 120 ms.
+- [ ] ★ The worst surface's 95th-percentile frame stays under 34 ms (two refreshes at 60 Hz, counting at most one refresh of waiting for the screen; the report also gives the full time), and its work (drawing and EndDraw) under 16 ms (median under 6 ms).
+- [ ] ★ Medians: the switcher opens in under 20 ms; Start, quick settings, the notification center, menus and Win+V in under 25 ms; Task View and the command palette in under 40 ms; a folder window in under 60 ms; the screenshot overlay in under 100 ms. Each budget is about three times the slowest of recent CI runs.
+- [ ] ★ The slowest open of any of these, the first time included, is under 150 ms (`budget_slowest_first_open`), and the first frame after a surface is shown is drawn in under 20 ms (95th percentile).
 - [ ] ★ A key or click is answered on screen within 66 ms (95th percentile).
 - [ ] ★ The first frame is on screen within 400 ms of start, and the shell's private memory is under 160 MB at the end of the run.
 - [ ] ★ With nothing happening, the shell uses under 1% CPU. When it does not, the check names the surfaces that drew.
@@ -38,7 +39,9 @@ so a real PC should do better than every number below.
 
 ## Where time and memory go
 - [ ] ★ Each slow frame in `slow_frames_listed` says where its drawing time went (text, text layouts, offscreen layers, picture uploads), and each slow answer to input how long ran before its frame.
-- [ ] ★ `private_memory_breakdown` lists the heaps (committed and in use), other private regions, modules' written pages, and the megabytes each picture cache and the window icons hold.
+- [ ] ★ `private_memory_breakdown` lists the heaps (committed and in use) and the process heap's kind, other private regions, modules' written pages, and the megabytes each picture cache and the window icons hold.
+- [ ] ★ `wexplorer.exe` runs on the segment heap (its manifest asks for it), which gives freed memory back: the heaps' committed megabytes stay close to what is in use.
+- [ ] Turn off *Show window contents while dragging* (System properties > Performance options), then drag a window to the top of the screen: the snap bar still opens, and shaking a window by its title bar still minimizes the others.
 - [ ] ★ The first Win+. opens at once: its emoji were drawn ahead a few seconds after startup (`glyphs: N drawn ahead` in `wexplorer.log`), and later frames copy each emoji instead of drawing it again.
 - [ ] Typing in, or clearing, the filter of a 100,000-file folder answers at once (the folder stays sorted; only the filter runs again).
 
