@@ -189,7 +189,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             } else if st.waited(20_000) {
                 st.check("m31_windows_open", false, format!("{} test windows after 20 s", found.len()));
-                st.goto(M31 + 30);
+                st.goto(M31 + 31);
             }
         }
         // Win+T: the taskbar has the keyboard.
@@ -342,7 +342,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             if !hooked(sh) {
                 log::info("m31: no hooks (dev mode): snap layouts on hover, the snap bar and shake are left out");
-                return st.goto(M31 + 24);
+                return st.goto(M31 + 25);
             }
             // Snap layouts from resting on the maximize button.
             ctx(|c| c.switcher_was = Some(sh.cfg.switcher.clone()));
@@ -350,8 +350,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.cfg.switcher.snap_hover = true;
             sh.cfg.switcher.snap_bar = true;
             sh.windrag_config();
+            bring_to_front(ctx(|c| c.wins[0]));
+            st.next();
+        }
+        // In front by now, with the centre gone from over it.
+        20 if st.waited(800) => {
             let w = ctx(|c| c.wins.clone());
-            bring_to_front(w[0]);
             match max_button(sh, w[0]) {
                 Some((x, y)) => {
                     play(vec![In::Move(x - 40, y + 60), In::Wait(100), In::Move(x, y)]);
@@ -359,11 +363,11 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 }
                 None => {
                     st.check("snap_hover_finds_the_maximize_button", false, "no HTMAXBUTTON on the test window");
-                    st.goto(M31 + 22);
+                    st.goto(M31 + 23);
                 }
             }
         }
-        20 if st.waited(1500) => {
+        21 if st.waited(1500) => {
             let opened = sh.snap_flyout.as_ref().map(|f| f.opened);
             st.check("resting_on_maximize_opens_snap_layouts", matches!(opened, Some(Opened::Hover(..))), format!("{opened:?}"));
             st.shot(sh, "31a-snap-hover");
@@ -371,16 +375,16 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             play(vec![In::Move((r.left + r.right) / 2, r.bottom + 200)]);
             st.next();
         }
-        21 if st.waited(1500) => {
+        22 if st.waited(1500) => {
             st.check("leaving_closes_snap_layouts", sh.snap_flyout.is_none(), "");
             st.next();
         }
         // The snap bar: a window dragged to the top.
-        22 => {
+        23 => {
             sh.close_snap_flyout();
             let w = ctx(|c| c.wins.clone());
             bring_to_front(w[0]);
-            let Some(r) = backdrop::visible_bounds(w[0]) else { return st.goto(M31 + 24) };
+            let Some(r) = backdrop::visible_bounds(w[0]) else { return st.goto(M31 + 25) };
             let (mx, my) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
             let mon = wex_win::window::all_monitors()
                 .iter()
@@ -398,13 +402,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             play(script);
             st.next();
         }
-        23 if st.waited(1500) => {
+        24 if st.waited(1500) => {
             let opened = sh.snap_flyout.as_ref().map(|f| f.opened);
             st.check("dragging_to_the_top_shows_the_snap_bar", matches!(opened, Some(Opened::Bar(..))), format!("{opened:?}"));
             st.shot(sh, "31b-snap-bar");
             st.next();
         }
-        24 if st.waited(1600) => {
+        25 if st.waited(1600) => {
             if hooked(sh) {
                 st.check("the_snap_bar_goes_with_the_drag", sh.snap_flyout.is_none(), "");
                 // Shake: the others go down.
@@ -424,7 +428,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        25 if st.waited(1800) => {
+        26 if st.waited(1800) => {
             let w = ctx(|c| c.wins.clone());
             if hooked(sh) {
                 st.check(
@@ -454,7 +458,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("consent_store_written", made, "");
             st.next();
         }
-        26 if st.waited(2000) => {
+        27 if st.waited(2000) => {
             let tip = has_view(sh, Indicator::Microphone);
             st.check("microphone_icon_while_in_use", tip.as_deref().is_some_and(|t| t.contains("wex-selftest")), format!("{tip:?}"));
             st.shot(sh, "31c-privacy-icon");
@@ -463,7 +467,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        27 if st.waited(2000) => {
+        28 if st.waited(2000) => {
             st.check("microphone_icon_goes_when_done", has_view(sh, Indicator::Microphone).is_none(), "");
             // No drive in on the runner: no eject icon.
             let t0 = Instant::now();
@@ -481,7 +485,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.device_change(WPARAM(DBT_DEVICEARRIVAL as usize), LPARAM(&b as *const DevBroadcastVolume as isize));
             st.next();
         }
-        28 if st.waited(1500) => {
+        29 if st.waited(1500) => {
             let want = sh.autoplay_choice();
             let toast = sh.quick.toasts.iter().find(|t| t.n.toast.launch == "drive:C:\\").map(|t| (t.hwnd, t.n.toast.actions.clone()));
             let opened = sh.folders.len() > ctx(|c| c.folders_before);
@@ -507,7 +511,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        29 if st.waited(2000) => {
+        30 if st.waited(2000) => {
             let before = ctx(|c| c.folders_before);
             if sh.autoplay_choice() != Arrival::Nothing {
                 st.check(
@@ -522,7 +526,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         // The slideshow: three pictures of our own, in order.
-        30 => {
+        31 => {
             let dir = st.dir.join("slideshow");
             let _ = std::fs::create_dir_all(&dir);
             let ok = [("a.bmp", (200, 40, 40)), ("b.bmp", (40, 200, 40)), ("c.bmp", (40, 40, 200))]
@@ -540,7 +544,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("slideshow_pictures_written", ok, format!("{dir:?}"));
             st.next();
         }
-        31 if st.waited(1500) => {
+        32 if st.waited(1500) => {
             let slide = slideshow::current_slide().unwrap_or_default();
             let shown = sh.desktop.as_ref().map(|d| (d.wallpaper_path().to_string(), d.wallpaper_ready())).unwrap_or_default();
             st.check(
@@ -552,7 +556,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.next_slide();
             st.next();
         }
-        32 if st.waited(1500) => {
+        33 if st.waited(1500) => {
             let slide = slideshow::current_slide().unwrap_or_default();
             let shown = sh.desktop.as_ref().map(|d| (d.wallpaper_path().to_string(), d.wallpaper_ready())).unwrap_or_default();
             st.check("next_background_moves_on", slide.ends_with("b.bmp") && shown == (slide.clone(), true), format!("{slide} {shown:?}"));
@@ -562,7 +566,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.slideshow_config();
             st.next();
         }
-        33 if st.waited(2000) => {
+        34 if st.waited(2000) => {
             let slide = slideshow::current_slide();
             let ready = sh.desktop.as_ref().is_some_and(|d| d.wallpaper_ready());
             log::info(&format!("m31: Spotlight picture {slide:?}"));
@@ -573,7 +577,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.slideshow_config();
             st.next();
         }
-        34 if st.waited(1500) => {
+        35 if st.waited(1500) => {
             st.check("slideshow_off_puts_the_wallpaper_back", slideshow::current_slide().is_none(), "");
             let _ = std::fs::remove_file(super::paths::state_dir().join("slideshow.txt"));
             for h in ctx(|c| c.wins.clone()) {
@@ -581,7 +585,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        35 if st.waited(800) => st.goto(AFTER),
+        36 if st.waited(800) => st.goto(AFTER),
         _ => {}
     }
 }
