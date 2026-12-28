@@ -776,6 +776,10 @@ const GLYPH_LIMIT: usize = 600;
 /// Glyph pictures drawn ahead by [`prerender_glyphs`], waiting to be uploaded.
 static PRERENDERED: std::sync::Mutex<Option<HashMap<String, DecodedImage>>> = std::sync::Mutex::new(None);
 
+/// Counts [`forget_prerendered`] calls: a drawing-ahead thread started
+/// before the last one is drawing for a look that is gone, and stops.
+static PRERENDER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// What names a glyph picture: the text, its look, the cell (DIPs) and the scale.
 fn glyph_key(s: &str, style: &TextStyle, c: Color, w: f32, h: f32, scale: f32) -> String {
     format!(
@@ -794,6 +798,7 @@ fn glyph_key(s: &str, style: &TextStyle, c: Color, w: f32, h: f32, scale: f32) -
 /// gone).
 pub fn forget_prerendered() {
     if let Ok(mut m) = PRERENDERED.lock() {
+        PRERENDER_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         *m = None;
     }
 }
@@ -803,21 +808,25 @@ pub fn forget_prerendered() {
 /// first draw that needs them only uploads them. For the emoji panel's
 /// first screen: drawing its colour emoji took most of a second.
 pub fn prerender_glyphs(texts: Vec<String>, style: TextStyle, c: Color, cell: (f32, f32), scale: f32, delay: std::time::Duration) {
+    let gen = PRERENDER_GEN.load(std::sync::atomic::Ordering::SeqCst);
     let _ = std::thread::Builder::new().name("glyphs".into()).spawn(move || {
         use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         }
         std::thread::sleep(delay);
+        if PRERENDER_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen {
+            return;
+        }
         let t0 = std::time::Instant::now();
-        match unsafe { prerender_now(&texts, &style, c, cell, scale) } {
+        match unsafe { prerender_now(&texts, &style, c, cell, scale, gen) } {
             Ok(n) => eprintln!("glyphs: {n} drawn ahead in {:.0} ms", t0.elapsed().as_secs_f64() * 1000.0),
             Err(e) => eprintln!("glyphs: drawing ahead failed: {e}"),
         }
     });
 }
 
-unsafe fn prerender_now(texts: &[String], style: &TextStyle, c: Color, cell: (f32, f32), scale: f32) -> Result<usize> {
+unsafe fn prerender_now(texts: &[String], style: &TextStyle, c: Color, cell: (f32, f32), scale: f32, gen: u64) -> Result<usize> {
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
@@ -855,6 +864,9 @@ unsafe fn prerender_now(texts: &[String], style: &TextStyle, c: Color, cell: (f3
     };
     let mut n = 0;
     for s in texts {
+        if PRERENDER_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen {
+            break;
+        }
         let key = glyph_key(s, style, c, cell.0, cell.1, scale);
         let bmp = wic.CreateBitmap(w, h, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnDemand)?;
         let rt = d2d.CreateWicBitmapRenderTarget(&bmp, &props)?;
@@ -878,6 +890,10 @@ unsafe fn prerender_now(texts: &[String], style: &TextStyle, c: Color, cell: (f3
         bmp.CopyPixels(std::ptr::null(), stride, &mut pixels)?;
         let img = DecodedImage { width: w, height: h, stride, pixels, source_size: (w, h) };
         if let Ok(mut m) = PRERENDERED.lock() {
+            // Forgotten while this one was drawn: for a look that is gone.
+            if PRERENDER_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen {
+                break;
+            }
             let m = m.get_or_insert_with(HashMap::new);
             // Not taken within a while (another look, another scale): a bound.
             if m.len() >= GLYPH_LIMIT {
