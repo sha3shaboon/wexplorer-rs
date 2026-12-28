@@ -899,9 +899,12 @@ and SearchHost); wexplorer's is the one wexplorer.exe. One look at the
 screen took about 29 ms in wexplorer's turn and 16 ms in Explorer's, so
 each time is good to about that much.
 
-Alt+Tab is the one wexplorer loses. It waits 120 ms before showing the
-switcher, so that a quick Alt+Tab switches straight back without anything
-flashing up, and Windows waits less. Set `show_delay_ms` under
+Alt+Tab is the one wexplorer loses. It waits up to 120 ms before showing
+the switcher, so that a quick Alt+Tab switches straight back without
+anything flashing up, and Windows waits less. The wait learns: after a
+few quick Alt+Tabs it is only as long as yours take (never under 60 ms),
+and a second Tab shows the switcher at once. The bench only holds Alt
+down, so it always sees the full wait. Set `show_delay_ms` under
 `[switcher]` lower, or to 0, if you'd rather see it at once.
 
 ## Install for good

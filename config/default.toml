@@ -164,7 +164,9 @@ search_index = true          # the search box finds names in every folder below;
 
 [switcher]                   # shell mode: these take over Windows' own shortcuts
 alt_tab = true               # Alt+Tab switcher with live previews
-show_delay_ms = 120          # a quicker Alt+Tab just switches back without drawing the switcher
+show_delay_ms = 120          # a quicker Alt+Tab just switches back without drawing the switcher; the most it
+                             # waits: after a few quick Alt+Tabs it waits only as long as yours take, and a
+                             # second Tab shows it at once
 task_view = true             # Win+Tab: every window, and your virtual desktops
 virtual_desktops = true      # Win+Ctrl+Left/Right/D/F4
 snap = true                  # Win+arrows and Win+Z (snap layouts)

@@ -72,6 +72,11 @@ it* and the card doesn't come back.
 | Ctrl+Shift+Esc | Task Manager |
 | Win+Shift+E | Tiling on or off (see below) |
 
+A quick Alt+Tab goes straight back to the window before, without the
+switcher flashing up; hold Alt and it shows. It waits only as long as
+your quick Alt+Tabs take, which it learns from the last few, and a
+second Tab shows it at once.
+
 ### Tiling
 
 wexplorer can tile your windows the way i3 does, with i3's keys and Win
