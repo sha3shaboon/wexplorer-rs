@@ -320,6 +320,14 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 sh.tiling.spaces[&key].layout.windows().iter().map(|w| *w as isize).filter(|w| !sh.tiling_behind(*w)).collect();
             let before = ctx(|c| c.shown_before.clone());
             st.check("tiling_columns_scroll", all < 3 || in_view != before, format!("in view {in_view:?}, before {before:?}"));
+            // The wheel was ours: Windows must not take the Win release for
+            // a tap on its own and open its Start or Search.
+            if hooked(sh) {
+                let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+                let exe = wex_win::icons::window_exe(fg).unwrap_or_default();
+                let windows_own = ["SearchHost.exe", "StartMenuExperienceHost.exe"].iter().any(|n| exe.ends_with(n));
+                st.check("tiling_wheel_no_windows_start", !windows_own, format!("in front: {exe:?}"));
+            }
             press(sh, &[VK_LSHIFT, VK_W], TileCmd::NextLayout);
             st.next();
         }

@@ -332,6 +332,16 @@ impl Router {
         }
     }
 
+    /// Win+wheel that we took (the tiling strip scrolls): Windows never saw
+    /// the wheel, so to it the Win release would be a tap on its own, which
+    /// opens its Start or Search. The release goes behind the mask key.
+    pub fn wheel_taken(&mut self) {
+        if self.win {
+            self.alone = false;
+            self.mask_win = true;
+        }
+    }
+
     pub fn key(&mut self, vk: u32, down: bool) -> (Verdict, Option<Command>) {
         let vk = vk & 0xFF;
         match vk {
@@ -747,6 +757,18 @@ mod tests {
 
     const SHIFT: u32 = VK_LSHIFT;
     const J: u32 = 0x4A;
+
+    #[test]
+    fn win_wheel_we_take_masks_the_win_release() {
+        let mut r = Router::new(KeyFlags::ALL);
+        assert_eq!(r.key(VK_LWIN, D), (Verdict::Pass, None));
+        r.mouse_click();
+        r.wheel_taken();
+        assert_eq!(r.key(VK_LWIN, U), (Verdict::ReplayMasked, None), "not Start, and Windows must not see a tap");
+        // A wheel without Win changes nothing.
+        r.wheel_taken();
+        assert_eq!(run(&mut r, &[(VK_LWIN, D), (VK_LWIN, U)])[1], (Verdict::ReplayMasked, Some(Command::WinAlone)));
+    }
 
     #[test]
     fn win_shift_e_turns_tiling_on_and_i3s_keys_wait_for_it() {

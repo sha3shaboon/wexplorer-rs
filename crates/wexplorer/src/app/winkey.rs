@@ -152,6 +152,11 @@ unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
         if (m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL) && TILING.load(Ordering::Relaxed) {
             let win = ROUTER.with(|r| r.borrow().as_ref().is_some_and(|r| r.win_held()));
             if win {
+                ROUTER.with(|r| {
+                    if let Some(r) = r.borrow_mut().as_mut() {
+                        r.wheel_taken();
+                    }
+                });
                 let delta = (info.mouseData >> 16) as u16 as usize;
                 let horizontal = if m == WM_MOUSEHWHEEL { 0x1_0000 } else { 0 };
                 let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);

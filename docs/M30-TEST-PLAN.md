@@ -102,7 +102,8 @@ Win+E, Win+R and the others). Turning tiling off gives them back.
    wide (`column_width`). Moving the focus past the edge scrolls the
    strip.
 2. ★ Hold Win and turn the wheel, or swipe sideways on a touchpad: the
-   strip scrolls.
+   strip scrolls. Letting go of Win opens nothing: not wexplorer's Start,
+   and, with Explorer gone, not Windows' own Start or Search either.
 3. ★ Win+Shift+W: *Main and stack*. The main window takes
    `master_ratio` of the screen.
 4. ★ Win+Shift+W: *Spiral*. The first window takes half, the next half
