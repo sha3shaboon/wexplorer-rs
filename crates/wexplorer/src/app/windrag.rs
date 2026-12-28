@@ -34,6 +34,12 @@ struct Drag {
     start: PxRect,
     /// Its size changed: a border drag, which none of this is for.
     resizing: bool,
+    /// Windows draws only an outline while dragging ("show window
+    /// contents while dragging" off): the window stays put until it is let
+    /// go, so the pointer tells where the drag is.
+    outline: bool,
+    /// Where the pointer was when the drag began.
+    cursor0: (i32, i32),
     shake: Shake,
     t0: Instant,
 }
@@ -171,7 +177,26 @@ impl Shell {
             self.close_snap_flyout();
         }
         let Some(start) = screen_rect(hwnd) else { return };
-        self.windrag.drag = Some(Drag { hwnd, start, resizing: false, shake: Shake::default(), t0: Instant::now() });
+        let mut cur = POINT::default();
+        let mut full = windows::core::BOOL(1);
+        unsafe {
+            let _ = GetCursorPos(&mut cur);
+            let _ = SystemParametersInfoW(
+                SPI_GETDRAGFULLWINDOWS,
+                0,
+                Some(&mut full as *mut _ as *mut _),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            );
+        }
+        let outline = !full.as_bool();
+        // With only an outline, the size cannot tell a border drag: ask
+        // the window what is under the pointer (a window of our own, which
+        // must not be sent a message from here, counts as its title bar).
+        let resizing = outline
+            && hit_at((cur.x, cur.y), std::process::id())
+                .is_some_and(|(_, hit)| hit.is_some_and(|h| h != HTCAPTION && h != HTCLIENT && h != HTSYSMENU));
+        self.windrag.drag =
+            Some(Drag { hwnd, start, resizing, outline, cursor0: (cur.x, cur.y), shake: Shake::default(), t0: Instant::now() });
         unsafe {
             let _ = SetTimer(Some(self.controller), TIMER_DRAG, DRAG_TICK_MS, None);
         }
@@ -189,12 +214,13 @@ impl Shell {
         if now.width() != d.start.width() || now.height() != d.start.height() {
             d.resizing = true;
         }
-        if d.resizing || now == d.start {
-            return;
-        }
         let mut cur = POINT::default();
         unsafe {
             let _ = GetCursorPos(&mut cur);
+        }
+        let moved = if d.outline { (cur.x, cur.y) != d.cursor0 } else { now != d.start };
+        if d.resizing || !moved {
+            return;
         }
         if self.cfg.switcher.shake && d.shake.moved(cur.x, t) {
             log::info("title bar shake");

@@ -1451,6 +1451,14 @@ fn local_rect(origin: (i32, i32), scale: f32, x: f32, y: f32, w: f32, h: f32) ->
 
 /// Fill the rounded rect `r` (local DIPs) with the part of the glass
 /// picture that lies under it; `to_local` turns screen pixels into local DIPs.
+/// Backdrops this small (in device pixels) are kept from their first frame.
+const SMALL_BACKDROP_PX: u32 = 96 * 1024;
+
+fn is_small(b: &ID2D1Bitmap1) -> bool {
+    let s = unsafe { b.GetPixelSize() };
+    s.width * s.height <= SMALL_BACKDROP_PX
+}
+
 fn fill_backdrop(
     ctx: &ID2D1DeviceContext,
     g: &GlassPicture,
@@ -1724,9 +1732,12 @@ impl Painter<'_> {
         let bmp = match found {
             Some(b) => b,
             None => {
-                // Kept only once asked for twice the same.
+                // Kept only once asked for twice the same, except small ones
+                // (tooltips, bubbles): drawn straight, their first frame
+                // cost 20 ms on CI, where a kept copy costs 1.
+                let small = w * h <= SMALL_BACKDROP_PX;
                 let mut seen = self.gfx.backdrops_seen.borrow_mut();
-                if !seen.contains(&key) {
+                if !small && !seen.contains(&key) {
                     if seen.len() >= 16 {
                         seen.remove(0);
                     }
@@ -1745,7 +1756,11 @@ impl Painter<'_> {
                     return false;
                 };
                 let mut cache = self.gfx.backdrops.borrow_mut();
-                if cache.len() >= 8 {
+                // Small ones make way for each other, not for the big ones.
+                let smalls: Vec<usize> = cache.iter().enumerate().filter(|(_, (_, b))| is_small(b)).map(|(i, _)| i).collect();
+                if small && smalls.len() >= 4 {
+                    cache.remove(smalls[0]);
+                } else if cache.len() >= 8 + smalls.len().min(4) {
                     cache.remove(0);
                 }
                 cache.push((key, b.clone()));
