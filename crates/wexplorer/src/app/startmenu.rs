@@ -429,7 +429,8 @@ impl Shell {
         };
         backdrop::round_corners(hwnd, false);
         backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-        let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
+        let mut textbox =
+            TextBox::new(TextStyle::new(&self.cfg.theme.font_family, wex_core::design::ty::snap(self.cfg.theme.font_size + 2.0)));
         textbox.placeholder = tr("Search apps and settings").into();
         textbox.a11y = Some((hwnd, wex_core::a11y::id(ax::SEARCH, 0)));
         let s = wex_win::gfx::ui_scale(dpi);
@@ -567,6 +568,12 @@ impl Shell {
             if animations {
                 entrance(&mut st.tweens, st.pins.len(), st.recent.len());
             }
+        }
+        // Reopened while its exit still plays: it starts over from where
+        // the opening starts before its new frame shows.
+        if let Some(s) = self.start.as_ref().filter(|s| unsafe { IsWindowVisible(s.hwnd) }.as_bool()) {
+            let x = if self.cfg.start.align == StartAlign::Left { 0.15 } else { 0.5 };
+            self.motion().prime(&s.surface, OpenMotion::Rise { x });
         }
         self.paint_start();
         if let Some(s) = &self.start {
@@ -1020,7 +1027,7 @@ impl Shell {
             let g = Rect::new(l.greeting.x, l.greeting.y + dy, l.greeting.w, l.greeting.h);
             p.text(hello, g, &mat::text(family, fs, Weight::Normal), m.on_surface_variant.with_alpha(head));
             let n = Rect::new(l.name.x, l.name.y + dy * 1.4, l.name.w, l.name.h);
-            p.text(&name, n, &mat::text(family, 26.0, Weight::SemiBold), m.on_surface.with_alpha(head));
+            p.text(&name, n, &mat::text(family, wex_core::design::ty::TITLE, Weight::SemiBold), m.on_surface.with_alpha(head));
 
             // The sparkle: a soft burst that turns on hover and spins on a click.
             let sp = mat::scaled(l.sparkle, 1.0 + 0.06 * lift(Target::Sparkle) - 0.1 * squeeze(Target::Sparkle));
@@ -1214,7 +1221,7 @@ impl Shell {
                     Some((now_line, outlook, _)) => {
                         // As large as fits beside the symbol, never cut off.
                         let room = c.w - 92.0;
-                        let mut style = mat::text(family, 22.0, Weight::SemiBold);
+                        let mut style = mat::text(family, wex_core::design::ty::SUBTITLE, Weight::SemiBold);
                         for size in [22.0, 20.0, 18.0, 16.0] {
                             style = mat::text(family, size, Weight::SemiBold);
                             if p.gfx.measure(now_line, &style).0 <= room {
@@ -1231,7 +1238,12 @@ impl Shell {
                     }
                     None => {
                         let line = if focus_running { tr("Focusing") } else { tr("Have a good day") };
-                        p.text(line, Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0), &mat::text(family, 20.0, Weight::SemiBold), on);
+                        p.text(
+                            line,
+                            Rect::new(c.x + 16.0, c.y + 38.0, c.w - 92.0, 32.0),
+                            &mat::text(family, wex_core::design::ty::SUBTITLE, Weight::SemiBold),
+                            on,
+                        );
                     }
                 }
                 // The focus chip.
@@ -1297,7 +1309,7 @@ impl Shell {
                 Some(b) => p.bitmap(b, pic, 1.0),
                 None => {
                     p.fill_circle(cx, cy, d / 2.0, wex_win::calm::accent_veil(t));
-                    let ini = mat::text(family, 14.0, Weight::SemiBold).align(Align::Center);
+                    let ini = mat::text(family, wex_core::design::ty::BODY, Weight::SemiBold).align(Align::Center);
                     p.text(&initials(&user), pic, &ini, wex_win::calm::on_accent_veil(t));
                 }
             }

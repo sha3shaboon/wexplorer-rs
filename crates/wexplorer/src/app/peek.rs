@@ -224,7 +224,7 @@ impl Shell {
                 }
                 let tr = Rect::new(ir.right() + 8.0, c.title.y, (c.close.x - ir.right() - 12.0).max(0.0), c.title.h);
                 let title = titles.get(i).map(String::as_str).filter(|s| !s.is_empty()).unwrap_or("(untitled)");
-                g.text(title, tr, &mat::text(&family, 12.5, Weight::Normal), ink);
+                g.text(title, tr, &mat::text(&family, wex_core::design::ty::CAPTION, Weight::Normal), ink);
                 if card_hot || layout.list {
                     calm::icon_button(g, c.close, symbols::CLOSE, 14.0, st(Part::Close(i)), t, None);
                 }

@@ -237,7 +237,7 @@ impl Default for Theme {
         Self {
             mode: ThemeMode::Auto,
             font_family: "Segoe UI Variable".into(),
-            font_size: 13.0,
+            font_size: crate::design::ty::BODY,
             foreground: Color::parse("#F3F3F3").unwrap(),
             foreground_dim: Color::parse("#F3F3F3A0").unwrap(),
             accent: Color::parse("#4CC2FF").unwrap(),

@@ -172,7 +172,7 @@ impl BoardHost {
             Where::Desktop => Board::desktop_default(battery),
             Where::Panel => Board::panel_default(),
         });
-        let mut todo_box = TextBox::new(mat::text("Segoe UI Variable Text", 13.0, Weight::Normal));
+        let mut todo_box = TextBox::new(mat::text("Segoe UI Variable Text", wex_core::design::ty::BODY, Weight::Normal));
         todo_box.placeholder = tr("Add a task").into();
         BoardHost {
             place,
@@ -224,7 +224,7 @@ impl BoardHost {
     pub fn note(&mut self, id: u32, family: &str) -> &mut NoteBox {
         let path = self.note_path(id);
         self.notes.entry(id).or_insert_with(|| {
-            let mut b = NoteBox::new(mat::text(family, 13.0, Weight::Normal));
+            let mut b = NoteBox::new(mat::text(family, wex_core::design::ty::BODY, Weight::Normal));
             b.placeholder = tr("Write something…").into();
             b.edit.set_text(&std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n"));
             b.edit.end(false);
@@ -372,7 +372,7 @@ impl BoardHost {
     }
 
     fn edit_pills(&mut self, p: &mut Painter, grid: Grid, t: &Tokens, family: &str) {
-        let st = mat::text(family, 13.0, Weight::SemiBold).align(Align::Center);
+        let st = mat::text(family, wex_core::design::ty::BODY, Weight::SemiBold).align(Align::Center);
         let y = grid.y - 40.0;
         let done = Rect::new(grid.x + Grid::width(self.board.cols) - 84.0, y, 84.0, 30.0);
         wex_win::calm::button(p, done, tr("Done"), &st, wex_win::calm::Kind::Primary, wex_win::calm::State::default(), t);
@@ -383,7 +383,7 @@ impl BoardHost {
         p.text(
             tr("Add widget"),
             Rect::new(add.x + 30.0, add.y, add.w - 38.0, add.h),
-            &mat::text(family, 13.0, Weight::SemiBold),
+            &mat::text(family, wex_core::design::ty::BODY, Weight::SemiBold),
             t.m.on_surface,
         );
         self.hot.push((add, 0, Part::EditAdd));
@@ -433,7 +433,7 @@ impl BoardHost {
         p.text(
             &sum,
             Rect::new(r.x + 16.0, r.y + 10.0, r.w - 32.0, 22.0),
-            &mat::text(c.family, 12.0, Weight::Normal).align(Align::Trailing),
+            &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Trailing),
             t.m.on_surface_variant.with_alpha(c.e),
         );
         let row_h = 24.0;
@@ -441,7 +441,7 @@ impl BoardHost {
         let top = r.y + 38.0;
         let fits = (((add.y - 2.0) - top) / row_h).floor().max(0.0) as usize;
         let shown = list.shown(it.opts.keep_done);
-        let st = mat::text(c.family, 13.0, Weight::Normal);
+        let st = mat::text(c.family, wex_core::design::ty::BODY, Weight::Normal);
         let hover = self.hover.filter(|h| h.0 == it.id).map(|h| h.1);
         for (n, &i) in shown.iter().take(fits).enumerate() {
             let todo = &list.items[i];
@@ -471,7 +471,7 @@ impl BoardHost {
             p.text(
                 &more,
                 Rect::new(r.x + 16.0, add.y - 18.0, r.w - 32.0, 16.0),
-                &mat::text(c.family, 11.5, Weight::Normal).align(Align::Trailing),
+                &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Trailing),
                 t.m.on_surface_variant.with_alpha(c.e),
             );
         }
@@ -479,7 +479,7 @@ impl BoardHost {
         if self.typing == Some(Typing::Todo(it.id)) {
             p.fill_round(add, 13.0, t.control);
             p.stroke_round(add, 13.0, t.accent, 1.0);
-            self.todo_box.style = mat::text(c.family, 13.0, Weight::Normal);
+            self.todo_box.style = mat::text(c.family, wex_core::design::ty::BODY, Weight::Normal);
             self.todo_box.paint_text(p, Rect::new(add.x + 18.0, add.y, add.w - 22.0, add.h), theme, true, true);
         } else {
             mat::group(p, add, 13.0, t, if hover == Some(Part::TodoAdd) { 1.0 } else { 0.0 });
@@ -497,13 +497,13 @@ impl BoardHost {
             p.text(
                 tr("Nothing playing"),
                 Rect::new(r.x, mid.bottom() + 4.0, r.w, 20.0),
-                &mat::text(c.family, 13.0, Weight::SemiBold).align(Align::Center),
+                &mat::text(c.family, wex_core::design::ty::BODY, Weight::SemiBold).align(Align::Center),
                 t.m.on_surface.with_alpha(c.e),
             );
             p.text(
                 tr("Music and videos show here"),
                 Rect::new(r.x, mid.bottom() + 24.0, r.w, 18.0),
-                &mat::text(c.family, 11.5, Weight::Normal).align(Align::Center),
+                &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
                 t.m.on_surface_variant.with_alpha(c.e),
             );
             return;
@@ -540,9 +540,19 @@ impl BoardHost {
             (art.right() + 12.0, r.y + 14.0, r.right() - art.right() - 24.0)
         };
         let title = if m.title.is_empty() { "Untitled" } else { m.title.as_str() };
-        p.text(title, Rect::new(tx, ty, tw, 20.0), &mat::text(c.family, 14.0, Weight::SemiBold), t.m.on_surface.with_alpha(c.e));
+        p.text(
+            title,
+            Rect::new(tx, ty, tw, 20.0),
+            &mat::text(c.family, wex_core::design::ty::BODY, Weight::SemiBold),
+            t.m.on_surface.with_alpha(c.e),
+        );
         let sub = if m.artist.is_empty() { v.media_app.as_str() } else { m.artist.as_str() };
-        p.text(sub, Rect::new(tx, ty + 20.0, tw, 18.0), &mat::text(c.family, 12.0, Weight::Normal), t.m.on_surface_variant.with_alpha(c.e));
+        p.text(
+            sub,
+            Rect::new(tx, ty + 20.0, tw, 18.0),
+            &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+            t.m.on_surface_variant.with_alpha(c.e),
+        );
         // Controls.
         let by = if large { r.bottom() - 48.0 } else { r.bottom() - 44.0 };
         let bx = if large { r.x + r.w / 2.0 - 60.0 } else { tx - 4.0 };
@@ -587,7 +597,7 @@ impl BoardHost {
                     p.text(
                         &name,
                         Rect::new(band.x + 14.0, band.y, band.w - 56.0, band.h),
-                        &mat::text(c.family, 12.0, Weight::Normal),
+                        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
                         Color::WHITE,
                     );
                     let nb = Rect::new(band.right() - 40.0, band.y + 4.0, 32.0, 32.0);
@@ -609,7 +619,7 @@ impl BoardHost {
                     p.text(
                         &line,
                         Rect::new(r.x + 12.0, mid.bottom() + 4.0, r.w - 24.0, 20.0),
-                        &mat::text(c.family, 12.5, Weight::Normal).align(Align::Center),
+                        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
                         t.m.on_surface_variant.with_alpha(c.e),
                     );
                 }
@@ -629,7 +639,7 @@ fn header(p: &mut Painter, r: Rect, icon: char, tint: Color, title: &str, c: &Ct
     p.text(
         title,
         Rect::new(r.x + 40.0, r.y + 10.0, r.w - 110.0, 22.0),
-        &mat::text(c.family, 12.5, Weight::SemiBold),
+        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::SemiBold),
         c.t.m.on_surface.with_alpha(c.e),
     );
 }
@@ -637,12 +647,22 @@ fn header(p: &mut Painter, r: Rect, icon: char, tint: Color, title: &str, c: &Ct
 fn paint_today(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
     let t = c.t;
     let (on, dim) = (t.m.on_surface.with_alpha(c.e), t.m.on_surface_variant.with_alpha(c.e));
-    let big = mat::text(c.family, 40.0, Weight::Light);
+    let big = mat::text(c.family, wex_core::design::ty::DISPLAY, Weight::Light);
     p.text(&v.day, Rect::new(r.x + 18.0, r.y + 8.0, 70.0, 52.0), &big, on);
     let dw = p.gfx.measure(&v.day, &big).0;
     let tx = r.x + 18.0 + dw + 10.0;
-    p.text(&v.weekday, Rect::new(tx, r.y + 16.0, r.right() - tx - 46.0, 20.0), &mat::text(c.family, 15.0, Weight::SemiBold), on);
-    p.text(&v.month, Rect::new(tx, r.y + 35.0, r.right() - tx - 46.0, 18.0), &mat::text(c.family, 12.5, Weight::Normal), dim);
+    p.text(
+        &v.weekday,
+        Rect::new(tx, r.y + 16.0, r.right() - tx - 46.0, 20.0),
+        &mat::text(c.family, wex_core::design::ty::BODY_LARGE, Weight::SemiBold),
+        on,
+    );
+    p.text(
+        &v.month,
+        Rect::new(tx, r.y + 35.0, r.right() - tx - 46.0, 18.0),
+        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+        dim,
+    );
     p.text(
         &s(symbols::CALENDAR_TODAY),
         Rect::new(r.right() - 46.0, r.y + 16.0, 32.0, 32.0),
@@ -654,14 +674,34 @@ fn paint_today(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
     match &v.weather {
         Some((now_line, outlook, icon, range)) => {
             p.text(&s(*icon), Rect::new(r.x + 16.0, y, 26.0, 22.0), &mat::sym_filled(18.0), t.warm.with_alpha(c.e));
-            p.text(now_line, Rect::new(r.x + 44.0, y, r.w - 60.0, 22.0), &mat::text(c.family, 13.5, Weight::SemiBold), on);
+            p.text(
+                now_line,
+                Rect::new(r.x + 44.0, y, r.w - 60.0, 22.0),
+                &mat::text(c.family, wex_core::design::ty::BODY, Weight::SemiBold),
+                on,
+            );
             let line = if outlook == range { range.clone() } else { format!("{range} \u{00B7} {outlook}") };
-            p.text(&line, Rect::new(r.x + 18.0, y + 20.0, r.w - 34.0, 18.0), &mat::text(c.family, 12.0, Weight::Normal), dim);
+            p.text(
+                &line,
+                Rect::new(r.x + 18.0, y + 20.0, r.w - 34.0, 18.0),
+                &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+                dim,
+            );
         }
         None => {
-            p.text(tr("A fresh day"), Rect::new(r.x + 18.0, y, r.w - 34.0, 22.0), &mat::text(c.family, 13.5, Weight::SemiBold), on);
+            p.text(
+                tr("A fresh day"),
+                Rect::new(r.x + 18.0, y, r.w - 34.0, 22.0),
+                &mat::text(c.family, wex_core::design::ty::BODY, Weight::SemiBold),
+                on,
+            );
             let line = if v.weather_on { tr("Getting the weather…") } else { tr("Weather is off") };
-            p.text(line, Rect::new(r.x + 18.0, y + 20.0, r.w - 34.0, 18.0), &mat::text(c.family, 12.0, Weight::Normal), dim);
+            p.text(
+                line,
+                Rect::new(r.x + 18.0, y + 20.0, r.w - 34.0, 18.0),
+                &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+                dim,
+            );
         }
     }
     if it.size == Size::Large {
@@ -674,7 +714,7 @@ fn paint_today(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             p.text(
                 tr("Nothing on today"),
                 Rect::new(r.x + 18.0, y + 2.0, r.w - 34.0, 18.0),
-                &mat::text(c.family, 12.5, Weight::Normal),
+                &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
                 dim,
             );
         }
@@ -690,8 +730,18 @@ fn event_row(p: &mut Painter, r: Rect, when: &str, what: &str, calendar: usize, 
     let t = c.t;
     let tint = t.tints[(calendar + 1) % t.tints.len()].fill;
     p.fill_round(Rect::new(r.x, r.y + 4.0, 3.0, r.h - 8.0), 1.5, tint.with_alpha(c.e));
-    p.text(when, Rect::new(r.x + 10.0, r.y, 64.0, r.h), &mat::text(c.family, 12.0, Weight::Normal), t.m.on_surface_variant.with_alpha(c.e));
-    p.text(what, Rect::new(r.x + 76.0, r.y, r.w - 76.0, r.h), &mat::text(c.family, 12.5, Weight::Normal), t.m.on_surface.with_alpha(c.e));
+    p.text(
+        when,
+        Rect::new(r.x + 10.0, r.y, 64.0, r.h),
+        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+        t.m.on_surface_variant.with_alpha(c.e),
+    );
+    p.text(
+        what,
+        Rect::new(r.x + 76.0, r.y, r.w - 76.0, r.h),
+        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+        t.m.on_surface.with_alpha(c.e),
+    );
 }
 
 fn paint_battery(p: &mut Painter, r: Rect, c: &Ctx, v: &BoardView) {
@@ -702,7 +752,7 @@ fn paint_battery(p: &mut Painter, r: Rect, c: &Ctx, v: &BoardView) {
         p.text(
             tr("No battery"),
             Rect::new(r.x + 14.0, r.y + 48.0, r.w - 20.0, 20.0),
-            &mat::text(c.family, 13.0, Weight::Normal),
+            &mat::text(c.family, wex_core::design::ty::BODY, Weight::Normal),
             t.m.on_surface.with_alpha(c.e),
         );
         return;
@@ -713,14 +763,14 @@ fn paint_battery(p: &mut Painter, r: Rect, c: &Ctx, v: &BoardView) {
     p.text(
         &pct,
         Rect::new(r.x + 14.0, r.y + 44.0, r.w - 20.0, 34.0),
-        &mat::text(c.family, 28.0, Weight::Light),
+        &mat::text(c.family, wex_core::design::ty::TITLE, Weight::Light),
         t.m.on_surface.with_alpha(c.e),
     );
     let sub = if b.plugged_in { tr("Plugged in") } else { tr("On battery") };
     p.text(
         sub,
         Rect::new(r.x + 14.0, r.y + 78.0, r.w - 20.0, 18.0),
-        &mat::text(c.family, 12.0, Weight::Normal),
+        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
         t.m.on_surface_variant.with_alpha(c.e),
     );
 }
@@ -740,14 +790,14 @@ fn paint_focus(p: &mut Painter, r: Rect, c: &Ctx, v: &BoardView) {
     p.text(
         clock,
         Rect::new(r.x, cy - 16.0, r.w, 34.0),
-        &mat::text(c.family, 26.0, Weight::Light).align(Align::Center),
+        &mat::text(c.family, wex_core::design::ty::TITLE, Weight::Light).align(Align::Center),
         t.m.on_surface.with_alpha(c.e),
     );
     let sub = if v.focus_running { tr("Tap to stop") } else { tr("Focus") };
     p.text(
         sub,
         Rect::new(r.x, cy + 18.0, r.w, 18.0),
-        &mat::text(c.family, 12.0, Weight::Normal).align(Align::Center),
+        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
         t.m.on_surface_variant.with_alpha(c.e),
     );
 }
@@ -836,7 +886,12 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
     let list = meter_list(&v.meters, it.opts.meters, t);
     let (on, dim) = (t.m.on_surface.with_alpha(c.e), t.m.on_surface_variant.with_alpha(c.e));
     if list.is_empty() {
-        p.text(tr("No meters chosen"), r.inset(14.0, 0.0), &mat::text(c.family, 12.5, Weight::Normal).align(Align::Center), dim);
+        p.text(
+            tr("No meters chosen"),
+            r.inset(14.0, 0.0),
+            &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
+            dim,
+        );
         return;
     }
     match it.size {
@@ -847,7 +902,12 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             p.arc(cx, cy, rad, 0.0, 360.0, t.divider.with_alpha(t.divider.a * 1.6 * c.e), 5.0);
             p.arc(cx, cy, rad, 0.0, 360.0 * frac.clamp(0.002, 1.0), m.tint.with_alpha(c.e), 5.0);
             let value = if m.full == 100.0 { m.value.clone() } else { meters::rate(m.series.last().unwrap_or(0.0) as u64) };
-            p.text(&value, Rect::new(r.x, cy - 12.0, r.w, 24.0), &mat::text(c.family, 16.0, Weight::SemiBold).align(Align::Center), on);
+            p.text(
+                &value,
+                Rect::new(r.x, cy - 12.0, r.w, 24.0),
+                &mat::text(c.family, wex_core::design::ty::BODY_LARGE, Weight::SemiBold).align(Align::Center),
+                on,
+            );
             let short = match m.name {
                 "Processor" => tr("CPU"),
                 n => tr(n),
@@ -855,7 +915,7 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             p.text(
                 short,
                 Rect::new(r.x, r.bottom() - 26.0, r.w, 18.0),
-                &mat::text(c.family, 12.0, Weight::Normal).align(Align::Center),
+                &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
                 dim,
             );
         }
@@ -870,7 +930,12 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
                     "Network" => tr("Net"),
                     n => tr(n),
                 };
-                p.text(short, Rect::new(x + 4.0, r.y + 12.0, w - 8.0, 16.0), &mat::text(c.family, 11.5, Weight::Normal), dim);
+                p.text(
+                    short,
+                    Rect::new(x + 4.0, r.y + 12.0, w - 8.0, 16.0),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+                    dim,
+                );
                 let value = if m.name == "Network" { meters::rate(m.series.last().unwrap_or(0.0) as u64) } else { m.value.clone() };
                 p.text(
                     &value,
@@ -888,10 +953,25 @@ fn paint_system(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
             let row_h = ((r.bottom() - 10.0 - top) / rows as f32).min(44.0);
             for (k, m) in list.iter().take(rows).enumerate() {
                 let y = top + k as f32 * row_h;
-                p.text(tr(m.name), Rect::new(r.x + 16.0, y, 96.0, 16.0), &mat::text(c.family, 11.5, Weight::Normal), dim);
-                p.text(&m.value, Rect::new(r.x + 16.0, y + 15.0, 100.0, 20.0), &mat::text(c.family, 14.0, Weight::SemiBold), on);
+                p.text(
+                    tr(m.name),
+                    Rect::new(r.x + 16.0, y, 96.0, 16.0),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+                    dim,
+                );
+                p.text(
+                    &m.value,
+                    Rect::new(r.x + 16.0, y + 15.0, 100.0, 20.0),
+                    &mat::text(c.family, wex_core::design::ty::BODY, Weight::SemiBold),
+                    on,
+                );
                 if !m.sub.is_empty() && row_h >= 44.0 {
-                    p.text(&m.sub, Rect::new(r.x + 16.0, y + 33.0, 104.0, 13.0), &mat::text(c.family, 10.0, Weight::Normal), dim);
+                    p.text(
+                        &m.sub,
+                        Rect::new(r.x + 16.0, y + 33.0, 104.0, 13.0),
+                        &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+                        dim,
+                    );
                 }
                 spark(p, Rect::new(r.x + 118.0, y + 4.0, r.w - 134.0, row_h - 12.0), m.series, m.full, m.tint, c.e);
             }
@@ -905,7 +985,12 @@ fn paint_agenda(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
     header(p, r, symbols::EVENT, t.tints[2].fill, tr("Agenda"), c);
     let st = &v.agenda_state;
     let say = |p: &mut Painter, line: &str| {
-        p.text(line, Rect::new(r.x + 16.0, r.y + 44.0, r.w - 32.0, r.h - 56.0), &mat::text(c.family, 12.5, Weight::Normal).wrapped(), dim);
+        p.text(
+            line,
+            Rect::new(r.x + 16.0, r.y + 44.0, r.w - 32.0, r.h - 56.0),
+            &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).wrapped(),
+            dim,
+        );
     };
     if !v.agenda_sources {
         say(p, "Add a calendar link (.ics) in Settings › Widgets, or let wexplorer read Windows' calendars.");
@@ -934,7 +1019,7 @@ fn paint_agenda(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
         p.text(
             &day_label(*day, v.today),
             Rect::new(r.x + 16.0, y, r.w - 32.0, 16.0),
-            &mat::text(c.family, 11.5, Weight::SemiBold),
+            &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::SemiBold),
             t.text_accent.with_alpha(c.e),
         );
         y += 18.0;
@@ -984,7 +1069,7 @@ fn paint_clocks(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
         p.text(
             "Add cities in Settings",
             Rect::new(r.x + 8.0, r.y + r.h / 2.0, r.w - 16.0, 20.0),
-            &mat::text(c.family, 12.0, Weight::Normal).align(Align::Center),
+            &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
             dim,
         );
         return;
@@ -1005,18 +1090,28 @@ fn paint_clocks(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
                 p.text(
                     &k.label,
                     Rect::new(r.x + 6.0, r.bottom() - 28.0, r.w - 12.0, 18.0),
-                    &mat::text(c.family, 12.0, Weight::SemiBold).align(Align::Center),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::SemiBold).align(Align::Center),
                     on,
                 );
             } else {
-                p.text(&k.label, Rect::new(r.x + 14.0, r.y + 14.0, r.w - 20.0, 18.0), &mat::text(c.family, 12.0, Weight::SemiBold), dim);
+                p.text(
+                    &k.label,
+                    Rect::new(r.x + 14.0, r.y + 14.0, r.w - 20.0, 18.0),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::SemiBold),
+                    dim,
+                );
                 p.text(
                     &hm(k.civil, v.time_h12),
                     Rect::new(r.x + 14.0, r.y + 38.0, r.w - 16.0, 34.0),
                     &mat::text(c.family, if v.time_h12 { 20.0 } else { 28.0 }, Weight::Light),
                     on,
                 );
-                p.text(&sub(k), Rect::new(r.x + 14.0, r.y + 76.0, r.w - 20.0, 18.0), &mat::text(c.family, 11.5, Weight::Normal), dim);
+                p.text(
+                    &sub(k),
+                    Rect::new(r.x + 14.0, r.y + 76.0, r.w - 20.0, 18.0),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+                    dim,
+                );
             }
         }
         Size::Medium | Size::Large if it.opts.analog && v.clocks.len() > 1 => {
@@ -1034,13 +1129,13 @@ fn paint_clocks(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
                 p.text(
                     &k.label,
                     Rect::new(x, y + 14.0 + 2.0 * rad, cw, 16.0),
-                    &mat::text(c.family, 11.5, Weight::SemiBold).align(Align::Center),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::SemiBold).align(Align::Center),
                     on,
                 );
                 p.text(
                     &sub(k),
                     Rect::new(x, y + 29.0 + 2.0 * rad, cw, 15.0),
-                    &mat::text(c.family, 10.5, Weight::Normal).align(Align::Center),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
                     dim,
                 );
             }
@@ -1054,12 +1149,22 @@ fn paint_clocks(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
                 let icon = if night { symbols::NIGHTLIGHT } else { symbols::SUNNY };
                 let ic = if night { t.tints[1].fill } else { t.warm };
                 p.text(&s(icon), Rect::new(r.x + 14.0, y + 4.0, 20.0, 20.0), &mat::sym(16.0), ic.with_alpha(c.e));
-                p.text(&k.label, Rect::new(r.x + 40.0, y, r.w - 130.0, 16.0), &mat::text(c.family, 12.5, Weight::SemiBold), on);
-                p.text(&sub(k), Rect::new(r.x + 40.0, y + 15.0, r.w - 130.0, 14.0), &mat::text(c.family, 10.5, Weight::Normal), dim);
+                p.text(
+                    &k.label,
+                    Rect::new(r.x + 40.0, y, r.w - 130.0, 16.0),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::SemiBold),
+                    on,
+                );
+                p.text(
+                    &sub(k),
+                    Rect::new(r.x + 40.0, y + 15.0, r.w - 130.0, 14.0),
+                    &mat::text(c.family, wex_core::design::ty::CAPTION, Weight::Normal),
+                    dim,
+                );
                 p.text(
                     &hm(k.civil, v.time_h12),
                     Rect::new(r.right() - 110.0, y, 96.0, row_h),
-                    &mat::text(c.family, 17.0, Weight::Normal).align(Align::Trailing),
+                    &mat::text(c.family, wex_core::design::ty::BODY_LARGE, Weight::Normal).align(Align::Trailing),
                     on,
                 );
             }

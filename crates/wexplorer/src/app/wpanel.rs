@@ -228,14 +228,24 @@ impl Shell {
                     p.text(
                         "No widgets yet. Add one with +.",
                         Rect::new(PAD, HEADER + 40.0, pw - 2.0 * PAD, 24.0),
-                        &mat::text(&family, 14.0, Weight::Normal).align(Align::Center),
+                        &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal).align(Align::Center),
                         t.m.on_surface_variant,
                     );
                 }
             }
             // The header: the time and date, and the buttons.
-            p.text(&time, Rect::new(PAD + 4.0, 14.0, pw - 200.0, 44.0), &mat::text(&family, 34.0, Weight::Light), t.m.on_surface);
-            p.text(&date, Rect::new(PAD + 6.0, 56.0, pw - 200.0, 20.0), &mat::text(&family, 13.0, Weight::Normal), t.m.on_surface_variant);
+            p.text(
+                &time,
+                Rect::new(PAD + 4.0, 14.0, pw - 200.0, 44.0),
+                &mat::text(&family, wex_core::design::ty::DISPLAY, Weight::Light),
+                t.m.on_surface,
+            );
+            p.text(
+                &date,
+                Rect::new(PAD + 6.0, 56.0, pw - 200.0, 20.0),
+                &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal),
+                t.m.on_surface_variant,
+            );
             let list = [
                 (Button::Settings, symbols::SETTINGS),
                 (Button::Add, symbols::ADD),

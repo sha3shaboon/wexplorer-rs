@@ -425,6 +425,7 @@ impl Shell {
             let (x, y) = ((r.left - at.left) as f32, (r.top - at.top) as f32);
             f.motion = OpenMotion::Morph { x, y, w: r.width() as f32, h: r.height() as f32 };
         }
+        self.retire_overlapping(window::window_rect(hwnd));
         if let Some(f) = &self.flyout {
             self.motion().open(&f.surface, f.motion);
         }
@@ -667,7 +668,7 @@ impl Shell {
             p.fill_round(bounds, big, tint);
             let g = |size: f32| TextStyle::new(&view.glyph_font, size).align(Align::Center);
             let text = TextStyle::new(&theme.font_family, theme.font_size);
-            let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
+            let small = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size - 1.0));
             let hover_bg = theme.foreground.with_alpha(0.06);
             let hover_on = |part: Part| hover == Some(part);
             match page {
@@ -680,7 +681,7 @@ impl Shell {
                     p.text(
                         tr("Quick settings"),
                         Rect::new(q.title.x, q.title.y + hy, q.title.w, q.title.h),
-                        &mat::text(family, 16.0, Weight::SemiBold),
+                        &mat::text(family, wex_core::design::ty::BODY_LARGE, Weight::SemiBold),
                         m.on_surface.with_alpha(head),
                     );
                     p.text(&today, Rect::new(q.date.x, q.date.y + hy, q.date.w, q.date.h), &small, m.on_surface_variant.with_alpha(head));
@@ -881,7 +882,7 @@ impl Shell {
                         p.fill_round(back, 6.0, hover_bg);
                     }
                     p.text(&glyph(0xE72B), back, &g(14.0), theme.foreground);
-                    let st = TextStyle::new(&theme.font_family, theme.font_size + 3.0).weight(Weight::SemiBold);
+                    let st = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 3.0)).weight(Weight::SemiBold);
                     p.text(title, Rect::new(52.0, 12.0, w - 140.0, 32.0), &st, theme.foreground);
                     let radio = match page {
                         Page::Wifi => view.wifi_on,

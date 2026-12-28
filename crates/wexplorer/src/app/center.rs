@@ -372,6 +372,7 @@ impl Shell {
             let (x, y) = ((r.left - rect.left) as f32, (r.top - rect.top) as f32);
             c.motion = OpenMotion::Morph { x, y, w: r.width() as f32, h: r.height() as f32 };
         }
+        self.retire_overlapping(rect);
         if let Some(c) = &self.quick.center {
             self.motion().open(&c.surface, c.motion);
         }
@@ -488,7 +489,12 @@ impl Shell {
             let hover_c = t.subtle_hover.with_alpha(t.subtle_hover.a * 1.4);
             let layer = |_on: Color, part: CPart| if is_hover(part) { hover_c } else { Color::TRANSPARENT };
             // Header: the title, an "n new" chip, clear all, do not disturb.
-            p.text(tr("Notifications"), Rect::new(PAD + 4.0, 8.0, 200.0, 32.0), &mat::text(family, 16.0, Weight::SemiBold), m.on_surface);
+            p.text(
+                tr("Notifications"),
+                Rect::new(PAD + 4.0, 8.0, 200.0, 32.0),
+                &mat::text(family, wex_core::design::ty::BODY_LARGE, Weight::SemiBold),
+                m.on_surface,
+            );
             let focus_r = Rect::new(w - PAD - 32.0, 8.0, 32.0, 32.0);
             let (fb, ff) = if focus { (t.accent, t.text_on_accent) } else { (Color::TRANSPARENT, m.on_surface_variant) };
             p.fill_circle(focus_r.x + 16.0, focus_r.y + 16.0, 16.0, fb);
@@ -573,7 +579,12 @@ impl Shell {
                         }
                         mat::Mark::Letter(l) => {
                             p.fill_round(ir, wex_core::design::shape::CONTROL, tint.container.with_alpha(a));
-                            p.text(l, ir, &mat::text(family, 16.0, Weight::Medium).align(Align::Center), tint.on_container.with_alpha(a));
+                            p.text(
+                                l,
+                                ir,
+                                &mat::text(family, wex_core::design::ty::BODY_LARGE, Weight::Medium).align(Align::Center),
+                                tint.on_container.with_alpha(a),
+                            );
                         }
                     }
                     let tx = r.x + 60.0;

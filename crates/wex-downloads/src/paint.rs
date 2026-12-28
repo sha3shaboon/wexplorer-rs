@@ -26,7 +26,7 @@ pub const SETTING_HELP: [&str; 8] = [
 ];
 
 fn t(app: &App, size: f32, w: Weight) -> TextStyle {
-    TextStyle::new(&app.theme.font_family, size).weight(w)
+    TextStyle::new(&app.theme.font_family, wex_core::design::ty::snap(size)).weight(w)
 }
 
 fn st(app: &App, h: Hit) -> St {

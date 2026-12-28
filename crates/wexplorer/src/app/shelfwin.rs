@@ -800,10 +800,10 @@ impl Shell {
             let head = Rect::new(l.title.x, l.title.y, 24.0, l.title.h);
             p.text(&symbols::SHELVES.to_string(), head, &calm::sym(18.0).align(Align::Center), ink);
             let title_r = Rect::new(l.title.x + 30.0, l.title.y, l.title.w - 30.0, l.title.h);
-            p.text(tr("Shelf"), title_r, &mat::text(&family, 15.0, Weight::SemiBold), ink);
+            p.text(tr("Shelf"), title_r, &mat::text(&family, wex_core::design::ty::BODY_LARGE, Weight::SemiBold), ink);
             if !items.is_empty() {
                 let count = if items.len() == 1 { tr("1 item").to_owned() } else { tr_fmt("{n} items", &[("n", &items.len())]) };
-                p.text(&count, title_r, &mat::text(&family, 12.0, Weight::Normal).align(Align::Trailing), ink2);
+                p.text(&count, title_r, &mat::text(&family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Trailing), ink2);
             }
             calm::icon_button(p, l.close, symbols::CLOSE, 16.0, st(Part::Close), t, None);
             let list = l.list;
@@ -824,7 +824,7 @@ impl Shell {
                 p.text(
                     words,
                     Rect::new(r.x + 16.0, r.y + 64.0, r.w - 32.0, 44.0),
-                    &mat::text(&family, 13.0, Weight::Normal).align(Align::Center),
+                    &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal).align(Align::Center),
                     ink2,
                 );
             } else {
@@ -844,10 +844,20 @@ impl Shell {
                     }
                     let tx = ir.right() + 10.0;
                     let tw = r.right() - tx - if rowhover { 40.0 } else { 8.0 };
-                    p.text(&it.label, Rect::new(tx, r.y + 5.0, tw, 20.0), &mat::text(&family, 13.0, Weight::Normal), ink);
+                    p.text(
+                        &it.label,
+                        Rect::new(tx, r.y + 5.0, tw, 20.0),
+                        &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal),
+                        ink,
+                    );
                     let sub =
                         if it.kind == ItemKind::Link { shelf::host_of(&it.url).unwrap_or_default() } else { kind_word(it.kind).to_owned() };
-                    p.text(&sub, Rect::new(tx, r.y + 25.0, tw, 17.0), &mat::text(&family, 11.5, Weight::Normal), ink2);
+                    p.text(
+                        &sub,
+                        Rect::new(tx, r.y + 25.0, tw, 17.0),
+                        &mat::text(&family, wex_core::design::ty::CAPTION, Weight::Normal),
+                        ink2,
+                    );
                     if rowhover {
                         let x = Rect::new(r.right() - 36.0, r.y + (r.h - 28.0) / 2.0, 28.0, 28.0);
                         calm::icon_button(p, x, symbols::CLOSE, 14.0, st(Part::Remove(i)), t, None);

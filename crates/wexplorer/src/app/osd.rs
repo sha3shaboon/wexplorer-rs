@@ -219,7 +219,7 @@ impl Shell {
             p.glass_surface(Rect::new(0.0, 0.0, W, H), &theme);
             if let OsdKind::Note(symbol, text) = &kind {
                 p.text(&symbol.to_string(), Rect::new(10.0, 0.0, 36.0, H), &super::mat::sym(20.0), theme.accent);
-                let st = TextStyle::new(&theme.font_family, theme.font_size + 1.0);
+                let st = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 1.0));
                 p.text(text, Rect::new(52.0, 0.0, W - 60.0, H), &st, theme.foreground);
                 p.stroke_round(Rect::new(0.0, 0.0, W, H), 8.0, theme.menu_border, 1.0);
                 return;
@@ -235,7 +235,7 @@ impl Shell {
             p.fill_round(t, 2.0, theme.foreground_dim.with_alpha(0.35));
             let fill = if active { theme.accent } else { theme.foreground_dim };
             p.fill_round(Rect::new(t.x, t.y, t.w * level.clamp(0.0, 1.0), t.h), 2.0, fill);
-            let st = TextStyle::new(&theme.font_family, theme.font_size + 1.0).align(Align::Center);
+            let st = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 1.0)).align(Align::Center);
             p.text(&format!("{}", (level * 100.0).round() as u32), Rect::new(W - 48.0, 0.0, 40.0, H), &st, theme.foreground);
             p.stroke_round(Rect::new(0.0, 0.0, W, H), 8.0, theme.menu_border, 1.0);
         });

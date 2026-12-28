@@ -118,10 +118,10 @@ impl Widgets {
         if !suffix.is_empty() {
             let w = p.gfx.measure(hm, &big).0;
             let sr = Rect::new(c.x + w + 12.0, c.y + c.h * 0.52, 120.0, 40.0);
-            shadowed(p, suffix, sr, &mat::text(family, 26.0, Weight::Light), e);
+            shadowed(p, suffix, sr, &mat::text(family, wex_core::design::ty::TITLE, Weight::Light), e);
         }
         let e = get(1);
-        shadowed(p, &v.date, rise(l.date, e), &mat::text(family, 22.0, Weight::Normal), e);
+        shadowed(p, &v.date, rise(l.date, e), &mat::text(family, wex_core::design::ty::SUBTITLE, Weight::Normal), e);
 
         // Glass, faded in with its widget.
         let glass = |p: &mut Painter, r: Rect, radius: f32, a: f32| {

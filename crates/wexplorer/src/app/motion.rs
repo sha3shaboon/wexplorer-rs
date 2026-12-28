@@ -91,6 +91,27 @@ impl Shell {
         }
     }
 
+    /// A surface is about to open over `rect` (screen pixels): windows
+    /// still playing their exit there go at once, so the old copy never
+    /// fades out on top of (or under) the new one.
+    pub fn retire_overlapping(&mut self, rect: wex_core::geom::PxRect) {
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        self.retired.retain(|r| {
+            let mut w = windows::Win32::Foundation::RECT::default();
+            let overlaps = unsafe { GetWindowRect(r.hwnd, &mut w) }.is_ok()
+                && w.left < rect.right
+                && rect.left < w.right
+                && w.top < rect.bottom
+                && rect.top < w.bottom;
+            if overlaps {
+                unsafe {
+                    let _ = DestroyWindow(r.hwnd);
+                }
+            }
+            !overlaps
+        });
+    }
+
     pub fn retire_timer(&mut self) {
         let now = Instant::now();
         self.retired.retain(|r| {
@@ -143,6 +164,19 @@ impl Motion {
                 let pose = Pose { dx: 0.0, dy: 0.0, scale: if closing { scale.max(0.5) } else { scale }, opacity: 0.0 };
                 (pose, (x + iw / 2.0, y + ih / 2.0), open_secs, Easing::Spring { damping: 0.78, stiffness: 340.0 })
             }
+        }
+    }
+
+    /// Put a surface that is still on screen (reopened during its exit)
+    /// where `how` starts, at once: its next frame is then never shown in
+    /// the pose the exit left it in.
+    pub fn prime(self, surface: &Surface, how: OpenMotion) {
+        if !self.on {
+            return;
+        }
+        let (from, origin, _, easing) = self.away(surface, how, false);
+        if let Err(e) = surface.animate(from, from, origin, 0.0, easing) {
+            log::warn(&format!("surface prime: {e}"));
         }
     }
 

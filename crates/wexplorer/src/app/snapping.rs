@@ -345,7 +345,7 @@ impl Shell {
         let hover = f.hover.or_else(|| f.sel.and_then(|i| all_zones().get(i).copied()));
         let digit = f.digit;
         let header = TextStyle::new(&theme.font_family, theme.font_size);
-        let small = TextStyle::new(&theme.font_family, theme.font_size * 0.85).align(Align::Center);
+        let small = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size * 0.85)).align(Align::Center);
         let r = f.surface.draw(|p| {
             p.clear(Color::TRANSPARENT);
             p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);

@@ -168,7 +168,7 @@ impl Shell {
             p.line(0.0, y, w, y, m.outline_variant.with_alpha(0.6), 1.0);
             let hw = 120.0f32.min(w * 0.3);
             p.fill_round(Rect::new((w - hw) / 2.0, (h - 5.0) / 2.0, hw, 5.0), 2.5, m.on_surface_variant.with_alpha(0.7));
-            let style = mat::text(&family, 12.0, Weight::Medium).align(Align::Trailing);
+            let style = mat::text(&family, wex_core::design::ty::CAPTION, Weight::Medium).align(Align::Trailing);
             p.text(&time, Rect::new(w - 132.0, 0.0, 120.0, h), &style, m.on_surface_variant);
         });
         if let Err(e) = result {

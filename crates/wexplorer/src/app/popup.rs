@@ -232,6 +232,7 @@ impl Shell {
         self.menu = Some(popup);
         // Draw the first frame before showing, so it never flashes empty.
         self.paint_menu(0);
+        self.retire_overlapping(window::window_rect(hwnd));
         if let Some(m) = &self.menu {
             self.motion().open(&m.surface, OpenMotion::Pop);
         }

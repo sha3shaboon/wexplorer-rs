@@ -39,7 +39,8 @@ pub fn sym_filled(size: f32) -> TextStyle {
 }
 
 pub fn text(family: &str, size: f32, weight: Weight) -> TextStyle {
-    TextStyle::new(family, size).weight(weight)
+    // Every size lands on the one type scale.
+    TextStyle::new(family, wex_core::design::ty::snap(size)).weight(weight)
 }
 
 /// One soft shadow under a rounded shape: a few faint layers, each wider

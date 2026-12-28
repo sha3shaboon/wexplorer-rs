@@ -656,10 +656,10 @@ impl Shell {
         };
         wex_win::backdrop::apply_window(hwnd, super::fm::folder_backdrop(&self.cfg), self.cfg.theme.files.dark);
         let theme = &self.cfg.theme;
-        let mut search = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size + 0.5));
+        let mut search = TextBox::new(TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 0.5)));
         search.placeholder = tr("Find a setting").into();
         search.a11y = Some((hwnd, wex_core::a11y::id(sax::SEARCH, 0)));
-        let field = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size + 0.5));
+        let field = TextBox::new(TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 0.5)));
         // Wi-Fi state comes from the quick settings' workers.
         let notify = self.controller;
         let media = self.cfg.quick.media;

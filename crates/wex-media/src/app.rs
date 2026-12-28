@@ -429,7 +429,7 @@ pub struct Options {
 }
 
 fn text(theme: &Theme, size: f32) -> TextStyle {
-    TextStyle::new(&theme.font_family, size)
+    TextStyle::new(&theme.font_family, wex_core::design::ty::snap(size))
 }
 
 impl App {

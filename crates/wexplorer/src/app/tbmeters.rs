@@ -61,10 +61,10 @@ pub(super) fn paint(
         let value = tbtools::short_value(*k, m);
         if vertical {
             // No room for the name: the value, its graph in the meter's colour.
-            p.text(&value, text, &mat::text(family, 10.5, Weight::SemiBold).align(Align::Center), ink);
+            p.text(&value, text, &mat::text(family, wex_core::design::ty::CAPTION, Weight::SemiBold).align(Align::Center), ink);
         } else {
             p.text(k.label(), text, &mat::text(family, 9.5, Weight::SemiBold), ink2);
-            p.text(&value, text, &mat::text(family, 11.0, Weight::SemiBold).align(Align::Trailing), ink);
+            p.text(&value, text, &mat::text(family, wex_core::design::ty::CAPTION, Weight::SemiBold).align(Align::Trailing), ink);
         }
         let (series, full) = tbtools::series(*k, m);
         super::board::spark(p, graph, series, full, colour, 1.0);

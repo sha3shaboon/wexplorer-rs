@@ -1465,16 +1465,18 @@ fn changed_areas(a: &Look, b: &Look) -> Vec<Rect> {
         // The selection's colour follows the window's focus.
         return vec![ALL];
     }
+    let grow = |r: Rect| Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0);
+    // A label's shadow and the hover's rim reach a little past the item.
+    let spill = |r: Rect| Rect::new(r.x - 6.0, r.y - 6.0, r.w + 12.0, r.h + 12.0);
     let mut out = Vec::new();
     for (x, y) in a.items.iter().zip(&b.items) {
         if x != y {
-            out.push(x.area);
+            out.push(spill(x.area));
             if y.area != x.area {
-                out.push(y.area);
+                out.push(spill(y.area));
             }
         }
     }
-    let grow = |r: Rect| Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0);
     if a.band != b.band {
         out.extend(a.band.map(grow));
         out.extend(b.band.map(grow));

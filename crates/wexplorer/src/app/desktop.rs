@@ -229,6 +229,9 @@ impl Desktop {
 
 /// The parts of the desktop the widgets cover (DIPs, with room for their
 /// shadows and hover lift): the clock column, and the board.
+/// How far past its box a moving part of the desktop may draw (DIPs).
+const SPILL: f32 = 48.0;
+
 fn widget_parts(l: &wex_core::widgets::WidgetLayout) -> Vec<Rect> {
     let union = |rs: &[Rect]| {
         let mut it = rs.iter();
@@ -238,14 +241,17 @@ fn widget_parts(l: &wex_core::widgets::WidgetLayout) -> Vec<Rect> {
             Rect::new(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
         }))
     };
-    let pad = |r: Rect| Rect::new(r.x - 24.0, r.y - 24.0, r.w + 48.0, r.h + 48.0);
+    // Room for what is drawn past a part's edge: glass shadows (about 32
+    // DIPs below, 20 to the sides), the entrance rise and hover growth.
+    // A part drawn past its box would leave its old pixels behind.
+    let pad = |r: Rect| Rect::new(r.x - SPILL, r.y - SPILL, r.w + 2.0 * SPILL, r.h + 2.0 * SPILL);
     // Room to the right for a long date, or chips wider than their row.
     let wide = |r: Rect| Rect::new(r.x, r.y, r.w.max(720.0), r.h);
     let mut out: Vec<Rect> = union(&[l.clock, l.date, l.chips]).into_iter().map(wide).map(pad).collect();
     if let Some(b) = l.board {
         // Room above for the edit pills, and to drag a widget a little past the edge.
         let r = b.rect();
-        out.push(Rect::new(r.x - 48.0, r.y - 52.0, r.w + 72.0, r.h + 76.0));
+        out.push(Rect::new(r.x - 52.0, r.y - 56.0, r.w + 104.0, r.h + 56.0 + SPILL));
     }
     out
 }

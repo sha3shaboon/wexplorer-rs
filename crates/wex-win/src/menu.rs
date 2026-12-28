@@ -33,7 +33,7 @@ pub struct MenuView {
 
 impl MenuView {
     pub fn new(gfx: &Gfx, items: Vec<MenuItem>, theme: &Theme) -> Self {
-        let label = TextStyle::new(&theme.font_family, theme.font_size + 1.0);
+        let label = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 1.0));
         let hint = TextStyle::new(&theme.font_family, theme.font_size).align(Align::Trailing);
         let metrics = MenuMetrics { row_height: (theme.font_size * 2.6).round(), ..Default::default() };
         let lw: Vec<f32> = items

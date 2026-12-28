@@ -320,7 +320,8 @@ impl Shell {
         };
         wex_win::backdrop::round_corners(hwnd, false);
         wex_win::backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-        let mut search = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 1.0));
+        let mut search =
+            TextBox::new(TextStyle::new(&self.cfg.theme.font_family, wex_core::design::ty::snap(self.cfg.theme.font_size + 1.0)));
         search.a11y = Some((hwnd, wex_core::a11y::id(2, 0)));
         self.clip = Some(ClipPanel {
             hwnd,
@@ -708,12 +709,14 @@ impl Shell {
         shell::validate_paint(c.hwnd);
         let theme = &self.cfg.theme;
         let t = &theme.tokens;
-        let title = TextStyle::new(&theme.font_family, theme.font_size + 2.0).weight(Weight::SemiBold).align(Align::Center);
+        let title = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 2.0))
+            .weight(Weight::SemiBold)
+            .align(Align::Center);
         let center = TextStyle::new(&theme.font_family, theme.font_size).align(Align::Center);
-        let kao = TextStyle::new(&theme.font_family, theme.font_size + 1.0).align(Align::Center);
+        let kao = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 1.0)).align(Align::Center);
         let emoji_style = TextStyle::new(EMOJI_FONT, 22.0).align(Align::Center);
         let strip_emoji = TextStyle::new(EMOJI_FONT, 17.0).align(Align::Center);
-        let symbol_style = TextStyle::new("Segoe UI", 19.0).align(Align::Center);
+        let symbol_style = TextStyle::new("Segoe UI", wex_core::design::ty::SUBTITLE).align(Align::Center);
         let wrapped = TextStyle::new(&theme.font_family, theme.font_size).wrapped();
         let (hover, pressed, focused, caret_on) = (c.hover, c.pressed, c.focused, c.caret_on);
         let tab = c.tab;

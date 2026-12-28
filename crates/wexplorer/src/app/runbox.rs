@@ -105,7 +105,8 @@ impl Shell {
             };
             backdrop::round_corners(hwnd, false);
             backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-            let mut textbox = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 2.0));
+            let mut textbox =
+                TextBox::new(TextStyle::new(&self.cfg.theme.font_family, wex_core::design::ty::snap(self.cfg.theme.font_size + 2.0)));
             textbox.placeholder = tr("Program, folder, document or website").into();
             textbox.a11y = Some((hwnd, wex_core::a11y::id(2, 0)));
             self.run = Some(RunBox {
@@ -168,7 +169,7 @@ impl Shell {
         let Some(r) = &mut self.run else { return };
         shell::validate_paint(r.hwnd);
         let theme = &self.cfg.theme;
-        let title = TextStyle::new(&theme.font_family, theme.font_size + 3.0).weight(Weight::SemiBold);
+        let title = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 3.0)).weight(Weight::SemiBold);
         let body = TextStyle::new(&theme.font_family, theme.font_size);
         let btn = calm::label(&theme.font_family, theme.font_size);
         let (hover, pressed, focused, caret_on, busy) = (r.hover, r.pressed, r.focused, r.caret_on, r.busy);

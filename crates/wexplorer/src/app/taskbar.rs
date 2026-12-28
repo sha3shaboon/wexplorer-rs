@@ -440,8 +440,8 @@ impl Shell {
         let weather_width = match (islands, self.taskbar.monitor.is_none(), self.weather_lines()) {
             (true, true, Some((a, b, _))) => {
                 let f = &self.cfg.theme.font_family;
-                let (wa, _) = self.gfx.measure(&a, &mat::text(f, 13.0, Weight::Medium));
-                let (wb, _) = self.gfx.measure(&b, &mat::text(f, 11.0, Weight::Normal));
+                let (wa, _) = self.gfx.measure(&a, &mat::text(f, wex_core::design::ty::BODY, Weight::Medium));
+                let (wb, _) = self.gfx.measure(&b, &mat::text(f, wex_core::design::ty::CAPTION, Weight::Normal));
                 wa.max(wb).ceil() + 2.0
             }
             _ => 0.0,
@@ -981,7 +981,8 @@ impl Shell {
                         Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
                         Content::Symbol(c) => p.text(&c.to_string(), *r, &wex_win::calm::sym(16.0).align(Align::Center), fg),
                         Content::Lines(a, b) => {
-                            let st = TextStyle::new(&theme.font_family, theme.font_size - 1.0).align(Align::Center);
+                            let st =
+                                TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size - 1.0)).align(Align::Center);
                             let half = r.h / 2.0;
                             p.text(a, Rect::new(r.x, r.y + 3.0, r.w, half - 3.0), &st, fg);
                             p.text(b, Rect::new(r.x, r.y + half, r.w, half - 3.0), &st, fg);
@@ -2040,7 +2041,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         p.text(
             temp,
             Rect::new(r.x, icon.bottom(), r.w, taskbar::WEATHER_TEXT_H),
-            &mat::text(family, 11.5, Weight::Medium).align(Align::Center),
+            &mat::text(family, wex_core::design::ty::CAPTION, Weight::Medium).align(Align::Center),
             ink,
         );
     } else if let (Some(r), Some((top, bottom, glyph))) = (l.weather, v.weather) {
@@ -2051,8 +2052,8 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         let tx = icon.right() + 6.0;
         let tw = r.right() - tx - taskbar::ISLAND_PAD;
         let mid = r.y + r.h / 2.0;
-        p.text(top, Rect::new(tx, mid - 16.0, tw, 17.0), &mat::text(family, 12.5, Weight::SemiBold), ink);
-        p.text(bottom, Rect::new(tx, mid + 0.5, tw, 15.0), &mat::text(family, 11.0, Weight::Normal), ink2);
+        p.text(top, Rect::new(tx, mid - 16.0, tw, 17.0), &mat::text(family, wex_core::design::ty::CAPTION, Weight::SemiBold), ink);
+        p.text(bottom, Rect::new(tx, mid + 0.5, tw, 15.0), &mat::text(family, wex_core::design::ty::CAPTION, Weight::Normal), ink2);
     }
 
     // Start: the four squares in the accent colour, on a veil while Start is open.
@@ -2081,7 +2082,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         p.text(
             tr("Search"),
             Rect::new(icon.right() + 2.0, sr2.y, sr2.right() - icon.right() - 8.0, sr2.h),
-            &mat::text(family, 13.0, Weight::Normal),
+            &mat::text(family, wex_core::design::ty::BODY, Weight::Normal),
             ink2,
         );
     }
@@ -2139,7 +2140,12 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         let oo = mat::scaled(o, grow(Hit::Overflow));
         p.fill_round(oo, oo.h / 2.0, t.group);
         layer(p, oo, oo.h / 2.0, Hit::Overflow, ink);
-        p.text(&format!("+{}", v.overflow_count), oo, &TextStyle::new(family, 12.0).align(Align::Center).weight(Weight::SemiBold), ink);
+        p.text(
+            &format!("+{}", v.overflow_count),
+            oo,
+            &TextStyle::new(family, wex_core::design::ty::CAPTION).align(Align::Center).weight(Weight::SemiBold),
+            ink,
+        );
     }
 
     // Status: tray icons and indicators in one pill.
@@ -2156,7 +2162,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
             match v.tray_icons.get(slot) {
                 Some((Some(bmp), _)) => p.icon(bmp, ir, 1.0),
                 Some((None, tip)) => {
-                    let st = TextStyle::new(family, 10.0).align(Align::Center).weight(Weight::SemiBold);
+                    let st = TextStyle::new(family, wex_core::design::ty::CAPTION).align(Align::Center).weight(Weight::SemiBold);
                     p.fill_round(ir, 5.0, t.group_hover);
                     p.text(&tip.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(), ir, &st, m.on_surface);
                 }
@@ -2171,7 +2177,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
                 Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
                 Content::Symbol(c) => p.text(&c.to_string(), *r, &wex_win::calm::sym(16.0).align(Align::Center), fg),
                 Content::Lines(a, b) => {
-                    let st = TextStyle::new(family, 10.0).align(Align::Center);
+                    let st = TextStyle::new(family, wex_core::design::ty::CAPTION).align(Align::Center);
                     let half = r.h / 2.0;
                     p.text(a, Rect::new(r.x, r.y + 1.0, r.w, half - 1.0), &st, fg);
                     p.text(b, Rect::new(r.x, r.y + half, r.w, half - 1.0), &st, fg);
@@ -2196,14 +2202,28 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         let y0 = mid - n * row / 2.0;
         for (k, line) in lines.iter().enumerate() {
             let last_is_date = k + 1 == lines.len() && !v.clock.1.is_empty();
-            let st = if last_is_date { mat::text(family, 10.5, Weight::Normal) } else { mat::text(family, 13.0, Weight::SemiBold) };
+            let st = if last_is_date {
+                mat::text(family, wex_core::design::ty::CAPTION, Weight::Normal)
+            } else {
+                mat::text(family, wex_core::design::ty::BODY, Weight::SemiBold)
+            };
             p.text(line, Rect::new(c.x, y0 + k as f32 * row, c.w, row), &st.align(Align::Center), if last_is_date { ink2 } else { ink });
         }
     } else if v.clock.1.is_empty() {
-        p.text(&v.clock.0, c, &mat::text(family, 13.0, Weight::SemiBold).align(Align::Center), ink);
+        p.text(&v.clock.0, c, &mat::text(family, wex_core::design::ty::BODY, Weight::SemiBold).align(Align::Center), ink);
     } else {
-        p.text(&v.clock.0, Rect::new(c.x, mid - 16.0, c.w, 17.0), &mat::text(family, 12.5, Weight::SemiBold).align(Align::Center), ink);
-        p.text(&v.clock.1, Rect::new(c.x, mid + 0.5, c.w, 15.0), &mat::text(family, 11.0, Weight::Normal).align(Align::Center), ink2);
+        p.text(
+            &v.clock.0,
+            Rect::new(c.x, mid - 16.0, c.w, 17.0),
+            &mat::text(family, wex_core::design::ty::CAPTION, Weight::SemiBold).align(Align::Center),
+            ink,
+        );
+        p.text(
+            &v.clock.1,
+            Rect::new(c.x, mid + 0.5, c.w, 15.0),
+            &mat::text(family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
+            ink2,
+        );
     }
 
     // Notifications: a bell, on a veil while the center is open, with the count.

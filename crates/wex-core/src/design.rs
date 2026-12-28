@@ -155,6 +155,58 @@ impl Default for Tokens {
     }
 }
 
+/// One type scale for every surface (DIPs). Nothing that is read is
+/// smaller than [`ty::CAPTION`]; the badges' counts, inside their dots, are
+/// the one exception.
+pub mod ty {
+    /// Secondary lines, labels under icons, timestamps.
+    pub const CAPTION: f32 = 12.0;
+    /// Everything else that is read: list rows, buttons, menu items.
+    pub const BODY: f32 = 14.0;
+    /// Names that lead a row or a card.
+    pub const BODY_LARGE: f32 = 16.0;
+    /// A surface's heading.
+    pub const SUBTITLE: f32 = 20.0;
+    /// A page's heading.
+    pub const TITLE: f32 = 28.0;
+    /// Big figures: a clock, a temperature.
+    pub const DISPLAY: f32 = 40.0;
+
+    /// `size` on the scale, as every text helper draws it: the badges'
+    /// tiny counts (under 10) are kept as they are.
+    pub fn snap(size: f32) -> f32 {
+        if size < 10.0 {
+            size
+        } else {
+            nearest(size)
+        }
+    }
+
+    /// The step of the scale nearest to `size` (sizes past the scale, such
+    /// as the desktop's clock, are kept).
+    pub fn nearest(size: f32) -> f32 {
+        match size {
+            s if s < 13.0 => CAPTION,
+            s if s < 15.0 => BODY,
+            s if s < 18.0 => BODY_LARGE,
+            s if s < 24.0 => SUBTITLE,
+            s if s < 34.0 => TITLE,
+            s if s <= 44.0 => DISPLAY,
+            s => s,
+        }
+    }
+}
+
+/// Spacing (DIPs), on a 4-DIP grid.
+pub mod space {
+    pub const XS: f32 = 4.0;
+    pub const S: f32 = 8.0;
+    pub const M: f32 = 12.0;
+    pub const L: f32 = 16.0;
+    pub const XL: f32 = 24.0;
+    pub const XXL: f32 = 32.0;
+}
+
 /// Corner radii (DIPs): one per level, each nested one smaller than the
 /// one around it.
 pub mod shape {
@@ -356,6 +408,18 @@ impl Tokens {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_type_scale_has_a_floor_and_keeps_big_figures() {
+        assert_eq!(ty::nearest(9.5), ty::CAPTION);
+        assert_eq!(ty::nearest(12.5), ty::CAPTION);
+        assert_eq!(ty::nearest(13.0), ty::BODY);
+        assert_eq!(ty::nearest(16.0), ty::BODY_LARGE);
+        assert_eq!(ty::nearest(22.0), ty::SUBTITLE);
+        assert_eq!(ty::nearest(26.0), ty::TITLE);
+        assert_eq!(ty::nearest(40.0), ty::DISPLAY);
+        assert_eq!(ty::nearest(108.0), 108.0);
+    }
+
     use super::*;
 
     fn check_readable(t: &Tokens) {

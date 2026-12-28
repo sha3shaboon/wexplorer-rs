@@ -1048,7 +1048,7 @@ impl Shell {
         let blink = r.started.elapsed().as_millis() / 500 % 2 == 0 || r.stopping;
         let (hover, stopping) = (r.hover, r.stopping);
         let text = if stopping { tr("Saving\u{2026}").to_owned() } else { snip::elapsed(secs) };
-        let st = TextStyle::new(&theme.font_family, theme.font_size + 1.0).weight(Weight::SemiBold);
+        let st = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 1.0)).weight(Weight::SemiBold);
         let result = r.surface.draw(|p| {
             let b = Rect::new(0.0, 0.0, PILL_W, PILL_H);
             p.clear(Color::TRANSPARENT);

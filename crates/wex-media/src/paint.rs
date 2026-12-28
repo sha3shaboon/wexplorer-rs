@@ -32,7 +32,7 @@ pub struct Look<'a> {
 
 impl Look<'_> {
     fn t(&self, size: f32, weight: Weight) -> TextStyle {
-        TextStyle::new(&self.th.font_family, size).weight(weight)
+        TextStyle::new(&self.th.font_family, wex_core::design::ty::snap(size)).weight(weight)
     }
 
     pub fn tk(&self) -> &wex_core::design::Tokens {

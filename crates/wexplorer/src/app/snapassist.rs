@@ -301,13 +301,23 @@ impl Shell {
             p.clear(Color::TRANSPARENT);
             p.glass_surface(Rect::new(0.0, 0.0, w, h), &theme);
             let f = &theme.font_family;
-            p.text(tr("Snap assist"), Rect::new(PAD, 12.0, w - 2.0 * PAD, 26.0), &mat::text(f, 17.0, Weight::Medium), m.on_surface);
+            p.text(
+                tr("Snap assist"),
+                Rect::new(PAD, 12.0, w - 2.0 * PAD, 26.0),
+                &mat::text(f, wex_core::design::ty::BODY_LARGE, Weight::Medium),
+                m.on_surface,
+            );
             let hint = if left > 1 {
                 tr_fmt("Pick a window for this space ({left} left) \u{00B7} Esc to skip", &[("left", &left)])
             } else {
                 tr("Pick a window for this space \u{00B7} Esc to skip").to_owned()
             };
-            p.text(&hint, Rect::new(PAD, 38.0, w - 2.0 * PAD, 20.0), &mat::text(f, 12.5, Weight::Normal), m.on_surface_variant);
+            p.text(
+                &hint,
+                Rect::new(PAD, 38.0, w - 2.0 * PAD, 20.0),
+                &mat::text(f, wex_core::design::ty::CAPTION, Weight::Normal),
+                m.on_surface_variant,
+            );
             for (i, (c, e)) in cards.iter().zip(entries).enumerate() {
                 let look = CardLook {
                     title: &e.title,
@@ -324,7 +334,7 @@ impl Shell {
                 p.text(
                     tr("No other windows"),
                     Rect::new(0.0, 0.0, w, h),
-                    &TextStyle::new(f, 14.0).align(Align::Center),
+                    &TextStyle::new(f, wex_core::design::ty::BODY).align(Align::Center),
                     m.on_surface_variant,
                 );
             }

@@ -10,7 +10,7 @@
 [theme]
 mode = "auto"                # "auto" (follow Windows), "light" or "dark"
 font_family = "Segoe UI Variable" # picks its optical size; "Google Sans Flex" is built in; any installed font works too
-font_size = 13.0
+font_size = 14.0
 corner_radius = 12.0
 color_source = "wallpaper"   # the accent comes from the wallpaper; "accent": Windows' accent colour
 scheme = "tonal_spot"        # how colourful the accent is: "tonal_spot", "vibrant", "expressive", "fidelity" or "neutral"

@@ -770,7 +770,7 @@ impl Shell {
         shell::validate_paint(ft.hwnd);
         let title = mat::text(&theme.font_family, theme.font_size + 6.0, Weight::SemiBold);
         let body = TextStyle::new(&theme.font_family, theme.font_size);
-        let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
+        let small = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size - 1.0));
         let head = mat::text(&theme.font_family, theme.font_size, Weight::SemiBold);
         let chip_font = calm::label(&theme.font_family, theme.font_size - 1.0);
         let btn = calm::label(&theme.font_family, theme.font_size);

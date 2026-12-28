@@ -301,7 +301,12 @@ impl Shell {
                             if hover == Some(Part::Title) {
                                 p.fill_round(layout.title, wex_core::design::shape::SMALL, t.subtle_hover);
                             }
-                            p.text(&name, layout.title.inset(10.0, 0.0), &mat::text(&family, 15.0, Weight::SemiBold), ink);
+                            p.text(
+                                &name,
+                                layout.title.inset(10.0, 0.0),
+                                &mat::text(&family, wex_core::design::ty::BODY_LARGE, Weight::SemiBold),
+                                ink,
+                            );
                             if hover == Some(Part::Title) {
                                 let r = Rect::new(layout.title.right() - 30.0, layout.title.y, 28.0, layout.title.h);
                                 p.text(&symbols::EDIT.to_string(), r, &calm::sym(15.0).align(Align::Center), ink2);
@@ -322,10 +327,10 @@ impl Shell {
                             p.fill_round(Rect::new(tile.x + tile.w / 2.0 - 6.0, ir.bottom() + 3.0, 12.0, 3.0), 1.5, t.accent);
                         }
                         let nr = Rect::new(tile.x + 4.0, ir.bottom() + 8.0, tile.w - 8.0, 18.0);
-                        p.text(&app.name, nr, &mat::text(&family, 12.0, Weight::Normal).align(Align::Center), ink);
+                        p.text(&app.name, nr, &mat::text(&family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center), ink);
                     }
                     if let Some(hr) = layout.windows_head {
-                        p.text(tr("Open windows"), hr, &mat::text(&family, 12.0, Weight::SemiBold), ink2);
+                        p.text(tr("Open windows"), hr, &mat::text(&family, wex_core::design::ty::CAPTION, Weight::SemiBold), ink2);
                     }
                     for (k, ((app, id, title), row)) in windows.iter().zip(&layout.windows).enumerate() {
                         let part = Part::Window(k);
@@ -337,24 +342,30 @@ impl Shell {
                         }
                         let title = if title.is_empty() { "(untitled)" } else { title.as_str() };
                         let tr = Rect::new(ir.right() + 10.0, row.y, row.right() - ir.right() - 20.0, row.h);
-                        p.text(title, tr, &mat::text(&family, 13.0, Weight::Normal), ink);
+                        p.text(title, tr, &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal), ink);
                     }
                 }
                 Body::Stack { entries, pics, layout, .. } => {
-                    p.text(&name, layout.title, &mat::text(&family, 15.0, Weight::SemiBold), ink);
+                    p.text(&name, layout.title, &mat::text(&family, wex_core::design::ty::BODY_LARGE, Weight::SemiBold), ink);
                     calm::button(p, layout.open, tr("Open in Files"), &calm::label(&family, 13.0), Btn::Secondary, st(Part::Open), t);
                     let list = entries.as_ref().map(|e| e.as_ref().map(Vec::as_slice));
                     match list {
-                        None => {
-                            p.text(tr("Loading\u{2026}"), layout.body, &mat::text(&family, 13.0, Weight::Normal).align(Align::Center), ink2)
-                        }
-                        Some(Err(e)) => {
-                            p.text(e, layout.body.inset(8.0, 0.0), &mat::text(&family, 13.0, Weight::Normal).align(Align::Center), ink2)
-                        }
+                        None => p.text(
+                            tr("Loading\u{2026}"),
+                            layout.body,
+                            &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal).align(Align::Center),
+                            ink2,
+                        ),
+                        Some(Err(e)) => p.text(
+                            e,
+                            layout.body.inset(8.0, 0.0),
+                            &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal).align(Align::Center),
+                            ink2,
+                        ),
                         Some(Ok([])) => p.text(
                             tr("This folder is empty"),
                             layout.body,
-                            &mat::text(&family, 13.0, Weight::Normal).align(Align::Center),
+                            &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal).align(Align::Center),
                             ink2,
                         ),
                         Some(Ok(list)) => {
@@ -376,7 +387,12 @@ impl Shell {
                                                 calm::symbol_tile(p, pic, if e.dir { symbols::FOLDER } else { symbols::DESCRIPTION }, t)
                                             }
                                         }
-                                        p.text(&e.name, nr, &mat::text(&family, 11.5, Weight::Normal).align(Align::Center), ink);
+                                        p.text(
+                                            &e.name,
+                                            nr,
+                                            &mat::text(&family, wex_core::design::ty::CAPTION, Weight::Normal).align(Align::Center),
+                                            ink,
+                                        );
                                     }
                                     StackView::List => {
                                         calm::option_back(p, r.inset(0.0, 2.0), false, st(part), t);
@@ -386,9 +402,9 @@ impl Shell {
                                             None => calm::symbol_tile(p, ir, if e.dir { symbols::FOLDER } else { symbols::DESCRIPTION }, t),
                                         }
                                         let ago = tbtools::ago(now, e.modified);
-                                        let font = mat::text(&family, 12.0, Weight::Normal);
+                                        let font = mat::text(&family, wex_core::design::ty::CAPTION, Weight::Normal);
                                         let tr = Rect::new(ir.right() + 10.0, r.y, r.right() - ir.right() - 110.0, r.h);
-                                        p.text(&e.name, tr, &mat::text(&family, 13.0, Weight::Normal), ink);
+                                        p.text(&e.name, tr, &mat::text(&family, wex_core::design::ty::BODY, Weight::Normal), ink);
                                         p.text(&ago, Rect::new(r.right() - 96.0, r.y, 88.0, r.h), &font.align(Align::Trailing), ink2);
                                     }
                                 }
@@ -743,7 +759,7 @@ impl Shell {
 }
 
 fn rename_box(name: &str, family: &str) -> TextBox {
-    let mut tb = TextBox::new(TextStyle::new(family, 15.0).weight(Weight::SemiBold));
+    let mut tb = TextBox::new(TextStyle::new(family, wex_core::design::ty::BODY_LARGE).weight(Weight::SemiBold));
     tb.edit.set_text(name);
     tb.edit.select_all();
     tb.placeholder = tr("Group name").into();

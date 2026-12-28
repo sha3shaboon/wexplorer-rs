@@ -230,7 +230,7 @@ impl Shell {
         let title = mat::text(&theme.font_family, theme.font_size + 4.0, Weight::SemiBold);
         let body = TextStyle::new(&theme.font_family, theme.font_size);
         let name_t = mat::text(&theme.font_family, theme.font_size + 1.0, Weight::SemiBold);
-        let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
+        let small = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size - 1.0));
         let btn = calm::label(&theme.font_family, theme.font_size);
         let (hover, pressed) = (c.hover, c.pressed);
         let (conflicts, previews, dest_name) = (&c.conflicts, &c.previews, &c.dest_name);

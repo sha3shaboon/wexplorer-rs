@@ -350,7 +350,7 @@ impl Shell {
         let label = TextStyle::new(&theme.font_family, theme.font_size).align(Align::Center);
         let glyph = TextStyle::new(&glyphs, 10.0).align(Align::Center);
         let plus = TextStyle::new(&glyphs, 16.0).align(Align::Center);
-        let empty = TextStyle::new(&theme.font_family, theme.font_size * 1.4).align(Align::Center);
+        let empty = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size * 1.4)).align(Align::Center);
         let (cards, entries, desks, new_desk, sel) = (&tv.cards, &tv.entries, &tv.desks, tv.new_desk, tv.sel);
         let has_thumb: Vec<bool> = tv.thumbs.iter().map(|t| t.is_some()).collect();
         let r = tv.surface.draw(|p| {

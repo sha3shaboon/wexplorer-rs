@@ -434,7 +434,7 @@ impl Shell {
             }
         };
         wex_win::backdrop::round_corners(hwnd, false);
-        let mut editor = NoteBox::new(mat::text(&self.cfg.theme.font_family, 13.0, Weight::Normal));
+        let mut editor = NoteBox::new(mat::text(&self.cfg.theme.font_family, wex_core::design::ty::BODY, Weight::Normal));
         editor.placeholder = tr("Write a note\u{2026}").into();
         editor.edit.set_text(&note.text);
         self.sticky.wins.push(NoteWin {
@@ -791,13 +791,18 @@ impl Shell {
                     INK.with_alpha(0.7),
                 );
                 let line = if note.text.trim().is_empty() { tr_fmt("Note on {what}", &[("what", &on)]) } else { note.headline() };
-                p.text(&line, Rect::new(28.0, 0.0, cw - 34.0, ch), &mat::text(&family, 12.0, Weight::Medium), INK);
+                p.text(&line, Rect::new(28.0, 0.0, cw - 34.0, ch), &mat::text(&family, wex_core::design::ty::CAPTION, Weight::Medium), INK);
                 return;
             }
             let l = sticky::card_layout();
             p.fill_round(all, 12.0, bg);
             p.stroke_round(all.inset(0.5, 0.5), 12.0, INK.with_alpha(0.14), 1.0);
-            p.text(&tr_fmt("On {what}", &[("what", &on)]), l.head, &mat::text(&family, 12.0, Weight::SemiBold), INK.with_alpha(0.65));
+            p.text(
+                &tr_fmt("On {what}", &[("what", &on)]),
+                l.head,
+                &mat::text(&family, wex_core::design::ty::CAPTION, Weight::SemiBold),
+                INK.with_alpha(0.65),
+            );
             calm::icon_button(p, l.fold, symbols::EXPAND_LESS, 18.0, st(Part::Fold), &t, Some(INK));
             calm::icon_button(p, l.delete, symbols::DELETE, 16.0, st(Part::Delete), &t, Some(INK));
             editor.paint(p, l.text, &ink_theme, focused, caret_on);

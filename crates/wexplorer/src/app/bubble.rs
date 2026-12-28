@@ -45,7 +45,10 @@ pub struct Bubble {
 impl Shell {
     fn bubble_styles(&self) -> (TextStyle, TextStyle) {
         let t = &self.cfg.theme;
-        (TextStyle::new(&t.font_family, t.font_size + 1.0).weight(Weight::SemiBold), TextStyle::new(&t.font_family, t.font_size).wrapped())
+        (
+            TextStyle::new(&t.font_family, wex_core::design::ty::snap(t.font_size + 1.0)).weight(Weight::SemiBold),
+            TextStyle::new(&t.font_family, t.font_size).wrapped(),
+        )
     }
 
     /// Show a tooltip just outside the taskbar, centered over `anchor` (screen pixels).
@@ -194,7 +197,7 @@ impl Shell {
                             _ => (theme.accent, "•"),
                         };
                         p.fill_circle(ir.x + 10.0, ir.y + 10.0, 10.0, c);
-                        let st = TextStyle::new(&theme.font_family, 13.0).weight(Weight::Bold).align(Align::Center);
+                        let st = TextStyle::new(&theme.font_family, wex_core::design::ty::BODY).weight(Weight::Bold).align(Align::Center);
                         p.text(ch, ir, &st, super::flyout::on_color(c));
                     }
                 }

@@ -139,7 +139,8 @@ impl Shell {
         };
         wex_win::backdrop::round_corners(hwnd, false);
         wex_win::backdrop::apply(hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-        let mut search = TextBox::new(TextStyle::new(&self.cfg.theme.font_family, self.cfg.theme.font_size + 5.0));
+        let mut search =
+            TextBox::new(TextStyle::new(&self.cfg.theme.font_family, wex_core::design::ty::snap(self.cfg.theme.font_size + 5.0)));
         search.placeholder = tr("Search apps, windows, commands, settings and files").into();
         search.a11y = Some((hwnd, wex_core::a11y::id(2, 0)));
         search.edit.set_text(text);
@@ -486,10 +487,10 @@ impl Shell {
         let t = &theme.tokens;
         let m = &t.m;
         let (w, h) = p.surface.size_dip();
-        let title = TextStyle::new(&theme.font_family, theme.font_size + 1.0);
+        let title = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size + 1.0));
         let sel_title = title.clone().weight(Weight::Medium);
-        let small = TextStyle::new(&theme.font_family, theme.font_size - 1.0);
-        let chip = TextStyle::new(&theme.font_family, theme.font_size - 2.0).align(Align::Center);
+        let small = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size - 1.0));
+        let chip = TextStyle::new(&theme.font_family, wex_core::design::ty::snap(theme.font_size - 2.0)).align(Align::Center);
         let (sel, top, hover, caret_on) = (p.sel, p.top, p.hover, p.caret_on);
         let text = p.search.edit.text().to_owned();
         let mode = Mode::parse(&text).0;
