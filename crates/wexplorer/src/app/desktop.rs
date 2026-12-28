@@ -88,6 +88,10 @@ fn own_wallpaper(dark: bool) -> String {
 
 /// The picture the desktop shows: the configured one, ours, else Windows' own.
 pub fn wallpaper_file(cfg: &Config) -> String {
+    // The slideshow's (or Spotlight's) picture of the moment.
+    if let Some(slide) = super::slideshow::current_slide() {
+        return slide;
+    }
     match cfg.desktop.wallpaper.as_str() {
         "" => system_wallpaper(),
         w if w.eq_ignore_ascii_case(OWN_WALLPAPER) => own_wallpaper(cfg.theme.tokens.dark),
@@ -532,6 +536,7 @@ impl Shell {
                     MenuItem::action(ids::TERMINAL, tr("Open &Command Prompt")),
                     MenuItem::action(ids::FILE_EXPLORER, tr("File &Explorer")),
                     MenuItem::Separator,
+                    MenuItem::action(ids::NEXT_BACKGROUND, tr("Next desktop &background")).enabled(self.slideshow_on()),
                     MenuItem::action(ids::PERSONALIZE, tr("&Personalize")),
                     MenuItem::action(ids::SETTINGS, tr("&Settings")),
                     MenuItem::Separator,

@@ -212,6 +212,7 @@ pub struct Shell {
     pub windrag: super::windrag::WinDrag,
     /// Drives that can be ejected (the notification area's icon).
     pub removable: Vec<wex_core::hardware::Device>,
+    pub slides: super::slideshow::Slides,
     pub switch: Option<super::switcher::SwitchState>,
     pub task_view: Option<super::taskview::TaskView>,
     pub vdesk: Option<super::vdesk::VDesks>,
@@ -819,6 +820,7 @@ pub fn run(opts: Options) -> u32 {
         touchpad: Default::default(),
         windrag: Default::default(),
         removable: Vec::new(),
+        slides: Default::default(),
         switch: None,
         task_view: None,
         vdesk: None,
@@ -1202,6 +1204,7 @@ impl Shell {
         }
         winkey::set_shelf_triggers(self.cfg.tools.shelf_shake, self.cfg.tools.shelf_edge);
         self.windrag_config();
+        self.slideshow_config();
         self.shelf_count();
         let state_dir = if self.selftest.is_some() { self.opts.selftest.clone() } else { Some(paths::state_dir()) };
         self.quick.start_notifications(self.controller, state_dir.as_deref());
@@ -1505,6 +1508,7 @@ impl Shell {
                     super::switcher::TIMER_SWITCHER => self.switcher_timer(),
                     super::windrag::TIMER_HOVER => self.hover_timer(),
                     super::windrag::TIMER_DRAG => self.drag_timer(),
+                    super::slideshow::TIMER_SLIDESHOW => self.next_slide(),
                     TIMER_REPLAY => {
                         unsafe {
                             let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(hwnd), TIMER_REPLAY);
@@ -1534,6 +1538,8 @@ impl Shell {
                 match wp.0 as u32 {
                     x if x == SPI_SETHIGHCONTRAST.0 || x == SPI_SETCLIENTAREAANIMATION.0 => self.access_changed(),
                     x if x == SPI_SETDESKWALLPAPER.0 => {
+                        // Windows' background may now be a slideshow or Spotlight.
+                        self.slideshow_config();
                         if let Some(d) = &mut self.desktop {
                             d.reload_wallpaper(&self.cfg);
                         }
@@ -2037,6 +2043,7 @@ impl Shell {
         let tiling_was = self.cfg.tiling.clone();
         self.cfg = cfg;
         self.windrag_config();
+        self.slideshow_config();
         if tiling_was != self.cfg.tiling {
             self.tiling_config_changed(&tiling_was);
         }

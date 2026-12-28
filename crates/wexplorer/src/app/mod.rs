@@ -104,6 +104,7 @@ mod shelfwin;
 mod shell;
 mod shellitem;
 mod shellreg;
+mod slideshow;
 mod snapassist;
 mod snapping;
 mod snip;

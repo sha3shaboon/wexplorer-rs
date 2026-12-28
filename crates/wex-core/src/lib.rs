@@ -56,6 +56,7 @@ pub mod search;
 pub mod settings;
 pub mod shape;
 pub mod shelf;
+pub mod slideshow;
 pub mod snap;
 pub mod snip;
 pub mod soak;

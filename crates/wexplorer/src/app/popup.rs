@@ -41,6 +41,7 @@ pub mod ids {
     pub const PERSONALIZE: u32 = 13;
     pub const TERMINAL: u32 = 14;
     pub const REFRESH: u32 = 15;
+    pub const NEXT_BACKGROUND: u32 = 16;
     pub const WIN_RESTORE: u32 = 20;
     pub const WIN_MINIMIZE: u32 = 21;
     pub const WIN_MAXIMIZE: u32 = 22;
@@ -688,6 +689,7 @@ impl Shell {
             EDIT_CONFIG => self.edit_config(),
             RELOAD_CONFIG => self.reload_config(),
             WEATHER_REFRESH => self.refresh_weather(),
+            NEXT_BACKGROUND => self.next_slide(),
             REFRESH => {
                 if let Some(d) = &mut self.desktop {
                     d.reload_wallpaper_forced(&self.cfg);

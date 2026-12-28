@@ -176,8 +176,10 @@ checks on a real Windows desktop with `explorer.exe` gone.
   real hook and mouse ([test plan](M30-TEST-PLAN.md)).
   Also in 1.1.0: the lock screen now wears the desktop's look (its
   wallpaper, the colour picked from it, light or dark, and glass islands
-  like the widgets), and Win+wheel no longer lets Windows' own Start or
-  Search open when Explorer is gone.
+  like the widgets), Win+wheel no longer lets Windows' own Start or
+  Search open when Explorer is gone, and a visual pass over every
+  surface: one type and spacing scale, crisper icons, calmer motion, and
+  no more ghosting when flyouts and menus fade.
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 

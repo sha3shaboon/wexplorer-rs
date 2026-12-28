@@ -722,6 +722,13 @@ pub struct DesktopConfig {
     pub background: Color,
     /// A big clock, the date, chips and the widgets board.
     pub widgets: bool,
+    /// A folder whose pictures take turns as the wallpaper; empty: none
+    /// (unless the wallpaper follows Windows and Windows is set to a slideshow).
+    pub slideshow: String,
+    /// How long each picture stays.
+    pub slideshow_minutes: u32,
+    /// In a random order.
+    pub shuffle: bool,
 }
 
 /// The island: a pill that shows what is happening and grows to show more.
@@ -844,7 +851,15 @@ impl WidgetsConfig {
 
 impl Default for DesktopConfig {
     fn default() -> Self {
-        Self { wallpaper: "wexplorer".into(), mode: WallpaperMode::Fill, background: Color::parse("#0B2A4A").unwrap(), widgets: true }
+        Self {
+            wallpaper: "wexplorer".into(),
+            mode: WallpaperMode::Fill,
+            background: Color::parse("#0B2A4A").unwrap(),
+            widgets: true,
+            slideshow: String::new(),
+            slideshow_minutes: 30,
+            shuffle: true,
+        }
     }
 }
 
