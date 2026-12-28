@@ -142,6 +142,17 @@ pub fn no_border(hwnd: HWND) {
     set_dwm_u32(hwnd, DWMWA_BORDER_COLOR, 0xFFFF_FFFE); // DWMWA_COLOR_NONE
 }
 
+/// Have DWM keep a shown window out of sight (`on`), or put it back. A
+/// window shown cloaked is composed already, live previews and all, so
+/// taking the cloak off shows it on DWM's next frame, sooner than
+/// `ShowWindow` would.
+pub fn cloak(hwnd: HWND, on: bool) {
+    let v: u32 = on.into();
+    unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &v as *const u32 as *const _, 4);
+    }
+}
+
 /// True when DWM hides the window (other virtual desktop, suspended app...).
 pub fn is_cloaked(hwnd: HWND) -> bool {
     let mut v = 0u32;

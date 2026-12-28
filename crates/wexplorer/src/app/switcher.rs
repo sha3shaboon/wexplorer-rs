@@ -325,9 +325,8 @@ impl Shell {
             Some(ui) if !ui.shown => {
                 ui.shown = true;
                 let (hwnd, made) = (ui.hwnd, ui.made_ms);
-                unsafe {
-                    let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                }
+                // Shown cloaked when it was made: uncloaking is all that is left.
+                backdrop::cloak(hwnd, false);
                 wex_win::uia::focus_changed(hwnd, wex_core::a11y::id(1, st.sel));
                 log::info(&format!(
                     "switcher shown with {} windows {:.0} ms after the key (made ahead in {made:.1} ms)",
@@ -544,6 +543,11 @@ impl Shell {
         self.paint_switcher();
         if !show {
             if let Some(ui) = self.switch.as_mut().and_then(|s| s.ui.as_mut()) {
+                // Shown now, cloaked: DWM composes it while the delay runs.
+                backdrop::cloak(ui.hwnd, true);
+                unsafe {
+                    let _ = ShowWindow(ui.hwnd, SW_SHOWNOACTIVATE);
+                }
                 ui.made_ms = t0.elapsed().as_secs_f64() * 1000.0;
             }
             return;
@@ -589,6 +593,12 @@ impl Shell {
     }
 
     pub fn switch_message(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        // While it is still cloaked (before the delay is up), the pointer
+        // must not pick a card nobody can see.
+        let unseen = self.switch.as_ref().and_then(|s| s.ui.as_ref()).is_some_and(|u| !u.shown);
+        if unseen && matches!(msg, WM_MOUSEMOVE | WM_LBUTTONUP) {
+            return Some(LRESULT(0));
+        }
         match msg {
             WM_PAINT => {
                 self.paint_switcher();
