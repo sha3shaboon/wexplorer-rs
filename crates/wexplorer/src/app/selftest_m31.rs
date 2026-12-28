@@ -30,8 +30,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsIconic, IsWindowVisible, PostMessageW, ShowWindowAsync, DBT_DEVICEARRIVAL, SW_RESTORE, WM_CLOSE,
 };
 
-use wex_core::config::Indicator;
-use wex_core::gestures::{Action, Contact, Gesture, Kind};
+use wex_core::config::{Config, DesktopConfig, Indicator, SwitcherConfig};
+use wex_core::gestures::{Action, Contact, Gesture, GesturesConfig, Kind};
 use wex_core::hardware::Arrival;
 use wex_core::keys::Command;
 use wex_core::settings::PageId;
@@ -56,9 +56,10 @@ struct Ctx {
     shots_before: Vec<PathBuf>,
     folders_before: usize,
     pictures: Option<PathBuf>,
-    desktop_was: Option<wex_core::config::DesktopConfig>,
-    switcher_was: Option<wex_core::config::SwitcherConfig>,
-    gestures_was: Option<wex_core::gestures::GesturesConfig>,
+    /// Settings to put back: as written, and in use.
+    desktop_was: Option<(DesktopConfig, DesktopConfig)>,
+    switcher_was: Option<(SwitcherConfig, SwitcherConfig)>,
+    gestures_was: Option<(GesturesConfig, GesturesConfig)>,
     mic_key: Option<String>,
 }
 
@@ -68,6 +69,30 @@ thread_local! {
 
 fn ctx<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
     CTX.with(|c| f(&mut c.borrow_mut()))
+}
+
+/// A setting changed as the Settings window changes it: in the config as
+/// written and in the one in use. The shell rebuilds the one in use from
+/// the written one (when the wallpaper's colour changes, say), so a change
+/// to the one in use alone would not last.
+fn set(sh: &mut Shell, f: impl Fn(&mut Config)) {
+    f(&mut sh.cfg_raw);
+    f(&mut sh.cfg);
+}
+
+/// Whether the desktop shows `slide`, and what it shows. In dev mode
+/// Explorer keeps the desktop: the glass (drawn from the same picture) is
+/// all of ours there is.
+fn shows(sh: &Shell, slide: &str) -> (bool, String) {
+    match &sh.desktop {
+        Some(d) => {
+            (d.wallpaper_path() == slide && d.wallpaper_ready(), format!("desktop {:?}, ready {}", d.wallpaper_path(), d.wallpaper_ready()))
+        }
+        None => {
+            let glass = super::desktop::wallpaper_file(&sh.cfg);
+            (glass == slide, format!("no desktop of ours; glass from {glass:?}"))
+        }
+    }
 }
 
 fn hooked(sh: &Shell) -> bool {
@@ -244,16 +269,22 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         9 if st.waited(800) => {
-            let on = sh.desktop.as_ref().is_some_and(|d| d.peeking());
-            st.check("win_comma_peeks_at_the_desktop", on, "");
+            // In dev mode Explorer keeps the desktop, and peeking is its own.
+            if sh.desktop.is_some() {
+                let on = sh.desktop.as_ref().is_some_and(|d| d.peeking());
+                st.check("win_comma_peeks_at_the_desktop", on, "");
+            } else {
+                log::info("m31: no desktop of ours (dev mode): the Win+, peek is left out");
+            }
             if !hooked(sh) {
                 sh.key_command(Command::PeekEnd);
             }
             st.next();
         }
         10 if st.waited(1400) => {
-            let on = sh.desktop.as_ref().is_some_and(|d| d.peeking());
-            st.check("letting_go_of_win_ends_the_peek", !on, "");
+            if let Some(d) = &sh.desktop {
+                st.check("letting_go_of_win_ends_the_peek", !d.peeking(), "");
+            }
             // Win+PrtScn: the screen, saved.
             let dir = super::snip::screenshots_dir(&sh.cfg.capture);
             ctx(|c| c.shots_before = pictures_in(&dir));
@@ -302,8 +333,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         // Touchpad: three fingers down shows the desktop, again brings it back.
         15 if st.waited(800) => {
-            ctx(|c| c.gestures_was = Some(sh.cfg.gestures.clone()));
-            sh.cfg.gestures.enabled = true;
+            ctx(|c| c.gestures_was = Some((sh.cfg_raw.gestures.clone(), sh.cfg.gestures.clone())));
+            set(sh, |c| c.gestures.enabled = true);
             let g = sh.touchpad_frames(&swipe(3, 0.0, 0.3));
             st.check("three_fingers_down_is_found", g == Some(Gesture { fingers: 3, kind: Kind::Down }), format!("{g:?}"));
             st.next();
@@ -330,25 +361,28 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("three_finger_tap_opens_search", open, "");
             sh.hide_start();
             // Set to something else, it does that.
-            sh.cfg.gestures.three_tap = Action::Notifications;
+            set(sh, |c| c.gestures.three_tap = Action::Notifications);
             sh.touchpad_frames(&tap(3));
             st.next();
         }
         19 if st.waited(1200) => {
             st.check("a_gesture_does_what_it_is_set_to", sh.center_is_open(), "three-finger tap set to notifications");
             sh.close_center();
-            if let Some(g) = ctx(|c| c.gestures_was.take()) {
-                sh.cfg.gestures = g;
+            if let Some((raw, used)) = ctx(|c| c.gestures_was.take()) {
+                sh.cfg_raw.gestures = raw;
+                sh.cfg.gestures = used;
             }
             if !hooked(sh) {
                 log::info("m31: no hooks (dev mode): snap layouts on hover, the snap bar and shake are left out");
                 return st.goto(M31 + 25);
             }
             // Snap layouts from resting on the maximize button.
-            ctx(|c| c.switcher_was = Some(sh.cfg.switcher.clone()));
-            sh.cfg.switcher.snap = true;
-            sh.cfg.switcher.snap_hover = true;
-            sh.cfg.switcher.snap_bar = true;
+            ctx(|c| c.switcher_was = Some((sh.cfg_raw.switcher.clone(), sh.cfg.switcher.clone())));
+            set(sh, |c| {
+                c.switcher.snap = true;
+                c.switcher.snap_hover = true;
+                c.switcher.snap_bar = true;
+            });
             sh.windrag_config();
             bring_to_front(ctx(|c| c.wins[0]));
             st.next();
@@ -412,7 +446,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             if hooked(sh) {
                 st.check("the_snap_bar_goes_with_the_drag", sh.snap_flyout.is_none(), "");
                 // Shake: the others go down.
-                sh.cfg.switcher.shake = true;
+                set(sh, |c| c.switcher.shake = true);
                 let w = ctx(|c| c.wins.clone());
                 bring_to_front(w[0]);
                 if let Some(r) = backdrop::visible_bounds(w[0]) {
@@ -440,12 +474,13 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     let _ = ShowWindowAsync(w[1], SW_RESTORE);
                 }
             }
-            if let Some(sw) = ctx(|c| c.switcher_was.take()) {
-                sh.cfg.switcher = sw;
+            if let Some((raw, used)) = ctx(|c| c.switcher_was.take()) {
+                sh.cfg_raw.switcher = raw;
+                sh.cfg.switcher = used;
                 sh.windrag_config();
             }
             // The microphone icon while an app uses it.
-            sh.cfg.hardware.privacy = true;
+            set(sh, |c| c.hardware.privacy = true);
             let path = format!(r"{}\microphone\NonPackaged\{APP}", super::privacy::STORE);
             let made = reg::create(windows::Win32::System::Registry::HKEY_CURRENT_USER, &path, false).is_some_and(|(k, _)| {
                 k.set_binary("LastUsedTimeStart", &133_000_000_000_000_000u64.to_le_bytes())
@@ -534,45 +569,52 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 .all(|(n, c)| write_bmp(&dir.join(n), *c).is_ok());
             let _ = std::fs::remove_file(super::paths::state_dir().join("slideshow.txt"));
             ctx(|c| {
-                c.desktop_was = Some(sh.cfg.desktop.clone());
+                c.desktop_was = Some((sh.cfg_raw.desktop.clone(), sh.cfg.desktop.clone()));
                 c.pictures = Some(dir.clone());
             });
-            sh.cfg.desktop.slideshow = dir.to_string_lossy().into_owned();
-            sh.cfg.desktop.slideshow_minutes = 60;
-            sh.cfg.desktop.shuffle = false;
+            let folder = dir.to_string_lossy().into_owned();
+            set(sh, |c| {
+                c.desktop.slideshow = folder.clone();
+                c.desktop.slideshow_minutes = 60;
+                c.desktop.shuffle = false;
+            });
             sh.slideshow_config();
             st.check("slideshow_pictures_written", ok, format!("{dir:?}"));
             st.next();
         }
         32 if st.waited(1500) => {
             let slide = slideshow::current_slide().unwrap_or_default();
-            let shown = sh.desktop.as_ref().map(|d| (d.wallpaper_path().to_string(), d.wallpaper_ready())).unwrap_or_default();
-            st.check(
-                "slideshow_shows_the_first_picture",
-                slide.ends_with("a.bmp") && shown == (slide.clone(), true),
-                format!("{slide} {shown:?}"),
-            );
+            let shown = shows(sh, &slide);
+            st.check("slideshow_shows_the_first_picture", slide.ends_with("a.bmp") && shown.0, format!("{slide} {}", shown.1));
             st.check("desktop_menu_offers_next_background", sh.slideshow_on(), "");
             sh.next_slide();
             st.next();
         }
         33 if st.waited(1500) => {
             let slide = slideshow::current_slide().unwrap_or_default();
-            let shown = sh.desktop.as_ref().map(|d| (d.wallpaper_path().to_string(), d.wallpaper_ready())).unwrap_or_default();
-            st.check("next_background_moves_on", slide.ends_with("b.bmp") && shown == (slide.clone(), true), format!("{slide} {shown:?}"));
+            let shown = shows(sh, &slide);
+            st.check("next_background_moves_on", slide.ends_with("b.bmp") && shown.0, format!("{slide} {}", shown.1));
             // Spotlight: its pictures on this PC, or Windows' wallpaper.
-            sh.cfg.desktop.slideshow.clear();
-            sh.cfg.desktop.wallpaper = wex_core::slideshow::SPOTLIGHT.into();
+            set(sh, |c| {
+                c.desktop.slideshow.clear();
+                c.desktop.wallpaper = wex_core::slideshow::SPOTLIGHT.into();
+            });
             sh.slideshow_config();
             st.next();
         }
         34 if st.waited(2000) => {
+            // A Spotlight picture on this PC, else Windows' wallpaper; in
+            // dev mode, that the glass has a picture to draw from.
             let slide = slideshow::current_slide();
-            let ready = sh.desktop.as_ref().is_some_and(|d| d.wallpaper_ready());
+            let ready = match &sh.desktop {
+                Some(d) => d.wallpaper_ready(),
+                None => std::path::Path::new(&super::desktop::wallpaper_file(&sh.cfg)).is_file(),
+            };
             log::info(&format!("m31: Spotlight picture {slide:?}"));
             st.check("spotlight_shows_a_picture", ready, format!("{slide:?}"));
-            if let Some(d) = ctx(|c| c.desktop_was.take()) {
-                sh.cfg.desktop = d;
+            if let Some((raw, used)) = ctx(|c| c.desktop_was.take()) {
+                sh.cfg_raw.desktop = raw;
+                sh.cfg.desktop = used;
             }
             sh.slideshow_config();
             st.next();
