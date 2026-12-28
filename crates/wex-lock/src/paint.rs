@@ -73,10 +73,19 @@ fn island(p: &mut Painter, r: Rect, radius: f32, tk: &Tokens, a: f32) {
     }
 }
 
+thread_local! {
+    /// Text drawn now sits on the light, blurred sign-in backdrop.
+    static SOFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Text straight on the picture: white over a soft drop, as the desktop's
 /// clock is (high contrast: the theme's text, no drop).
 fn on_picture(p: &mut Painter, tk: &Tokens, text: &str, r: Rect, st: &TextStyle, a: f32, big: bool) {
-    let (fg, shade) = if tk.high_contrast { (tk.text, Color::TRANSPARENT) } else { (Color::WHITE, Color::BLACK.with_alpha(0.28)) };
+    // Over the sharp picture: white with a shadow. Over the light, blurred
+    // backdrop of the sign-in (light mode), faded white would vanish: the
+    // theme's own text colour instead.
+    let soft = SOFT.with(|c| c.get());
+    let (fg, shade) = if tk.high_contrast || soft { (tk.text, Color::TRANSPARENT) } else { (Color::WHITE, Color::BLACK.with_alpha(0.28)) };
     let draw = |p: &mut Painter, s: &str, r: Rect, c: Color| {
         if big {
             p.big_text(s, r, st, c)
@@ -108,6 +117,7 @@ fn draw(p: &mut Painter, app: &mut App) {
     let curtain = app.stage == Stage::Curtain;
     let lift = if curtain { app.swipe.map(|(a, b)| (a - b).max(0.0)).unwrap_or(0.0) } else { 0.0 };
     let fade = if curtain { 1.0 - (lift / (h * 0.5)).min(0.7) } else { 0.45 };
+    SOFT.with(|c| c.set(!curtain && !tk.dark && app.wallpaper.is_some()));
     let up = |r: Rect| Rect::new(r.x, r.y - lift, r.w, r.h);
 
     // The picture: sharp on the curtain, blurred into glass for the
