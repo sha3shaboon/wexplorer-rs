@@ -227,7 +227,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             events(
                 sh,
                 &[(VK_LMENU, false), (VK_TAB, false), (VK_TAB, true), (VK_TAB, false), (VK_TAB, true)],
-                &[Command::SwitcherOpen { back: false }],
+                &[Command::SwitcherOpen { back: false }, Command::Switcher(SwitcherKey::Next)],
             );
             st.next();
         }
