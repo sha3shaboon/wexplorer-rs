@@ -54,3 +54,18 @@ pub fn status() -> LockStatus {
 pub fn user_name() -> String {
     std::env::var("USERNAME").unwrap_or_default()
 }
+
+/// The wallpaper Windows is set to show for this account.
+pub fn desktop_wallpaper() -> String {
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
+    let mut buf = [0u16; 520];
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETDESKWALLPAPER,
+            buf.len() as u32,
+            Some(buf.as_mut_ptr() as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    from_wide(&buf)
+}

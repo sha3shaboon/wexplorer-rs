@@ -190,6 +190,32 @@ impl Shell {
         self.apply_config(raw, true);
     }
 
+    /// Save what the desktop shows beside the config file, for the lock
+    /// screen (see `wex_core::lock::Look`); written only when it changes.
+    pub fn save_look(&self) {
+        thread_local! {
+            static SAVED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+        }
+        let look = wex_core::lock::Look {
+            wallpaper: super::desktop::wallpaper_file(&self.cfg),
+            color: self.access.look.wallpaper_color,
+            dark: self.cfg.theme.tokens.dark,
+        };
+        let Some(dir) = self.cfg_path.parent() else { return };
+        let text = look.to_text();
+        if SAVED.with(|s| *s.borrow() == text) {
+            return;
+        }
+        let path = dir.join(wex_core::lock::Look::FILE);
+        if std::fs::read_to_string(&path).is_ok_and(|t| t == text)
+            || std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&path, &text)).is_ok()
+        {
+            SAVED.with(|s| *s.borrow_mut() = text);
+        } else {
+            log::warn(&format!("could not save {}", path.display()));
+        }
+    }
+
     fn set_glass(&mut self, image: DecodedImage, bright: DecodedImage, background: Color, pieces: Vec<Piece>) {
         match (self.gfx.bitmap_from_pixels(&image), self.gfx.bitmap_from_pixels(&bright)) {
             (Ok(dark), Ok(light_bitmap)) => {

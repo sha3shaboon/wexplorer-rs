@@ -15,10 +15,11 @@ use wex_core::config::Theme;
 use wex_core::geom::{Point, PxRect, Rect};
 use wex_core::i18n::tr;
 use wex_core::lock::{self, Account, Action, Event, Failure, Handoff, LockConfig, LockMedia, LockStatus, Notice, Secret, Stage, Submit};
-use wex_win::gfx::{Gfx, Surface, TextStyle, Weight};
+use wex_win::gfx::{Gfx, GlassPicture, Surface, TextStyle, Weight};
 use wex_win::textbox::{TextBox, TextInput};
 use wex_win::util::{loword, x_of, y_of};
 use wex_win::window::{self, CreateSpec};
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
 use crate::theme;
 
@@ -119,6 +120,11 @@ pub struct App {
     pub preview_answer: Option<Failure>,
     pub tries: Vec<String>,
     pub paints: u32,
+    /// The desktop's picture at the screen's size, once decoded.
+    pub wallpaper: Option<ID2D1Bitmap1>,
+    /// The picture is in (or there is none, or it failed): the self-test
+    /// waits for it before its screenshots.
+    pub picture_done: bool,
 }
 
 fn text(theme: &Theme, size: f32) -> TextStyle {
@@ -127,11 +133,11 @@ fn text(theme: &Theme, size: f32) -> TextStyle {
 
 impl App {
     pub fn create(opts: &Options) -> Result<HWND, String> {
-        let mut raw = theme::load(opts.config.as_deref());
-        // Light text over a dark curtain, whatever the apps' mode (high
-        // contrast still wins).
-        raw.theme.mode = wex_core::config::ThemeMode::Dark;
-        let (cfg, th) = theme::resolve(&raw);
+        let raw = theme::load(opts.config.as_deref());
+        // The desktop's picture, colour and mode, as the shell saved them.
+        let look = theme::look(opts.config.as_deref());
+        let (cfg, th) = theme::resolve(&raw, look.as_ref());
+        let picture = if th.tokens.high_contrast { String::new() } else { theme::wallpaper(look.as_ref()) };
         let gfx = Gfx::new().map_err(|e| format!("graphics: {e}"))?;
         window::register_class(&window::ClassSpec { name: CLASS, wndproc: Some(wndproc), style: WNDCLASS_STYLES(0) })
             .map_err(|e| e.to_string())?;
@@ -150,6 +156,7 @@ impl App {
         let mut surface = Surface::new(&gfx, hwnd, cw, ch, window::dpi_of_window(hwnd)).map_err(|e| e.to_string())?;
         surface.set_label("lock");
         surface.set_mirror(cfg.theme.rtl);
+        let th_dark = th.tokens.dark;
         let mut password = TextBox::new(text(&th, 15.0));
         password.masked = true;
         password.placeholder = tr("Password").into();
@@ -184,7 +191,12 @@ impl App {
             preview_answer: Some(Failure::Wrong),
             tries: Vec::new(),
             paints: 0,
+            wallpaper: None,
+            picture_done: picture.is_empty(),
         };
+        if !picture.is_empty() {
+            crate::picture::load(hwnd, picture, b, !th_dark);
+        }
         APP.with(|a| *a.borrow_mut() = Some(app));
         wex_win::uia::set_source(crate::access::tree);
         unsafe {
@@ -318,6 +330,37 @@ impl App {
         }
     }
 
+    /// The wallpaper is decoded: the curtain shows it, and glass blurs it.
+    fn picture_in(&mut self, d: crate::picture::Decoded) {
+        self.picture_done = true;
+        let (sharp, soft) = match d.result {
+            Ok(p) => p,
+            Err(e) => {
+                crate::log(&format!("wallpaper {:?} failed to load: {e}", d.path));
+                self.invalidate();
+                return;
+            }
+        };
+        match (self.gfx.bitmap_from_pixels(&sharp), self.gfx.bitmap_from_pixels(&soft)) {
+            (Ok(a), Ok(g)) => {
+                let b = window::primary_monitor().map(|m| m.bounds).unwrap_or_default();
+                let mon = PxRect::new(b.left, b.top, b.right, b.bottom);
+                let tk = self.theme.tokens;
+                *self.gfx.glass.borrow_mut() = Some(GlassPicture {
+                    bitmap: g,
+                    other: None,
+                    light: !tk.dark,
+                    background: tk.accent.mix(wex_core::Color::BLACK, 0.6),
+                    pieces: wex_core::glass::pieces(&[mon], mon, wex_core::config::WallpaperMode::Fill, soft.source_size),
+                });
+                self.wallpaper = Some(a);
+                crate::log(&format!("wallpaper {:?} in ({}x{}, {:.0} ms)", d.path, sharp.width, sharp.height, d.ms));
+            }
+            (Err(e), _) | (_, Err(e)) => crate::log(&format!("wallpaper upload failed: {e}")),
+        }
+        self.invalidate();
+    }
+
     fn tick(&mut self) {
         let (t, d) = (crate::sys::time_text(), crate::sys::date_text());
         let status = crate::sys::status();
@@ -402,6 +445,10 @@ impl App {
         let scale = self.scale();
         match msg {
             WM_PAINT => crate::paint::paint(self),
+            crate::picture::WM_WEX_PICTURE if lp.0 != 0 => {
+                let d = unsafe { Box::from_raw(lp.0 as *mut crate::picture::Decoded) };
+                self.picture_in(*d);
+            }
             WM_SIZE => {
                 let (w, h) = (loword(WPARAM(lp.0 as usize)), (lp.0 as u32 >> 16) & 0xFFFF);
                 if w > 0 && h > 0 {

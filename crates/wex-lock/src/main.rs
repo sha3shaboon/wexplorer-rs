@@ -28,6 +28,8 @@ mod app;
 #[cfg(windows)]
 mod paint;
 #[cfg(windows)]
+mod picture;
+#[cfg(windows)]
 mod provcheck;
 #[cfg(windows)]
 mod selftest;

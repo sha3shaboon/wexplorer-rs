@@ -147,6 +147,10 @@ pub fn run(hwnd: HWND, dir: &Path) -> bool {
     run.check("lock_curtain_drawn", painted && stage() == Stage::Curtain && w > 300.0 && h > 300.0, format!("{w}x{h}"));
     let clock = a(|a| (a.time.clone(), a.date.clone()));
     run.check("lock_clock_and_date", !clock.0.is_empty() && !clock.1.is_empty(), format!("{clock:?}"));
+    // The desktop's picture behind it, as the desktop shows it.
+    let done = wait(10_000, |a| a.picture_done);
+    let (picture, hc) = a(|a| (a.wallpaper.is_some(), a.theme.tokens.high_contrast));
+    run.check("lock_shows_the_wallpaper", done && (picture || hc), format!("done {done}, picture {picture}, high contrast {hc}"));
     shot(&mut run, hwnd, dir, "lock-curtain");
 
     // Notifications: the app and the count, nothing else.

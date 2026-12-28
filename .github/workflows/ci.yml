@@ -200,6 +200,10 @@ jobs:
         run: |
           $out = Join-Path $PWD 'selftest-lock'
           New-Item -ItemType Directory -Force $out | Out-Null
+          # The desktop's look as the shell saves it beside the config: its
+          # picture on CI (Liquid) and the colour it picks from it.
+          $wall = (Resolve-Path assets\wallpapers\liquid-light.jpg).Path
+          Set-Content -Encoding utf8NoBOM "$out\look.txt" "wallpaper=$wall`ncolor=#89476A`ndark=false"
           $p = Start-Process target\release\wex-lock.exe -ArgumentList '--selftest',"`"$out`"" -PassThru `
             -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
           if (-not $p.WaitForExit(120000)) {

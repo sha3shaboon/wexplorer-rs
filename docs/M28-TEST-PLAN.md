@@ -9,6 +9,12 @@ credential provider, and Windows' answer comes back ("wrong password",
 "locked out"). The PIN and Windows' other sign-in options (Hello, a
 security key, another user) are Windows' own screens, one tap away.
 
+It looks like the desktop: the shell saves its wallpaper, the colour it
+picked from it and light or dark mode to `look.txt` beside the config
+file, and the lock screen draws that wallpaper with the same glass islands
+as the widgets (blurred behind the sign-in). Without a saved look it uses
+Windows' wallpaper; high contrast draws it plain.
+
 How it fits together:
 
 - `wex-lock.exe --service` is the `WexLock` service (LocalSystem). When
@@ -33,7 +39,9 @@ CI automates the starred (★) items:
 
 - ★ `wex-lock --selftest DIR` runs the curtain in preview with sample
   media and notifications. It checks the password box, the PIN and
-  options hand-offs, the swipe, what screen readers see, and Arabic.
+  options hand-offs, the swipe, what screen readers see, and Arabic. CI
+  gives it the desktop's look (Liquid and its colour) and checks that the
+  wallpaper is drawn.
 - ★ The service installs, runs as LocalSystem and goes away. CI also
   switches the lock screen on and off on the runner: the provider is
   listed and Windows' curtain hidden while it is on, and both go back

@@ -16,6 +16,43 @@ use serde::{Deserialize, Serialize};
 use crate::geom::Rect;
 use crate::i18n::{tr, tr_fmt};
 
+/// What the desktop shows, saved by the shell next to the account's config
+/// file so the lock screen looks the same: the wallpaper, the colour picked
+/// from it and the mode. The lock screen on the secure desktop runs as
+/// SYSTEM, where the account's own Windows settings are out of reach.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+    /// The picture's file ("" for none).
+    pub wallpaper: String,
+    /// The colour the shell picked from it.
+    pub color: Option<crate::Color>,
+    pub dark: bool,
+}
+
+impl Look {
+    /// Its file name, beside `config.toml`.
+    pub const FILE: &'static str = "look.txt";
+
+    pub fn to_text(&self) -> String {
+        let color = self.color.map(|c| c.with_alpha(1.0).to_hex()).unwrap_or_default();
+        format!("wallpaper={}\ncolor={color}\ndark={}\n", self.wallpaper.replace(['\r', '\n'], ""), self.dark)
+    }
+
+    /// Lines of `key=value`; anything else is skipped.
+    pub fn parse(text: &str) -> Look {
+        let mut look = Look::default();
+        for line in text.trim_start_matches('\u{feff}').lines() {
+            match line.split_once('=') {
+                Some(("wallpaper", v)) => look.wallpaper = v.trim().to_owned(),
+                Some(("color", v)) => look.color = crate::Color::parse(v.trim()),
+                Some(("dark", v)) => look.dark = v.trim() == "true",
+                _ => {}
+            }
+        }
+        look
+    }
+}
+
 /// `[lock]` in the config.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -512,6 +549,18 @@ pub fn kerb_unlock_packed(domain: &str, user: &str, password: &[u16]) -> Vec<u8>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn look_round_trips_and_skips_junk() {
+        let look = Look { wallpaper: r"C:\Users\a b\Pictures\x=y.jpg".into(), color: crate::Color::parse("#A0405C"), dark: true };
+        assert_eq!(Look::parse(&look.to_text()), look);
+        let odd = Look::parse("nonsense\ncolor=blue\ndark=yes\nwallpaper= C:\\w.png \n");
+        assert_eq!(odd, Look { wallpaper: r"C:\w.png".into(), color: None, dark: false });
+        assert_eq!(Look::parse(""), Look::default());
+        // A line break in a path can't add lines of its own.
+        let sneaky = Look { wallpaper: "a\ndark=true".into(), color: None, dark: false };
+        assert!(!Look::parse(&sneaky.to_text()).dark);
+    }
+
     use super::*;
 
     #[test]

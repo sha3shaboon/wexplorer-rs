@@ -174,6 +174,10 @@ checks on a real Windows desktop with `explorer.exe` gone.
   through the columns. Windows go back where they were when it's turned
   off. The self-test drives three windows through every layout with the
   real hook and mouse ([test plan](M30-TEST-PLAN.md)).
+  Also in 1.1.0: the lock screen now wears the desktop's look (its
+  wallpaper, the colour picked from it, light or dark, and glass islands
+  like the widgets), and Win+wheel no longer lets Windows' own Start or
+  Search open when Explorer is gone.
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 
