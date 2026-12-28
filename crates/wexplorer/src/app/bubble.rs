@@ -66,15 +66,73 @@ impl Shell {
         let (_, body) = self.bubble_styles();
         let (tw, th) = self.gfx.measure_wrapped(text, &body, TIP_MAX_W);
         let size = (tw.ceil() + 20.0, th.ceil() + 12.0);
+        // The last tip's window and surface, moved and resized: a new
+        // window and swap chain for each tip made its first frame slow.
+        if let Some(mut b) = self.tip_spare.take() {
+            if self.reuse_bubble(&mut b, text, size, anchor) {
+                self.tip = Some(b);
+                return;
+            }
+            unsafe {
+                let _ = DestroyWindow(b.hwnd);
+            }
+        }
         self.tip = self.create_bubble(BubbleKind::Tip, String::new(), text.to_owned(), 0, None, size, anchor);
     }
 
+    /// Hide the tip; its window is kept, hidden, for the next one.
     pub fn hide_tip(&mut self) {
         if let Some(t) = self.tip.take() {
             unsafe {
-                let _ = DestroyWindow(t.hwnd);
+                let _ = ShowWindow(t.hwnd, SW_HIDE);
+            }
+            if let Some(old) = self.tip_spare.replace(t) {
+                unsafe {
+                    let _ = DestroyWindow(old.hwnd);
+                }
             }
         }
+    }
+
+    /// Show the kept tip window `b` again with `text`, at its new place.
+    fn reuse_bubble(&mut self, b: &mut Bubble, text: &str, size: (f32, f32), anchor: PxRect) -> bool {
+        let Some((rect, dpi)) = self.place_bubble(BubbleKind::Tip, size, anchor) else { return false };
+        if b.surface.resize(rect.width() as u32, rect.height() as u32, dpi).is_err() {
+            return false;
+        }
+        unsafe {
+            let _ =
+                SetWindowPos(b.hwnd, Some(HWND_TOPMOST), rect.left, rect.top, rect.width(), rect.height(), SWP_NOACTIVATE | SWP_NOREDRAW);
+        }
+        backdrop::apply(b.hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
+        b.text = text.to_owned();
+        self.paint_bubble(b);
+        unsafe {
+            let _ = SetWindowPos(b.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        true
+    }
+
+    /// Where a bubble of `size` (DIPs) goes for `anchor`, and its monitor's DPI.
+    fn place_bubble(&self, kind: BubbleKind, size: (f32, f32), anchor: PxRect) -> Option<(PxRect, u32)> {
+        let center = ((anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2);
+        let mon = window::monitor_info(unsafe { MonitorFromPoint(POINT { x: center.0, y: center.1 }, MONITOR_DEFAULTTONEAREST) })?;
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
+        let (w, h) = ((size.0 * scale).ceil() as i32, (size.1 * scale).ceil() as i32);
+        let gap = (8.0 * scale) as i32;
+        let b = mon.bounds;
+        let tb = self.taskbar.rect;
+        let edge = self.taskbar.edge;
+        // Tips centre on what they are about; balloons end at their icon.
+        let along = match (kind == BubbleKind::Tip, edge.vertical()) {
+            (true, false) => Along::Center(center.0),
+            (true, true) => Along::Center(center.1),
+            (false, false) => Along::End(anchor.right + gap),
+            (false, true) => Along::End(anchor.bottom + gap),
+        };
+        let inner = PxRect::new(b.left + gap, b.top + gap, b.right - gap, b.bottom - gap);
+        let (x, y) = wex_core::taskbar::clamp_into(wex_core::taskbar::beside(edge, tb, w, h, gap, along), w, h, inner);
+        Some((PxRect::new(x, y, x + w, y + h), mon.dpi))
     }
 
     /// Show a tray icon's balloon above the tray. Replaces any open balloon.
@@ -118,24 +176,8 @@ impl Shell {
         size: (f32, f32),
         anchor: PxRect,
     ) -> Option<Bubble> {
-        let center = ((anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2);
-        let mon = window::monitor_info(unsafe { MonitorFromPoint(POINT { x: center.0, y: center.1 }, MONITOR_DEFAULTTONEAREST) })?;
-        let scale = wex_win::gfx::ui_scale(mon.dpi);
-        let (w, h) = ((size.0 * scale).ceil() as i32, (size.1 * scale).ceil() as i32);
-        let gap = (8.0 * scale) as i32;
-        let b = mon.bounds;
-        let tb = self.taskbar.rect;
-        let edge = self.taskbar.edge;
-        // Tips centre on what they are about; balloons end at their icon.
-        let along = match (kind == BubbleKind::Tip, edge.vertical()) {
-            (true, false) => Along::Center(center.0),
-            (true, true) => Along::Center(center.1),
-            (false, false) => Along::End(anchor.right + gap),
-            (false, true) => Along::End(anchor.bottom + gap),
-        };
-        let inner = PxRect::new(b.left + gap, b.top + gap, b.right - gap, b.bottom - gap);
-        let (x, y) = wex_core::taskbar::clamp_into(wex_core::taskbar::beside(edge, tb, w, h, gap, along), w, h, inner);
-        let rect = PxRect::new(x, y, x + w, y + h);
+        let (rect, dpi) = self.place_bubble(kind.clone(), size, anchor)?;
+        let (w, h) = (rect.width(), rect.height());
         let mut ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
         if kind == BubbleKind::Tip {
             ex |= WS_EX_TRANSPARENT; // never catches the mouse
@@ -148,7 +190,7 @@ impl Shell {
                     return None;
                 }
             };
-        let surface = match Surface::new(&self.gfx, hwnd, w as u32, h as u32, mon.dpi) {
+        let surface = match Surface::new(&self.gfx, hwnd, w as u32, h as u32, dpi) {
             Ok(mut s) => {
                 s.set_label("tooltip");
                 s
