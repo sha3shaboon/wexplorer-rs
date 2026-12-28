@@ -94,8 +94,17 @@ between two to resize, and hold Win while turning the wheel to scroll
 the columns. While tiling is on these keys replace Windows' own (Win+D,
 Win+E, Win+R and the rest). Settings > Multitasking > Tiling sets the
 layout, the gaps and the outline, and `[[tiling.rule]]` in the config
-picks the apps that float. [The tiling test plan](M30-TEST-PLAN.md)
-covers it all.
+picks the apps that float. A program that won't shrink to its tile,
+such as a terminal on a small screen, covers its neighbour: float it
+with Win+Shift+Space, or for good with a rule by its class or program:
+
+```toml
+[[tiling.rule]]
+class = "CASCADIA_HOSTING_WINDOW_CLASS"   # Windows Terminal
+float = true
+```
+
+[The tiling test plan](M30-TEST-PLAN.md) covers it all.
 
 ## Changing the look
 
