@@ -181,6 +181,25 @@ unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe { CallNextHookEx(None, code, wp, lp) }
 }
 
+/// Where and when (the input's own clock, ms) the left button last went down.
+static LEFT_DOWN: AtomicU64 = AtomicU64::new(0);
+static LEFT_DOWN_AT: AtomicU32 = AtomicU32::new(0);
+
+/// Where the left button went down, if it was within `ms` (a window drag
+/// starts there; the pointer has moved on by the time Windows says so).
+pub fn left_down_within(ms: u32) -> Option<(i32, i32)> {
+    let at = LEFT_DOWN_AT.load(Ordering::Relaxed);
+    if at == 0 {
+        return None;
+    }
+    let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
+    if now.wrapping_sub(at) > ms {
+        return None;
+    }
+    let v = LEFT_DOWN.load(Ordering::Relaxed);
+    Some(((v >> 32) as u32 as i32, v as u32 as i32))
+}
+
 /// Mouse clicks while Win is held (Win+click) cancel "Win alone"; a
 /// shake or the screen's edge while dragging calls the drop shelf.
 unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -203,6 +222,10 @@ unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
             }
         }
         let info = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
+        if m == WM_LBUTTONDOWN {
+            LEFT_DOWN.store(((info.pt.x as u32 as u64) << 32) | info.pt.y as u32 as u64, Ordering::Relaxed);
+            LEFT_DOWN_AT.store(info.time, Ordering::Relaxed);
+        }
         if m == WM_MOUSEMOVE && HOVER_ON.load(Ordering::Relaxed) {
             POINTER.store(((info.pt.x as u32 as u64) << 32) | info.pt.y as u32 as u64, Ordering::Relaxed);
             if !HOVER_ARMED.swap(true, Ordering::Relaxed) {

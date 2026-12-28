@@ -194,6 +194,12 @@ impl Shell {
             );
         }
         let outline = !full.as_bool();
+        // Windows says a drag began only once the pointer has moved on,
+        // and with an outline the window stays where it was: where the
+        // button went down is what was grabbed.
+        if let Some((x, y)) = winkey::left_down_within(3000).filter(|_| buttons_down()) {
+            cur = POINT { x, y };
+        }
         // With only an outline, the size cannot tell a border drag: ask
         // the window what is under the pointer (a window of our own, which
         // must not be sent a message from here, counts as its title bar).
