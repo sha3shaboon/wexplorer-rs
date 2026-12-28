@@ -35,3 +35,15 @@ so a real PC should do better than every number below.
 - [ ] Sort a 100,000-file folder by name, type, size and date: each takes a moment at most, and the window keeps answering.
 - [ ] Open a folder on a slow drive (a USB stick, a network share): what has been read shows while the rest arrives, and the window can be moved and closed meanwhile.
 - [ ] With a mapped network drive whose server is gone, This PC and the address bar never freeze the shell.
+
+## Where time and memory go
+- [ ] ★ Each slow frame in `slow_frames_listed` says where its drawing time went (text, text layouts, offscreen layers, picture uploads), and each slow answer to input how long ran before its frame.
+- [ ] ★ `private_memory_breakdown` lists the heaps (committed and in use), other private regions, modules' written pages, and the megabytes each picture cache and the window icons hold.
+- [ ] ★ The first Win+. opens at once: its emoji were drawn ahead a few seconds after startup (`glyphs: N drawn ahead` in `wexplorer.log`), and later frames copy each emoji instead of drawing it again.
+- [ ] Typing in, or clearing, the filter of a 100,000-file folder answers at once (the folder stays sorted; only the filter runs again).
+
+## Speed against Explorer
+- [ ] ★ `wex-bench` measures both shells from outside, the same way: it presses Win, Win+E and Alt+Tab eleven times each and looks at the screen (the work area, every other pixel of every other row) until it changes, the first frame, and then keeps still for 400 ms, the opening over. Explorer takes its turn while it is the shell, wexplorer its turn once Explorer is gone. The first press of each is reported apart (cold); the rest give medians.
+- [ ] ★ It adds up each shell's private memory and working set: Explorer's `explorer.exe`, `StartMenuExperienceHost.exe`, `ShellExperienceHost.exe` and `SearchHost.exe`; wexplorer's `wexplorer.exe`. Neither search indexer is counted.
+- [ ] ★ `ci/bench-compare.ps1` puts the two side by side in the job summary and in `bench/comparison.md` in the `selftest-results` artifact.
+- [ ] On a real PC, run `wex-bench --shell explorer --out explorer.json` with Explorer as the shell and `wex-bench --shell wexplorer --out wexplorer.json` with wexplorer as the shell (nothing else on screen moving), then `ci\bench-compare.ps1 -Dir <folder>`.
