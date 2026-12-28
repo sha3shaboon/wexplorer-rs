@@ -147,6 +147,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 return;
             }
             log::info(&format!("self-test: made {N} files in {:.0} ms", ms(t0)));
+            super::selftest::memory_note("with the files made");
             let before = sh.folders.len();
             sh.launch(launch::request("explorer.exe", &format!("\"{}\"", dir_str()), Origin::Menu));
             let opened = sh.folders.len() == before + 1;
@@ -171,6 +172,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 // Taking in a batch (sorting 100,000 names included) must not hold the window up.
                 let (most, batches) = (fw.stats.max_batch_ms, fw.stats.batches);
                 st.check("folder_batches_never_block", most < 100.0, format!("{batches} batches, longest {most:.1} ms"));
+                super::selftest::memory_note("with 100,000 files listed");
                 st.mark = Instant::now();
                 st.next();
             }
@@ -209,6 +211,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let avg = times.iter().sum::<f64>() / times.len().max(1) as f64;
             let max = times.iter().cloned().fold(0.0, f64::max);
             st.check("folder_scroll_frames_fast", avg < 50.0, format!("40 frames: avg {avg:.1} ms, max {max:.1} ms"));
+            super::selftest::memory_note("after scrolling");
             if let Some(fw) = win_mut(sh) {
                 fw.tab_mut().layout.scroll_y = 0.0;
             }
@@ -346,6 +349,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let listed = win(sh).is_some_and(|f| index_of(f, "made").is_none() && !f.tab().loading);
             if (gone && listed) || st.waited(8000) {
                 st.check("folder_delete", gone, "");
+                super::selftest::memory_note("after a delete");
                 if let Some((x, y)) = item_point(sh, "sub") {
                     click_at(x, y);
                     click_at(x, y);
@@ -398,6 +402,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             let all = win(sh).is_some_and(|f| f.mode == ViewMode::Details);
             st.check("folder_view_modes", all, times.join(", "));
+            super::selftest::memory_note("after the view modes");
             st.next();
         }
         24 if st.waited(300) => {
@@ -411,6 +416,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             if open || st.waited(4000) {
                 let labels = sh.menu.as_ref().map(|m| super::selftest_desk::menu_labels(&m.view.items)).unwrap_or_default();
                 st.check("folder_context_menu", open, labels);
+                super::selftest::memory_note("with a context menu");
                 key(VK_ESCAPE);
                 st.counter = sh.folders.len() as u32;
                 let exe = std::env::current_exe().unwrap_or_default();
@@ -469,6 +475,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let d = dir_str().to_lowercase();
             let left = sh.folders.iter().filter(|f| f.tabs.list.iter().any(|t| t.loc.to_lowercase().starts_with(&d))).count();
             st.check("folder_windows_close", left == 0, format!("{left} left"));
+            super::selftest::memory_note("with the folder windows closed");
             let _ = std::fs::remove_dir_all(test_dir());
             restore_windows();
             st.goto(AFTER);

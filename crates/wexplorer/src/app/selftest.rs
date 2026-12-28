@@ -60,6 +60,8 @@ pub struct SelfTest {
     /// The live meters were paused for the idle measurement (and are
     /// measured on their own after it).
     meters_paused: bool,
+    /// Each thread's processor time when the idle measurement began.
+    idle_threads: Vec<(u32, String, u64)>,
     idle_pct: f64,
     pub(super) screenshots: Vec<String>,
     /// Buttons on the taskbar before the test opened any window.
@@ -105,6 +107,11 @@ fn working_set_mb() -> f64 {
     pmc.WorkingSetSize as f64 / (1024.0 * 1024.0)
 }
 
+/// Log the memory now, at `what` (to see which step keeps what it used).
+pub(super) fn memory_note(what: &str) {
+    log::info(&format!("memory {what}: private {:.1} MB, heap in use {:.1} MB", private_mb(), wex_win::perf::heap_in_use_mb()));
+}
+
 /// Memory the process holds that no other can share (MB).
 fn private_mb() -> f64 {
     use windows::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS_EX;
@@ -146,6 +153,7 @@ impl SelfTest {
             idle_frames: Vec::new(),
             idle_retried: false,
             meters_paused: false,
+            idle_threads: Vec::new(),
             idle_pct: 0.0,
             screenshots: Vec::new(),
             buttons_before: 0,
@@ -1262,6 +1270,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
             st.idle_frames = frame_counts();
+            st.idle_threads = wex_win::perf::thread_times();
             st.restart();
         }
         36 if st.cpu_mark.is_some() && st.waited(3000) => {
@@ -1278,6 +1287,9 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 })
                 .collect();
             let drew = if drew.is_empty() { "no frames".to_owned() } else { format!("frames: {}", drew.join(", ")) };
+            // And which threads kept busy.
+            let busy = wex_win::perf::busiest_threads(&std::mem::take(&mut st.idle_threads), &wex_win::perf::thread_times(), 4);
+            let drew = format!("{drew}; busiest threads: {}", if busy.is_empty() { "none".to_owned() } else { busy.join(", ") });
             // One busy moment (a system callback, a worker finishing, the
             // clocks' minute coming round) is measured again once: a shell
             // that really keeps busy is busy the second time too.
@@ -1286,6 +1298,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 st.idle_retried = true;
                 st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
                 st.idle_frames = frame_counts();
+                st.idle_threads = wex_win::perf::thread_times();
                 st.restart();
                 return;
             }
@@ -1354,6 +1367,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 sh.widgets_sync();
                 st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
                 st.idle_frames = frame_counts();
+                st.idle_threads = wex_win::perf::thread_times();
                 st.next();
                 return;
             }
@@ -1372,10 +1386,15 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                     (n > was).then(|| format!("{k} {}", n - was))
                 })
                 .collect();
+            let busy = wex_win::perf::busiest_threads(&std::mem::take(&mut st.idle_threads), &wex_win::perf::thread_times(), 4).join(", ");
             st.check(
                 "live_meters_cpu_below_3_percent",
                 pct < 3.0,
-                format!("{pct:.3}% over 4 s with the meters on; frames: {}", if drew.is_empty() { "none".into() } else { drew.join(", ") }),
+                format!(
+                    "{pct:.3}% over 4 s with the meters on; frames: {}; busiest threads: {}",
+                    if drew.is_empty() { "none".into() } else { drew.join(", ") },
+                    busy
+                ),
             );
             finish(sh, st);
         }

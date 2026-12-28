@@ -604,3 +604,64 @@ pub fn private_memory_breakdown() -> String {
         image_rw as f64 / MB
     )
 }
+
+/// Each of this process's threads: its id, its name (when it was given
+/// one) and the processor time it has used so far (100 ns units). For
+/// telling which thread keeps busy when nothing should.
+pub fn thread_times() -> Vec<(u32, String, u64)> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+    };
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, GetThreadDescription, GetThreadTimes, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
+    };
+    let mut out = Vec::new();
+    unsafe {
+        let pid = GetCurrentProcessId();
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return out };
+        let mut e = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut ok = Thread32First(snap, &mut e).is_ok();
+        while ok {
+            if e.th32OwnerProcessID == pid {
+                if let Ok(h) = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, e.th32ThreadID) {
+                    let (mut c, mut x, mut k, mut u) = Default::default();
+                    let used = if GetThreadTimes(h, &mut c, &mut x, &mut k, &mut u).is_ok() {
+                        let t = |f: windows::Win32::Foundation::FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
+                        t(k) + t(u)
+                    } else {
+                        0
+                    };
+                    let name = match GetThreadDescription(h) {
+                        Ok(p) if !p.is_null() => {
+                            let s = p.to_string().unwrap_or_default();
+                            let _ = windows::Win32::Foundation::LocalFree(Some(windows::Win32::Foundation::HLOCAL(p.0 as *mut _)));
+                            s
+                        }
+                        _ => String::new(),
+                    };
+                    let _ = CloseHandle(h);
+                    out.push((e.th32ThreadID, name, used));
+                }
+            }
+            ok = Thread32Next(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    out
+}
+
+/// The threads that used the most processor time between two
+/// [`thread_times`] snapshots, busiest first: "name (id) N ms".
+pub fn busiest_threads(before: &[(u32, String, u64)], after: &[(u32, String, u64)], n: usize) -> Vec<String> {
+    let mut d: Vec<(u64, String)> = after
+        .iter()
+        .map(|(id, name, t)| {
+            let was = before.iter().find(|b| b.0 == *id).map(|b| b.2).unwrap_or(0);
+            let label = if name.is_empty() { format!("thread {id}") } else { format!("{name} ({id})") };
+            (t.saturating_sub(was), label)
+        })
+        .filter(|(t, _)| *t > 0)
+        .collect();
+    d.sort_by_key(|e| std::cmp::Reverse(e.0));
+    d.into_iter().take(n).map(|(t, l)| format!("{l} {:.1} ms", t as f64 / 10_000.0)).collect()
+}
