@@ -1939,6 +1939,7 @@ impl Shell {
         use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
         use windows::Win32::System::Threading::GetCurrentProcess;
         let n = self.gfx.trim();
+        free_unused_com_dlls();
         let _ = unsafe { K32EmptyWorkingSet(GetCurrentProcess()) };
         self.stats.memory_trims += 1;
         log::info(&format!("memory trimmed ({why}): {n} kept pictures dropped"));
@@ -2268,4 +2269,11 @@ fn hang_test() {
     let _ = std::fs::write(&marker, "hung");
     log::warn("hang test: the UI thread stops answering for 60 s");
     std::thread::sleep(std::time::Duration::from_secs(60));
+}
+
+/// Let go of the shell extensions and other COM DLLs this thread loaded
+/// that say they can go (folders, menus and icons done with): with them
+/// goes what they kept on the heap.
+pub fn free_unused_com_dlls() {
+    unsafe { windows::Win32::System::Com::CoFreeUnusedLibrariesEx(0, None) };
 }

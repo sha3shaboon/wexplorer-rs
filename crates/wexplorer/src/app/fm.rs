@@ -1433,6 +1433,9 @@ impl Shell {
             dragdrop::revoke(hwnd);
             self.folders.remove(i);
             log::info("folder window closed");
+            if self.folders.is_empty() {
+                super::shell::free_unused_com_dlls();
+            }
         }
         self.refresh_window(hwnd);
     }
