@@ -529,14 +529,30 @@ pub fn private_memory_breakdown() -> String {
     const MB: f64 = 1024.0 * 1024.0;
     let mut heaps = [HANDLE::default(); 64];
     let n = unsafe { GetProcessHeaps(&mut heaps) } as usize;
-    let (mut committed, mut used) = (0usize, 0usize);
+    let (mut committed, mut used, mut summed) = (0usize, 0usize, 0usize);
     for h in heaps.iter().take(n.min(heaps.len())) {
         let mut sum = HEAP_SUMMARY { cb: std::mem::size_of::<HEAP_SUMMARY>() as u32, ..Default::default() };
         if unsafe { HeapSummary(*h, 0, &mut sum) }.as_bool() {
             committed += sum.cbCommitted;
             used += sum.cbAllocated;
+            summed += 1;
         }
     }
+    // What kind the process heap is: 0 plain, 2 low-fragmentation; the
+    // segment heap (from the manifest) answers otherwise or not at all.
+    let kind = unsafe {
+        let mut v = 0u32;
+        match HeapQueryInformation(
+            Some(GetProcessHeap().unwrap_or_default()),
+            HeapCompatibilityInformation,
+            Some(&mut v as *mut u32 as *mut _),
+            4,
+            None,
+        ) {
+            Ok(()) => v.to_string(),
+            Err(e) => format!("unknown ({})", e.code().0),
+        }
+    };
     // Every committed region: private ones, and modules' written pages.
     let (mut private, mut image_rw) = (0usize, 0usize);
     let mut big: Vec<usize> = Vec::new();
@@ -565,7 +581,7 @@ pub fn private_memory_breakdown() -> String {
     big.sort_unstable_by(|a, b| b.cmp(a));
     let largest: Vec<String> = big.iter().take(5).map(|b| format!("{:.1}", *b as f64 / MB)).collect();
     format!(
-        "{n} heaps {:.1} MB committed ({:.1} in use); private regions {:.1} MB in all, largest {} MB; modules' written pages {:.1} MB",
+        "{n} heaps ({summed} summed, process heap kind {kind}) {:.1} MB committed ({:.1} in use); private regions {:.1} MB in all, largest {} MB; modules' written pages {:.1} MB",
         committed as f64 / MB,
         used as f64 / MB,
         private as f64 / MB,

@@ -849,13 +849,14 @@ number goes over it.
 | What | Median | Budget |
 |---|---|---|
 | First frame after the shell starts | 51 ms | 400 ms |
-| Start opens | 5.5 ms | 50 ms |
-| Quick settings opens | 4.2 ms | 50 ms |
-| Alt+Tab opens | 5.2 ms | 50 ms |
-| Menus open | 5.1 ms | 50 ms |
-| Notification centre opens | 6.7 ms | 60 ms |
-| Task View opens | 13 ms | 80 ms |
-| A folder window opens | 16 ms | 120 ms |
+| Start opens | 5.5 ms | 25 ms |
+| Quick settings opens | 4.2 ms | 25 ms |
+| Alt+Tab opens | 5.2 ms | 20 ms |
+| Menus open | 5.1 ms | 25 ms |
+| Notification centre opens | 6.7 ms | 25 ms |
+| Task View opens | 13 ms | 40 ms |
+| A folder window opens | 16 ms | 60 ms |
+| The slowest first open of any of these | 42 ms | 150 ms (worst, not median) |
 | A key or click is answered on screen | 4.9 ms | 66 ms (95th percentile) |
 | Start's search finds an app | 0.3 ms | |
 | A folder of 100,000 files lists | 133 ms (first items after 41 ms) | 5 s |

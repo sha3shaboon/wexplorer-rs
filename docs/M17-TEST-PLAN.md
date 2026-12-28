@@ -9,7 +9,7 @@ the screenshots `m17-` show each one as the test left it.
 ## Command palette (Alt+Space)
 - [ ] ★ Alt+Space opens the palette in the middle of the screen the front
   window is on; Alt+Space or Esc closes it. It opens fast (the
-  `palette_opens` budget: 60 ms on the CI machine).
+  `palette_opens` budget: 40 ms on the CI machine).
 - [ ] ★ Typing an app's name lists it first; Enter starts it, Shift+Enter
   starts it as administrator.
 - [ ] ★ A sum (`2+3*4`, `15% of 80`, `sqrt(2)`, `0xff`) is answered at

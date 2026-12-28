@@ -169,6 +169,13 @@ impl Recorder {
                             s.quantile(quantile)
                         }
                     }
+                    What::Slowest { names } => {
+                        let worst: Vec<f32> = names.iter().filter_map(|n| self.latency.get(*n)).map(|s| s.max()).collect();
+                        if worst.is_empty() {
+                            return None;
+                        }
+                        worst.into_iter().fold(0.0, f32::max)
+                    }
                     What::Memory => memory_mb?,
                 };
                 Some(Verdict { name: b.name, limit: b.limit, got, ok: got <= b.limit })
@@ -231,6 +238,11 @@ pub enum What {
         name: &'static str,
         quantile: f32,
     },
+    /// The slowest of these latencies, each at its worst: the first
+    /// time a surface opens, which the medians above leave out.
+    Slowest {
+        names: &'static [&'static str],
+    },
     /// The shell's private memory at the end of the run, in MB.
     Memory,
 }
@@ -277,35 +289,66 @@ pub mod lat {
 
 /// The budgets the self-test holds the shell to. The CI machine draws in
 /// software (no GPU) and is shared, so these are what a slow machine must
-/// still manage; a real one does much better.
+/// still manage; a real one does much better. Each is about three times
+/// the slowest of recent CI runs (December 2026), so a real slowdown fails
+/// and a busy runner does not.
 pub const BUDGETS: &[Budget] = &[
     // Two refreshes at 60 Hz, counting at most one refresh of waiting for
     // the screen (see `Frame::paced`); the report keeps the full times.
     Budget { name: "frames_p95", what: What::Frames { surface: "*", quantile: 0.95 }, limit: 34.0 },
     Budget { name: "frame_work_p95", what: What::Work { surface: "*", quantile: 0.95 }, limit: 16.0 },
-    Budget { name: "frame_work_p50", what: What::Work { surface: "*", quantile: 0.5 }, limit: 8.0 },
-    Budget { name: "clip_panel_opens", what: What::Latency { name: lat::CLIP_OPEN, quantile: 0.5 }, limit: 80.0 },
+    Budget { name: "frame_work_p50", what: What::Work { surface: "*", quantile: 0.5 }, limit: 6.0 },
+    Budget { name: "clip_panel_opens", what: What::Latency { name: lat::CLIP_OPEN, quantile: 0.5 }, limit: 25.0 },
     // Copies every screen, then draws that copy full screen.
-    Budget { name: "screenshot_overlay_opens", what: What::Latency { name: lat::SNIP_OPEN, quantile: 0.5 }, limit: 150.0 },
-    Budget { name: "palette_opens", what: What::Latency { name: lat::PALETTE_OPEN, quantile: 0.5 }, limit: 60.0 },
-    Budget { name: "start_opens", what: What::Latency { name: lat::START_OPEN, quantile: 0.5 }, limit: 50.0 },
-    Budget { name: "quick_settings_opens", what: What::Latency { name: lat::QUICK_OPEN, quantile: 0.5 }, limit: 50.0 },
-    Budget { name: "notification_center_opens", what: What::Latency { name: lat::CENTER_OPEN, quantile: 0.5 }, limit: 60.0 },
-    Budget { name: "switcher_opens", what: What::Latency { name: lat::SWITCHER_OPEN, quantile: 0.5 }, limit: 50.0 },
-    Budget { name: "task_view_opens", what: What::Latency { name: lat::TASK_VIEW_OPEN, quantile: 0.5 }, limit: 80.0 },
-    Budget { name: "folder_window_opens", what: What::Latency { name: lat::FOLDER_OPEN, quantile: 0.5 }, limit: 120.0 },
-    Budget { name: "menus_open", what: What::Latency { name: lat::MENU_OPEN, quantile: 0.5 }, limit: 50.0 },
+    Budget { name: "screenshot_overlay_opens", what: What::Latency { name: lat::SNIP_OPEN, quantile: 0.5 }, limit: 100.0 },
+    Budget { name: "palette_opens", what: What::Latency { name: lat::PALETTE_OPEN, quantile: 0.5 }, limit: 40.0 },
+    Budget { name: "start_opens", what: What::Latency { name: lat::START_OPEN, quantile: 0.5 }, limit: 25.0 },
+    Budget { name: "quick_settings_opens", what: What::Latency { name: lat::QUICK_OPEN, quantile: 0.5 }, limit: 25.0 },
+    Budget { name: "notification_center_opens", what: What::Latency { name: lat::CENTER_OPEN, quantile: 0.5 }, limit: 25.0 },
+    Budget { name: "switcher_opens", what: What::Latency { name: lat::SWITCHER_OPEN, quantile: 0.5 }, limit: 20.0 },
+    Budget { name: "task_view_opens", what: What::Latency { name: lat::TASK_VIEW_OPEN, quantile: 0.5 }, limit: 40.0 },
+    Budget { name: "folder_window_opens", what: What::Latency { name: lat::FOLDER_OPEN, quantile: 0.5 }, limit: 60.0 },
+    Budget { name: "menus_open", what: What::Latency { name: lat::MENU_OPEN, quantile: 0.5 }, limit: 25.0 },
     // Four frames at 60 Hz: the work, and up to three waits for the screen
     // (the CI VM draws in software and measured 31 to 56 ms).
     Budget { name: "input_answered", what: What::Latency { name: lat::INPUT_TO_FRAME, quantile: 0.95 }, limit: 66.0 },
     Budget { name: "first_frame", what: What::Latency { name: lat::FIRST_FRAME, quantile: 1.0 }, limit: 400.0 },
-    Budget { name: "frame_after_show_p95", what: What::Latency { name: lat::SHOWN_FRAME, quantile: 0.95 }, limit: 40.0 },
+    Budget { name: "frame_after_show_p95", what: What::Latency { name: lat::SHOWN_FRAME, quantile: 0.95 }, limit: 20.0 },
+    // The first time counts too: a surface's first open pays for the
+    // fonts, glyphs, pictures and windows made then.
+    Budget { name: "slowest_first_open", what: What::Slowest { names: FIRST_OPENS }, limit: 150.0 },
     Budget { name: "private_memory", what: What::Memory, limit: 160.0 },
+];
+
+/// The openings whose worst time [`BUDGETS`] holds to `slowest_first_open`.
+pub const FIRST_OPENS: &[&str] = &[
+    lat::START_OPEN,
+    lat::QUICK_OPEN,
+    lat::CENTER_OPEN,
+    lat::SWITCHER_OPEN,
+    lat::TASK_VIEW_OPEN,
+    lat::FOLDER_OPEN,
+    lat::MENU_OPEN,
+    lat::CLIP_OPEN,
+    lat::PALETTE_OPEN,
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_open_has_a_budget() {
+        let mut r = Recorder::default();
+        r.latency(lat::START_OPEN, 5.0);
+        r.latency(lat::START_OPEN, 4.0);
+        r.latency(lat::CLIP_OPEN, 6.0);
+        r.latency(lat::CLIP_OPEN, 300.0);
+        let b = [Budget { name: "o", what: What::Slowest { names: FIRST_OPENS }, limit: 150.0 }];
+        let v = r.against(&b, None);
+        assert_eq!((v[0].got, v[0].ok), (300.0, false));
+        assert!(Recorder::default().against(&b, None).is_empty());
+    }
 
     #[test]
     fn frames_budget_counts_one_refresh_of_waiting() {
