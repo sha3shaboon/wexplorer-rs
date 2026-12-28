@@ -317,7 +317,8 @@ pub const BUDGETS: &[Budget] = &[
     // The first time counts too: a surface's first open pays for the
     // fonts, glyphs, pictures and windows made then.
     Budget { name: "slowest_first_open", what: What::Slowest { names: FIRST_OPENS }, limit: 150.0 },
-    Budget { name: "private_memory", what: What::Memory, limit: 160.0 },
+    // Measured 102 to 105 MB once the Files stage let go of what it used.
+    Budget { name: "private_memory", what: What::Memory, limit: 130.0 },
 ];
 
 /// The openings whose worst time [`BUDGETS`] holds to `slowest_first_open`.

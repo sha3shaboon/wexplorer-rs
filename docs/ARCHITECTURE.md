@@ -740,7 +740,7 @@ of the frame budgets and held to one of its own.
 | key or click to its frame, 95th percentile | 66 ms |
 | first frame after start | 400 ms |
 | a window's first frame each time it is shown (work), 95th percentile | 40 ms |
-| the shell's private memory at the end of the run | 160 MB |
+| the shell's private memory at the end of the run | 130 MB |
 
 What keeps frames cheap:
 

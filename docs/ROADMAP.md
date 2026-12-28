@@ -205,12 +205,22 @@ checks on a real Windows desktop with `explorer.exe` gone.
   drags only an outline. Every open has a budget about three times its
   slowest CI time, and the slowest first open of any surface one of
   150 ms ([test plan](M14-TEST-PLAN.md)).
-- ✅ **Taskbar auto-hide.** *Hide automatically* in Settings > Taskbar:
+- ✅ **Taskbar auto-hide, in 1.4.0.** *Hide automatically* in Settings > Taskbar:
   every taskbar slides out of sight and windows get the whole screen. It
   comes up at the screen's edge, with Win, Win+T or Win+B, a swipe from
   the edge, or an app asking for attention, and goes a second after the
   pointer leaves. Apps asking Windows about an auto-hide bar are told
   where it is ([test plan](M31-TEST-PLAN.md#taskbar-auto-hide)).
+- ✅ **Speed round, part two, in 1.4.0.** Alt+Tab learns how quick your
+  quick switches are and waits only that long (60 to 120 ms), a second Tab
+  shows the switcher at once, and it waits on screen cloaked so the end of
+  the wait only uncloaks it. When the last Files window closes, the shell
+  lets go of the shell extensions it no longer uses: private memory at the
+  end of the self-test went from 123 MB to 102 MB, and its budget from
+  160 MB to 130 MB. Drawing the emoji ahead stops for a look that is gone,
+  virtual desktops are tried again if Windows isn't ready at sign-in, and
+  every thread the shell starts has a name. The CPU checks count
+  processor cycles, which timer ticks measured to only 0.4% in 4 s.
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 

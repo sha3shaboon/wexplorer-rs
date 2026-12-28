@@ -855,24 +855,25 @@ number goes over it.
 
 | What | Median | Budget |
 |---|---|---|
-| First frame after the shell starts | 67 ms | 400 ms |
-| Start opens | 7.6 ms | 25 ms |
-| Quick settings opens | 5.7 ms | 25 ms |
-| Alt+Tab opens (once it shows) | 5.6 ms | 20 ms |
-| Menus open | 7.2 ms | 25 ms |
-| Notification centre opens | 9.1 ms | 25 ms |
-| The emoji panel opens | 6.9 ms | 25 ms |
-| Task View opens | 23 ms | 40 ms |
+| First frame after the shell starts | 64 ms | 400 ms |
+| Start opens | 8.4 ms | 25 ms |
+| Quick settings opens | 5.6 ms | 25 ms |
+| Alt+Tab opens (once it shows) | 6.0 ms | 20 ms |
+| Menus open | 7.5 ms | 25 ms |
+| Notification centre opens | 9.2 ms | 25 ms |
+| The emoji panel opens | 6.3 ms | 25 ms |
+| Task View opens | 25 ms | 40 ms |
 | A folder window opens | 33 ms | 60 ms |
-| The slowest first open of any of these | 47 ms | 150 ms (worst, not median) |
+| The slowest first open of any of these | 43 ms | 150 ms (worst, not median) |
 | A frame's work | 4.5 ms | 6 ms (16 ms at the 95th percentile) |
-| A key or click is answered on screen | 50 ms | 66 ms (95th percentile, with up to three waits for the screen) |
+| A key or click is answered on screen | 51 ms | 66 ms (95th percentile, with up to three waits for the screen) |
 | A folder of 100,000 files lists | 0.8 s just after the files are made, 0.11 s after that (first items after 26 to 61 ms) | 5 s |
-| CPU while idle | 0.5% | under 1% |
-| Private memory after the whole self-test | 118 MB | 160 MB |
+| CPU while idle | 0.7% | under 1% |
+| CPU with the live meters on | 1.6% | under 3% |
+| Private memory after the whole self-test | 102 MB | 130 MB |
 
 These are wexplorer's own timings, from the moment it is asked until its
-frame is drawn. The self-test runs 583 checks in shell mode. See
+frame is drawn. The self-test runs 593 checks in shell mode. See
 [docs/M14-TEST-PLAN.md](docs/M14-TEST-PLAN.md) for how it measures.
 
 ### Next to Explorer
@@ -884,19 +885,19 @@ wexplorer, ten presses each after a first one.
 
 | | Explorer | wexplorer | |
 |---|---:|---:|---|
-| Start (Win) | 111 ms | 61 ms | 1.8× sooner |
-| Start, the first time | 206 ms | 46 ms | 4.5× sooner |
-| A Files window (Win+E) | 355 ms | 107 ms | 3.3× sooner |
-| A Files window, until it keeps still | 1,108 ms | 118 ms | 9.4× sooner |
-| A Files window, the first time | 2,252 ms | 114 ms | 20× sooner |
-| Alt+Tab | 140 ms | 225 ms | 1.6× later |
+| Start (Win) | 111 ms | 68 ms | 1.6× sooner |
+| Start, the first time | 206 ms | 60 ms | 3.4× sooner |
+| A Files window (Win+E) | 332 ms | 92 ms | 3.6× sooner |
+| A Files window, until it keeps still | 1,101 ms | 123 ms | 9.0× sooner |
+| A Files window, the first time | 2,518 ms | 110 ms | 23× sooner |
+| Alt+Tab | 126 ms | 186 ms | 1.5× later |
 | Private memory | 207 MB | 82 MB | 2.5× less |
-| Working set | 588 MB | 212 MB | 2.8× less |
+| Working set | 591 MB | 213 MB | 2.8× less |
 
 Explorer's memory is explorer.exe with the processes behind its Start,
 notifications and search (StartMenuExperienceHost, ShellExperienceHost
 and SearchHost); wexplorer's is the one wexplorer.exe. One look at the
-screen took about 29 ms in wexplorer's turn and 16 ms in Explorer's, so
+screen took about 28 ms in wexplorer's turn and 17 ms in Explorer's, so
 each time is good to about that much.
 
 Alt+Tab is the one wexplorer loses. It waits up to 120 ms before showing

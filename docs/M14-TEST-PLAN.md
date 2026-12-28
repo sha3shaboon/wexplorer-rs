@@ -12,7 +12,7 @@ so a real PC should do better than every number below.
 - [ ] ★ Medians: the switcher opens in under 20 ms; Start, quick settings, the notification center, menus and Win+V in under 25 ms; Task View and the command palette in under 40 ms; a folder window in under 60 ms; the screenshot overlay in under 100 ms. Each budget is about three times the slowest of recent CI runs.
 - [ ] ★ The slowest open of any of these, the first time included, is under 150 ms (`budget_slowest_first_open`), and the first frame after a surface is shown is drawn in under 20 ms (95th percentile).
 - [ ] ★ A key or click is answered on screen within 66 ms (95th percentile).
-- [ ] ★ The first frame is on screen within 400 ms of start, and the shell's private memory is under 160 MB at the end of the run.
+- [ ] ★ The first frame is on screen within 400 ms of start, and the shell's private memory is under 130 MB at the end of the run.
 - [ ] ★ With nothing happening, the shell uses under 1% CPU. When it does not, the check names the surfaces that drew.
 
 ## Smooth frames
