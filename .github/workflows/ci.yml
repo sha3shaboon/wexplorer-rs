@@ -328,6 +328,15 @@ jobs:
             if (-not $ok) { "could not install $app"; exit 1 }
           }
 
+      # Measured from outside the same way as wexplorer's turn below.
+      - name: Speed against Explorer, Explorer's turn (Start, Files, Alt+Tab, memory)
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bench | Out-Null
+          target\release\wex-bench.exe --shell explorer --out bench\explorer.json
+          exit $LASTEXITCODE
+
       # 2) The real thing: explorer.exe gone, wexplorer becomes the shell.
       - name: Stop explorer.exe for good
         shell: pwsh
@@ -367,6 +376,21 @@ jobs:
           $r = Get-Content "$out\report.json" -Raw | ConvertFrom-Json
           if ($r.mode -ne 'shell') { "expected shell mode, got $($r.mode)"; exit 1 }
           exit $p.ExitCode
+
+      - name: Speed against Explorer, wexplorer's turn (and the two side by side)
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--shell' -PassThru `
+            -RedirectStandardOutput bench\shell-stdout.txt -RedirectStandardError bench\shell-stderr.txt
+          # Started and settled, as after signing in.
+          Start-Sleep -Seconds 12
+          target\release\wex-bench.exe --shell wexplorer --out bench\wexplorer.json
+          $code = $LASTEXITCODE
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ($code -ne 0) { exit $code }
+          ci\bench-compare.ps1
 
       - name: Soak test (shell, Task Manager and Media for 4 minutes, watching memory, handles and GDI/USER objects)
         timeout-minutes: 10
@@ -579,6 +603,7 @@ jobs:
             selftest-dwm
             selftest-user2
             selftest-break
+            bench
           if-no-files-found: warn
 
       - name: Upload build

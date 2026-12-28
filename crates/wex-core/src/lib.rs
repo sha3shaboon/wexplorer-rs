@@ -8,6 +8,7 @@ pub mod a11y;
 pub mod access;
 pub mod activesetup;
 pub mod appbar;
+pub mod bench;
 pub mod bluetooth;
 pub mod board;
 pub mod calc;
