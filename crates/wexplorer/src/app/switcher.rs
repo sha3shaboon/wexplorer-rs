@@ -54,6 +54,11 @@ struct Ui {
     hover: Option<usize>,
     hover_close: bool,
     tracking: bool,
+    /// Made while Alt is held, before `show_delay_ms` is up, and shown
+    /// once it is: what is left then is only showing it.
+    shown: bool,
+    /// How long making and drawing it took.
+    made_ms: f64,
 }
 
 pub struct SwitchState {
@@ -65,11 +70,11 @@ pub struct SwitchState {
 
 impl SwitchState {
     pub fn visible(&self) -> bool {
-        self.ui.is_some()
+        self.ui.as_ref().is_some_and(|u| u.shown)
     }
 
     pub fn ui_hwnd(&self) -> Option<HWND> {
-        self.ui.as_ref().map(|u| u.hwnd)
+        self.ui.as_ref().filter(|u| u.shown).map(|u| u.hwnd)
     }
 
     pub fn thumb_count(&self) -> usize {
@@ -297,6 +302,9 @@ impl Shell {
         if delay == 0 {
             self.show_switcher_ui();
         } else {
+            // Made and drawn now, hidden: a quick switch never shows it,
+            // and a held Alt shows it the moment the delay is up.
+            self.make_switcher_ui(false);
             unsafe {
                 let _ = SetTimer(Some(self.controller), TIMER_SWITCHER, delay as u32, None);
             }
@@ -307,8 +315,23 @@ impl Shell {
         unsafe {
             let _ = KillTimer(Some(self.controller), TIMER_SWITCHER);
         }
-        if self.switch.as_ref().is_some_and(|s| s.ui.is_none()) {
-            self.show_switcher_ui();
+        let Some(st) = &mut self.switch else { return };
+        if st.ui.is_none() {
+            return self.show_switcher_ui();
+        }
+        match &mut st.ui {
+            None => {}
+            Some(ui) if !ui.shown => {
+                ui.shown = true;
+                let (hwnd, made) = (ui.hwnd, ui.made_ms);
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
+                wex_win::uia::focus_changed(hwnd, wex_core::a11y::id(1, st.sel));
+                log::info(&format!("switcher shown with {} windows (made ahead in {made:.1} ms)", st.entries.len()));
+                wex_win::gfx::record_latency(wex_core::perf::lat::SWITCHER_OPEN, made);
+            }
+            Some(_) => {}
         }
     }
 
@@ -338,7 +361,7 @@ impl Shell {
                 return self.switcher_close_window(i);
             }
         }
-        if let Some(ui) = &st.ui {
+        if let Some(ui) = st.ui.as_ref().filter(|u| u.shown) {
             wex_win::uia::focus_changed(ui.hwnd, wex_core::a11y::id(1, st.sel));
         }
         self.paint_switcher();
@@ -364,11 +387,10 @@ impl Shell {
             return self.cancel_switcher();
         }
         st.sel = st.sel.min(st.entries.len() - 1);
-        if st.ui.is_some() {
-            if let Some(ui) = st.ui.take() {
-                destroy_ui(ui);
-            }
-            self.show_switcher_ui();
+        if let Some(ui) = st.ui.take() {
+            let shown = ui.shown;
+            destroy_ui(ui);
+            self.make_switcher_ui(shown);
         }
     }
 
@@ -376,7 +398,7 @@ impl Shell {
         let Some(mut st) = self.switch.take() else { return };
         let target = st.entries.get(st.sel).map(|e| e.hwnd);
         let group = st.entries.get(st.sel).and_then(|e| e.group.clone());
-        let shown = st.ui.is_some();
+        let shown = st.ui.as_ref().is_some_and(|u| u.shown);
         if let Some(ui) = st.ui.take() {
             destroy_ui(ui);
         }
@@ -408,6 +430,12 @@ impl Shell {
     }
 
     fn show_switcher_ui(&mut self) {
+        self.make_switcher_ui(true);
+    }
+
+    /// Make the switcher's window and draw it; `show` it too, or keep it
+    /// hidden until the delay is up.
+    fn make_switcher_ui(&mut self, show: bool) {
         let t0 = Instant::now();
         let fg = unsafe { GetForegroundWindow() };
         let mon = if fg.is_invalid() {
@@ -496,8 +524,25 @@ impl Shell {
                     .unwrap_or_default(),
             })
             .collect();
-        st.ui = Some(Ui { hwnd, surface, cards, thumbs, size: (w, h), hover: None, hover_close: false, tracking: false });
+        st.ui = Some(Ui {
+            hwnd,
+            surface,
+            cards,
+            thumbs,
+            size: (w, h),
+            hover: None,
+            hover_close: false,
+            tracking: false,
+            shown: show,
+            made_ms: 0.0,
+        });
         self.paint_switcher();
+        if !show {
+            if let Some(ui) = self.switch.as_mut().and_then(|s| s.ui.as_mut()) {
+                ui.made_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            }
+            return;
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }

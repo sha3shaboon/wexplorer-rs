@@ -192,6 +192,19 @@ checks on a real Windows desktop with `explorer.exe` gone.
   and AutoPlay. A wallpaper slideshow and Windows Spotlight that change,
   following Windows' Background setting. The self-test checks each with
   Explorer gone ([test plan](M31-TEST-PLAN.md)).
+- ✅ **Speed round, in 1.3.0.** Measured first, then fixed where the time
+  went. CI now times both shells from outside, the same way on the same
+  machine (`wex-bench`): Start, a Files window, Alt+Tab and memory, with
+  Explorer as the shell and then with wexplorer. Win+. no longer draws its
+  colour emoji on the first open (671 ms before); a filter in a huge
+  folder no longer sorts it again; Quick Look, media and captures start
+  their process off the drawing thread; tooltips keep their backdrop; the
+  switcher is made while Alt is held, so it only has to appear. The
+  shell runs on the segment heap, which gives freed memory back (153 MB
+  to 125 MB with Explorer gone). The snap bar and shake work when Windows
+  drags only an outline. Every open has a budget about three times its
+  slowest CI time, and the slowest first open of any surface one of
+  150 ms ([test plan](M14-TEST-PLAN.md)).
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 
