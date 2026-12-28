@@ -182,7 +182,7 @@ impl Shell {
             self.show_osd(OsdKind::Note(symbols::SYNC, tr("Checking for updates").into()));
         }
         let notify = self.controller.0 as isize;
-        std::thread::spawn(move || post(notify, News::Checked { asked, result: latest(&repo) }));
+        log::spawn("update", move || post(notify, News::Checked { asked, result: latest(&repo) }));
     }
 
     pub fn update_news(&mut self, news: News) {
@@ -262,7 +262,7 @@ impl Shell {
                 self.show_osd(OsdKind::Note(symbols::DOWNLOAD, tr_fmt("Downloading {version}", &[("version", &r.tag)])));
                 let notify = self.controller.0 as isize;
                 let scope = user_scope();
-                std::thread::spawn(move || post(notify, News::Installed(install(&r, scope))));
+                log::spawn("update", move || post(notify, News::Installed(install(&r, scope))));
             }
             "notes" => {
                 if let Some(r) = &self.update.offer {

@@ -78,7 +78,7 @@ pub fn request(file: &str, params: &str, origin: Origin) -> Request {
 /// `WM_WEX_LAUNCHED` with a `Box<Outcome>` in `lParam`.
 pub fn spawn(req: Request, notify: HWND) {
     let notify_raw = notify.0 as isize;
-    std::thread::spawn(move || {
+    log::spawn("launch", move || {
         let outcome = execute(req);
         match &outcome.error {
             None => log::info(&format!("launched {:?} {:?} pid {:?}", outcome.request.file, outcome.request.params, outcome.pid)),

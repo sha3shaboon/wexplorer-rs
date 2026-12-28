@@ -294,7 +294,7 @@ impl Notifications {
         let tmp = std::env::temp_dir().join("wexplorer-notifications");
         let dir = store_dir();
         let watch = dir.clone().and_then(|d| super::watch::start_dirs(vec![d], notify, WM_WEX_WPN, false));
-        std::thread::spawn(move || {
+        log::spawn("notify", move || {
             let post = || unsafe {
                 let _ = PostMessageW(Some(HWND(target as *mut _)), WM_WEX_QUICK, WPARAM(CHANGED_NOTIFY), LPARAM(0));
             };
@@ -556,7 +556,7 @@ pub fn activate(n: &Notification, button: Option<(&str, Activation)>, inputs: &[
 
 /// [`activate`] on a worker thread (launching can block for a while).
 pub fn activate_async(n: Notification, button: Option<(String, Activation)>, inputs: Vec<(String, String)>) {
-    std::thread::spawn(move || {
+    log::spawn("notify", move || {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         }

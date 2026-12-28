@@ -43,7 +43,7 @@ pub fn start_dirs(dirs: Vec<PathBuf>, notify: HWND, msg: u32, subtree: bool) -> 
     let stop = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
     let stop_raw = stop.0 as isize;
     let target = notify.0 as isize;
-    std::thread::spawn(move || {
+    log::spawn("watch", move || {
         let stop = HANDLE(stop_raw as *mut _);
         let filter = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME;
         let mut handles = Vec::new();

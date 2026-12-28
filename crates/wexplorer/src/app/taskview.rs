@@ -89,6 +89,11 @@ pub struct TaskView {
     scale: f32,
 }
 
+/// The controller's timer: try the desktop manager again.
+pub const TIMER_VDESK_RETRY: usize = 53;
+/// How many times connecting to the desktop manager is tried.
+const VDESK_TRIES: u32 = 5;
+
 impl TaskView {
     pub fn card_count(&self) -> usize {
         self.cards.len()
@@ -144,7 +149,11 @@ impl Shell {
         }
         let stale = self.vdesk.as_ref().is_some_and(|v| v.current().is_none());
         if self.vdesk.is_none() || stale {
-            if self.vdesk_error.is_some() && !stale {
+            // After a failure, again only while the retries last, and not
+            // more than every second and a half.
+            let (tries, last) = self.vdesk_tries;
+            let retry = tries < VDESK_TRIES && last.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(1500));
+            if self.vdesk_error.is_some() && !stale && !retry {
                 return None;
             }
             let found = if self.guards.is_forced(wex_core::guard::Guard::VirtualDesktops) {
@@ -155,15 +164,35 @@ impl Shell {
             let before = self.guards.hidden(wex_core::guard::Guard::VirtualDesktops);
             match found {
                 Ok((v, how)) => {
+                    if self.vdesk_tries.0 > 0 {
+                        log::info(&format!("virtual desktops connected after {} failed tries", self.vdesk_tries.0));
+                    }
                     self.vdesk = Some(v);
                     self.vdesk_error = None;
+                    self.vdesk_tries = (0, None);
                     self.guard(wex_core::guard::Guard::VirtualDesktops, Ok(how));
                 }
                 Err(e) => {
                     log::warn(&format!("virtual desktops unavailable: {e}"));
                     self.vdesk = None;
                     self.vdesk_error = Some(e.clone());
-                    self.guard(wex_core::guard::Guard::VirtualDesktops, Err(e));
+                    let forced = self.guards.is_forced(wex_core::guard::Guard::VirtualDesktops);
+                    let tries = self.vdesk_tries.0 + 1;
+                    self.vdesk_tries = (tries, Some(std::time::Instant::now()));
+                    if !forced && tries < VDESK_TRIES {
+                        // 2, 4, 8 and 16 seconds on; only the last failure
+                        // turns them off (and says so).
+                        unsafe {
+                            windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                                Some(self.controller),
+                                TIMER_VDESK_RETRY,
+                                1000 << tries,
+                                None,
+                            );
+                        }
+                    } else {
+                        self.guard(wex_core::guard::Guard::VirtualDesktops, Err(e));
+                    }
                 }
             }
             if before != self.guards.hidden(wex_core::guard::Guard::VirtualDesktops) {

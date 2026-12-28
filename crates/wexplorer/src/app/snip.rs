@@ -1149,7 +1149,7 @@ impl Shell {
 /// On a worker thread: starting a process is slow.
 fn open_capture(path: &Path) {
     let path = path.to_path_buf();
-    std::thread::spawn(move || {
+    log::spawn("snip", move || {
         if let Some(exe) = super::quicklook::media_exe() {
             if std::process::Command::new(exe).arg(&path).spawn().is_ok() {
                 return;

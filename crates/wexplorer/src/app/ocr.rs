@@ -80,7 +80,7 @@ impl Shell {
     pub fn recognize_text(&mut self, pic: Shot) {
         let lang = self.cfg.tools.ocr_language.clone();
         let notify = self.controller.0 as isize;
-        std::thread::spawn(move || {
+        log::spawn("ocr", move || {
             let t0 = std::time::Instant::now();
             // WinRT on this thread.
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };

@@ -121,7 +121,7 @@ impl Wlan {
         let shared = state.clone();
         let target = notify.0 as isize;
         let ctx_tx = tx.clone();
-        std::thread::spawn(move || {
+        log::spawn("wlan", move || {
             let post = || unsafe {
                 let _ = PostMessageW(Some(HWND(target as *mut _)), WM_WEX_QUICK, WPARAM(CHANGED_WLAN), LPARAM(0));
             };

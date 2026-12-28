@@ -531,7 +531,7 @@ mod work {
     use windows::Win32::UI::Shell::*;
 
     pub fn spawn(to: isize, id: u64, keys: Vec<String>, icon_px: u32, cancel: Arc<AtomicBool>) {
-        std::thread::spawn(move || {
+        log::spawn("props", move || {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             }
@@ -792,7 +792,7 @@ mod work {
 
     /// SHA-256 and CRC-32 of a file.
     pub fn hash(to: isize, id: u64, path: String, cancel: Arc<AtomicBool>) {
-        std::thread::spawn(move || {
+        log::spawn("props", move || {
             use sha2::Digest;
             use std::io::Read;
             let result = (|| -> std::io::Result<Option<Hashes>> {

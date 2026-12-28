@@ -198,7 +198,7 @@ impl Desktop {
         };
         let generation = self.generation;
         let hwnd = self.hwnd.0 as isize;
-        std::thread::spawn(move || {
+        log::spawn("desktop", move || {
             let t0 = Instant::now();
             let image = decode_image(&path, fit).map_err(|e| e.to_string());
             let ms = t0.elapsed().as_secs_f64() * 1000.0;

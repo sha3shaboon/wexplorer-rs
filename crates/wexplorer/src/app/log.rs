@@ -45,3 +45,16 @@ pub fn warn(msg: &str) {
 pub fn error(msg: &str) {
     write("ERROR", msg);
 }
+
+/// `std::thread::spawn`, with the thread named (`what`), so a busy one can
+/// be told apart (the idle checks name the busiest threads).
+pub fn spawn<F, T>(what: &str, f: F) -> std::thread::JoinHandle<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    match std::thread::Builder::new().name(what.to_owned()).spawn(f) {
+        Ok(h) => h,
+        Err(e) => panic!("{what} thread: {e}"),
+    }
+}

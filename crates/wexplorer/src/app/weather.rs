@@ -121,7 +121,7 @@ impl Shell {
         let known = self.weather.place.clone();
         let generation = self.weather.generation;
         let to = self.controller.0 as isize;
-        std::thread::spawn(move || {
+        log::spawn("weather", move || {
             let t0 = Instant::now();
             let (place, result) = fetch(&cfg, known);
             match &result {

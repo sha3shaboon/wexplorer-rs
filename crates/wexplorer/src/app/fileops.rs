@@ -141,7 +141,7 @@ pub fn spawn(op: FileOp, notify: HWND, owner: HWND, ui: Ui) -> Arc<AtomicBool> {
     let (notify, owner) = (notify.0 as isize, owner.0 as isize);
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
-    std::thread::spawn(move || {
+    super::log::spawn("fileops", move || {
         let t0 = Instant::now();
         unsafe {
             let _ = OleInitialize(None);

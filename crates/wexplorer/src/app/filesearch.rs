@@ -82,7 +82,7 @@ pub fn ensure_indexer(wanted: bool) {
     if !wanted {
         return;
     }
-    std::thread::spawn(|| {
+    log::spawn("filesearch", || {
         if let Some(source) = wex_win::search::available() {
             log::info(&format!("file search: {source:?} index answers"));
             return;

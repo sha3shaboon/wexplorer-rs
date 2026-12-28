@@ -389,7 +389,7 @@ impl Shell {
 }
 
 fn spawn_previews(to: isize, id: u64, paths: Vec<String>, px: u32) {
-    std::thread::spawn(move || unsafe {
+    log::spawn("conflict", move || unsafe {
         use windows::Win32::System::Com::*;
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         let wic: Option<windows::Win32::Graphics::Imaging::IWICImagingFactory> =

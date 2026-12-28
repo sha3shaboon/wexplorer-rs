@@ -64,7 +64,7 @@ impl Shell {
         log::info("broadcasting TaskbarCreated");
         // From a worker thread: a broadcast that reaches our own windows from
         // this thread would be handled re-entrantly.
-        std::thread::spawn(move || unsafe {
+        log::spawn("trayhost", move || unsafe {
             let _ = SendNotifyMessageW(HWND_BROADCAST, msg, WPARAM(0), LPARAM(0));
         });
     }

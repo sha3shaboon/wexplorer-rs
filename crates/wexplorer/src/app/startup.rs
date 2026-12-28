@@ -42,7 +42,7 @@ pub fn first_run_this_session() -> bool {
 /// a worker thread, as explorer does at sign-in. `name_filter` limits the
 /// run to entries whose name has that prefix (used by the self-test).
 pub fn spawn(name_filter: Option<String>, active_setup: bool, apps: bool) {
-    std::thread::spawn(move || {
+    log::spawn("startup", move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         }

@@ -140,7 +140,7 @@ impl Shell {
         }
         let generation = self.glass_generation;
         let to = self.controller.0 as isize;
-        std::thread::spawn(move || {
+        log::spawn("glass", move || {
             let (image, pieces, note, color, light) = make(&path, background, &monitors, screen, mode);
             let bright = bright(&image);
             log::info(&format!("glass picture {generation} made: {note}"));

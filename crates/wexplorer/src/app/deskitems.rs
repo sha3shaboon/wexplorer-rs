@@ -186,7 +186,7 @@ fn enumerate() -> windows::core::Result<Vec<(DeskItem, IShellItem)>> {
 /// stamp is not in `known`.
 pub fn spawn_scan(target: HWND, generation: u64, px: u32, known: HashSet<String>) {
     let target = target.0 as isize;
-    std::thread::spawn(move || unsafe {
+    log::spawn("deskitems", move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         scan(target, generation, px, &known);
         CoUninitialize();

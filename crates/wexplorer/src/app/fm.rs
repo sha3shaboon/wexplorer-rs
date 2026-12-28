@@ -1226,7 +1226,7 @@ fn is_folder_loc(loc: &str) -> bool {
 /// Read a preview of `key` on a worker thread.
 fn spawn_preview(target: HWND, key: String, ext: String, w: u32, h: u32) {
     let target = target.0 as isize;
-    std::thread::spawn(move || {
+    log::spawn("fm", move || {
         let mut msg = PreviewMsg { key: key.clone(), image: None, text: None };
         if IMAGE_PREVIEW.contains(&ext.as_str()) {
             msg.image = wex_win::gfx::decode_image(&key, DecodeFit::Contain(w.max(1), h.max(1))).ok();
@@ -1302,7 +1302,7 @@ impl Shell {
         // Files opened from archives in earlier runs: once, with the first window.
         static CLEANED: std::sync::Once = std::sync::Once::new();
         CLEANED.call_once(|| {
-            std::thread::spawn(archives::clean_old_temp);
+            log::spawn("fm", archives::clean_old_temp);
         });
         let mon = window::monitor_of_window(unsafe { GetForegroundWindow() }).or_else(window::primary_monitor)?;
         let scale = wex_win::gfx::ui_scale(mon.dpi);

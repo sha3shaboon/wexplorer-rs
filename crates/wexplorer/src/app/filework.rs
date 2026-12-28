@@ -85,7 +85,7 @@ pub fn picture_size_of(path: &str) -> Option<(u32, u32)> {
 
 /// Read the pictures' sizes (headers only).
 pub fn spawn_sizes(to: isize, id: u64, paths: Vec<String>) {
-    std::thread::spawn(move || {
+    super::log::spawn("filework", move || {
         let sizes = with_wic(|wic| {
             paths
                 .iter()
@@ -192,7 +192,7 @@ fn resize_one(wic: &IWICImagingFactory, path: &str, spec: &ResizeSpec) -> Result
 
 /// Resize the pictures, telling progress after each.
 pub fn spawn_resize(to: isize, id: u64, paths: Vec<String>, spec: ResizeSpec) {
-    std::thread::spawn(move || {
+    super::log::spawn("filework", move || {
         let of = paths.len();
         let mut failed = Vec::new();
         let ran = with_wic(|wic| {
@@ -293,7 +293,7 @@ fn holders(paths: &[String], close: bool) -> Result<Vec<Holder>, String> {
 }
 
 pub fn spawn_holders(to: isize, id: u64, paths: Vec<String>, close: bool) {
-    std::thread::spawn(move || post(to, id, News::Holders(holders(&paths, close))));
+    super::log::spawn("filework", move || post(to, id, News::Holders(holders(&paths, close))));
 }
 
 const FILETIME_UNIX: u64 = 11_644_473_600;
@@ -363,7 +363,7 @@ pub fn find_duplicates(roots: &[String], mut tick: impl FnMut(usize)) -> Vec<Vec
 }
 
 pub fn spawn_duplicates(to: isize, id: u64, roots: Vec<String>) {
-    std::thread::spawn(move || {
+    super::log::spawn("filework", move || {
         let groups = find_duplicates(&roots, |n| post(to, id, News::Scanning(n)));
         post(to, id, News::Duplicates(groups));
     });

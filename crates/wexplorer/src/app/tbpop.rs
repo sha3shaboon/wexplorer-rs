@@ -780,7 +780,7 @@ fn start_stack(folder: String, px: u32, to: HWND, feed: Arc<Mutex<Feed>>) {
     let post = move || unsafe {
         let _ = PostMessageW(Some(HWND(to as *mut _)), WM_TBPOP_FEED, WPARAM(0), LPARAM(0));
     };
-    std::thread::spawn(move || {
+    log::spawn("tbpop", move || {
         let t0 = Instant::now();
         let listed = list_folder(&folder);
         let entries = listed.clone().unwrap_or_default();

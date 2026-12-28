@@ -146,7 +146,7 @@ fn read_url(uia: &windows::Win32::UI::Accessibility::IUIAutomation, hwnd: HWND) 
 fn start_reader(controller: HWND) -> Sender<(isize, String)> {
     let (tx, rx) = channel::<(isize, String)>();
     let c = controller.0 as isize;
-    std::thread::spawn(move || {
+    log::spawn("notewin", move || {
         use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
         use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
         unsafe {

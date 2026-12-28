@@ -53,7 +53,7 @@ pub fn toggle(owner: HWND, path: &Path) {
     // Starting a process takes tens of milliseconds (more while a virus
     // scanner looks at it): not on the thread that draws.
     let (path, owner) = (path.to_path_buf(), owner.0 as isize);
-    std::thread::spawn(move || {
+    log::spawn("quicklook", move || {
         let r = std::process::Command::new(exe).arg("--peek").arg(path).arg("--owner").arg(owner.to_string()).spawn();
         if let Err(e) = r {
             log::warn(&format!("Quick Look: couldn't start wex-media: {e}"));
@@ -78,7 +78,7 @@ pub fn show(path: &Path) {
 pub fn open_media(paths: &[String]) -> bool {
     let Some(exe) = media_exe() else { return false };
     let paths = paths.to_vec();
-    std::thread::spawn(move || {
+    log::spawn("quicklook", move || {
         if let Err(e) = std::process::Command::new(exe).args(paths).spawn() {
             log::warn(&format!("couldn't start wex-media: {e}"));
         }

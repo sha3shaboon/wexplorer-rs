@@ -166,10 +166,13 @@ impl Sampler {
         let want = Arc::new(AtomicBool::new(true));
         let latest = Arc::new(Mutex::new(None));
         let (w, l) = (want.clone(), latest.clone());
-        std::thread::spawn(move || {
+        let spawned = std::thread::Builder::new().name("meters".into()).spawn(move || {
             let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
             let mut counters: Option<wex_win::perf::Counters> = None;
             let mut last_cpu: Option<(u64, u64)> = None;
+            // What a sample costs, in ms: collecting, the disks, the GPUs,
+            // the network, the rest; over `n` samples (logged now and then).
+            let (mut cost, mut n) = ([0.0f64; 5], 0u32);
             loop {
                 if !w.load(Ordering::Relaxed) {
                     // Nothing on screen wants it: drop the counters, idle.
@@ -178,8 +181,10 @@ impl Sampler {
                     std::thread::sleep(Duration::from_millis(500));
                     continue;
                 }
+                let t0 = Instant::now();
                 let c = counters.get_or_insert_with(wex_win::perf::Counters::new);
                 c.collect();
+                let t1 = Instant::now();
                 let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
                 let cpu = if unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.is_ok() {
                     // Kernel time includes idle time.
@@ -194,9 +199,13 @@ impl Sampler {
                     0.0
                 };
                 let mem = wex_win::perf::memory();
+                let t2 = Instant::now();
                 let disks = c.disks();
+                let t3 = Instant::now();
                 let (gpus, _) = c.gpus();
+                let t4 = Instant::now();
                 let nets = c.nets();
+                let t5 = Instant::now();
                 let r = Reading {
                     cpu,
                     mem_used: mem.used(),
@@ -210,9 +219,29 @@ impl Sampler {
                 };
                 *l.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
                 post(to, CHANGED_METERS);
+                let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
+                for (k, v) in [ms(t0, t1), ms(t2, t3), ms(t3, t4), ms(t4, t5), ms(t1, t2)].into_iter().enumerate() {
+                    cost[k] += v;
+                }
+                n += 1;
+                if n == 3 || n % 60 == 0 {
+                    let a = cost.map(|c| c / n as f64);
+                    log::info(&format!(
+                        "meters: a sample takes {:.1} ms (collect {:.1}, disks {:.1}, GPUs {:.1}, network {:.1}, CPU and memory {:.1}), over {n}",
+                        a.iter().sum::<f64>(),
+                        a[0],
+                        a[1],
+                        a[2],
+                        a[3],
+                        a[4]
+                    ));
+                }
                 std::thread::sleep(Duration::from_millis(1000));
             }
         });
+        if let Err(e) = spawned {
+            log::warn(&format!("meters thread: {e}"));
+        }
         Sampler { want, latest }
     }
 }
@@ -386,7 +415,7 @@ impl Photos {
             }
             self.decoded.insert(path.clone(), None);
             let (p, out) = (path.clone(), self.done.clone());
-            std::thread::spawn(move || {
+            log::spawn("wdata", move || {
                 let img = wex_win::gfx::decode_image(&p.to_string_lossy(), DecodeFit::Cover(px, px)).ok();
                 out.lock().unwrap_or_else(|e| e.into_inner()).push((p, img));
                 post(to, CHANGED_PHOTO);
@@ -463,7 +492,7 @@ impl WidgetData {
         let windows_cal = cfg.windows_calendar;
         let out = self.agenda_done.clone();
         let to = to.0 as isize;
-        std::thread::spawn(move || {
+        log::spawn("wdata", move || {
             let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
             let t0 = Instant::now();
             let now = utc_now();

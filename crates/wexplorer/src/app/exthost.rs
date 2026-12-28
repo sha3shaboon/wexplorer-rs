@@ -157,7 +157,7 @@ impl ExtHost {
         let pid = child.id();
         let target = notify.0 as isize;
         if let Some(out) = child.stdout.take() {
-            std::thread::spawn(move || {
+            log::spawn("exthost", move || {
                 for line in BufReader::new(out).lines() {
                     let Ok(line) = line else { break };
                     let Some(reply) = decode_reply(&line) else { continue };
@@ -174,7 +174,7 @@ impl ExtHost {
             });
         }
         if let Some(err) = child.stderr.take() {
-            std::thread::spawn(move || {
+            log::spawn("exthost", move || {
                 for line in BufReader::new(err).lines().map_while(|l| l.ok()) {
                     log::info(&format!("exthost {pid}: {line}"));
                 }
@@ -793,7 +793,7 @@ pub fn host_main() -> u32 {
     };
     HOST.with(|h| *h.borrow_mut() = Some(Host { hwnd, menus: HashMap::new(), order: Vec::new(), stdin_closed: false }));
     let target = hwnd.0 as isize;
-    std::thread::spawn(move || {
+    log::spawn("exthost", move || {
         let stdin = std::io::stdin();
         for line in stdin.lock().lines() {
             let Ok(line) = line else { break };

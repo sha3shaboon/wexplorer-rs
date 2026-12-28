@@ -422,7 +422,7 @@ impl Bluetooth {
         POST_TARGET.store(notify.0 as isize, std::sync::atomic::Ordering::Relaxed);
         let events = tx.clone();
         let target = notify.0 as isize;
-        std::thread::spawn(move || {
+        log::spawn("bluetooth", move || {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             let mut w = Worker {
                 post: Box::new(move || post(target)),

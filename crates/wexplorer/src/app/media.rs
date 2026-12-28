@@ -95,7 +95,7 @@ impl Media {
         let shared = state.clone();
         let target = notify.0 as isize;
         let events = tx.clone();
-        std::thread::spawn(move || {
+        log::spawn("media", move || {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             let post = || unsafe {
                 let _ = PostMessageW(Some(HWND(target as *mut _)), WM_WEX_QUICK, WPARAM(CHANGED_MEDIA), LPARAM(0));

@@ -175,7 +175,7 @@ impl Brightness {
         let state = Arc::new(Mutex::new(BrightnessSnapshot::default()));
         let shared = state.clone();
         let target = notify.0 as isize;
-        std::thread::spawn(move || {
+        log::spawn("brightness", move || {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             let post = || unsafe {
                 let _ = PostMessageW(Some(HWND(target as *mut _)), WM_WEX_QUICK, WPARAM(CHANGED_BRIGHTNESS), LPARAM(0));

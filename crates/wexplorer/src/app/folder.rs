@@ -99,7 +99,7 @@ fn filetime(lo: u32, hi: u32) -> u64 {
 /// List `loc` on a worker thread; batches go to `target` as `WM_WEX_FOLDER`.
 pub fn spawn_list(target: HWND, generation: u64, loc: String, hide_ext: bool) {
     let target = target.0 as isize;
-    std::thread::spawn(move || unsafe {
+    log::spawn("folder", move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         let t0 = Instant::now();
         if let Some((scope, query)) = wex_core::files::nav::parse_search(&loc) {
@@ -471,7 +471,7 @@ impl IconWorker {
         let target = target.0 as isize;
         for _ in 0..threads.max(1) {
             let shared = shared.clone();
-            std::thread::spawn(move || icon_thread(target, shared));
+            log::spawn("folder", move || icon_thread(target, shared));
         }
         IconWorker { shared }
     }

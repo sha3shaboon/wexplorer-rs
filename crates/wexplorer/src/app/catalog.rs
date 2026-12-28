@@ -143,7 +143,7 @@ fn post(controller: isize, msg: CatalogMsg) {
 
 fn spawn_scan(controller: HWND, px: u32, use_cache: bool) {
     let target = controller.0 as isize;
-    std::thread::spawn(move || unsafe {
+    log::spawn("catalog", move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         scan(target, px, use_cache);
         CoUninitialize();

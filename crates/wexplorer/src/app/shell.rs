@@ -220,6 +220,10 @@ pub struct Shell {
     pub task_view: Option<super::taskview::TaskView>,
     pub vdesk: Option<super::vdesk::VDesks>,
     pub vdesk_error: Option<String>,
+    /// Failed connections to the desktop manager so far, and when the last
+    /// was (it comes up a moment after the Store-app host does: it is
+    /// tried again a few times before staying off).
+    pub vdesk_tries: (u32, Option<std::time::Instant>),
     /// What each undocumented piece's check found (M26).
     pub guards: wex_core::guard::Guards,
     pub snap: super::snapping::SnapState,
@@ -830,6 +834,7 @@ pub fn run(opts: Options) -> u32 {
         task_view: None,
         vdesk: None,
         vdesk_error: None,
+        vdesk_tries: (0, None),
         guards: wex_core::guard::Guards::new(super::guards::break_spec().as_deref()),
         snap: Default::default(),
         tiling: Default::default(),
@@ -1525,6 +1530,12 @@ impl Shell {
                         for (m, w, l) in REPLAY.with(|q| std::mem::take(&mut *q.borrow_mut())) {
                             self.handle(Kind::Controller, hwnd, m, w, l);
                         }
+                    }
+                    super::taskview::TIMER_VDESK_RETRY => {
+                        unsafe {
+                            let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(hwnd), super::taskview::TIMER_VDESK_RETRY);
+                        }
+                        let _ = self.vdesks();
                     }
                     super::apphost::TIMER_APPHOST => {
                         // The host never took the shell window: take it ourselves.

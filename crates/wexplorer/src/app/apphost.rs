@@ -115,7 +115,7 @@ fn spawn(path: &Path) -> Option<u32> {
 /// Tell `notify` when process `pid` ends.
 fn watch(pid: u32, notify: HWND) {
     let notify = notify.0 as isize;
-    std::thread::spawn(move || unsafe {
+    log::spawn("apphost", move || unsafe {
         let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return };
         let r = WaitForSingleObject(h, INFINITE);
         let _ = CloseHandle(h);
@@ -182,7 +182,7 @@ impl AppHost {
         // If it fails, the poll gives up after READY_LIMIT and we take the shell window.
         self.pid = 0;
         self.state = State::Starting(Instant::now());
-        std::thread::spawn(move || {
+        log::spawn("apphost", move || {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
             // ShellExecuteEx wants COM on its thread.
             let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };

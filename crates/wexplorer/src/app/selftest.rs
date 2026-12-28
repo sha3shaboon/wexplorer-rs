@@ -109,7 +109,27 @@ fn working_set_mb() -> f64 {
 
 /// Log the memory now, at `what` (to see which step keeps what it used).
 pub(super) fn memory_note(what: &str) {
-    log::info(&format!("memory {what}: private {:.1} MB, heap in use {:.1} MB", private_mb(), wex_win::perf::heap_in_use_mb()));
+    log::info(&format!(
+        "memory {what}: private {:.1} MB, heap in use {:.1} MB; threads: {}",
+        private_mb(),
+        wex_win::perf::heap_in_use_mb(),
+        thread_census()
+    ));
+}
+
+/// How many threads the process has, and of the named ones how many of
+/// each name ("41: fm 3, winkey 1, ..."): a thread that outlives its
+/// window keeps what it holds.
+fn thread_census() -> String {
+    let all = wex_win::perf::thread_times();
+    let mut names: std::collections::BTreeMap<String, u32> = Default::default();
+    for (_, n, _) in &all {
+        if !n.is_empty() {
+            *names.entry(n.clone()).or_default() += 1;
+        }
+    }
+    let named: Vec<String> = names.into_iter().map(|(n, c)| format!("{n} {c}")).collect();
+    format!("{}: {}", all.len(), named.join(", "))
 }
 
 /// Memory the process holds that no other can share (MB).
@@ -203,10 +223,11 @@ impl SelfTest {
         // Each stage's memory, to see which keeps what it used.
         if step / 100 != self.step / 100 {
             log::info(&format!(
-                "memory entering stage {}: private {:.1} MB, heap in use {:.1} MB",
+                "memory entering stage {}: private {:.1} MB, heap in use {:.1} MB; threads: {}",
                 step / 100,
                 private_mb(),
-                wex_win::perf::heap_in_use_mb()
+                wex_win::perf::heap_in_use_mb(),
+                thread_census()
             ));
         }
         self.step = step;

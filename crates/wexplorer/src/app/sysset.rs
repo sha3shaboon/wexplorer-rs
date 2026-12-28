@@ -27,7 +27,7 @@ pub fn set_dark_mode(on: bool) -> bool {
     let v = if on { 0 } else { 1 };
     let ok = k.set_dword("AppsUseLightTheme", v) && k.set_dword("SystemUsesLightTheme", v);
     // Broadcast off the UI thread: a hung window would hold it for the timeout.
-    std::thread::spawn(|| unsafe {
+    log::spawn("sysset", || unsafe {
         let _ = SendMessageTimeoutW(
             HWND_BROADCAST,
             WM_SETTINGCHANGE,
