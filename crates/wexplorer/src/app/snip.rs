@@ -1146,23 +1146,17 @@ impl Shell {
 
 /// Open a capture: wex-media for pictures and videos, else what Windows
 /// opens it with.
+/// On a worker thread: starting a process is slow.
 fn open_capture(path: &Path) {
-    if let Some(exe) = super::quicklook::media_exe() {
-        if std::process::Command::new(exe).arg(path).spawn().is_ok() {
-            return;
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        if let Some(exe) = super::quicklook::media_exe() {
+            if std::process::Command::new(exe).arg(&path).spawn().is_ok() {
+                return;
+            }
         }
-    }
-    let p = wex_win::util::wide(&path.to_string_lossy());
-    unsafe {
-        windows::Win32::UI::Shell::ShellExecuteW(
-            None,
-            windows::core::PCWSTR::null(),
-            windows::core::PCWSTR(p.as_ptr()),
-            windows::core::PCWSTR::null(),
-            windows::core::PCWSTR::null(),
-            SW_SHOWNORMAL,
-        );
-    }
+        super::launch::shell_open(&path.to_string_lossy());
+    });
 }
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;

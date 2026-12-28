@@ -50,10 +50,15 @@ pub fn toggle(owner: HWND, path: &Path) {
         log::warn("Quick Look: wex-media.exe isn't installed beside wexplorer.exe");
         return;
     };
-    let r = std::process::Command::new(exe).arg("--peek").arg(path).arg("--owner").arg((owner.0 as isize).to_string()).spawn();
-    if let Err(e) = r {
-        log::warn(&format!("Quick Look: couldn't start wex-media: {e}"));
-    }
+    // Starting a process takes tens of milliseconds (more while a virus
+    // scanner looks at it): not on the thread that draws.
+    let (path, owner) = (path.to_path_buf(), owner.0 as isize);
+    std::thread::spawn(move || {
+        let r = std::process::Command::new(exe).arg("--peek").arg(path).arg("--owner").arg(owner.to_string()).spawn();
+        if let Err(e) = r {
+            log::warn(&format!("Quick Look: couldn't start wex-media: {e}"));
+        }
+    });
 }
 
 /// Shows `path` in the open Quick Look window, if there is one.
@@ -72,5 +77,11 @@ pub fn show(path: &Path) {
 /// wex-media isn't there.
 pub fn open_media(paths: &[String]) -> bool {
     let Some(exe) = media_exe() else { return false };
-    std::process::Command::new(exe).args(paths).spawn().is_ok()
+    let paths = paths.to_vec();
+    std::thread::spawn(move || {
+        if let Err(e) = std::process::Command::new(exe).args(paths).spawn() {
+            log::warn(&format!("couldn't start wex-media: {e}"));
+        }
+    });
+    true
 }
