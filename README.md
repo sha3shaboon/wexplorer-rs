@@ -51,13 +51,16 @@ More ways are [below](#quick-start).
 
 ### Faster than you can blink
 
-A blink takes about 100 milliseconds. Start opens in **5**. Quick settings
-opens in **4**, Alt+Tab in **5**, and a folder of **100,000 files** lists
-in about a tenth of a second. When you aren't touching it, wexplorer uses
-**0% of your processor**, so your battery lasts and your fans stay quiet.
-These numbers aren't marketing: a fresh Windows machine measures them on
-every change, and the build fails if one gets slower
-([see all of them](#speed)).
+A blink takes about 100 milliseconds. Start opens in **8**, quick settings
+in **6**, and a folder of **100,000 files** shows its first files in a
+twentieth of a second. Timed from outside on the same machine, a Files
+window is on screen **3 times sooner than Explorer's** (the first time,
+**20 times**), Start **almost twice as soon**, and the whole desktop uses **less than
+half the memory** of Explorer and its helpers. When you aren't touching
+it, wexplorer uses **almost none of your processor**, so your battery lasts
+and your fans stay quiet. These numbers aren't marketing: a fresh Windows
+machine measures them on every change, and the build fails if one gets
+slower ([see all of them](#speed)).
 
 ### A desktop that looks the part
 
@@ -848,23 +851,54 @@ number goes over it.
 
 | What | Median | Budget |
 |---|---|---|
-| First frame after the shell starts | 51 ms | 400 ms |
-| Start opens | 5.5 ms | 25 ms |
-| Quick settings opens | 4.2 ms | 25 ms |
-| Alt+Tab opens | 5.2 ms | 20 ms |
-| Menus open | 5.1 ms | 25 ms |
-| Notification centre opens | 6.7 ms | 25 ms |
-| Task View opens | 13 ms | 40 ms |
-| A folder window opens | 16 ms | 60 ms |
-| The slowest first open of any of these | 42 ms | 150 ms (worst, not median) |
-| A key or click is answered on screen | 4.9 ms | 66 ms (95th percentile) |
-| Start's search finds an app | 0.3 ms | |
-| A folder of 100,000 files lists | 133 ms (first items after 41 ms) | 5 s |
-| CPU while idle | 0.000% | under 1% |
-| Private memory after the whole self-test | 139 MB | 160 MB |
+| First frame after the shell starts | 67 ms | 400 ms |
+| Start opens | 7.6 ms | 25 ms |
+| Quick settings opens | 5.7 ms | 25 ms |
+| Alt+Tab opens (once it shows) | 5.6 ms | 20 ms |
+| Menus open | 7.2 ms | 25 ms |
+| Notification centre opens | 9.1 ms | 25 ms |
+| The emoji panel opens | 6.9 ms | 25 ms |
+| Task View opens | 23 ms | 40 ms |
+| A folder window opens | 33 ms | 60 ms |
+| The slowest first open of any of these | 47 ms | 150 ms (worst, not median) |
+| A frame's work | 4.5 ms | 6 ms (16 ms at the 95th percentile) |
+| A key or click is answered on screen | 50 ms | 66 ms (95th percentile, with up to three waits for the screen) |
+| A folder of 100,000 files lists | 0.8 s (first items after 61 ms) | 5 s |
+| CPU while idle | 0.5% | under 1% |
+| Private memory after the whole self-test | 118 MB | 160 MB |
 
-The self-test runs 410 checks in shell mode. See
+These are wexplorer's own timings, from the moment it is asked until its
+frame is drawn. The self-test runs 583 checks in shell mode. See
 [docs/M14-TEST-PLAN.md](docs/M14-TEST-PLAN.md) for how it measures.
+
+### Next to Explorer
+
+The same runner also times both shells from outside, the way you would see
+them: `wex-bench` presses the keys and watches the screen until it changes
+and then keeps still. It runs once with Explorer as the shell and once with
+wexplorer, ten presses each after a first one.
+
+| | Explorer | wexplorer | |
+|---|---:|---:|---|
+| Start (Win) | 111 ms | 61 ms | 1.8× sooner |
+| Start, the first time | 206 ms | 46 ms | 4.5× sooner |
+| A Files window (Win+E) | 355 ms | 107 ms | 3.3× sooner |
+| A Files window, until it keeps still | 1,108 ms | 118 ms | 9.4× sooner |
+| A Files window, the first time | 2,252 ms | 114 ms | 20× sooner |
+| Alt+Tab | 140 ms | 225 ms | 1.6× later |
+| Private memory | 207 MB | 82 MB | 2.5× less |
+| Working set | 588 MB | 212 MB | 2.8× less |
+
+Explorer's memory is explorer.exe with the processes behind its Start,
+notifications and search (StartMenuExperienceHost, ShellExperienceHost
+and SearchHost); wexplorer's is the one wexplorer.exe. One look at the
+screen took about 29 ms in wexplorer's turn and 16 ms in Explorer's, so
+each time is good to about that much.
+
+Alt+Tab is the one wexplorer loses. It waits 120 ms before showing the
+switcher, so that a quick Alt+Tab switches straight back without anything
+flashing up, and Windows waits less. Set `show_delay_ms` under
+`[switcher]` lower, or to 0, if you'd rather see it at once.
 
 ## Install for good
 
