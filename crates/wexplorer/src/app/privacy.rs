@@ -22,7 +22,7 @@ use super::reg;
 /// What is in use changed (posted to the controller).
 pub const WM_WEX_PRIVACY: u32 = WM_APP + 0x70;
 
-const STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+pub(super) const STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InUse {

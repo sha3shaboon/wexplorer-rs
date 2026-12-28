@@ -58,7 +58,14 @@ it* and the card doesn't come back.
 | Win+Shift+T | Copy text from the screen |
 | Win+Shift+C | Colour picker |
 | Win+Ctrl+T | Keep a window on top |
-| Win+D | Show the desktop |
+| Win+D, Win+M | Show the desktop; minimize everything |
+| Win+Home | Minimize all but the window in front (again: back) |
+| Win+, (held) | Peek at the desktop |
+| Win+1 to Win+0 | The taskbar's nth app (Shift: a new window, Ctrl: its last window, Alt: its jump list) |
+| Win+T, Win+B | The keyboard on the taskbar or the notification area: arrows, Enter, Esc |
+| Win+I, Win+U | Settings; its Accessibility page |
+| Win+P, Win+K | Project or cast to a screen |
+| Win+Print Screen | Save the whole screen to Pictures\Screenshots |
 | Win+R | Run |
 | Win+X | The power menu |
 | Win+L | Lock |
@@ -106,6 +113,24 @@ float = true
 
 [The tiling test plan](M30-TEST-PLAN.md) covers it all.
 
+### Touchpad, windows and devices
+
+On a precision touchpad, three fingers up show Task View, down the
+desktop, and left or right switch apps. A three-finger tap is search.
+Four fingers left or right change the virtual desktop, and a four-finger
+tap opens notifications. Settings > Multitasking > Touchpad gestures
+changes any of them.
+
+Rest the pointer on a window's maximize button for snap layouts, or drag
+a window to the top of the screen and drop it on the snap bar. Shaking a
+window by its title bar to minimize the others is off until you turn on
+*Title bar shake*.
+
+While an app uses the microphone, camera or location, its icon sits by
+the clock. With a USB drive in, the eject icon lists what can be safely
+removed. A drive plugged in asks what to do, as Windows' AutoPlay
+settings say. The [M31 test plan](M31-TEST-PLAN.md) has the details.
+
 ## Changing the look
 
 - **Light or dark:** on Settings Home, choose *Light*, *Dark* or *Auto*.
@@ -117,6 +142,10 @@ float = true
 - **Start:** Settings > Start sets the apps per row and the folders in the
   footer. Right-click an app in Start to pin it.
 - **Widgets:** press Win+W, then *Edit widgets* to add, move or resize them.
+- **Wallpaper:** Settings > Personalization chooses Liquid, Windows
+  Spotlight or Windows' own wallpaper (its slideshow and Spotlight too),
+  or a slideshow folder of your own. The desktop's menu has *Next
+  desktop background*.
 - **The island:** Settings > The island chooses where it sits and what it
   shows: timers, media, calls and the volume.
 - **Language:** Settings > Shell > Language. wexplorer speaks English,

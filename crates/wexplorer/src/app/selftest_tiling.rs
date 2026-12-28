@@ -27,7 +27,7 @@ use wex_core::geom::PxRect;
 use wex_core::tiling::{Dir, LayoutKind, TileCmd, WinId};
 use wex_win::{backdrop, window};
 
-use super::selftest::{click_at, key_event, send, SelfTest, AFTER, TILING};
+use super::selftest::{click_at, key_event, send, SelfTest, M31 as AFTER, TILING};
 use super::selftest_desk::{drag, play};
 use super::shell::{Mode, Shell};
 use super::sysactions::bring_to_front;

@@ -20,9 +20,11 @@ All of it opens before you finish blinking.
 
 </div>
 
-> **Status: 1.1** · free and open source · Windows 11 22H2 or later ·
+> **Status: 1.2** · free and open source · Windows 11 22H2 or later ·
 > eight languages · Explorer is always one click away.
-> 1.1 brings a [tiling window manager](#tiling-for-keyboard-lovers).
+> 1.2 brings back [everything Explorer did quietly](#everything-explorer-did-quietly):
+> touchpad gestures, snap layouts on the maximize button, AutoPlay and more.
+> 1.1 brought a [tiling window manager](#tiling-for-keyboard-lovers).
 > New here? Read the [user guide](docs/USER-GUIDE.md).
 
 ## Try it in one minute
@@ -146,7 +148,7 @@ Snap layouts arrange two, three or four windows with one move.
 
 ### Tiling, for keyboard lovers
 
-**New in 1.1.** Press **Win+Shift+E** and every window tiles itself. No
+**Since 1.1.** Press **Win+Shift+E** and every window tiles itself. No
 overlaps, no dragging, neat gaps, and an outline round the one you're in.
 Pick from four layouts: splits you arrange yourself (with tabs), scrolling
 columns, a main window with a stack beside it, or a spiral. Move around
@@ -155,6 +157,25 @@ desktops are your workspaces. Drag a window onto another to swap them,
 and press Win+Shift+E again to put every window back where it was.
 
 <p align="center"><img src="docs/img/readme/clip-tiling.webp" width="860" alt="Files and Settings tiled, cycling through the layouts: manual splits, tabs, scrolling columns, main and stack, and spiral"></p>
+
+### Everything Explorer did quietly
+
+**New in 1.2.** The little things you'd miss without Explorer all still
+work:
+
+- **Touchpad gestures**: three fingers up for Task View, down for the
+  desktop, sideways to switch apps; four fingers to change desktops.
+  Change any of them in Settings.
+- **Snap layouts on the maximize button**, the **snap bar** when you drag
+  a window to the top, and **title bar shake**.
+- **Windows' own shortcuts**: Win+1 to Win+0 for your taskbar apps,
+  Win+T to walk the taskbar, Win+Home, Win+, to peek at the desktop,
+  Win+Print Screen, Win+I for Settings, Win+P to project.
+- **Privacy icons** by the clock while an app uses your microphone,
+  camera or location.
+- **Safely Remove Hardware** and **AutoPlay** for USB drives and cards.
+- A **wallpaper slideshow** and **Windows Spotlight** that change by
+  themselves.
 
 ### Little helpers, built in
 
@@ -222,7 +243,7 @@ PIN. It's off until you turn it on.
 
 | | |
 |---|---|
-| 🖥️ **Desktop** | Glass look, light and dark, live wallpaper, icons, a big clock, weather, widgets |
+| 🖥️ **Desktop** | Glass look, light and dark, live wallpaper, slideshow and Spotlight, icons, a big clock, weather, widgets |
 | 📌 **Taskbar** | Islands, dock or classic, any edge, groups, folder stacks, live meters, tray icons, one per monitor |
 | 🏝️ **Island** | Now playing, timers, alarms, volume, downloads, recording, notifications |
 | 🔍 **Start and search** | Instant search for apps, settings and every file on your PC, pinned apps, recent files |
@@ -230,7 +251,9 @@ PIN. It's off until you turn it on.
 | 🔔 **Notifications** | Every app's notifications, with pictures, progress bars, buttons and reply boxes, beside a calendar |
 | ⌨️ **Command palette** | Apps, files, windows, settings, sums, timers, web search, commands |
 | 📁 **Files** | Tabs, previews, Quick Look, archives, batch rename, resize pictures, duplicates, what's locking a file, sticky notes |
-| 🪟 **Windows** | Alt+Tab with previews, Task View, virtual desktops, snap layouts, snap assist, **tiling** |
+| 🪟 **Windows** | Alt+Tab with previews, Task View, virtual desktops, snap layouts, snap assist, snap bar, shake, **tiling** |
+| 🖐️ **Touchpad and keys** | Three- and four-finger gestures, Windows' own Win shortcuts |
+| 🔌 **Devices** | Microphone, camera and location icons, Safely Remove Hardware, AutoPlay |
 | 🧰 **Helpers** | Clipboard history, emoji, screenshots, screen recording, text from screen, colour picker, ruler, keep on top, workspaces, drop shelf |
 | 📦 **Apps** | Settings, Task Manager, Media (music, video, photos, YouTube, Spotify), Downloads with a browser extension |
 | 🔒 **Lock screen** | Notifications, music controls, password and PIN |

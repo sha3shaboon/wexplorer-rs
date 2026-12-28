@@ -233,6 +233,17 @@ impl Shell {
         }
     }
 
+    /// Fingers as a touchpad would report them (the self-test's touchpad):
+    /// the gesture found, after doing what it is set to.
+    pub fn touchpad_frames(&mut self, frames: &[(u64, Vec<wex_core::gestures::Contact>)]) -> Option<wex_core::gestures::Gesture> {
+        self.touchpad.rec.reset();
+        let g = frames.iter().find_map(|(t, f)| self.touchpad.rec.frame(*t, f))?;
+        if self.cfg.gestures.enabled {
+            self.gesture_action(self.cfg.gestures.action(g));
+        }
+        Some(g)
+    }
+
     pub fn gesture_action(&mut self, action: Action) {
         use windows::Win32::UI::Input::KeyboardAndMouse::*;
         match action {

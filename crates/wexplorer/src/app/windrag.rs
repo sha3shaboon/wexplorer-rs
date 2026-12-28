@@ -48,7 +48,7 @@ pub struct WinDrag {
 
 /// The window whose maximize button is at `p`, if it is someone else's
 /// (a message to one of our own would come straight back into the shell).
-fn max_button_at(p: (i32, i32), own_pid: u32) -> Option<HWND> {
+pub(super) fn max_button_at(p: (i32, i32), own_pid: u32) -> Option<HWND> {
     let under = unsafe { WindowFromPoint(POINT { x: p.0, y: p.1 }) };
     if under.is_invalid() {
         return None;

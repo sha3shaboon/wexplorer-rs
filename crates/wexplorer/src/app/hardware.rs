@@ -41,12 +41,25 @@ const DBT_DEVTYP_VOLUME: u32 = 2;
 const DBTF_NET: u16 = 2;
 
 #[repr(C)]
-struct DevBroadcastVolume {
+pub(super) struct DevBroadcastVolume {
     size: u32,
     devicetype: u32,
     reserved: u32,
     unitmask: u32,
     flags: u16,
+}
+
+impl DevBroadcastVolume {
+    /// What Windows sends when the volumes in `mask` arrive (for the self-test).
+    pub(super) fn arrived(mask: u32) -> DevBroadcastVolume {
+        DevBroadcastVolume {
+            size: std::mem::size_of::<DevBroadcastVolume>() as u32,
+            devicetype: DBT_DEVTYP_VOLUME,
+            reserved: 0,
+            unitmask: mask,
+            flags: 0,
+        }
+    }
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -366,8 +379,8 @@ impl Shell {
         }
     }
 
-    /// A drive came in: do what Windows' AutoPlay settings say.
-    fn autoplay(&mut self, letter: char) {
+    /// What a drive plugged in now gets, by our setting and Windows'.
+    pub(super) fn autoplay_choice(&self) -> Arrival {
         let key = reg::open(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers", KEY_READ);
         let disabled = key.as_ref().and_then(|k| k.dword("DisableAutoplay")).unwrap_or(0) == 1;
         let chosen = reg::open(
@@ -376,8 +389,13 @@ impl Shell {
             KEY_READ,
         )
         .and_then(|k| k.string("StorageOnArrival"));
+        hardware::arrival(self.cfg.hardware.autoplay, disabled, chosen.as_deref())
+    }
+
+    /// A drive came in: do what Windows' AutoPlay settings say.
+    fn autoplay(&mut self, letter: char) {
         let root = format!("{letter}:\\");
-        match hardware::arrival(self.cfg.hardware.autoplay, disabled, chosen.as_deref()) {
+        match self.autoplay_choice() {
             Arrival::Nothing => {}
             Arrival::OpenFolder => {
                 self.open_folder_window(&root);

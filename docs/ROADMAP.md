@@ -180,6 +180,18 @@ checks on a real Windows desktop with `explorer.exe` gone.
   Search open when Explorer is gone, and a visual pass over every
   surface: one type and spacing scale, crisper icons, calmer motion, and
   no more ghosting when flyouts and menus fade.
+- ✅ **M31 — Explorer's leftover gaps, in 1.2.0.** What Explorer did
+  quietly and stopped with it. Windows' own Win keys: Win+1 to Win+0
+  (workspaces while tiling), Win+T and Win+B walk the taskbar, Win+Home,
+  Win+M, Win+, to peek, Win+Print Screen, Win+I and Win+U for wexplorer
+  Settings, Win+P and Win+K, and the Copilot key. Three- and four-finger
+  touchpad gestures, read from the touchpad itself, with Windows'
+  defaults, each settable. Snap layouts on the maximize button, the snap
+  bar at the top of the screen, and title bar shake. The notification
+  area's microphone, camera and location icons, Safely Remove Hardware
+  and AutoPlay. A wallpaper slideshow and Windows Spotlight that change,
+  following Windows' Background setting. The self-test checks each with
+  Explorer gone ([test plan](M31-TEST-PLAN.md)).
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 

@@ -95,6 +95,8 @@ pub fn wallpaper_file(cfg: &Config) -> String {
     match cfg.desktop.wallpaper.as_str() {
         "" => system_wallpaper(),
         w if w.eq_ignore_ascii_case(OWN_WALLPAPER) => own_wallpaper(cfg.theme.tokens.dark),
+        // Spotlight with no pictures on this PC yet: Windows' own.
+        w if w.eq_ignore_ascii_case(wex_core::slideshow::SPOTLIGHT) => system_wallpaper(),
         w => wex_win::util::expand_env(w),
     }
 }
@@ -239,6 +241,16 @@ impl Desktop {
     /// The virtual screen the window covers (screen pixels).
     pub fn origin(&self) -> PxRect {
         self.origin
+    }
+
+    /// Win+, has the desktop over the windows.
+    pub fn peeking(&self) -> bool {
+        self.peeking
+    }
+
+    /// The picture asked for (shown once [`Self::wallpaper_ready`]).
+    pub fn wallpaper_path(&self) -> &str {
+        &self.wallpaper_path
     }
 
     /// True once the configured wallpaper (if any) is on screen.
