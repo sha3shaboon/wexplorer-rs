@@ -421,6 +421,12 @@ pub struct Tab {
     pub all: Vec<Entry>,
     /// What is shown, in display order (indices into `all`).
     pub shown: Vec<usize>,
+    /// Bumped whenever `all` changes, for `order`.
+    pub all_gen: u64,
+    /// `all` filtered by visibility and kind, then sorted, before the typed
+    /// filter: typing or clearing the filter only filters this again,
+    /// rather than sorting a big folder on every key.
+    pub order: Option<(OrderKey, Vec<usize>)>,
     pub sel: Selection,
     pub layout: Layout,
     pub generation: u64,
@@ -443,6 +449,16 @@ pub struct Tab {
     pub archive: Option<(String, String)>,
 }
 
+/// What `Tab::order` was made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OrderKey {
+    sort: Sort,
+    vis: Visibility,
+    kind: Kind,
+    len: usize,
+    gen: u64,
+}
+
 impl Tab {
     fn new(loc: &str) -> Tab {
         Tab {
@@ -451,6 +467,8 @@ impl Tab {
             history: NavHistory::new(100),
             all: Vec::new(),
             shown: Vec::new(),
+            all_gen: 0,
+            order: None,
             sel: Selection::new(0),
             layout: Layout::new(ViewMode::Details, 0, 1.0, 1.0, 1.0),
             generation: 0,
@@ -890,9 +908,15 @@ impl FolderWindow {
         };
         let filter = Filter::new(&t.filter);
         let kind = t.kind;
+        let key = OrderKey { sort, vis, kind, len: t.all.len(), gen: t.all_gen };
+        if t.order.as_ref().map(|(k, _)| *k) != Some(key) {
+            let mut order: Vec<usize> = (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && kind.shows(&t.all[i])).collect();
+            wex_core::files::entry::sort_indices(&t.all, &mut order, sort);
+            t.order = Some((key, order));
+        }
+        let order = t.order.as_ref().map(|(_, o)| o.as_slice()).unwrap_or_default();
         let mut shown: Vec<usize> =
-            (0..t.all.len()).filter(|&i| vis.shows(&t.all[i]) && kind.shows(&t.all[i]) && filter.matches(&t.all[i].name)).collect();
-        wex_core::files::entry::sort_indices(&t.all, &mut shown, sort);
+            if t.filter.is_empty() { order.to_vec() } else { order.iter().copied().filter(|&i| filter.matches(&t.all[i].name)).collect() };
         // This PC groups its items: folders, then drives, then network places.
         // Cards put folders above files, each under a heading.
         let groups = if t.loc == THIS_PC {
@@ -1431,6 +1455,7 @@ impl Shell {
         t.title = title;
         t.generation = gen;
         t.all.clear();
+        t.all_gen += 1;
         t.shown.clear();
         t.sel = Selection::new(0);
         t.loading = true;
@@ -1586,7 +1611,10 @@ impl Shell {
                 }
                 match &mut t.incoming {
                     Some(buf) => buf.extend(entries),
-                    None => t.all.extend(entries),
+                    None => {
+                        t.all.extend(entries);
+                        t.all_gen += 1;
+                    }
                 }
                 if done {
                     if let Some(buf) = t.incoming.take() {
@@ -1598,6 +1626,7 @@ impl Shell {
                         }
                         t.shown.clear();
                         t.all = buf;
+                        t.all_gen += 1;
                     }
                     t.loading = false;
                     t.error = error;
