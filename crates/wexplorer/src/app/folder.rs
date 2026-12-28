@@ -47,6 +47,9 @@ pub enum FolderMsg {
     Entries { generation: u64, entries: Vec<Entry>, done: bool, ms: f64, error: Option<String> },
     /// Icons by cache key (see `icon_key`), `px` x `px` premultiplied BGRA.
     Icons { px: u32, icons: Vec<(String, Vec<u8>)> },
+    /// Type names by extension for entries already sent without one: the
+    /// first items are not kept waiting for Windows to name their types.
+    Kinds { generation: u64, kinds: Vec<(String, String)> },
 }
 
 fn post(target: isize, msg: FolderMsg) {
@@ -160,6 +163,14 @@ fn batch_due(sent: usize, len: usize, since_post: std::time::Duration) -> bool {
 struct TypeNames(HashMap<String, String>);
 
 impl TypeNames {
+    /// The name if it is known already, without asking Windows.
+    fn known(&self, ext: &str) -> Option<String> {
+        if ext.is_empty() {
+            return Some(String::new());
+        }
+        self.0.get(ext).cloned()
+    }
+
     fn get(&mut self, ext: &str) -> String {
         if ext.is_empty() {
             return String::new();
@@ -198,6 +209,7 @@ fn list_path(target: isize, generation: u64, dir: &str, hide_ext: bool, t0: Inst
             FIND_FIRST_EX_LARGE_FETCH,
         )
     };
+    let found_ms = ms(t0);
     let h = match h {
         Ok(h) => h,
         // An empty drive root or folder has no entries at all.
@@ -208,6 +220,22 @@ fn list_path(target: isize, generation: u64, dir: &str, hide_ext: bool, t0: Inst
         Err(e) => return Err(e),
     };
     let mut types = TypeNames::default();
+    // Until the first items are sent, types Windows has not named yet are
+    // named after (a slow type handler would hold the first items back).
+    let mut unnamed: Vec<String> = Vec::new();
+    let name_types = |types: &mut TypeNames, unnamed: &mut Vec<String>| {
+        if unnamed.is_empty() {
+            return;
+        }
+        let kinds = std::mem::take(unnamed)
+            .into_iter()
+            .map(|e| {
+                let k = types.get(&e);
+                (e, k)
+            })
+            .collect();
+        post(target, FolderMsg::Kinds { generation, kinds });
+    };
     let mut batch = Vec::with_capacity(256);
     let mut sent = 0;
     let mut posted = t0;
@@ -224,13 +252,28 @@ fn list_path(target: isize, generation: u64, dir: &str, hide_ext: bool, t0: Inst
                 modified: filetime(data.ftLastWriteTime.dwLowDateTime, data.ftLastWriteTime.dwHighDateTime),
                 created: filetime(data.ftCreationTime.dwLowDateTime, data.ftCreationTime.dwHighDateTime),
                 attrs: data.dwFileAttributes,
-                kind: if folder { tr("File folder").into() } else { types.get(&ext) },
+                kind: if folder {
+                    tr("File folder").into()
+                } else if sent == 0 {
+                    types.known(&ext).unwrap_or_else(|| {
+                        if !unnamed.contains(&ext) {
+                            unnamed.push(ext.clone());
+                        }
+                        String::new()
+                    })
+                } else {
+                    types.get(&ext)
+                },
                 file_name,
             });
             if batch_due(sent, batch.len(), posted.elapsed()) {
+                if sent == 0 {
+                    log::info(&format!("{base}: first items after {:.1} ms (the first file found after {found_ms:.1} ms)", ms(t0)));
+                }
                 sent += batch.len();
                 posted = Instant::now();
                 post(target, FolderMsg::Entries { generation, entries: std::mem::take(&mut batch), done: false, ms: ms(t0), error: None });
+                name_types(&mut types, &mut unnamed);
             }
         }
         if unsafe { FindNextFileW(h, &mut data) }.is_err() {
@@ -239,6 +282,11 @@ fn list_path(target: isize, generation: u64, dir: &str, hide_ext: bool, t0: Inst
     }
     unsafe {
         let _ = FindClose(h);
+    }
+    if !unnamed.is_empty() {
+        // All of it in one batch: shown first, its types named after.
+        post(target, FolderMsg::Entries { generation, entries: std::mem::take(&mut batch), done: false, ms: ms(t0), error: None });
+        name_types(&mut types, &mut unnamed);
     }
     post(target, FolderMsg::Entries { generation, entries: batch, done: true, ms: ms(t0), error: None });
     Ok(())

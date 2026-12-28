@@ -1657,6 +1657,25 @@ impl Shell {
                     shell::invalidate(hwnd);
                 }
             }
+            FolderMsg::Kinds { generation, kinds } => {
+                let Some(ti) = fw.tabs.list.iter().position(|t| t.generation == generation) else { return };
+                let active = ti == fw.tabs.active;
+                let t = &mut fw.tabs.list[ti];
+                let named: std::collections::HashMap<String, String> = kinds.into_iter().collect();
+                let incoming = t.incoming.iter_mut().flatten();
+                for e in t.all.iter_mut().chain(incoming) {
+                    if !e.folder && e.kind.is_empty() {
+                        if let Some(k) = named.get(&e.ext()) {
+                            e.kind = k.clone();
+                        }
+                    }
+                }
+                t.all_gen += 1;
+                if active && t.incoming.is_none() {
+                    fw.rebuild();
+                    shell::invalidate(hwnd);
+                }
+            }
             FolderMsg::Icons { px, icons } => {
                 fw.stats.icons_received += icons.len();
                 for (key, pixels) in icons {
