@@ -27,7 +27,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_ESCAPE, VK_HOME, VK_I, VK_LWIN, VK_OEM_COMMA, VK_P, VK_RIGHT, VK_SNAPSHOT, VK_T, VK_U,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, IsWindowVisible, PostMessageW, ShowWindowAsync, DBT_DEVICEARRIVAL, SW_RESTORE, WM_CLOSE,
+    IsIconic, IsWindowVisible, PostMessageW, ShowWindowAsync, DBT_DEVICEARRIVAL, HTCAPTION, SW_RESTORE, WM_CLOSE,
 };
 
 use wex_core::config::{Config, DesktopConfig, Indicator, SwitcherConfig};
@@ -52,6 +52,9 @@ const APP: &str = "C:#wex-selftest#wex-selftest.exe";
 #[derive(Default)]
 struct Ctx {
     wins: Vec<HWND>,
+    /// The shake step began (it waits for the title bar to be reachable).
+    shake_ready: bool,
+    shake_at: Option<Instant>,
     nav_at: Option<usize>,
     shots_before: Vec<PathBuf>,
     folders_before: usize,
@@ -177,6 +180,28 @@ fn write_bmp(path: &Path, rgb: (u8, u8, u8)) -> std::io::Result<()> {
 fn close(h: HWND) {
     unsafe {
         let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
+}
+
+/// A point on `h`'s title bar that the pointer would grab `h` by: on top
+/// there, and its caption.
+fn caption_point(sh: &Shell, h: HWND) -> Option<(i32, i32)> {
+    let r = backdrop::visible_bounds(h)?;
+    [14, 8, 20].into_iter().find_map(|dy| {
+        (r.left + 60..(r.left + 260).min(r.right - 160))
+            .step_by(10)
+            .map(|x| (x, r.top + dy))
+            .find(|p| super::windrag::hit_at(*p, sh.own_pid) == Some((h, Some(HTCAPTION))))
+    })
+}
+
+/// What is at `h`'s title bar instead of it, for a failure's detail.
+fn over_caption(sh: &Shell, h: HWND) -> String {
+    let Some(r) = backdrop::visible_bounds(h) else { return "no bounds".into() };
+    let p = (r.left + 90, r.top + 14);
+    match super::windrag::hit_at(p, sh.own_pid) {
+        Some((w, hit)) => format!("at {p:?}: {:?} {:?} (hit {hit:?})", tracker::class_name(w), tracker::title(w)),
+        None => format!("at {p:?}: nothing"),
     }
 }
 
@@ -418,6 +443,19 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.close_snap_flyout();
             let w = ctx(|c| c.wins.clone());
             bring_to_front(w[0]);
+            // Another window over its title bar (one an earlier step left
+            // open) would be dragged instead: wait for it to be on top.
+            let Some((cx, cy)) = caption_point(sh, w[0]) else {
+                if st.waited(3000) {
+                    st.check(
+                        "dragging_to_the_top_shows_the_snap_bar",
+                        false,
+                        format!("title bar not reachable: {}", over_caption(sh, w[0])),
+                    );
+                    st.goto(M31 + 25);
+                }
+                return;
+            };
             let Some(r) = backdrop::visible_bounds(w[0]) else { return st.goto(M31 + 25) };
             let (mx, my) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
             let mon = wex_win::window::all_monitors()
@@ -425,7 +463,6 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 .map(|m| m.bounds)
                 .find(|b| mx >= b.left && mx < b.right && my >= b.top && my < b.bottom)
                 .unwrap_or(r);
-            let (cx, cy) = (r.left + 90, r.top + 14);
             let top = ((mon.left + mon.right) / 2, mon.top + 6);
             let mut script = vec![In::Move(cx, cy), In::Wait(100), In::Down, In::Wait(150)];
             for k in 1..=12 {
@@ -444,13 +481,23 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         25 if st.waited(1600) => {
             if hooked(sh) {
-                st.check("the_snap_bar_goes_with_the_drag", sh.snap_flyout.is_none(), "");
+                if !ctx(|c| c.shake_ready) {
+                    st.check("the_snap_bar_goes_with_the_drag", sh.snap_flyout.is_none(), "");
+                    ctx(|c| c.shake_ready = true);
+                    ctx(|c| c.shake_at = Some(Instant::now()));
+                }
                 // Shake: the others go down.
                 set(sh, |c| c.switcher.shake = true);
                 let w = ctx(|c| c.wins.clone());
                 bring_to_front(w[0]);
-                if let Some(r) = backdrop::visible_bounds(w[0]) {
-                    let (cx, cy) = (r.left + 90, r.top + 14);
+                let at = caption_point(sh, w[0]);
+                if at.is_none() && ctx(|c| c.shake_at).is_some_and(|t| t.elapsed().as_millis() < 3000) {
+                    return;
+                }
+                if at.is_none() {
+                    log::info(&format!("m31: shake: title bar not reachable: {}", over_caption(sh, w[0])));
+                }
+                if let Some((cx, cy)) = at {
                     let mut script = vec![In::Move(cx, cy), In::Wait(100), In::Down, In::Wait(150)];
                     for k in 0..8 {
                         let x = if k % 2 == 0 { cx + 110 } else { cx - 110 };

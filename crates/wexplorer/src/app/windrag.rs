@@ -74,6 +74,25 @@ pub(super) fn max_button_at(p: (i32, i32), own_pid: u32) -> Option<HWND> {
     found.then_some(root)
 }
 
+/// What is under `p` for the pointer: the top-level window there and, if
+/// it is someone else's, what it answers to WM_NCHITTEST.
+pub(super) fn hit_at(p: (i32, i32), own_pid: u32) -> Option<(HWND, Option<u32>)> {
+    let under = unsafe { WindowFromPoint(POINT { x: p.0, y: p.1 }) };
+    if under.is_invalid() {
+        return None;
+    }
+    let root = unsafe { GetAncestor(under, GA_ROOT) };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(root, Some(&mut pid)) };
+    if pid == own_pid || pid == 0 {
+        return Some((root, None));
+    }
+    let lp = LPARAM(((p.1 as u16 as isize) << 16) | p.0 as u16 as isize);
+    let mut res = 0usize;
+    let ok = unsafe { SendMessageTimeoutW(under, WM_NCHITTEST, WPARAM(0), lp, SMTO_ABORTIFHUNG, 60, Some(&mut res)) };
+    Some((root, (ok.0 != 0).then_some(res as u32)))
+}
+
 fn buttons_down() -> bool {
     unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0 }
 }
