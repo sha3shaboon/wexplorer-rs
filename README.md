@@ -150,7 +150,7 @@ with the keys from i3, the favourite of Linux tilers. Your virtual
 desktops are your workspaces. Drag a window onto another to swap them,
 and press Win+Shift+E again to put every window back where it was.
 
-![Files and Settings tiled side by side, with an outline round the focused window](docs/img/readme/show-tiling.jpg)
+<p align="center"><img src="docs/img/readme/clip-tiling.webp" width="860" alt="Files and Settings tiled, cycling through the layouts: manual splits, tabs, scrolling columns, main and stack, and spiral"></p>
 
 ### Little helpers, built in
 
@@ -642,6 +642,8 @@ virtual desktops, and dialogs float. There are gaps and a focus outline,
 and windows slide into place. Drag a window onto another to swap them,
 or drag the edge between two to resize. Turn it off and every window
 goes back where it was. See the [keys](docs/USER-GUIDE.md#tiling).
+
+![Files and Settings tiled side by side, with an outline round the focused window](docs/img/readme/show-tiling.jpg)
 
 ### Settings
 
