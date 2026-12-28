@@ -130,7 +130,7 @@ pub struct IslandState {
     pub device: Option<String>,
     pub power: Option<(Option<u8>, bool)>,
     pub privacy: super::privacy::InUse,
-    watcher: Option<super::privacy::Privacy>,
+    pub(super) watcher: Option<super::privacy::Privacy>,
     pub ring: Option<Ring>,
     /// When music was last playing (paused music stays a while).
     media_seen: Option<f64>,
@@ -424,15 +424,13 @@ impl Shell {
     pub fn island_init(&mut self) {
         self.island_load_clocks();
         self.island_load_alarms();
+        self.privacy_config();
         if !self.cfg.island.enabled {
             return;
         }
         if self.cfg.island.media || self.cfg.island.activities {
             let (notify, media) = (self.controller, self.cfg.quick.media);
             self.quick.ensure_backends(notify, media);
-        }
-        if self.cfg.island.activities && self.island.watcher.is_none() {
-            self.island.watcher = Some(super::privacy::Privacy::start(self.controller));
         }
         self.island.power =
             self.indicators.as_ref().and_then(|i| i.battery).filter(|b| b.percent.is_some()).map(|b| (b.percent, b.plugged_in));
@@ -482,21 +480,17 @@ impl Shell {
 
     pub fn island_config_changed(&mut self) {
         self.island_load_alarms();
+        self.privacy_config();
         if !self.cfg.island.hide_full_screen {
             // Not followed while off, so not to be trusted when it is back on.
             self.island.full_screen = false;
         }
         if !self.cfg.island.enabled || !self.cfg.island.activities {
-            // Dropping the watcher ends its thread.
-            self.island.watcher = None;
             self.island.privacy = Default::default();
         }
         if !self.cfg.island.enabled {
             self.island_close();
             return;
-        }
-        if self.island.watcher.is_none() && self.cfg.island.activities {
-            self.island.watcher = Some(super::privacy::Privacy::start(self.controller));
         }
         self.island_place();
         self.island_sync();
@@ -623,14 +617,14 @@ impl Shell {
 
     /// The microphone or camera came into or out of use.
     pub fn island_privacy(&mut self) {
-        if let Some(w) = &self.island.watcher {
-            self.island.privacy = w.snapshot();
-            log::info(&format!(
-                "island: microphone {} camera {} ({})",
-                self.island.privacy.mic, self.island.privacy.camera, self.island.privacy.app
-            ));
+        let Some(now) = self.island.watcher.as_ref().map(|w| w.snapshot()) else { return };
+        log::info(&format!("privacy: microphone {} camera {} location {} ({})", now.mic, now.camera, now.location, now.app));
+        // The notification area's icons.
+        self.taskbar.invalidate();
+        if self.cfg.island.enabled && self.cfg.island.activities {
+            self.island.privacy = now;
+            self.island_sync();
         }
-        self.island_sync();
     }
 
     /// The window in front went full screen or came back from it.

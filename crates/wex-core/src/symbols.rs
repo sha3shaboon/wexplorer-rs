@@ -211,6 +211,7 @@ pub const LINK: char = '\u{E250}';
 pub const SHARE: char = '\u{E80D}';
 pub const COMPUTER_ARROW_UP: char = '\u{F2F7}';
 pub const USB: char = '\u{E1E0}';
+pub const EJECT: char = '\u{E8FB}';
 pub const SD_CARD: char = '\u{E623}';
 pub const ALBUM: char = '\u{E019}';
 pub const NETWORK_CHECK: char = '\u{E640}';

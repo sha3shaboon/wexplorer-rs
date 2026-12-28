@@ -509,6 +509,11 @@ impl Shell {
         let path = PathBuf::from(path);
         match verb {
             "save" => self.save_capture(&path),
+            // AutoPlay: open the drive (or its photos).
+            "drive" => {
+                self.open_folder_window(&path.to_string_lossy());
+            }
+            "none" => {}
             "open" => open_capture(&path),
             "folder" => {
                 let dir = path.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();

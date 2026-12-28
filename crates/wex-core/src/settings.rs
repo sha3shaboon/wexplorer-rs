@@ -353,6 +353,26 @@ const TASKBAR: &[Group] = &[
             toggle("taskbar", "clock_on_all", "Clock everywhere", "The clock on every taskbar", "clock monitors"),
         ],
     },
+    Group {
+        title: "Devices",
+        settings: &[
+            toggle(
+                "hardware",
+                "privacy",
+                "Microphone, camera and location",
+                "An icon while an app is using one",
+                "privacy microphone camera webcam location in use",
+            ),
+            toggle("hardware", "eject", "Safely remove hardware", "An icon to eject USB drives and cards", "eject usb drive remove safely"),
+            toggle(
+                "hardware",
+                "autoplay",
+                "AutoPlay",
+                "Ask what to do when a drive is plugged in (Windows' AutoPlay settings still apply)",
+                "autoplay usb drive inserted",
+            ),
+        ],
+    },
 ];
 
 const START: &[Group] = &[Group {

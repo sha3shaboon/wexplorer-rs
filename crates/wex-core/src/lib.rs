@@ -31,6 +31,7 @@ pub mod geom;
 pub mod gestures;
 pub mod glass;
 pub mod guard;
+pub mod hardware;
 pub mod history;
 pub mod i18n;
 pub mod ics;

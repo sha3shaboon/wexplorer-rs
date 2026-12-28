@@ -78,6 +78,7 @@ pub mod ids {
     pub const WINLIST_BASE: u32 = 3000;
     pub const TRAY_BASE: u32 = 4000;
     pub const LANG_BASE: u32 = 5000;
+    pub const EJECT_BASE: u32 = 7000;
     /// Widget menus (see `boardshell`).
     pub const WIDGET_BASE: u32 = 6000;
 }
@@ -99,6 +100,8 @@ pub enum Purpose {
     TaskViewWindow(isize),
     /// Keyboard layouts (HKL values).
     Language(Vec<isize>),
+    /// Drives to eject, by disk number.
+    Eject(Vec<u32>),
     Volume,
     /// Right-click menu of an app in Start, by catalog id.
     StartApp(String),
@@ -610,6 +613,12 @@ impl Shell {
                         self.tray_mouse(i, TrayMouse::LeftDown, cursor);
                         self.tray_mouse(i, TrayMouse::LeftUp, cursor);
                     }
+                }
+                return;
+            }
+            Purpose::Eject(disks) => {
+                if let Some(&disk) = id.checked_sub(EJECT_BASE).and_then(|k| disks.get(k as usize)) {
+                    self.eject_disk(disk);
                 }
                 return;
             }

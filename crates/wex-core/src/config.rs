@@ -35,6 +35,7 @@ pub struct Config {
     pub lock: crate::lock::LockConfig,
     pub tiling: crate::tiling::TilingConfig,
     pub gestures: crate::gestures::GesturesConfig,
+    pub hardware: HardwareConfig,
     /// The theme colors the file sets itself; the others follow light or
     /// dark mode and the accent (see [`crate::design`]).
     #[serde(skip)]
@@ -406,6 +407,32 @@ pub enum Indicator {
     Battery,
     /// The drop shelf, while it holds something (added by the shell, not listed).
     Shelf,
+    /// An app is using the microphone, camera or location (added by the
+    /// shell while it is, not listed).
+    Microphone,
+    Camera,
+    Location,
+    /// Safely remove hardware, while a drive can be ejected (added by the shell).
+    Eject,
+}
+
+/// `[hardware]`: what the notification area did for devices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HardwareConfig {
+    /// An icon while an app uses the microphone, camera or location.
+    pub privacy: bool,
+    /// The safely-remove-hardware icon while a drive can be ejected.
+    pub eject: bool,
+    /// Ask what to do with a drive that is plugged in (Windows' own
+    /// AutoPlay settings still decide whether, and a remembered choice).
+    pub autoplay: bool,
+}
+
+impl Default for HardwareConfig {
+    fn default() -> Self {
+        HardwareConfig { privacy: true, eject: true, autoplay: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

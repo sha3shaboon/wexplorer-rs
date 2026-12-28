@@ -242,7 +242,7 @@ impl Indicators {
                 };
                 glyph(battery_glyph(b), text, false)
             }
-            Indicator::Shelf => None,
+            Indicator::Shelf | Indicator::Microphone | Indicator::Camera | Indicator::Location | Indicator::Eject => None,
         }
     }
 }

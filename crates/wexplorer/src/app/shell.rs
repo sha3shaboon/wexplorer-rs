@@ -210,6 +210,8 @@ pub struct Shell {
     pub touchpad: super::touchpad::Touchpad,
     /// The title bar: layouts on the maximize button, the snap bar, shake.
     pub windrag: super::windrag::WinDrag,
+    /// Drives that can be ejected (the notification area's icon).
+    pub removable: Vec<wex_core::hardware::Device>,
     pub switch: Option<super::switcher::SwitchState>,
     pub task_view: Option<super::taskview::TaskView>,
     pub vdesk: Option<super::vdesk::VDesks>,
@@ -816,6 +818,7 @@ pub fn run(opts: Options) -> u32 {
         mru: Default::default(),
         touchpad: Default::default(),
         windrag: Default::default(),
+        removable: Vec::new(),
         switch: None,
         task_view: None,
         vdesk: None,
@@ -994,6 +997,7 @@ impl Shell {
         }
         self.shellhook_msg = shellreg::register_shell_hook(self.controller);
         if self.mode == Mode::Shell {
+            self.refresh_removable();
             // Explorer answered the touchpad's gestures.
             super::touchpad::register(self.controller);
             // Apps' ITaskbarList calls come to the controller.
@@ -1420,6 +1424,16 @@ impl Shell {
             winkey::WM_WEX_SHELF => {
                 let (x, y) = (wex_win::util::x_of(lp), wex_win::util::y_of(lp));
                 self.shelf_triggered(wp.0, (x, y));
+                Some(LRESULT(0))
+            }
+            WM_DEVICECHANGE => {
+                if self.mode == Mode::Shell {
+                    self.device_change(wp, lp);
+                }
+                None
+            }
+            super::hardware::WM_WEX_EJECTED => {
+                self.ejected(wp, lp);
                 Some(LRESULT(0))
             }
             winkey::WM_WEX_HOVER => {

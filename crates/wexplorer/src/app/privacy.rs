@@ -1,11 +1,12 @@
-//! Microphone and camera in use, for the island.
+//! Microphone, camera and location in use, for the island and the
+//! notification area.
 //!
 //! Windows records each app's use of the microphone and camera under
 //! `CapabilityAccessManager\ConsentStore` (what its own privacy indicator
 //! reads): an app using one has a `LastUsedTimeStart` and a
 //! `LastUsedTimeStop` of 0. A thread waits for changes under the
-//! microphone and webcam keys alone (the store's other capabilities are
-//! written to often) and posts [`WM_WEX_PRIVACY`] when what is in use
+//! microphone, webcam and location keys alone (the store's other
+//! capabilities are written to often) and posts [`WM_WEX_PRIVACY`] when what is in use
 //! changes. Dropping the [`Privacy`] stops the thread.
 
 use std::sync::{Arc, Mutex};
@@ -27,8 +28,13 @@ const STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccess
 pub struct InUse {
     pub mic: bool,
     pub camera: bool,
-    /// The app using one ("Teams", "obs64").
+    pub location: bool,
+    /// The app using the camera or microphone ("Teams", "obs64").
     pub app: String,
+    /// Which app uses each.
+    pub mic_app: String,
+    pub camera_app: String,
+    pub location_app: String,
 }
 
 pub struct Privacy {
@@ -81,7 +87,7 @@ impl Privacy {
 /// Read, post on a change, and wait for the next write to the
 /// microphone or webcam keys, until `stop` is set.
 fn watch(stop: HANDLE, shared: &Mutex<InUse>, target: usize) {
-    let keys: Vec<reg::Key> = ["microphone", "webcam"]
+    let keys: Vec<reg::Key> = ["microphone", "webcam", "location"]
         .iter()
         .filter_map(|cap| reg::open(HKEY_CURRENT_USER, &format!(r"{STORE}\{cap}"), KEY_READ | KEY_NOTIFY))
         .collect();
@@ -171,7 +177,16 @@ fn in_use(cap: &str) -> Option<String> {
 fn read() -> InUse {
     let mic = in_use("microphone");
     let cam = in_use("webcam");
-    InUse { mic: mic.is_some(), camera: cam.is_some(), app: cam.or(mic).unwrap_or_default() }
+    let loc = in_use("location");
+    InUse {
+        mic: mic.is_some(),
+        camera: cam.is_some(),
+        location: loc.is_some(),
+        app: cam.clone().or(mic.clone()).unwrap_or_default(),
+        mic_app: mic.unwrap_or_default(),
+        camera_app: cam.unwrap_or_default(),
+        location_app: loc.unwrap_or_default(),
+    }
 }
 
 #[cfg(test)]

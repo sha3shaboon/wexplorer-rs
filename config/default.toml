@@ -213,6 +213,11 @@ resize_step = 0.05           # how much one resize key moves a split (0.01 to 0.
 # exe = "calc.exe"
 # float = true
 
+[hardware]                   # what the notification area did for devices
+privacy = true               # an icon while an app uses the microphone, camera or location
+eject = true                 # the safely-remove-hardware icon while a USB drive or card is in
+autoplay = true              # ask what to do when a drive is plugged in (Windows' AutoPlay settings still apply)
+
 [gestures]                   # three- and four-finger swipes and taps on a precision touchpad (Windows' own defaults)
 enabled = true
 # Each one: nothing, task_view, show_desktop, next_app, previous_app, next_desktop, previous_desktop,

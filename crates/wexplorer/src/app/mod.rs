@@ -39,6 +39,7 @@ mod focus;
 mod folder;
 mod glass;
 mod guards;
+mod hardware;
 mod http;
 mod indicators;
 mod island;

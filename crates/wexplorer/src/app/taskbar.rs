@@ -408,7 +408,8 @@ impl Shell {
         if self.taskbar.monitor.is_some() {
             return Vec::new();
         }
-        let mut v = self.indicators.as_ref().map(|i| i.views(&self.cfg.taskbar.indicators)).unwrap_or_default();
+        let mut v = self.hardware_views();
+        v.extend(self.indicators.as_ref().map(|i| i.views(&self.cfg.taskbar.indicators)).unwrap_or_default());
         // The drop shelf's button, while it holds something.
         let n = self.shelf_model.as_ref().map(|s| s.items.len()).unwrap_or(0);
         if n > 0 && self.cfg.tools.hotkeys {
@@ -1534,6 +1535,10 @@ impl Shell {
             }
             Indicator::Language => self.open_language_menu(i),
             Indicator::Shelf => self.toggle_shelf(),
+            Indicator::Microphone | Indicator::Camera | Indicator::Location | Indicator::Eject => {
+                let at = self.taskbar.last_layout.as_ref().and_then(|l| l.indicators.get(i).copied()).map(|r| self.taskbar.to_screen(r));
+                self.click_hardware(kind, at);
+            }
         }
     }
 
