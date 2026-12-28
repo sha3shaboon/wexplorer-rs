@@ -625,7 +625,9 @@ jobs:
           bash ci/winget.sh "$version" "$(cut -d' ' -f1 "$name.sha256")" "$GITHUB_REPOSITORY" winget
           assets=("$name" "$name.sha256" get.ps1 try.ps1 install.ps1 winget/*.yaml)
           if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" "${assets[@]}" --clobber
+            # Released already: it stays what CI tested then. Work that
+            # follows ships under the next version.
+            echo "$tag is out already; nothing to publish"
           else
             gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --title "wexplorer $version" \
               --notes "Built and self-tested by CI from $GITHUB_SHA. Try it with: irm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/try.ps1 | iex   Install it with: irm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.ps1 | iex   (or run wexplorer-setup.exe from the zip)."
