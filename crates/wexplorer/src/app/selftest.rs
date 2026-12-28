@@ -192,6 +192,15 @@ impl SelfTest {
 
     pub(super) fn goto(&mut self, step: u32) {
         log::info(&format!("selftest step {} -> {step}", self.step));
+        // Each stage's memory, to see which keeps what it used.
+        if step / 100 != self.step / 100 {
+            log::info(&format!(
+                "memory entering stage {}: private {:.1} MB, heap in use {:.1} MB",
+                step / 100,
+                private_mb(),
+                wex_win::perf::heap_in_use_mb()
+            ));
+        }
         self.step = step;
         self.step_started = Instant::now();
         self.entered = false;

@@ -863,7 +863,7 @@ number goes over it.
 | The slowest first open of any of these | 47 ms | 150 ms (worst, not median) |
 | A frame's work | 4.5 ms | 6 ms (16 ms at the 95th percentile) |
 | A key or click is answered on screen | 50 ms | 66 ms (95th percentile, with up to three waits for the screen) |
-| A folder of 100,000 files lists | 0.8 s (first items after 61 ms) | 5 s |
+| A folder of 100,000 files lists | 0.8 s just after the files are made, 0.11 s after that (first items after 26 to 61 ms) | 5 s |
 | CPU while idle | 0.5% | under 1% |
 | Private memory after the whole self-test | 118 MB | 160 MB |
 

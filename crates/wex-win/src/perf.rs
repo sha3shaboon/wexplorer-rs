@@ -521,6 +521,21 @@ fn adapters() -> Vec<GpuInfo> {
     out
 }
 
+/// Bytes the process's heaps have handed out and not had back (MB).
+pub fn heap_in_use_mb() -> f64 {
+    use windows::Win32::System::Memory::*;
+    let mut heaps = [HANDLE::default(); 64];
+    let n = unsafe { GetProcessHeaps(&mut heaps) } as usize;
+    let mut used = 0usize;
+    for h in heaps.iter().take(n.min(heaps.len())) {
+        let mut sum = HEAP_SUMMARY { cb: std::mem::size_of::<HEAP_SUMMARY>() as u32, ..Default::default() };
+        if unsafe { HeapSummary(*h, 0, &mut sum) }.as_bool() {
+            used += sum.cbAllocated;
+        }
+    }
+    used as f64 / (1024.0 * 1024.0)
+}
+
 /// Where this process's private memory is, for the self-test's report:
 /// its heaps (committed, and in use), other private regions (the largest
 /// named by size), and written pages of loaded modules.

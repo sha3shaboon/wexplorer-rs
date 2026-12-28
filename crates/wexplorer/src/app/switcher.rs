@@ -303,11 +303,12 @@ impl Shell {
             self.show_switcher_ui();
         } else {
             // Made and drawn now, hidden: a quick switch never shows it,
-            // and a held Alt shows it the moment the delay is up.
-            self.make_switcher_ui(false);
+            // and a held Alt shows it the moment the delay is up. The
+            // delay counts from the key, not from when making it ended.
             unsafe {
                 let _ = SetTimer(Some(self.controller), TIMER_SWITCHER, delay as u32, None);
             }
+            self.make_switcher_ui(false);
         }
     }
 
@@ -328,7 +329,11 @@ impl Shell {
                     let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 }
                 wex_win::uia::focus_changed(hwnd, wex_core::a11y::id(1, st.sel));
-                log::info(&format!("switcher shown with {} windows (made ahead in {made:.1} ms)", st.entries.len()));
+                log::info(&format!(
+                    "switcher shown with {} windows {:.0} ms after the key (made ahead in {made:.1} ms)",
+                    st.entries.len(),
+                    st.opened.elapsed().as_secs_f64() * 1000.0
+                ));
                 wex_win::gfx::record_latency(wex_core::perf::lat::SWITCHER_OPEN, made);
             }
             Some(_) => {}
