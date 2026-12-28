@@ -203,6 +203,27 @@ pub fn error_is_device_lost(e: &windows::core::Error) -> bool {
 }
 
 impl Gfx {
+    /// Megabytes held by the pictures kept to draw faster, by cache, for
+    /// the self-test's memory breakdown.
+    pub fn cache_mb(&self) -> Vec<(&'static str, f64)> {
+        fn mb<'a>(it: impl Iterator<Item = &'a ID2D1Bitmap1>) -> f64 {
+            it.map(|b| {
+                let s = unsafe { b.GetPixelSize() };
+                s.width as f64 * s.height as f64 * 4.0
+            })
+            .sum::<f64>()
+                / (1024.0 * 1024.0)
+        }
+        let glass = self.glass.borrow();
+        vec![
+            ("glass", mb(glass.iter().flat_map(|g| std::iter::once(&g.bitmap).chain(g.other.iter())))),
+            ("backdrops", mb(self.backdrops.borrow().iter().map(|(_, b)| b))),
+            ("layers", mb(self.layers.borrow().iter().map(|(_, b)| b))),
+            ("big text", mb(self.big_texts.borrow().iter().map(|(_, b)| b))),
+            ("glyphs", mb(self.glyphs.borrow().values().map(|(b, _)| b))),
+        ]
+    }
+
     /// Give memory back: drop the pictures kept to draw faster (they are
     /// drawn again when next needed) and let the graphics driver free what
     /// it holds for us. For low memory and sleep. Returns how many

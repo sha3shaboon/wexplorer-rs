@@ -520,3 +520,56 @@ fn adapters() -> Vec<GpuInfo> {
     }
     out
 }
+
+/// Where this process's private memory is, for the self-test's report:
+/// its heaps (committed, and in use), other private regions (the largest
+/// named by size), and written pages of loaded modules.
+pub fn private_memory_breakdown() -> String {
+    use windows::Win32::System::Memory::*;
+    const MB: f64 = 1024.0 * 1024.0;
+    let mut heaps = [HANDLE::default(); 64];
+    let n = unsafe { GetProcessHeaps(&mut heaps) } as usize;
+    let (mut committed, mut used) = (0usize, 0usize);
+    for h in heaps.iter().take(n.min(heaps.len())) {
+        let mut sum = HEAP_SUMMARY { cb: std::mem::size_of::<HEAP_SUMMARY>() as u32, ..Default::default() };
+        if unsafe { HeapSummary(*h, 0, &mut sum) }.as_bool() {
+            committed += sum.cbCommitted;
+            used += sum.cbAllocated;
+        }
+    }
+    // Every committed region: private ones, and modules' written pages.
+    let (mut private, mut image_rw) = (0usize, 0usize);
+    let mut big: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    loop {
+        let mut mbi = MEMORY_BASIC_INFORMATION::default();
+        let got = unsafe { VirtualQuery(Some(at as *const _), &mut mbi, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+        if got == 0 {
+            break;
+        }
+        if mbi.State == MEM_COMMIT {
+            let writable = (mbi.Protect.0 & (PAGE_READWRITE.0 | PAGE_EXECUTE_READWRITE.0)) != 0;
+            if mbi.Type == MEM_PRIVATE {
+                private += mbi.RegionSize;
+                big.push(mbi.RegionSize);
+            } else if mbi.Type == MEM_IMAGE && writable {
+                image_rw += mbi.RegionSize;
+            }
+        }
+        let next = (mbi.BaseAddress as usize).saturating_add(mbi.RegionSize);
+        if next <= at {
+            break;
+        }
+        at = next;
+    }
+    big.sort_unstable_by(|a, b| b.cmp(a));
+    let largest: Vec<String> = big.iter().take(5).map(|b| format!("{:.1}", *b as f64 / MB)).collect();
+    format!(
+        "{n} heaps {:.1} MB committed ({:.1} in use); private regions {:.1} MB in all, largest {} MB; modules' written pages {:.1} MB",
+        committed as f64 / MB,
+        used as f64 / MB,
+        private as f64 / MB,
+        largest.join(", "),
+        image_rw as f64 / MB
+    )
+}

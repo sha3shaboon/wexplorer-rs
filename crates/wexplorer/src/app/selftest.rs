@@ -1314,6 +1314,25 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
                 st.check(&format!("budget_{}", v.name), v.ok, detail);
             }
             log::info(&format!("measured: {}", measured.to_json()));
+            // Where the private memory is: reported, not judged.
+            let px = |b: &windows::Win32::Graphics::Direct2D::ID2D1Bitmap1| {
+                let s = unsafe { b.GetPixelSize() };
+                s.width as f64 * s.height as f64 * 4.0 / (1024.0 * 1024.0)
+            };
+            let mut caches: Vec<String> =
+                sh.gfx.cache_mb().into_iter().filter(|(_, mb)| *mb >= 0.05).map(|(n, mb)| format!("{n} {mb:.1}")).collect();
+            let icons: f64 = sh.icons.values().flatten().map(px).sum();
+            caches.push(format!("window icons {icons:.1} ({})", sh.icons.len()));
+            st.check(
+                "private_memory_breakdown",
+                true,
+                format!(
+                    "{:.1} MB: {}; pictures (MB, in video memory or not): {}",
+                    private_mb(),
+                    wex_win::perf::private_memory_breakdown(),
+                    caches.join(", ")
+                ),
+            );
             st.check(
                 "every_frame_drawn",
                 sh.stats.draw_failures == 0,
