@@ -15,7 +15,8 @@ All of it opens before you finish blinking.
 
 [![wexplorer in 20 seconds: explorer.exe is killed, the new shell blooms in, Start, quick settings and menus open in about 5 ms, every surface, the drop shelf and sticky notes](docs/brag/teaser.webp)](docs/brag/wexplorer-launch.mp4)
 
-**[▶ Watch the launch video with sound](docs/brag/wexplorer-launch.mp4)** (21 s)
+**[▶ Watch the launch video with sound](docs/brag/wexplorer-launch.mp4)** (21 s) ·
+**[▶ Then the feature tour](#what-you-get)** (31 s)
 
 </div>
 
@@ -42,6 +43,9 @@ before it runs. Prefer clicking? Grab the zip from the
 More ways are [below](#quick-start).
 
 ## What you get
+
+<p align="center"><a href="docs/brag/wexplorer-features.mp4"><img src="docs/brag/features-teaser.webp" width="860" alt="The feature tour: tiling with four layouts, Alt-Tab and Task View, the island, widgets, bulk rename and zips in Files, the colour picker, emoji and screenshots, taskbar meters, stacks and groups, replying to a notification, Task Manager and Media, the lock screen, Arabic, high contrast and touch"></a></p>
+<p align="center"><b><a href="docs/brag/wexplorer-features.mp4">▶ Watch the feature tour with sound</a></b> (31 s): everything the launch video didn't have time for</p>
 
 ### Faster than you can blink
 
