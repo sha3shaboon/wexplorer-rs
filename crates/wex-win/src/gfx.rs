@@ -790,6 +790,14 @@ fn glyph_key(s: &str, style: &TextStyle, c: Color, w: f32, h: f32, scale: f32) -
     )
 }
 
+/// Drop what was drawn ahead and not yet used (drawn for a look that is
+/// gone).
+pub fn forget_prerendered() {
+    if let Ok(mut m) = PRERENDERED.lock() {
+        *m = None;
+    }
+}
+
 /// Draw `texts` the way [`Painter::glyph`] would, in cells `cell` DIPs at
 /// `scale`, on a background thread of low priority after `delay`, so the
 /// first draw that needs them only uploads them. For the emoji panel's

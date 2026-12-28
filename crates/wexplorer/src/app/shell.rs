@@ -2105,6 +2105,7 @@ impl Shell {
         self.desk_invalidate_all();
         self.schedule_clock();
         self.save_look();
+        self.emoji_colour_changed();
     }
 
     /// The UI zoom changed (surface mode came or went, or its size): every

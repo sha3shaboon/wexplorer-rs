@@ -517,8 +517,14 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     iconic(w[1]) && !iconic(w[0]),
                     format!("other minimized: {}", iconic(w[1])),
                 );
-                unsafe {
-                    let _ = ShowWindowAsync(w[1], SW_RESTORE);
+                // Every window the shake put down comes back (Files and
+                // the terminal too), as a second shake would do: later
+                // stages, the idle check among them, start from the
+                // desktop as it was.
+                if !sh.restore_shown() {
+                    unsafe {
+                        let _ = ShowWindowAsync(w[1], SW_RESTORE);
+                    }
                 }
             }
             if let Some((raw, used)) = ctx(|c| c.switcher_was.take()) {

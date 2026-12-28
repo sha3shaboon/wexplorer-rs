@@ -102,6 +102,8 @@ pub struct ClipStore {
     loaded: bool,
     /// Pictures' bytes from the last read (for pinning one).
     picture_bytes: HashMap<String, Vec<u8>>,
+    /// The text colour the first emoji were drawn ahead in.
+    drawn_in: Option<wex_core::Color>,
 }
 
 fn saved_file() -> std::path::PathBuf {
@@ -275,6 +277,20 @@ impl Shell {
     /// few seconds after startup, so the first Win+. opens at once: drawing
     /// its colour emoji took most of a second.
     pub(super) fn prerender_emoji(&mut self) {
+        self.prerender_emoji_after(std::time::Duration::from_secs(6));
+    }
+
+    /// The colours changed (a new look, the wallpaper's colour): the emoji
+    /// drawn ahead were drawn in the old text colour, so draw them again.
+    pub(super) fn emoji_colour_changed(&mut self) {
+        if self.clip_store.drawn_in.is_some_and(|c| c != self.cfg.theme.foreground) {
+            self.prerender_emoji_after(std::time::Duration::from_secs(2));
+        }
+    }
+
+    fn prerender_emoji_after(&mut self, delay: std::time::Duration) {
+        wex_win::gfx::forget_prerendered();
+        self.clip_store.drawn_in = Some(self.cfg.theme.foreground);
         let s = &mut self.clip_store;
         if !s.loaded {
             s.loaded = true;
@@ -285,7 +301,6 @@ impl Shell {
         let Some(mon) = window::primary_monitor() else { return };
         let scale = wex_win::gfx::ui_scale(mon.dpi);
         let fg = self.cfg.theme.foreground;
-        let delay = std::time::Duration::from_secs(6);
         let style = |size: f32| TextStyle::new(EMOJI_FONT, size).align(Align::Center);
         // The grid as it opens: recent emoji, then the first groups.
         let top = 142.0;
