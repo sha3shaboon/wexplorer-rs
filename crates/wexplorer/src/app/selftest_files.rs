@@ -116,10 +116,16 @@ fn make_test_folder() -> std::io::Result<()> {
     results.into_iter().collect()
 }
 
-fn close_test_windows(sh: &Shell) {
+/// A window this stage opened: at the test folder, or at the unreachable
+/// path it was sent to.
+fn test_window(fw: &super::fm::FolderWindow) -> bool {
     let d = dir_str().to_lowercase();
+    fw.tabs.list.iter().any(|t| t.loc.to_lowercase().starts_with(&d) || t.loc.eq_ignore_ascii_case(UNREACHABLE))
+}
+
+fn close_test_windows(sh: &Shell) {
     for fw in &sh.folders {
-        if fw.tabs.list.iter().any(|t| t.loc.to_lowercase().starts_with(&d)) {
+        if test_window(fw) {
             unsafe {
                 let _ = PostMessageW(Some(fw.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
@@ -472,9 +478,8 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         31 if st.waited(800) => {
-            let d = dir_str().to_lowercase();
-            let left = sh.folders.iter().filter(|f| f.tabs.list.iter().any(|t| t.loc.to_lowercase().starts_with(&d))).count();
-            st.check("folder_windows_close", left == 0, format!("{left} left"));
+            let left = sh.folders.iter().filter(|f| test_window(f)).count();
+            st.check("folder_windows_close", left == 0, format!("{left} left; {} Files windows open in all", sh.folders.len()));
             super::selftest::memory_note("with the folder windows closed");
             let _ = std::fs::remove_dir_all(test_dir());
             restore_windows();
