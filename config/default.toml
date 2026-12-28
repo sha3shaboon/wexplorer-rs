@@ -210,6 +210,21 @@ resize_step = 0.05           # how much one resize key moves a split (0.01 to 0.
 # exe = "calc.exe"
 # float = true
 
+[gestures]                   # three- and four-finger swipes and taps on a precision touchpad (Windows' own defaults)
+enabled = true
+# Each one: nothing, task_view, show_desktop, next_app, previous_app, next_desktop, previous_desktop,
+# search, start, notifications, play_pause, next_track, previous_track, volume_up or volume_down.
+three_up = "task_view"
+three_down = "show_desktop"
+three_left = "next_app"
+three_right = "previous_app"
+three_tap = "search"
+four_up = "task_view"
+four_down = "show_desktop"
+four_left = "next_desktop"
+four_right = "previous_desktop"
+four_tap = "notifications"
+
 [update]                     # new versions from the project's GitHub releases
 check = true                 # look once a day, and when asked in Settings or the palette
 repo = "sha3shaboon/wexplorer-rs"

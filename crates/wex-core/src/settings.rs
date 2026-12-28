@@ -573,7 +573,34 @@ const MULTITASKING: &[Group] = &[
             },
         ],
     },
+    Group {
+        title: "Touchpad gestures",
+        settings: &[
+            toggle(
+                "gestures",
+                "enabled",
+                "Three- and four-finger gestures",
+                "Swipes and taps on a precision touchpad",
+                "touchpad gestures swipe tap fingers trackpad",
+            ),
+            gesture("three_up", "Three fingers up"),
+            gesture("three_down", "Three fingers down"),
+            gesture("three_left", "Three fingers left"),
+            gesture("three_right", "Three fingers right"),
+            gesture("three_tap", "Three-finger tap"),
+            gesture("four_up", "Four fingers up"),
+            gesture("four_down", "Four fingers down"),
+            gesture("four_left", "Four fingers left"),
+            gesture("four_right", "Four fingers right"),
+            gesture("four_tap", "Four-finger tap"),
+        ],
+    },
 ];
+
+/// One touchpad gesture's choice of action.
+const fn gesture(key: &'static str, title: &'static str) -> Setting {
+    choice("gestures", key, title, "What it does", crate::gestures::Action::CHOICES, "touchpad gesture swipe tap fingers trackpad")
+}
 
 const SURFACE: &[Group] = &[Group {
     title: "Touch",

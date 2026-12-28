@@ -125,6 +125,7 @@ mod tiler;
 mod tileview;
 mod toastpop;
 mod touch;
+mod touchpad;
 mod tracker;
 mod trayhost;
 mod uiaclient;

@@ -206,6 +206,8 @@ pub struct Shell {
     pub edges: super::edge::Edges,
     /// Windows by recent use, for Alt-Tab.
     pub mru: wex_core::switcher::Mru,
+    /// Three- and four-finger gestures (shell mode).
+    pub touchpad: super::touchpad::Touchpad,
     pub switch: Option<super::switcher::SwitchState>,
     pub task_view: Option<super::taskview::TaskView>,
     pub vdesk: Option<super::vdesk::VDesks>,
@@ -810,6 +812,7 @@ pub fn run(opts: Options) -> u32 {
         touch: Default::default(),
         edges: Default::default(),
         mru: Default::default(),
+        touchpad: Default::default(),
         switch: None,
         task_view: None,
         vdesk: None,
@@ -988,6 +991,8 @@ impl Shell {
         }
         self.shellhook_msg = shellreg::register_shell_hook(self.controller);
         if self.mode == Mode::Shell {
+            // Explorer answered the touchpad's gestures.
+            super::touchpad::register(self.controller);
             // Apps' ITaskbarList calls come to the controller.
             super::taskband::install(self.taskbar.hwnd, self.controller);
         }
@@ -1412,6 +1417,11 @@ impl Shell {
                 let (x, y) = (wex_win::util::x_of(lp), wex_win::util::y_of(lp));
                 self.shelf_triggered(wp.0, (x, y));
                 Some(LRESULT(0))
+            }
+            WM_INPUT => {
+                self.touchpad_input(lp);
+                // DefWindowProc frees the input.
+                None
             }
             winkey::WM_WEX_KEYCMD => {
                 if let Some(cmd) = wex_core::keys::Command::from_code(wp.0) {

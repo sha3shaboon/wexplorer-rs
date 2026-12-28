@@ -59,6 +59,20 @@ fn key_input(vk: u32, up: bool) -> INPUT {
     }
 }
 
+/// Press and release `vk` as the keyboard would: the hook sees it as
+/// any other key (a media key's OSD, say).
+pub fn press_key(vk: u32) {
+    // Volume and media keys are extended keys.
+    let ext = if (0xAD..=0xB7).contains(&vk) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) };
+    let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk as u16), wScan: 0, dwFlags: flags | ext, time: 0, dwExtraInfo: 0 } },
+    };
+    unsafe {
+        SendInput(&[key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 /// The taskbar gave the keyboard back: the hook stops steering it.
 pub fn end_nav() {
     END_NAV.store(true, Ordering::Relaxed);

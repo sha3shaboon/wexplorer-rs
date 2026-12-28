@@ -28,6 +28,7 @@ pub mod files;
 pub mod filetools;
 pub mod findex;
 pub mod geom;
+pub mod gestures;
 pub mod glass;
 pub mod guard;
 pub mod history;
