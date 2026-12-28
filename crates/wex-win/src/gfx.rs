@@ -59,6 +59,10 @@ pub struct Gfx {
     backdrops_seen: RefCell<Vec<String>>,
     /// Big text drawn once into pictures ([`Painter::big_text`]).
     big_texts: RefCell<Vec<(String, ID2D1Bitmap1)>>,
+    /// Pictures of short costly text (colour emoji), with when each was
+    /// last drawn; see [`Painter::glyph`].
+    glyphs: RefCell<HashMap<String, (ID2D1Bitmap1, u64)>>,
+    glyph_tick: Cell<u64>,
     /// Still backgrounds drawn once into pictures ([`Painter::cached_layer`]).
     layers: RefCell<Vec<(String, ID2D1Bitmap1)>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
@@ -204,7 +208,8 @@ impl Gfx {
     /// it holds for us. For low memory and sleep. Returns how many
     /// pictures were dropped.
     pub fn trim(&self) -> usize {
-        let n = self.backdrops.borrow().len() + self.big_texts.borrow().len() + self.layers.borrow().len();
+        let n = self.backdrops.borrow().len() + self.big_texts.borrow().len() + self.layers.borrow().len() + self.glyphs.borrow().len();
+        self.glyphs.borrow_mut().clear();
         self.backdrops.borrow_mut().clear();
         self.backdrops_seen.borrow_mut().clear();
         self.big_texts.borrow_mut().clear();
@@ -269,6 +274,8 @@ impl Gfx {
                 backdrops: RefCell::new(Vec::new()),
                 backdrops_seen: RefCell::new(Vec::new()),
                 big_texts: RefCell::new(Vec::new()),
+                glyphs: RefCell::new(HashMap::new()),
+                glyph_tick: Cell::new(0),
                 layers: RefCell::new(Vec::new()),
                 rtl: std::cell::Cell::new(false),
             }))
@@ -476,7 +483,7 @@ impl Gfx {
         }
         let fmt = self.format(style)?;
         let utf16: Vec<u16> = text.encode_utf16().collect();
-        unsafe { self.dwrite.CreateTextLayout(&utf16, &fmt, max_w, max_h) }
+        cost(COST_LAYOUT, || unsafe { self.dwrite.CreateTextLayout(&utf16, &fmt, max_w, max_h) })
     }
 
     /// Wrap a WIC bitmap source as a premultiplied-BGRA Direct2D bitmap.
@@ -484,7 +491,7 @@ impl Gfx {
         unsafe {
             let conv = self.wic.CreateFormatConverter()?;
             conv.Initialize(src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
-            let bmp = self.res_ctx.CreateBitmapFromWicBitmap(&conv, None)?;
+            let bmp = cost(COST_UPLOAD, || self.res_ctx.CreateBitmapFromWicBitmap(&conv, None))?;
             bmp.cast()
         }
     }
@@ -499,18 +506,24 @@ impl Gfx {
                 bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
                 colorContext: std::mem::ManuallyDrop::new(None),
             };
-            self.res_ctx.CreateBitmap(
-                D2D_SIZE_U { width: img.width, height: img.height },
-                Some(img.pixels.as_ptr() as *const _),
-                img.stride,
-                &props,
-            )
+            cost(COST_UPLOAD, || {
+                self.res_ctx.CreateBitmap(
+                    D2D_SIZE_U { width: img.width, height: img.height },
+                    Some(img.pixels.as_ptr() as *const _),
+                    img.stride,
+                    &props,
+                )
+            })
         }
     }
 
     /// Draw into a new `w` x `h` pixel picture (96 DPI: one unit, one
     /// pixel, until `draw` sets a transform), off any surface.
     pub fn render_offscreen(&self, w: u32, h: u32, draw: impl FnOnce(&ID2D1DeviceContext) -> Result<()>) -> Result<ID2D1Bitmap1> {
+        cost(COST_LAYER, || self.render_offscreen_now(w, h, draw))
+    }
+
+    fn render_offscreen_now(&self, w: u32, h: u32, draw: impl FnOnce(&ID2D1DeviceContext) -> Result<()>) -> Result<ID2D1Bitmap1> {
         unsafe {
             let ctx = self.d2d_device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
@@ -735,6 +748,170 @@ pub struct SlowFrames {
 
 /// Work (ms) over which a frame counts as slow.
 const SLOW_FRAME_MS: f32 = 12.0;
+
+/// How many glyph pictures [`Painter::glyph`] keeps (a few MB at most).
+const GLYPH_LIMIT: usize = 600;
+
+/// Glyph pictures drawn ahead by [`prerender_glyphs`], waiting to be uploaded.
+static PRERENDERED: std::sync::Mutex<Option<HashMap<String, DecodedImage>>> = std::sync::Mutex::new(None);
+
+/// What names a glyph picture: the text, its look, the cell (DIPs) and the scale.
+fn glyph_key(s: &str, style: &TextStyle, c: Color, w: f32, h: f32, scale: f32) -> String {
+    format!(
+        "{s}|{}|{:.2}|{:?}|{:?}|{:?}|{:.2}x{:.2}|{scale:.3}",
+        style.family,
+        style.size,
+        style.weight,
+        style.align,
+        (c.r, c.g, c.b, c.a),
+        w,
+        h
+    )
+}
+
+/// Draw `texts` the way [`Painter::glyph`] would, in cells `cell` DIPs at
+/// `scale`, on a background thread of low priority after `delay`, so the
+/// first draw that needs them only uploads them. For the emoji panel's
+/// first screen: drawing its colour emoji took most of a second.
+pub fn prerender_glyphs(texts: Vec<String>, style: TextStyle, c: Color, cell: (f32, f32), scale: f32, delay: std::time::Duration) {
+    let _ = std::thread::Builder::new().name("glyphs".into()).spawn(move || {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        unsafe {
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        }
+        std::thread::sleep(delay);
+        let t0 = std::time::Instant::now();
+        match unsafe { prerender_now(&texts, &style, c, cell, scale) } {
+            Ok(n) => eprintln!("glyphs: {n} drawn ahead in {:.0} ms", t0.elapsed().as_secs_f64() * 1000.0),
+            Err(e) => eprintln!("glyphs: drawing ahead failed: {e}"),
+        }
+    });
+}
+
+unsafe fn prerender_now(texts: &[String], style: &TextStyle, c: Color, cell: (f32, f32), scale: f32) -> Result<usize> {
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+    let d2d: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+    let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+    let family = wide(&style.family);
+    let locale = wide("");
+    let fmt = dwrite.CreateTextFormat(
+        PCWSTR(family.as_ptr()),
+        None,
+        dwrite_weight(style.weight),
+        DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL,
+        style.size,
+        PCWSTR(locale.as_ptr()),
+    )?;
+    fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+    fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+    fmt.SetTextAlignment(match style.align {
+        Align::Leading => DWRITE_TEXT_ALIGNMENT_LEADING,
+        Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+        Align::Trailing => DWRITE_TEXT_ALIGNMENT_TRAILING,
+    })?;
+    let (w, h) = ((cell.0 * scale).ceil() as u32, (cell.1 * scale).ceil() as u32);
+    if w == 0 || h == 0 || w > 512 || h > 512 {
+        return Ok(0);
+    }
+    let props = D2D1_RENDER_TARGET_PROPERTIES {
+        r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+        dpiX: 96.0,
+        dpiY: 96.0,
+        usage: D2D1_RENDER_TARGET_USAGE_NONE,
+        minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+    };
+    let mut n = 0;
+    for s in texts {
+        let key = glyph_key(s, style, c, cell.0, cell.1, scale);
+        let bmp = wic.CreateBitmap(w, h, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnDemand)?;
+        let rt = d2d.CreateWicBitmapRenderTarget(&bmp, &props)?;
+        rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        rt.BeginDraw();
+        rt.Clear(Some(&color_f(Color::TRANSPARENT)));
+        rt.SetTransform(&windows_numerics::Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: 0.0, m32: 0.0 });
+        let brush = rt.CreateSolidColorBrush(&color_f(c), None)?;
+        let utf16: Vec<u16> = s.encode_utf16().collect();
+        rt.DrawText(
+            &utf16,
+            &fmt,
+            &rect_f(Rect::new(0.0, 0.0, cell.0, cell.1)),
+            &brush,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
+        rt.EndDraw(None, None)?;
+        let stride = w * 4;
+        let mut pixels = vec![0u8; (stride * h) as usize];
+        bmp.CopyPixels(std::ptr::null(), stride, &mut pixels)?;
+        let img = DecodedImage { width: w, height: h, stride, pixels, source_size: (w, h) };
+        if let Ok(mut m) = PRERENDERED.lock() {
+            let m = m.get_or_insert_with(HashMap::new);
+            // Not taken within a while (another look, another scale): a bound.
+            if m.len() >= GLYPH_LIMIT {
+                m.clear();
+            }
+            m.insert(key, img);
+        }
+        n += 1;
+    }
+    Ok(n)
+}
+
+fn dwrite_weight(w: Weight) -> DWRITE_FONT_WEIGHT {
+    match w {
+        Weight::Light => DWRITE_FONT_WEIGHT_LIGHT,
+        Weight::Normal => DWRITE_FONT_WEIGHT_NORMAL,
+        Weight::Medium => DWRITE_FONT_WEIGHT_MEDIUM,
+        Weight::SemiBold => DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        Weight::Bold => DWRITE_FONT_WEIGHT_BOLD,
+    }
+}
+
+/// Where draw time goes, for the slow frames list: text drawn, text laid
+/// out, pictures drawn into offscreen layers (their text included) and
+/// pictures uploaded. Kept for the frame being drawn.
+#[derive(Clone, Copy, Default)]
+struct DrawCost([(f32, u32); 4]);
+
+const COST_TEXT: usize = 0;
+const COST_LAYOUT: usize = 1;
+const COST_LAYER: usize = 2;
+const COST_UPLOAD: usize = 3;
+
+thread_local! {
+    static COST: Cell<DrawCost> = const { Cell::new(DrawCost([(0.0, 0); 4])) };
+}
+
+/// Time `f` as part `part` of the frame's cost.
+fn cost<R>(part: usize, f: impl FnOnce() -> R) -> R {
+    let t = std::time::Instant::now();
+    let r = f();
+    let ms = t.elapsed().as_secs_f32() * 1000.0;
+    COST.with(|c| {
+        let mut d = c.get();
+        d.0[part].0 += ms;
+        d.0[part].1 += 1;
+        c.set(d);
+    });
+    r
+}
+
+/// The parts of `d` worth telling (a millisecond or more), as ", of it
+/// text 180.2 ms (412), layers 20.1 ms (3)".
+fn cost_text(d: DrawCost) -> String {
+    let names = ["text", "layouts", "layers", "uploads"];
+    let parts: Vec<String> =
+        d.0.iter().zip(names).filter(|((ms, _), _)| *ms >= 1.0).map(|((ms, n), name)| format!("{name} {ms:.1} ms ({n})")).collect();
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(", of it {}", parts.join(", "))
+    }
+}
 
 /// Say what is going on (the self-test's step), for the slow frames list.
 pub fn set_frame_note(note: &str) {
@@ -1109,6 +1286,7 @@ impl Surface {
             waited = if r == windows::Win32::Foundation::WAIT_OBJECT_0 { "free" } else { "timed out" };
         }
         let t0 = std::time::Instant::now();
+        COST.with(|c| c.set(DrawCost::default()));
         unsafe {
             self.ctx.BeginDraw();
             // Where the surface is on screen, for the glass behind it.
@@ -1150,6 +1328,7 @@ impl Surface {
                 }
             }
             let t1 = std::time::Instant::now();
+            let spent = cost_text(COST.with(|c| c.get()));
             self.ctx.EndDraw(None, None)?;
             let t2 = std::time::Instant::now();
             let part = match &now {
@@ -1187,7 +1366,7 @@ impl Surface {
                 let shown = if visible { format!("#{} after show", n + 1) } else { "hidden".to_owned() };
                 let note = FRAME_NOTE.with(|n| n.borrow().clone());
                 let line = format!(
-                    "{} {shown}, {}x{} ({part}){}{note}, waited {:.1} ({waited}): draw {:.1}, end {:.1}, present {:.1}",
+                    "{} {shown}, {}x{} ({part}){}{note}, waited {:.1} ({waited}): draw {:.1}{spent}, end {:.1}, present {:.1}",
                     self.label,
                     self.width,
                     self.height,
@@ -1214,8 +1393,10 @@ impl Surface {
                     // A slow answer is told with the slow frames: which surface, and how its time went.
                     if waited > 50.0 {
                         let note = FRAME_NOTE.with(|n| n.borrow().clone());
+                        // What ran between the input and this frame: its handler.
+                        let before = (waited - f.wait - f.draw - f.end - f.present).max(0.0);
                         let line = format!(
-                            "slow answer to input: {waited:.1} ms until {} drew{}{note} (wait {:.1}, draw {:.1}, end {:.1}, present {:.1})",
+                            "slow answer to input: {waited:.1} ms until {} drew{}{note} ({before:.1} before the frame; wait {:.1}, draw {:.1}{spent}, end {:.1}, present {:.1})",
                             self.label,
                             if note.is_empty() { "" } else { " at " },
                             f.wait,
@@ -1685,16 +1866,17 @@ impl Painter<'_> {
         }
         let Ok(fmt) = self.gfx.format(style) else { return };
         let utf16: Vec<u16> = s.encode_utf16().collect();
-        unsafe {
+        let brush = self.brush(c);
+        cost(COST_TEXT, || unsafe {
             self.ctx.DrawText(
                 &utf16,
                 &fmt,
                 &rect_f(r),
-                self.brush(c),
+                brush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
                 DWRITE_MEASURING_MODE_NATURAL,
             )
-        }
+        })
     }
 
     /// Draw what `draw` draws over `r` from a picture of it kept under
@@ -1743,6 +1925,75 @@ impl Painter<'_> {
             }
         };
         let dst = Rect::new(x0 / sc, y0 / sc, w as f32 / sc, h as f32 / sc);
+        unsafe { self.ctx.DrawBitmap(&bmp, Some(&rect_f(dst)), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) };
+    }
+
+    /// Like [`Painter::text`], for a short run that is costly to draw and
+    /// drawn often, such as a colour emoji: drawn once into a picture of its
+    /// own (or taken from [`prerender_glyphs`]), then copied pixel for pixel.
+    /// DirectWrite lays out and paints a colour glyph's layers again on
+    /// every draw; a panel of them took tens of milliseconds a frame.
+    pub fn glyph(&mut self, s: &str, r: Rect, style: &TextStyle, c: Color) {
+        if s.is_empty() || r.is_empty() {
+            return;
+        }
+        if self.mirror.is_some() {
+            return self.upright(r, |p| p.glyph(s, r, style, c));
+        }
+        note_text(s);
+        let sc = self.scale.max(0.01);
+        let (w, h) = ((r.w * sc).ceil() as u32, (r.h * sc).ceil() as u32);
+        if w == 0 || h == 0 || w > 512 || h > 512 {
+            return self.text(s, r, style, c);
+        }
+        let key = glyph_key(s, style, c, r.w, r.h, sc);
+        let tick = self.gfx.glyph_tick.get() + 1;
+        self.gfx.glyph_tick.set(tick);
+        let found = self.gfx.glyphs.borrow_mut().get_mut(&key).map(|e| {
+            e.1 = tick;
+            e.0.clone()
+        });
+        let bmp = match found {
+            Some(b) => b,
+            None => {
+                let ready = PRERENDERED.lock().ok().and_then(|mut m| m.as_mut().and_then(|m| m.remove(&key)));
+                let made = match ready {
+                    Some(img) => self.gfx.bitmap_from_pixels(&img),
+                    None => {
+                        let Ok(fmt) = self.gfx.format(style) else { return };
+                        let utf16: Vec<u16> = s.encode_utf16().collect();
+                        let (dw, dh) = (r.w, r.h);
+                        self.gfx.render_offscreen(w, h, |ctx| unsafe {
+                            ctx.SetTransform(&windows_numerics::Matrix3x2 { m11: sc, m12: 0.0, m21: 0.0, m22: sc, m31: 0.0, m32: 0.0 });
+                            ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                            let brush = ctx.CreateSolidColorBrush(&color_f(c), None)?;
+                            ctx.DrawText(
+                                &utf16,
+                                &fmt,
+                                &rect_f(Rect::new(0.0, 0.0, dw, dh)),
+                                &brush,
+                                D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                                DWRITE_MEASURING_MODE_NATURAL,
+                            );
+                            Ok(())
+                        })
+                    }
+                };
+                let Ok(b) = made else { return self.text(s, r, style, c) };
+                let mut cache = self.gfx.glyphs.borrow_mut();
+                // Past the limit, the least recently drawn quarter goes.
+                if cache.len() >= GLYPH_LIMIT {
+                    let mut ticks: Vec<u64> = cache.values().map(|e| e.1).collect();
+                    ticks.sort_unstable();
+                    let cut = ticks[GLYPH_LIMIT / 4];
+                    cache.retain(|_, e| e.1 > cut);
+                }
+                cache.insert(key, (b.clone(), tick));
+                b
+            }
+        };
+        let (x, y) = ((r.x * sc).round() / sc, (r.y * sc).round() / sc);
+        let dst = Rect::new(x, y, w as f32 / sc, h as f32 / sc);
         unsafe { self.ctx.DrawBitmap(&bmp, Some(&rect_f(dst)), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) };
     }
 
@@ -1810,7 +2061,8 @@ impl Painter<'_> {
             let r = Rect::new(x, y, w.min(1.0e6), h.min(1.0e6));
             return self.upright(r, |p| p.text_layout(layout, x, y, c));
         }
-        unsafe { self.ctx.DrawTextLayout(Vector2 { x, y }, layout, self.brush(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+        let brush = self.brush(c);
+        cost(COST_TEXT, || unsafe { self.ctx.DrawTextLayout(Vector2 { x, y }, layout, brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) })
     }
 
     pub fn bitmap(&mut self, bmp: &ID2D1Bitmap1, dst: Rect, opacity: f32) {

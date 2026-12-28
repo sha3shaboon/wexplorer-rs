@@ -34,6 +34,9 @@ use super::shell::{self, Shell, CLASS_CLIP, TIMER_CARET};
 const W: f32 = 380.0;
 const H: f32 = 456.0;
 const PAD: f32 = 12.0;
+/// How many of the emoji panel's first emoji are drawn ahead: its first
+/// screen and a little more.
+const PRERENDER_EMOJI: usize = 96;
 const EMOJI_FONT: &str = "Segoe UI Emoji";
 /// Height of a clipboard card (with its gap).
 const CARD_H: f32 = 84.0;
@@ -265,6 +268,42 @@ impl Shell {
         let _ = std::fs::create_dir_all(super::paths::state_dir());
         if let Err(e) = std::fs::write(saved_file(), self.clip_store.saved.to_json()) {
             log::warn(&format!("clipboard panel: cannot save: {e}"));
+        }
+    }
+
+    /// Draw the emoji panel's first screen ahead, on a background thread a
+    /// few seconds after startup, so the first Win+. opens at once: drawing
+    /// its colour emoji took most of a second.
+    pub(super) fn prerender_emoji(&mut self) {
+        let s = &mut self.clip_store;
+        if !s.loaded {
+            s.loaded = true;
+            s.saved = Saved::from_json(&std::fs::read_to_string(saved_file()).unwrap_or_default());
+        }
+        let tone = s.saved.tone;
+        let recent = s.saved.recent.items.clone();
+        let Some(mon) = window::primary_monitor() else { return };
+        let scale = wex_win::gfx::ui_scale(mon.dpi);
+        let fg = self.cfg.theme.foreground;
+        let delay = std::time::Duration::from_secs(6);
+        let style = |size: f32| TextStyle::new(EMOJI_FONT, size).align(Align::Center);
+        // The grid as it opens: recent emoji, then the first groups.
+        let top = 142.0;
+        let grid = Grid::new(Rect::new(PAD, top, W - 2.0 * PAD, H - top - PAD), 44.0, 1);
+        let first: Vec<String> = recent
+            .into_iter()
+            .filter(|s| s.chars().count() <= 3)
+            .chain(clip::emoji().iter().map(|e| clip::with_tone(e, tone)))
+            .take(PRERENDER_EMOJI)
+            .collect();
+        wex_win::gfx::prerender_glyphs(first, style(22.0), fg, (grid.cell_w, grid.cell_h), scale, delay);
+        // The group strip and the skin tone button.
+        let strip_w = (W - 2.0 * PAD) / strip_len(Tab::Emoji) as f32;
+        let groups = clip::Group::ALL.iter().map(|g| g.icon().to_owned()).collect();
+        wex_win::gfx::prerender_glyphs(groups, style(17.0), fg, (strip_w, 32.0), scale, delay);
+        if let Some(hand) = clip::emoji().iter().find(|e| e.text == "✋") {
+            let r = tone_rect();
+            wex_win::gfx::prerender_glyphs(vec![clip::with_tone(hand, tone)], style(17.0), fg, (r.w, r.h), scale, delay);
         }
     }
 
@@ -775,7 +814,7 @@ impl Shell {
                 }
                 let hand = clip::emoji().iter().find(|e| e.text == "✋");
                 if let Some(h) = hand {
-                    p.text(&clip::with_tone(h, tone), r, &strip_emoji, theme.foreground);
+                    p.glyph(&clip::with_tone(h, tone), r, &strip_emoji, theme.foreground);
                 }
             }
             let r = close_rect();
@@ -801,7 +840,7 @@ impl Shell {
                         Tab::Emoji if i == 0 => {
                             p.text(&symbols::HISTORY.to_string(), *r, &mat::sym(18.0), theme.foreground);
                         }
-                        Tab::Emoji => p.text(clip::Group::ALL[i - 1].icon(), *r, &strip_emoji, theme.foreground),
+                        Tab::Emoji => p.glyph(clip::Group::ALL[i - 1].icon(), *r, &strip_emoji, theme.foreground),
                         _ => {
                             let first = clip::SYMBOLS[i].1.split(' ').next().unwrap_or("");
                             p.text(first, *r, &symbol_style, theme.foreground);
@@ -883,11 +922,9 @@ impl Shell {
                             p.fill_round(inset, 10.0, f);
                         }
                         match item {
-                            Item::Emoji(e) => p.text(&clip::with_tone(&clip::emoji()[*e], tone), cell, &emoji_style, theme.foreground),
-                            Item::Recent(s) => {
-                                let style = if s.chars().count() > 3 { &kao } else { &emoji_style };
-                                p.text(s, cell, style, theme.foreground);
-                            }
+                            Item::Emoji(e) => p.glyph(&clip::with_tone(&clip::emoji()[*e], tone), cell, &emoji_style, theme.foreground),
+                            Item::Recent(s) if s.chars().count() > 3 => p.text(s, cell, &kao, theme.foreground),
+                            Item::Recent(s) => p.glyph(s, cell, &emoji_style, theme.foreground),
                             Item::Kaomoji(k) => p.text(clip::KAOMOJI[*k].0, inset, &kao, theme.foreground),
                             Item::Symbol(s) => p.text(s, cell, &symbol_style, theme.foreground),
                             Item::Clip(_) => {}

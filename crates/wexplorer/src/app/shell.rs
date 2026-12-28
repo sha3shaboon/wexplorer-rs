@@ -1205,6 +1205,7 @@ impl Shell {
         winkey::set_shelf_triggers(self.cfg.tools.shelf_shake, self.cfg.tools.shelf_edge);
         self.windrag_config();
         self.slideshow_config();
+        self.prerender_emoji();
         self.shelf_count();
         let state_dir = if self.selftest.is_some() { self.opts.selftest.clone() } else { Some(paths::state_dir()) };
         self.quick.start_notifications(self.controller, state_dir.as_deref());
