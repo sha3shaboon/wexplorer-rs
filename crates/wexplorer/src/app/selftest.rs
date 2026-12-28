@@ -1247,6 +1247,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             // design (a sample and a redraw every second): measured on
             // their own afterwards, against their own budget.
             if sh.wdata.meters_on() {
+                sh.wdata.hold_meters(true);
                 sh.wdata.want_meters(false, sh.controller);
                 st.meters_paused = true;
             }
@@ -1340,6 +1341,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             );
             st.idle_pct = pct;
             if st.meters_paused {
+                sh.wdata.hold_meters(false);
                 sh.widgets_sync();
                 st.cpu_mark = Some((Instant::now(), cpu_time_100ns()));
                 st.idle_frames = frame_counts();

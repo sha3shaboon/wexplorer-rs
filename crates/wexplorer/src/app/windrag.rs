@@ -42,6 +42,9 @@ struct Drag {
     cursor0: (i32, i32),
     shake: Shake,
     t0: Instant,
+    /// The pointer's nearest to the top of the work area (logical px),
+    /// for the self-test's report.
+    nearest: f32,
 }
 
 #[derive(Default)]
@@ -50,6 +53,8 @@ pub struct WinDrag {
     still: u8,
     away: u8,
     drag: Option<Drag>,
+    /// How the last drag went, for the self-test's report.
+    pub note: String,
 }
 
 /// The window whose maximize button is at `p`, if it is someone else's
@@ -192,11 +197,22 @@ impl Shell {
         // With only an outline, the size cannot tell a border drag: ask
         // the window what is under the pointer (a window of our own, which
         // must not be sent a message from here, counts as its title bar).
-        let resizing = outline
-            && hit_at((cur.x, cur.y), std::process::id())
-                .is_some_and(|(_, hit)| hit.is_some_and(|h| h != HTCAPTION && h != HTCLIENT && h != HTSYSMENU));
-        self.windrag.drag =
-            Some(Drag { hwnd, start, resizing, outline, cursor0: (cur.x, cur.y), shake: Shake::default(), t0: Instant::now() });
+        // Only a sizing border of the dragged window itself counts: another
+        // window under the pointer, or no answer, is no border drag.
+        let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+        let hit = if outline { hit_at((cur.x, cur.y), std::process::id()) } else { None };
+        let resizing = hit.is_some_and(|(w, h)| w == root && h.is_some_and(|h| (HTLEFT..=HTBOTTOMRIGHT).contains(&h)));
+        self.windrag.note = format!("began: outline {outline}, hit {:?}, resizing {resizing}", hit.map(|(w, h)| (w == root, h)));
+        self.windrag.drag = Some(Drag {
+            hwnd,
+            start,
+            resizing,
+            outline,
+            cursor0: (cur.x, cur.y),
+            shake: Shake::default(),
+            t0: Instant::now(),
+            nearest: f32::MAX,
+        });
         unsafe {
             let _ = SetTimer(Some(self.controller), TIMER_DRAG, DRAG_TICK_MS, None);
         }
@@ -233,6 +249,9 @@ impl Shell {
         let Some(mon) = window::all_monitors().into_iter().find(|m| m.bounds.contains(cur.x, cur.y)) else { return };
         let scale = wex_win::gfx::ui_scale(mon.dpi);
         let from_top = (cur.y - mon.work.top) as f32 / scale;
+        if let Some(d) = &mut self.windrag.drag {
+            d.nearest = d.nearest.min(from_top);
+        }
         let bar = self.snap_flyout.as_ref().and_then(|f| match f.opened {
             Opened::Bar(work) => Some((f.hwnd, work)),
             _ => None,
@@ -264,6 +283,8 @@ impl Shell {
         unsafe {
             let _ = KillTimer(Some(self.controller), TIMER_DRAG);
         }
+        let near = if d.nearest == f32::MAX { "not moved".to_owned() } else { format!("{:.0} px from the top at nearest", d.nearest) };
+        self.windrag.note.push_str(&format!("; ended: {near}, resizing {}", d.resizing));
         if d.hwnd != hwnd {
             return;
         }

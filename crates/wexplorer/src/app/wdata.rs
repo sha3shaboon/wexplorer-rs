@@ -409,11 +409,20 @@ pub struct WidgetData {
     agenda_done: Arc<Mutex<Option<AgendaResult>>>,
     zones: Option<HashMap<String, DYNAMIC_TIME_ZONE_INFORMATION>>,
     pub photos: Photos,
+    /// The self-test's idle measurement: no sampling, whatever asks for it
+    /// (the minute tick asks again).
+    held: bool,
 }
 
 impl WidgetData {
+    /// Stop sampling, or let it start again, until `hold_meters(false)`.
+    pub fn hold_meters(&mut self, held: bool) {
+        self.held = held;
+    }
+
     /// Sample the meters (while `on`), or let the sampler idle.
     pub fn want_meters(&mut self, on: bool, to: HWND) {
+        let on = on && !self.held;
         match &self.sampler {
             Some(s) => s.want.store(on, Ordering::Relaxed),
             None if on => self.sampler = Some(Sampler::start(to.0 as isize)),

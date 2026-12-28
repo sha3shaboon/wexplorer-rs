@@ -475,7 +475,11 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         24 if st.waited(1500) => {
             let opened = sh.snap_flyout.as_ref().map(|f| f.opened);
-            st.check("dragging_to_the_top_shows_the_snap_bar", matches!(opened, Some(Opened::Bar(..))), format!("{opened:?}"));
+            st.check(
+                "dragging_to_the_top_shows_the_snap_bar",
+                matches!(opened, Some(Opened::Bar(..))),
+                format!("{opened:?} (drag {})", sh.windrag.note),
+            );
             st.shot(sh, "31b-snap-bar");
             st.next();
         }

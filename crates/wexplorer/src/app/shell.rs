@@ -184,6 +184,7 @@ pub struct Shell {
     pub tip: Option<Bubble>,
     /// The last tip's window, hidden, kept for the next tip.
     pub tip_spare: Option<Bubble>,
+    pub balloon_spare: Option<Bubble>,
     pub balloon: Option<Bubble>,
     pub flyout: Option<Flyout>,
     /// Quick settings' and notifications' backends, the notification
@@ -806,6 +807,7 @@ pub fn run(opts: Options) -> u32 {
         indicators: None,
         tip: None,
         tip_spare: None,
+        balloon_spare: None,
         balloon: None,
         flyout: None,
         quick: super::quickhost::QuickHost { focus: super::flyout::load_focus(), ..Default::default() },

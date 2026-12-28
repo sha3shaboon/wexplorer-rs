@@ -69,7 +69,8 @@ impl Shell {
         // The last tip's window and surface, moved and resized: a new
         // window and swap chain for each tip made its first frame slow.
         if let Some(mut b) = self.tip_spare.take() {
-            if self.reuse_bubble(&mut b, text, size, anchor) {
+            b.text = text.to_owned();
+            if self.reuse_bubble(&mut b, size, anchor) {
                 self.tip = Some(b);
                 return;
             }
@@ -94,9 +95,9 @@ impl Shell {
         }
     }
 
-    /// Show the kept tip window `b` again with `text`, at its new place.
-    fn reuse_bubble(&mut self, b: &mut Bubble, text: &str, size: (f32, f32), anchor: PxRect) -> bool {
-        let Some((rect, dpi)) = self.place_bubble(BubbleKind::Tip, size, anchor) else { return false };
+    /// Show the kept window `b` again with what it now says, at its new place.
+    fn reuse_bubble(&mut self, b: &mut Bubble, size: (f32, f32), anchor: PxRect) -> bool {
+        let Some((rect, dpi)) = self.place_bubble(b.kind.clone(), size, anchor) else { return false };
         if b.surface.resize(rect.width() as u32, rect.height() as u32, dpi).is_err() {
             return false;
         }
@@ -105,7 +106,6 @@ impl Shell {
                 SetWindowPos(b.hwnd, Some(HWND_TOPMOST), rect.left, rect.top, rect.width(), rect.height(), SWP_NOACTIVATE | SWP_NOREDRAW);
         }
         backdrop::apply(b.hwnd, self.cfg.taskbar.backdrop, self.cfg.theme.menu_background, self.cfg.theme.tokens.dark);
-        b.text = text.to_owned();
         self.paint_bubble(b);
         unsafe {
             let _ = SetWindowPos(b.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -145,7 +145,22 @@ impl Shell {
         let (_, bh) = self.gfx.measure_wrapped(&b.text, &body, text_w);
         let size = (BALLOON_W, (th + bh + 28.0).ceil().max(52.0));
         let icon = if b.flags & NIIF_ICON_MASK == NIIF_USER { icon } else { None };
-        self.balloon = self.create_bubble(BubbleKind::Balloon { hwnd, uid }, b.title.clone(), b.text.clone(), b.flags, icon, size, anchor);
+        let kind = BubbleKind::Balloon { hwnd, uid };
+        // The last balloon's window, like the tip's: a new window and swap
+        // chain made each balloon's first frame cost 15 to 23 ms on CI.
+        if let Some(mut s) = self.balloon_spare.take() {
+            (s.kind, s.title, s.text, s.flags, s.icon) = (kind.clone(), b.title.clone(), b.text.clone(), b.flags, icon.clone());
+            if self.reuse_bubble(&mut s, size, anchor) {
+                self.balloon = Some(s);
+            } else {
+                unsafe {
+                    let _ = DestroyWindow(s.hwnd);
+                }
+            }
+        }
+        if self.balloon.is_none() {
+            self.balloon = self.create_bubble(kind, b.title.clone(), b.text.clone(), b.flags, icon, size, anchor);
+        }
         if let Some(bl) = &self.balloon {
             unsafe { SetTimer(Some(bl.hwnd), TIMER_BALLOON, BALLOON_MS, None) };
             self.tray_notify_owner(hwnd, uid, wex_core::tray::NIN_BALLOONSHOW, None);
@@ -157,10 +172,17 @@ impl Shell {
     pub fn close_balloon(&mut self, reason: u32) {
         if let Some(b) = self.balloon.take() {
             unsafe {
-                let _ = DestroyWindow(b.hwnd);
+                let _ = KillTimer(Some(b.hwnd), TIMER_BALLOON);
+                let _ = ShowWindow(b.hwnd, SW_HIDE);
             }
             if let BubbleKind::Balloon { hwnd, uid } = b.kind {
                 self.tray_notify_owner(hwnd, uid, reason, None);
+            }
+            // Kept, hidden, for the next one.
+            if let Some(old) = self.balloon_spare.replace(b) {
+                unsafe {
+                    let _ = DestroyWindow(old.hwnd);
+                }
             }
         }
     }
