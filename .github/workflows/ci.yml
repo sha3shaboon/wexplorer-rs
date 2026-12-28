@@ -194,7 +194,7 @@ jobs:
           Remove-Item -Recurse -Force "$out\files" -ErrorAction SilentlyContinue
           exit $p.ExitCode
 
-      - name: Lock screen self-test (preview; curtain, password, PIN hand-off, swipe, screen readers, Arabic)
+      - name: Lock screen self-test (preview; curtain, password, PIN hand-off, swipe, screen readers, Arabic, dark)
         timeout-minutes: 4
         shell: pwsh
         run: |

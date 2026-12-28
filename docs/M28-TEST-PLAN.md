@@ -41,7 +41,10 @@ CI automates the starred (★) items:
   media and notifications. It checks the password box, the PIN and
   options hand-offs, the swipe, what screen readers see, and Arabic. CI
   gives it the desktop's look (Liquid and its colour) and checks that the
-  wallpaper is drawn.
+  wallpaper is drawn. Then the desktop's look turns dark, and it checks
+  that the lock screen follows with the dark picture, and takes the
+  curtain, sign-in and a wrong password again in dark, in English and
+  Arabic.
 - ★ The service installs, runs as LocalSystem and goes away. CI also
   switches the lock screen on and off on the runner: the provider is
   listed and Windows' curtain hidden while it is on, and both go back

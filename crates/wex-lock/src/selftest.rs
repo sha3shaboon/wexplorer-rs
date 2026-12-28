@@ -1,7 +1,8 @@
 //! `--selftest DIR`: the lock screen in its preview, with sample
 //! notifications and media, driven through keys, clicks, a swipe and UI
 //! Automation: the curtain, the password box, a wrong and a right answer,
-//! the hand-off to Windows' PIN box, going back, and Arabic. Screenshots
+//! the hand-off to Windows' PIN box, going back, Arabic, and the same in
+//! dark once the desktop's look turns dark. Screenshots
 //! and `report.json` go in DIR; the exit code is 0 only if every check
 //! passed.
 
@@ -13,7 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::a11y::Action;
-use wex_core::lock::{Event, Failure, Handoff, Stage};
+use wex_core::lock::{Event, Failure, Handoff, Look, Stage};
 
 use crate::app::{with, App, Hit};
 
@@ -266,6 +267,50 @@ pub fn run(hwnd: HWND, dir: &Path) -> bool {
     let arabic = tree_text().contains(wex_core::i18n::tr("Sign-in options")) && wex_core::i18n::tr("Sign-in options") != "Sign-in options";
     run.check("lock_arabic_mirrored", arabic && a(|a| a.surface.mirrored()), "Arabic words, mirrored window");
     wex_core::i18n::set_lang(wex_core::i18n::Lang::En);
+
+    // Dark: the desktop turns dark, and the lock screen follows it, with
+    // the desktop's dark picture (beside the light one, as the shell's are).
+    key(hwnd, VK_ESCAPE);
+    let file = dir.join(Look::FILE);
+    let mut look = std::fs::read_to_string(&file).map(|t| Look::parse(&t)).unwrap_or_default();
+    look.dark = true;
+    let dark_picture = look.wallpaper.replace("-light.", "-dark.");
+    if dark_picture != look.wallpaper && Path::new(&dark_picture).is_file() {
+        look.wallpaper = dark_picture;
+    }
+    let _ = std::fs::write(&file, look.to_text());
+    a(|a| a.relook());
+    let done = wait(10_000, |a| a.picture_done);
+    let (dark, picture, hc, mirrored) =
+        a(|a| (a.theme.tokens.dark, a.wallpaper.is_some(), a.theme.tokens.high_contrast, a.surface.mirrored()));
+    run.check(
+        "lock_dark_follows_the_desktop",
+        (dark || hc) && done && (picture || hc) && !mirrored && stage() == Stage::Curtain,
+        format!("dark {dark}, picture {picture} ({}), high contrast {hc}, {:?}", look.wallpaper, stage()),
+    );
+    shot(&mut run, hwnd, dir, "lock-curtain-dark");
+    key(hwnd, VK_SPACE);
+    let opened = matches!(stage(), Stage::Password { .. });
+    shot(&mut run, hwnd, dir, "lock-password-dark");
+    a(|a| a.preview_answer = Some(Failure::Wrong));
+    type_text(hwnd, "Secret-42");
+    key(hwnd, VK_RETURN);
+    let answered = wait(3000, |a| a.stage == Stage::Password { failure: Some(Failure::Wrong), busy: false });
+    shot(&mut run, hwnd, dir, "lock-wrong-dark");
+    run.check("lock_dark_sign_in", opened && answered, format!("{:?}", stage()));
+    key(hwnd, VK_ESCAPE);
+    wex_core::i18n::set_lang(wex_core::i18n::Lang::Ar);
+    a(|a| {
+        a.surface.set_mirror(true);
+        a.invalidate();
+    });
+    shot(&mut run, hwnd, dir, "lock-curtain-dark-ar");
+    key(hwnd, VK_SPACE);
+    shot(&mut run, hwnd, dir, "lock-password-dark-ar");
+    run.check("lock_dark_arabic", a(|a| a.surface.mirrored() && (a.theme.tokens.dark || a.theme.tokens.high_contrast)), "dark, mirrored");
+    wex_core::i18n::set_lang(wex_core::i18n::Lang::En);
+    let log = std::fs::read_to_string(dir.join("wex-lock.log")).unwrap_or_default();
+    run.check("lock_password_never_logged_dark", !log.contains("Secret-42"), "the log has no password");
 
     finish(run, hwnd, dir, started)
 }

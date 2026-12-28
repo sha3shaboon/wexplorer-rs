@@ -125,6 +125,8 @@ pub struct App {
     /// The picture is in (or there is none, or it failed): the self-test
     /// waits for it before its screenshots.
     pub picture_done: bool,
+    /// The config file it was started with (the look file sits beside it).
+    config: Option<PathBuf>,
 }
 
 fn text(theme: &Theme, size: f32) -> TextStyle {
@@ -193,6 +195,7 @@ impl App {
             paints: 0,
             wallpaper: None,
             picture_done: picture.is_empty(),
+            config: opts.config.clone(),
         };
         if !picture.is_empty() {
             crate::picture::load(hwnd, picture, b, !th_dark);
@@ -328,6 +331,26 @@ impl App {
             }
             Hit::Prev | Hit::Next | Hit::Field | Hit::None => {}
         }
+    }
+
+    /// The desktop's look changed (the self-test's dark round): the theme,
+    /// the language and the picture again, read as `create` reads them.
+    pub fn relook(&mut self) {
+        let raw = theme::load(self.config.as_deref());
+        let look = theme::look(self.config.as_deref());
+        let (cfg, th) = theme::resolve(&raw, look.as_ref());
+        let picture = if th.tokens.high_contrast { String::new() } else { theme::wallpaper(look.as_ref()) };
+        let light = !th.tokens.dark;
+        self.surface.set_mirror(cfg.theme.rtl);
+        self.theme = th;
+        self.wallpaper = None;
+        *self.gfx.glass.borrow_mut() = None;
+        self.picture_done = picture.is_empty();
+        if !picture.is_empty() {
+            let b = window::primary_monitor().map(|m| m.bounds).unwrap_or_default();
+            crate::picture::load(self.hwnd, picture, b, light);
+        }
+        self.invalidate();
     }
 
     /// The wallpaper is decoded: the curtain shows it, and glass blurs it.
