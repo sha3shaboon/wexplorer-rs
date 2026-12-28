@@ -212,7 +212,8 @@ edits pictures, and brings in YouTube and Spotify.
 ### Its own lock screen
 
 Your notifications and music controls at a glance, then your password or
-PIN. It's off until you turn it on.
+PIN. It wears your desktop's wallpaper and colours, light or dark. It's
+off until you turn it on.
 
 ![The lock screen: the time, notifications and music controls, then the password box](docs/img/readme/show-lock.jpg)
 
