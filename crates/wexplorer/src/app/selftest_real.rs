@@ -312,7 +312,9 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         // A Windows Forms tray icon.
         1 => {
             let found = sh.tray.model.icons().iter().position(|i| i.tip == TRAY_TIP);
-            if let Some(i) = found {
+            // The balloon follows the icon by a moment: give it up to 8 s.
+            let ready = found.is_some() && (sh.balloon.is_some() || st.waited(8_000));
+            if let (Some(i), true) = (found, ready) {
                 let ic = sh.tray.model.icons()[i].clone();
                 st.check("realapp_tray_icon", true, format!("version {}", ic.version));
                 st.check("realapp_tray_icon_picture", sh.tray_bitmap(ic.hwnd, ic.uid).is_some(), "");
@@ -323,7 +325,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     None => st.check("realapp_tray_click", false, "icon not on screen"),
                 }
                 st.next();
-            } else if st.waited(30_000) {
+            } else if found.is_none() && st.waited(30_000) {
                 if !st.has("realapp_tray_icon") {
                     let tips: Vec<String> = sh.tray.model.icons().iter().map(|i| i.tip.clone()).collect();
                     st.check("realapp_tray_icon", false, format!("icons: {tips:?}"));

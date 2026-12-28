@@ -1388,7 +1388,11 @@ pub fn test_config() -> String {
         .replace("animations = \"auto\"", "animations = \"off\"")
         .replace("city = \"\"", "city = \"Lisbon, Portugal\"")
         .replace("view = \"cards\"", "view = \"details\"");
-    island_off(&cfg)
+    // The runner's own console and terminal won't go narrower than about
+    // 470 px, so tiled they would cover their neighbour: they float, as a
+    // user would make them with a rule. The tiling checks use our windows.
+    let rules = "\n[[tiling.rule]]\nclass = \"CASCADIA_HOSTING_WINDOW_CLASS\"\nfloat = true\n\n[[tiling.rule]]\nclass = \"ConsoleWindowClass\"\nfloat = true\n";
+    island_off(&(cfg + rules))
 }
 
 /// `cfg` with `[island] enabled` off: earlier stages check the volume
@@ -1418,6 +1422,13 @@ pub(super) fn frame_counts() -> Vec<(String, u64)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_config_floats_the_runners_consoles() {
+        let cfg = wex_core::config::Config::from_toml(&super::test_config()).expect("the test config parses");
+        let classes: Vec<_> = cfg.tiling.rules.iter().filter(|r| r.float).filter_map(|r| r.class.clone()).collect();
+        assert_eq!(classes, ["CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"]);
+    }
+
     #[test]
     fn island_off_with_either_line_ending() {
         for nl in ["\n", "\r\n"] {
