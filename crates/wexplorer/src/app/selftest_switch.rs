@@ -223,7 +223,26 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let now = fg();
             st.check("alt_tab_escape_cancels", now == want && sh.switch.is_none(), format!("front {:?}", title(now)));
             st.check("alt_tab_escape_no_menu_mode", !in_menu_mode(now), "");
-            st.goto(SWITCH + TASK_VIEW);
+            // Two Tabs with Alt held: choosing, so no waiting.
+            events(
+                sh,
+                &[(VK_LMENU, false), (VK_TAB, false), (VK_TAB, true), (VK_TAB, false), (VK_TAB, true)],
+                &[Command::SwitcherOpen { back: false }],
+            );
+            st.next();
+        }
+        10 => {
+            let at = sh.switch.as_ref().and_then(|w| w.shown_ms.filter(|_| w.visible()));
+            let wait = sh.quick_taps.wait_ms(sh.cfg.switcher.show_delay_ms);
+            if at.is_some() || st.waited(3000) {
+                st.check(
+                    "alt_tab_second_tab_shows_at_once",
+                    at.is_some_and(|ms| ms < wait as f64),
+                    format!("shown {at:?} ms after the first Tab (the wait: {wait} ms, {} quick taps known)", sh.quick_taps.known()),
+                );
+                events(sh, &[(VK_ESCAPE, false), (VK_ESCAPE, true), (VK_LMENU, true)], &[Command::SwitcherCancel]);
+                st.goto(SWITCH + TASK_VIEW);
+            }
         }
         TASK_VIEW if st.waited(300) => {
             sh.cancel_switcher();

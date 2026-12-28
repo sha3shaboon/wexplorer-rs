@@ -225,6 +225,59 @@ pub fn card_at(cards: &[Card], x: f32, y: f32) -> Option<usize> {
     cards.iter().position(|c| c.frame.contains(crate::geom::Point::new(x, y)))
 }
 
+/// How quick this person's quick Alt+Tabs are, to wait no longer than
+/// they need before drawing the switcher. A quick Alt+Tab (one Tab, Alt
+/// let go soon after) should never show it; a held Alt should show it as
+/// soon as possible. Each quick one's hold is kept, the ones the switcher
+/// flashed during included, so a wait learned too short grows again.
+#[derive(Debug, Default, Clone)]
+pub struct QuickTaps {
+    holds: std::collections::VecDeque<f32>,
+}
+
+impl QuickTaps {
+    /// Holds kept: the latest ones.
+    pub const KEEP: usize = 24;
+    /// Fewer than this and the configured wait stands.
+    pub const ENOUGH: usize = 8;
+    /// Longer than this and it was no quick tap: the person looked.
+    pub const LOOKED_MS: f32 = 400.0;
+    /// Above the slowest quick tap (of nine in ten): room to spare.
+    pub const MARGIN_MS: f32 = 30.0;
+    /// Never shorter than this.
+    pub const FLOOR_MS: u64 = 60;
+
+    /// An Alt+Tab ended `hold_ms` after the Tab, with `tabs` Tab presses
+    /// (or arrows) in all.
+    pub fn ended(&mut self, hold_ms: f32, tabs: u32) {
+        if tabs != 1 || !(0.0..Self::LOOKED_MS).contains(&hold_ms) {
+            return;
+        }
+        if self.holds.len() == Self::KEEP {
+            self.holds.pop_front();
+        }
+        self.holds.push_back(hold_ms);
+    }
+
+    /// The wait before drawing the switcher: `configured` until enough
+    /// quick taps are known, then just past nine in ten of them, never
+    /// longer than `configured` nor shorter than [`Self::FLOOR_MS`]. A
+    /// `configured` of 0 (draw at once) stays 0.
+    pub fn wait_ms(&self, configured: u64) -> u64 {
+        if configured == 0 || self.holds.len() < Self::ENOUGH {
+            return configured;
+        }
+        let mut h: Vec<f32> = self.holds.iter().copied().collect();
+        h.sort_by(f32::total_cmp);
+        let p90 = h[((h.len() - 1) as f32 * 0.9).round() as usize];
+        ((p90 + Self::MARGIN_MS).ceil() as u64).clamp(Self::FLOOR_MS.min(configured), configured)
+    }
+
+    pub fn known(&self) -> usize {
+        self.holds.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +386,54 @@ mod tests {
         assert_eq!(navigate(&cards, 0, Arrow::Up), 0);
         assert_eq!(card_at(&cards, cards[3].frame.x + 1.0, cards[3].frame.y + 1.0), Some(3));
         assert_eq!(card_at(&cards, -5.0, -5.0), None);
+    }
+
+    #[test]
+    fn quick_taps_learn_the_wait() {
+        let mut q = QuickTaps::default();
+        assert_eq!(q.wait_ms(120), 120);
+        for _ in 0..7 {
+            q.ended(50.0, 1);
+        }
+        // Not enough yet.
+        assert_eq!(q.wait_ms(120), 120);
+        q.ended(50.0, 1);
+        assert_eq!(q.wait_ms(120), 80);
+        // Never longer than set, never shorter than the floor, 0 stays 0.
+        assert_eq!(q.wait_ms(70), 70);
+        assert_eq!(q.wait_ms(0), 0);
+        let mut fast = QuickTaps::default();
+        for _ in 0..10 {
+            fast.ended(5.0, 1);
+        }
+        assert_eq!(fast.wait_ms(120), QuickTaps::FLOOR_MS);
+        assert_eq!(fast.wait_ms(40), 40);
+    }
+
+    #[test]
+    fn quick_taps_ignore_looking_and_choosing() {
+        let mut q = QuickTaps::default();
+        for _ in 0..10 {
+            q.ended(50.0, 2);
+            q.ended(900.0, 1);
+        }
+        assert_eq!(q.known(), 0);
+        assert_eq!(q.wait_ms(120), 120);
+    }
+
+    #[test]
+    fn quick_taps_grow_again_after_a_flash() {
+        let mut q = QuickTaps::default();
+        for _ in 0..QuickTaps::KEEP {
+            q.ended(40.0, 1);
+        }
+        assert_eq!(q.wait_ms(120), 70);
+        // Slower taps now (the switcher flashed during them): they count,
+        // and the wait grows with them.
+        for _ in 0..QuickTaps::KEEP {
+            q.ended(85.0, 1);
+        }
+        assert_eq!(q.wait_ms(120), 115);
+        assert_eq!(q.known(), QuickTaps::KEEP);
     }
 }

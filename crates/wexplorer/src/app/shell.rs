@@ -217,6 +217,8 @@ pub struct Shell {
     pub removable: Vec<wex_core::hardware::Device>,
     pub slides: super::slideshow::Slides,
     pub switch: Option<super::switcher::SwitchState>,
+    /// This person's quick Alt+Tabs: how long to wait before drawing the switcher.
+    pub quick_taps: wex_core::switcher::QuickTaps,
     pub task_view: Option<super::taskview::TaskView>,
     pub vdesk: Option<super::vdesk::VDesks>,
     pub vdesk_error: Option<String>,
@@ -831,6 +833,7 @@ pub fn run(opts: Options) -> u32 {
         removable: Vec::new(),
         slides: Default::default(),
         switch: None,
+        quick_taps: Default::default(),
         task_view: None,
         vdesk: None,
         vdesk_error: None,

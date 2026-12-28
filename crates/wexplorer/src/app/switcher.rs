@@ -66,6 +66,11 @@ pub struct SwitchState {
     pub sel: usize,
     ui: Option<Ui>,
     opened: Instant,
+    /// When it was shown, in ms after the first Tab.
+    pub shown_ms: Option<f64>,
+    /// Tab presses and arrows so far (the first Tab counts); a click or
+    /// a screen reader's choice makes it more than one: no quick tap.
+    tabs: u32,
 }
 
 impl SwitchState {
@@ -297,8 +302,9 @@ impl Shell {
         }
         let entries = self.with_snap_groups(entries);
         let sel = initial_selection(entries.len(), back);
-        self.switch = Some(SwitchState { entries, sel, ui: None, opened: Instant::now() });
-        let delay = self.cfg.switcher.show_delay_ms;
+        self.switch = Some(SwitchState { entries, sel, ui: None, opened: Instant::now(), shown_ms: None, tabs: 1 });
+        // As long as this person's quick Alt+Tabs need, no longer than set.
+        let delay = self.quick_taps.wait_ms(self.cfg.switcher.show_delay_ms);
         if delay == 0 {
             self.show_switcher_ui();
         } else {
@@ -324,6 +330,7 @@ impl Shell {
             None => {}
             Some(ui) if !ui.shown => {
                 ui.shown = true;
+                st.shown_ms = Some(st.opened.elapsed().as_secs_f64() * 1000.0);
                 let (hwnd, made) = (ui.hwnd, ui.made_ms);
                 // Shown cloaked when it was made: uncloaking is all that is left.
                 backdrop::cloak(hwnd, false);
@@ -351,6 +358,12 @@ impl Shell {
         if n == 0 {
             return;
         }
+        if matches!(k, SwitcherKey::Next | SwitcherKey::Prev | SwitcherKey::Move(_)) {
+            st.tabs += 1;
+        }
+        // A second Tab (or an arrow) before the wait is up: this person is
+        // choosing, so show the switcher now.
+        let reveal = !matches!(k, SwitcherKey::Close) && st.ui.as_ref().is_some_and(|u| !u.shown);
         match k {
             SwitcherKey::Next => st.sel = (st.sel + 1) % n,
             SwitcherKey::Prev => st.sel = (st.sel + n - 1) % n,
@@ -369,6 +382,9 @@ impl Shell {
             wex_win::uia::focus_changed(ui.hwnd, wex_core::a11y::id(1, st.sel));
         }
         self.paint_switcher();
+        if reveal {
+            self.switcher_timer();
+        }
     }
 
     /// Close entry `i`'s window and take it out of the switcher.
@@ -409,6 +425,7 @@ impl Shell {
         unsafe {
             let _ = KillTimer(Some(self.controller), TIMER_SWITCHER);
         }
+        self.quick_taps.ended(st.opened.elapsed().as_secs_f32() * 1000.0, st.tabs);
         if let Some(g) = &group {
             self.restore_snap_group(g, target);
         } else if let Some(h) = target.filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }) {
@@ -649,6 +666,7 @@ impl Shell {
                         self.switcher_close_window(i);
                     } else {
                         st.sel = i;
+                        st.tabs += 1;
                         self.commit_switcher();
                     }
                 }
@@ -684,6 +702,7 @@ impl Shell {
             (1, Action::Invoke) => {
                 if let Some(st) = self.switch.as_mut() {
                     st.sel = i.min(st.entries.len().saturating_sub(1));
+                    st.tabs += 1;
                 }
                 self.commit_switcher();
             }
