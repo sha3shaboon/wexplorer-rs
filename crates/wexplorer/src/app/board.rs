@@ -1082,7 +1082,8 @@ fn paint_clocks(p: &mut Painter, it: &Item, r: Rect, c: &Ctx, v: &BoardView) {
         if k.ahead_days == 0 {
             off
         } else {
-            format!("{}, {off}", wex_core::worldclock::day_word(k.ahead_days))
+            // The offset first: if the line is cut, the hours still show.
+            format!("{off}, {}", wex_core::worldclock::day_word(k.ahead_days))
         }
     };
     match it.size {

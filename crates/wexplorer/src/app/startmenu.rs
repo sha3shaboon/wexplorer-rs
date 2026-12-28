@@ -1107,7 +1107,8 @@ impl Shell {
                         }
                         let name = apps.get(idx).map(|a| a.name.as_str()).unwrap_or("");
                         let a = (pop.min(1.0) * va).clamp(0.0, 1.0);
-                        p.text(name, Rect::new(r.x + 4.0, r.y + 60.0, r.w - 8.0, 20.0), &label, m.on_surface.with_alpha(a));
+                        // The name may use the tile's whole width.
+                        p.text(name, Rect::new(r.x, r.y + 60.0, r.w, 20.0), &label, m.on_surface.with_alpha(a));
                     }
                 }
                 View::AllApps | View::Search => {

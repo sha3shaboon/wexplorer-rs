@@ -190,8 +190,15 @@ fn desk_symbol(it: &DeskItem, t: &wex_core::design::Tokens) -> Option<(char, Col
     tint(k, sym)
 }
 
+/// Labels under icons are captions on the type scale, as on Windows'
+/// own desktop.
 fn label_style(theme: &Theme) -> TextStyle {
-    TextStyle::new(&theme.font_family, theme.font_size).align(Align::Center).wrapped()
+    TextStyle::new(&theme.font_family, label_size(theme)).align(Align::Center).wrapped()
+}
+
+fn label_size(theme: &Theme) -> f32 {
+    // A base size set larger than the default grows the labels with it.
+    wex_core::design::ty::snap(theme.font_size - 2.0).max(wex_core::design::ty::CAPTION)
 }
 
 impl DeskIcons {
@@ -1132,7 +1139,7 @@ impl Shell {
         if !it.can_rename {
             return;
         }
-        let mut text = TextBox::new(TextStyle::new(&theme.font_family, theme.font_size));
+        let mut text = TextBox::new(TextStyle::new(&theme.font_family, label_size(&theme)));
         text.edit.set_text(&it.edit_name);
         // Select the name without its extension, like Explorer.
         let stem = if it.folder || it.system {
@@ -1145,7 +1152,7 @@ impl Shell {
         let label = desk.grid.label_rect(desk.cells[i], desk.view.size);
         let cell = desk.grid.rect(desk.cells[i]);
         let w = (gfx.measure(&it.edit_name, &text.style).0 + 26.0).clamp(cell.w + 20.0, cell.w * 2.6);
-        let rect = Rect::new(cell.x + (cell.w - w) / 2.0, label.y - 2.0, w, theme.font_size * 2.0);
+        let rect = Rect::new(cell.x + (cell.w - w) / 2.0, label.y - 2.0, w, label_size(&theme) * 2.4);
         desk.rename = Some(Rename { key: it.key.clone(), original: it.edit_name.clone(), text, rect });
         self.desk_invalidate();
     }
