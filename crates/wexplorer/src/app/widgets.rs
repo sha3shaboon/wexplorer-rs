@@ -14,7 +14,7 @@ use wex_core::a11y::{id, Action, Node, Role, Tree};
 use wex_core::config::Theme;
 use wex_core::geom::PxRect;
 use wex_core::i18n::{tr, tr_fmt};
-use wex_core::motion::{stagger, Easing, Tween, Tweens};
+use wex_core::motion::{dur, stagger, Easing, Tween, Tweens};
 use wex_core::widgets::WidgetLayout;
 use wex_core::{symbols, Color, Point, Rect};
 use wex_win::gfx::{Painter, Weight};
@@ -70,8 +70,11 @@ impl Widgets {
             self.entered = true;
             if v.animations {
                 for k in 0..7u32 {
-                    self.tweens
-                        .set(k, Tween::new(now, 0.0, 1.0, 0.6, Easing::EmphasizedDecelerate).after(0.15 + stagger(k as usize, 0.07, 0.6)));
+                    self.tweens.set(
+                        k,
+                        Tween::new(now, 0.0, 1.0, dur::DESKTOP, Easing::EmphasizedDecelerate)
+                            .after(0.1 + stagger(k as usize, dur::DESKTOP_STAGGER_STEP, dur::DESKTOP_STAGGER_MAX)),
+                    );
                 }
             }
         }

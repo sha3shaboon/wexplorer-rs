@@ -16,7 +16,7 @@ use wex_core::config::Theme;
 use wex_core::design::Tokens;
 use wex_core::ics::Event;
 use wex_core::meters::{self, Meters, Series};
-use wex_core::motion::{stagger, Easing, Tween, Tweens};
+use wex_core::motion::{dur, stagger, Easing, Tween, Tweens};
 use wex_core::notes::TodoList;
 use wex_core::{symbols, Color, Point, Rect};
 use wex_win::gfx::{Align, Painter, TextStyle, Weight};
@@ -303,8 +303,11 @@ impl BoardHost {
             self.entered = true;
             if v.animations {
                 for (n, it) in self.board.items.iter().enumerate() {
-                    self.tweens
-                        .set(it.id * 4, Tween::new(now, 0.0, 1.0, 0.6, Easing::EmphasizedDecelerate).after(0.25 + stagger(n, 0.06, 0.6)));
+                    self.tweens.set(
+                        it.id * 4,
+                        Tween::new(now, 0.0, 1.0, dur::DESKTOP, Easing::EmphasizedDecelerate)
+                            .after(0.15 + stagger(n, dur::DESKTOP_STAGGER_STEP, dur::DESKTOP_STAGGER_MAX)),
+                    );
                 }
             }
         }

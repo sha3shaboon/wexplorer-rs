@@ -37,7 +37,7 @@ use super::motion::OpenMotion;
 use super::popup::{AnchorKind, Purpose};
 use super::shell::{self, Shell, CLASS_START, TIMER_CARET};
 use super::sysactions::Power;
-use wex_core::motion::{stagger, Easing, Tween, Tweens};
+use wex_core::motion::{dur, stagger, Easing, Tween, Tweens};
 use wex_core::symbols;
 
 /// Hides Start once its exit animation has played.
@@ -178,13 +178,16 @@ pub fn recent_files(limit: usize) -> Vec<RecentFile> {
 /// one after another, the today card and the recent files sliding in.
 fn entrance(tw: &mut Tweens, pins: usize, recent: usize) {
     let now = mat::now();
-    tw.set(HEAD, Tween::new(now, 0.0, 1.0, 0.45, Easing::EmphasizedDecelerate));
+    tw.set(HEAD, Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::EmphasizedDecelerate));
     for i in 0..pins {
-        tw.set(POP + i as u32, Tween::new(now, 0.0, 1.0, 0.5, Easing::SPRING).after(0.04 + stagger(i, 0.018, 0.3)));
+        tw.set(POP + i as u32, Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::SPRING).after(stagger(i, 0.012, dur::STAGGER_MAX)));
     }
-    tw.set(CARD, Tween::new(now, 0.0, 1.0, 0.5, Easing::EmphasizedDecelerate).after(0.06));
+    tw.set(CARD, Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::EmphasizedDecelerate).after(0.04));
     for k in 0..recent {
-        tw.set(RECENT_IN + k as u32, Tween::new(now, 0.0, 1.0, 0.45, Easing::EmphasizedDecelerate).after(0.12 + stagger(k, 0.035, 0.25)));
+        tw.set(
+            RECENT_IN + k as u32,
+            Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::EmphasizedDecelerate).after(0.04 + stagger(k, dur::STAGGER_STEP, 0.08)),
+        );
     }
 }
 

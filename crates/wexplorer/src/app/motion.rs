@@ -150,19 +150,19 @@ impl Motion {
             }
             OpenMotion::Pop => {
                 let pose = Pose { dx: 0.0, dy: 6.0 * s * self.rise, scale: 0.96, opacity: 0.0 };
-                (pose, (w / 2.0, base), 0.22, Easing::EmphasizedDecelerate)
+                (pose, (w / 2.0, base), dur::QUICK, Easing::EmphasizedDecelerate)
             }
             OpenMotion::Slide => {
                 let pose = Pose { dx: 56.0 * s * side, dy: 0.0, scale: 1.0, opacity: 0.0 };
                 (pose, (w / 2.0, h / 2.0), 0.0, Easing::SPRING)
             }
-            OpenMotion::Fade => (Pose::hidden(), (w / 2.0, h / 2.0), 0.18, Easing::Standard),
+            OpenMotion::Fade => (Pose::hidden(), (w / 2.0, h / 2.0), dur::QUICK, Easing::Standard),
             OpenMotion::Morph { x, y, w: iw, h: ih } => {
                 // Scaled about the island's middle, the surface starts as
                 // wide as the island, where the island is.
                 let scale = (iw / w.max(1.0)).clamp(0.15, 1.0);
                 let pose = Pose { dx: 0.0, dy: 0.0, scale: if closing { scale.max(0.5) } else { scale }, opacity: 0.0 };
-                (pose, (x + iw / 2.0, y + ih / 2.0), open_secs, Easing::Spring { damping: 0.78, stiffness: 340.0 })
+                (pose, (x + iw / 2.0, y + ih / 2.0), open_secs, Easing::SPRING_ISLAND)
             }
         }
     }

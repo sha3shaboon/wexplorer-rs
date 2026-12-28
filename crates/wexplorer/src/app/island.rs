@@ -51,7 +51,7 @@ const TIMER_COLLAPSE: usize = 3;
 const TIMER_HOVER: usize = 4;
 
 /// Springy, with a little overshoot: the island's own motion.
-const SPRING: Easing = Easing::Spring { damping: 0.72, stiffness: 320.0 };
+const SPRING: Easing = Easing::SPRING_ISLAND;
 
 // Tween keys.
 const X: u32 = 0;

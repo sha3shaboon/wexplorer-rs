@@ -30,6 +30,9 @@ impl Easing {
     pub const SPRING_FAST: Easing = Easing::Spring { damping: 0.7, stiffness: 900.0 };
     /// A spring for colour and opacity: no overshoot.
     pub const SPRING_EFFECTS: Easing = Easing::Spring { damping: 1.0, stiffness: 1600.0 };
+    /// The island's spring, and the surfaces that grow out of it: they
+    /// move as one piece.
+    pub const SPRING_ISLAND: Easing = Easing::Spring { damping: 0.72, stiffness: 320.0 };
 
     /// Progress (0 at the start, 1 at the end, a spring may pass 1) at the
     /// fraction `u` of the animation's time.
@@ -285,17 +288,46 @@ pub fn stagger(i: usize, step: f32, max: f32) -> f32 {
     (i as f32 * step).min(max)
 }
 
-/// Durations, in seconds (Material's medium and short tokens).
+/// Durations, in seconds (Material's medium and short tokens). One set for
+/// every surface: a surface opens in `ENTER`; what is inside it settles
+/// within that too (`CONTENT`, the last piece starting by `STAGGER_MAX`),
+/// so a panel never finishes in visible pieces.
 pub mod dur {
     pub const ENTER: f32 = 0.40;
     pub const EXIT: f32 = 0.20;
     pub const SHORT: f32 = 0.15;
     pub const MEDIUM: f32 = 0.30;
+    /// Menus, tooltips and other small things that pop or fade in.
+    pub const QUICK: f32 = 0.20;
+    /// A piece of a surface's content coming in.
+    pub const CONTENT: f32 = 0.32;
+    /// Between one item and the next in a staggered entrance.
+    pub const STAGGER_STEP: f32 = 0.025;
+    /// The latest any item starts.
+    pub const STAGGER_MAX: f32 = 0.12;
+    /// The desktop's first entrance at sign-in, which may take its time.
+    pub const DESKTOP: f32 = 0.50;
+    pub const DESKTOP_STAGGER_STEP: f32 = 0.05;
+    pub const DESKTOP_STAGGER_MAX: f32 = 0.35;
+}
+
+/// The delay of item `i` in a surface's staggered entrance.
+pub fn stagger_in(i: usize) -> f32 {
+    stagger(i, dur::STAGGER_STEP, dur::STAGGER_MAX)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_surface_s_content_settles_with_it() {
+        // The last staggered piece starts by STAGGER_MAX and lasts CONTENT:
+        // never much past the surface's own opening.
+        const { assert!(dur::STAGGER_MAX + dur::CONTENT <= dur::ENTER + 0.05) };
+        assert_eq!(stagger_in(0), 0.0);
+        assert_eq!(stagger_in(100), dur::STAGGER_MAX);
+    }
 
     #[test]
     fn curves_run_from_zero_to_one() {

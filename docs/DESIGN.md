@@ -151,8 +151,21 @@ squares instead.
 ## Motion
 
 Opacity and position only, eased out; surfaces open with one movement
-and their parts follow in a short stagger. Reduced motion (Windows'
-setting or `accessibility.animations = false`) turns it off.
+and their parts follow in a short stagger. One set of timings
+(`wex_core::motion::dur`) for every surface:
+
+| What | Time |
+|---|---|
+| A surface opening (spring from the taskbar or the island) | 0.40 s |
+| Its content coming in | 0.32 s each, the last starting by 0.12 s |
+| Menus, tooltips, pop-ups | 0.20 s |
+| Anything closing | 0.20 s, accelerating away |
+| The desktop at sign-in | 0.50 s each, the last starting by 0.35 s |
+
+So a panel settles with its own opening instead of finishing in pieces,
+and surfaces that grow out of the island use the island's spring. A
+surface reopened during its exit ends that exit first. Reduced motion
+(Windows' setting or `accessibility.animations = false`) turns it off.
 
 ## The wallpaper: Liquid
 

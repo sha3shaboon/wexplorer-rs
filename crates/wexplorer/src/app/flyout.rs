@@ -42,7 +42,7 @@ use super::sysset::{self, Topology};
 use super::wlan::WlanSnapshot;
 use wex_core::a11y::id;
 use wex_core::design::Tokens;
-use wex_core::motion::{stagger, Easing, Tween, Tweens};
+use wex_core::motion::{dur, stagger_in, Easing, Tween, Tweens};
 use wex_core::quick::SliderRow;
 use wex_core::symbols;
 
@@ -409,13 +409,13 @@ impl Shell {
             let n = self.quick_tiles().len();
             if let Some(f) = &mut self.flyout {
                 let tw = &mut f.tweens;
-                tw.set(ENTER_HEAD, Tween::new(now, 0.0, 1.0, 0.4, Easing::EmphasizedDecelerate));
+                tw.set(ENTER_HEAD, Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::EmphasizedDecelerate));
                 for i in 0..n {
-                    tw.set(id(ENTER, i), Tween::new(now, 0.0, 1.0, 0.45, Easing::SPRING).after(0.03 + stagger(i, 0.025, 0.25)));
+                    tw.set(id(ENTER, i), Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::SPRING).after(stagger_in(i)));
                 }
-                tw.set(ENTER_SLIDERS, Tween::new(now, 0.0, 1.0, 0.6, Easing::EmphasizedDecelerate).after(0.12));
-                tw.set(ENTER_MEDIA, Tween::new(now, 0.0, 1.0, 0.5, Easing::EmphasizedDecelerate).after(0.16));
-                tw.set(ENTER_FOOTER, Tween::new(now, 0.0, 1.0, 0.4, Easing::EmphasizedDecelerate).after(0.2));
+                tw.set(ENTER_SLIDERS, Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::EmphasizedDecelerate).after(0.06));
+                tw.set(ENTER_MEDIA, Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::EmphasizedDecelerate).after(0.09));
+                tw.set(ENTER_FOOTER, Tween::new(now, 0.0, 1.0, dur::CONTENT, Easing::EmphasizedDecelerate).after(dur::STAGGER_MAX));
             }
         }
         self.refresh_sys_state();
