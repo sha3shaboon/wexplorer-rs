@@ -1,15 +1,17 @@
 """Build the fonts wexplorer embeds (assets/fonts) from Google's variable fonts.
 
-  python tools/build_fonts.py GoogleSansFlex.ttf MaterialSymbolsRounded.ttf
+  python tools/build_fonts.py GoogleSansFlex.ttf material-symbols-outlined.woff2
 
 GoogleSansFlex[ROND,opsz,slnt,wdth,wght].ttf comes from github.com/google/fonts
-(ofl/googlesansflex, SIL Open Font License); MaterialSymbolsRounded[FILL,GRAD,
-opsz,wght].ttf from github.com/google/material-design-icons (variablefont,
-Apache License 2.0). Needs fontTools (pip install fonttools).
+(ofl/googlesansflex, SIL Open Font License); the variable Material Symbols
+Outlined [FILL,GRAD,opsz,wght] from github.com/google/material-design-icons
+(variablefont) or the material-symbols npm package (Apache License 2.0). Needs
+fontTools and brotli (pip install fonttools brotli).
 
 Text: static Regular, Medium, SemiBold and Bold, upright, normal width, not
 rounded, Latin and Greek/Cyrillic subsets. Icons: outlined and filled, weight
-400, every symbol kept.
+400 at the 20 px optical size (strokes that hold up at taskbar sizes), every
+symbol kept.
 """
 import sys
 from fontTools.ttLib import TTFont
@@ -56,11 +58,13 @@ def text(src):
 
 
 def icons(src):
-    for fill, family in ((0, "Material Symbols Rounded"), (1, "Material Symbols Rounded Filled")):
+    for fill, family, file in ((0, "wexplorer Symbols", "WexplorerSymbols"), (1, "wexplorer Symbols Filled", "WexplorerSymbolsFilled")):
         f = TTFont(src)
-        f = instancer.instantiateVariableFont(f, {"FILL": fill, "GRAD": 0, "opsz": 24, "wght": 400})
+        f = instancer.instantiateVariableFont(f, {"FILL": fill, "GRAD": 0, "opsz": 20, "wght": 400})
+        f["OS/2"].usWeightClass = 400
         name(f, family, "Regular")
-        f.save(f"{OUT}/{family.replace(' ', '')}.ttf")
+        f.flavor = None
+        f.save(f"{OUT}/{file}.ttf")
 
 
 if __name__ == "__main__":

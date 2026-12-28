@@ -119,20 +119,27 @@ DIPs, Text to 19.5, Display above); Segoe UI where it is missing, as on
 Windows Server. Google Sans Flex is still built in for
 `theme.font_family = "Google Sans Flex"`.
 
-| Use | Size and weight |
-|---|---|
-| Captions, meta | 11 to 12 regular |
-| Body | 13 regular (the base size) |
-| Labels, names | 13 to 13.5 semibold |
-| Panel titles | 16 semibold |
-| Greeting, big numbers | 22 to 26 semibold, or light for clocks |
-| The desktop clock | 108 light |
+One scale for every surface, in `wex_core::design::ty`; every text
+helper snaps to it, so nothing that is read is smaller than 12 (the
+counts inside badge dots aside). Spacing sits on a 4-DIP grid
+(`wex_core::design::space`: 4, 8, 12, 16, 24, 32).
+
+| Step | Size | Use |
+|---|---|---|
+| Caption | 12 | Secondary lines, labels under icons, times |
+| Body | 14 (the base size) | List rows, buttons, menu items |
+| Body large | 16 | Names that lead a row or a card; panel titles |
+| Subtitle | 20 | A surface's heading |
+| Title | 28 | A page's heading, the greeting |
+| Display | 40 | Big figures: a clock, a temperature |
+
+The desktop clock (108, light) is the one size past the scale.
 
 ## Icons
 
 **wexplorer Symbols** (built in): Google's Material Symbols Outlined
-instanced at weight 300 and optical size 20, so every line is thin and
-even. **wexplorer Symbols Filled** draws what is on or chosen: a lit
+instanced at weight 400 and optical size 20, so every line is even and
+holds up at taskbar sizes. **wexplorer Symbols Filled** draws what is on or chosen: a lit
 tile, the open notification center, the playing control. The fonts
 share Material's codepoints, so `wex_core::symbols` names them.
 

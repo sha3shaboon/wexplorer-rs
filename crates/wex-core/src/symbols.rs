@@ -1,5 +1,5 @@
 //! wexplorer Symbols, the icon font wexplorer embeds, by name: thin line
-//! icons (Google's Material Symbols Outlined, instanced at weight 300 and
+//! icons (Google's Material Symbols Outlined, instanced at weight 400 and
 //! optical size 20; Apache 2.0) with a filled twin for active states.
 //!
 //! Generated from `assets/fonts/WexplorerSymbols.codepoints` for the
