@@ -252,19 +252,33 @@ fn scene_style(scene: &str) -> TaskbarStyle {
 /// The taskbar in `style`, with the pointer resting on it for the rail
 /// (so it grows) and well away from it otherwise.
 pub(super) fn put_taskbar_style(sh: &mut Shell, style: TaskbarStyle) {
+    set_taskbar_style(sh, style);
+    if style == TaskbarStyle::Rail {
+        let b = sh.taskbar.band;
+        unsafe {
+            let _ = SetCursorPos((b.left + b.right) / 2, b.bottom - 2);
+        }
+        sh.rail_touched();
+    } else {
+        pointer_away(sh);
+    }
+}
+
+/// The taskbar in `style`, the pointer left where it is.
+pub(super) fn set_taskbar_style(sh: &mut Shell, style: TaskbarStyle) {
     if sh.cfg_raw.taskbar.style != style {
         let mut raw = sh.cfg_raw.clone();
         raw.taskbar.style = style;
         sh.set_config(raw);
         sh.position_taskbar();
     }
+}
+
+/// The pointer well away from the taskbar.
+pub(super) fn pointer_away(sh: &Shell) {
     let b = sh.taskbar.band;
-    let (x, y) = if style == TaskbarStyle::Rail { ((b.left + b.right) / 2, b.bottom - 2) } else { ((b.left + b.right) / 2, b.top - 300) };
     unsafe {
-        let _ = SetCursorPos(x, y);
-    }
-    if style == TaskbarStyle::Rail {
-        sh.rail_touched();
+        let _ = SetCursorPos((b.left + b.right) / 2, b.top - 300);
     }
 }
 

@@ -30,7 +30,7 @@ use super::island_paint::Part;
 use super::log;
 use super::osd::OsdKind;
 use super::selftest::SelfTest;
-use super::selftest_tour::{close_all, make_samples, put_taskbar_style, set_look};
+use super::selftest_tour::{close_all, make_samples, pointer_away, put_taskbar_style, set_look, set_taskbar_style};
 use super::shell::Shell;
 use super::snip::{record_clip, Recorded};
 
@@ -266,23 +266,16 @@ fn clips() -> Vec<Clip> {
 
     // The taskbar's styles, one after another, then the rail growing under
     // the pointer and resting again.
-    let styles = [
-        (1400, TaskbarStyle::Lens),
-        (3400, TaskbarStyle::Shelf),
-        (5400, TaskbarStyle::Dock),
-        (7400, TaskbarStyle::Bar),
-        (9400, TaskbarStyle::Rail),
-    ];
+    let styles = [(1400, TaskbarStyle::Lens), (3400, TaskbarStyle::Shelf), (5400, TaskbarStyle::Dock), (7400, TaskbarStyle::Bar)];
     let mut beats: Vec<(u64, Beat)> = styles.into_iter().map(|(at, style)| beat(at, move |sh| put_taskbar_style(sh, style))).collect();
-    // Onto the resting rail, then away (put_taskbar_style moves the pointer).
-    beats.push(beat(10800, |sh| put_taskbar_style(sh, TaskbarStyle::Rail)));
-    beats.push(beat(13000, |sh| {
-        let b = sh.taskbar.band;
-        unsafe {
-            let _ = SetCursorPos((b.left + b.right) / 2, b.top - 300);
-        }
+    // The rail at rest, then the pointer onto it, then away again.
+    beats.push(beat(9400, |sh| {
+        set_taskbar_style(sh, TaskbarStyle::Rail);
+        pointer_away(sh);
     }));
-    beats.push(beat(14600, |sh| put_taskbar_style(sh, TaskbarStyle::Islands)));
+    beats.push(beat(11000, |sh| put_taskbar_style(sh, TaskbarStyle::Rail)));
+    beats.push(beat(13200, |sh| pointer_away(sh)));
+    beats.push(beat(15000, |sh| put_taskbar_style(sh, TaskbarStyle::Islands)));
     v.push(Clip {
         name: "taskbar-styles",
         area: |m| {
@@ -294,7 +287,7 @@ fn clips() -> Vec<Clip> {
             put_taskbar_style(sh, TaskbarStyle::Islands);
         },
         beats,
-        length: 16200,
+        length: 16400,
     });
 
     // Dark to light and back, following Windows.
