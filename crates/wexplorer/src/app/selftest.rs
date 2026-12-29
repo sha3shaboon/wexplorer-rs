@@ -258,6 +258,7 @@ impl SelfTest {
                 wex_core::perf::rust_live_bytes() as f64 / 1048576.0,
                 thread_census()
             ));
+            super::selftest_tour::close_system_popups();
         }
         self.step = step;
         self.step_started = Instant::now();

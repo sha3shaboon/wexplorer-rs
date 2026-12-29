@@ -297,6 +297,12 @@ fn single_name(archive: &Path) -> String {
 pub fn list(path: &Path, offset_min: i64) -> io::Result<Listing> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let format = format_of(&name).ok_or_else(|| other("not an archive"))?;
+    list_as(path, format, offset_min)
+}
+
+/// What `path` holds, read as `format` whatever its name (a `.wextheme`
+/// is a zip).
+pub fn list_as(path: &Path, format: Format, offset_min: i64) -> io::Result<Listing> {
     let mut items = Vec::new();
     match format {
         Format::Zip => {
@@ -476,6 +482,30 @@ fn set_modified(to: &Path, ft: u64) {
 /// items written there.
 pub fn extract(archive: &Path, select: &[String], dest: &Path, offset_min: i64, progress: Progress) -> io::Result<Vec<PathBuf>> {
     let listing = list(archive, offset_min)?;
+    extract_listed(archive, listing, select, dest, offset_min, progress)
+}
+
+/// [`extract`], reading `archive` as `format` whatever its name.
+pub fn extract_as(
+    archive: &Path,
+    format: Format,
+    select: &[String],
+    dest: &Path,
+    offset_min: i64,
+    progress: Progress,
+) -> io::Result<Vec<PathBuf>> {
+    let listing = list_as(archive, format, offset_min)?;
+    extract_listed(archive, listing, select, dest, offset_min, progress)
+}
+
+fn extract_listed(
+    archive: &Path,
+    listing: Listing,
+    select: &[String],
+    dest: &Path,
+    offset_min: i64,
+    progress: Progress,
+) -> io::Result<Vec<PathBuf>> {
     let total = listing.size_of(select);
     std::fs::create_dir_all(dest)?;
     let mut place = Placer::new(dest);
@@ -741,6 +771,7 @@ mod tests {
         assert_eq!(format_of("a.7z"), Some(Format::SevenZ));
         assert_eq!(format_of(".zip"), None);
         assert_eq!(format_of("a.txt"), None);
+        assert_eq!(format_of("a.wextheme"), None);
     }
 
     #[test]

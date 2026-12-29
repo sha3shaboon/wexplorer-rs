@@ -78,7 +78,9 @@ fn post(to: isize, d: Done) {
 /// Put the theme in `archive` (a `.wextheme` zip) in the Themes folder,
 /// replacing one of the same name.
 pub fn install(archive: &Path) -> Result<ThemeEntry, String> {
-    let listing = wex_archive::list(archive, 0).map_err(|e| format!("{}: {e}", tr("Not a theme file")))?;
+    // A theme file is a zip, whatever it is called.
+    let zip = wex_archive::Format::Zip;
+    let listing = wex_archive::list_as(archive, zip, 0).map_err(|e| format!("{}: {e}", tr("Not a theme file")))?;
     if listing.size_of(&[]) > MAX_UNPACKED {
         return Err(tr("The theme is too large").into());
     }
@@ -86,7 +88,7 @@ pub fn install(archive: &Path) -> Result<ThemeEntry, String> {
     let stage = root.join(format!(".incoming-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&stage);
     let mut progress = |_: u64, _: u64| true;
-    wex_archive::extract(archive, &[], &stage, 0, &mut progress).map_err(|e| e.to_string())?;
+    wex_archive::extract_as(archive, zip, &[], &stage, 0, &mut progress).map_err(|e| e.to_string())?;
     let result = (|| {
         // The theme may sit in a folder of its own inside the zip.
         let top = if stage.join(look::MANIFEST).is_file() {
