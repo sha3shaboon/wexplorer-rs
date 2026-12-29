@@ -1007,7 +1007,7 @@ impl Shell {
                         p.fill_round(*r, radius, bg);
                     }
                     let running = !g.windows.is_empty();
-                    let labelled = running && tc.show_labels && r.w >= h * 1.6;
+                    let labelled = running && (tc.show_labels || rail) && r.w >= h * 1.6;
                     let ix = if labelled { r.x + 10.0 } else { r.x + (r.w - icon) / 2.0 };
                     let ir = Rect::new(ix.round(), (r.y + (r.h - icon) / 2.0).round(), icon, icon);
                     let dim = g.all_minimized(model);
@@ -2553,15 +2553,17 @@ fn paint_shelf(p: &mut Painter, v: &Islands) {
     let shade = if t.high_contrast {
         m.surface_container
     } else if t.dark {
-        Color::from_u32_rgba(0x08060CFF).with_alpha(0.62)
+        Color::from_u32_rgba(0x08060CFF).with_alpha(0.72)
     } else {
-        Color::WHITE.with_alpha(0.66)
+        Color::WHITE.with_alpha(0.8)
     };
+    // Never quite clear at the far side: the clock's time sits there.
+    let far = shade.with_alpha(shade.a * 0.42);
     let full = Rect::new(0.0, 0.0, w, h);
     p.clear(Color::TRANSPARENT);
     match v.edge {
-        Edge::Bottom => p.fill_rect_gradient(full, 0.0, h, shade.with_alpha(0.0), shade),
-        Edge::Top => p.fill_rect_gradient(full, 0.0, h, shade, shade.with_alpha(0.0)),
+        Edge::Bottom => p.fill_rect_gradient(full, 0.0, h, far, shade),
+        Edge::Top => p.fill_rect_gradient(full, 0.0, h, shade, far),
         _ => p.fill_rect(full, shade.with_alpha(shade.a * 0.8)),
     }
     let grow = |h: Hit| 1.0 + 0.08 * (v.lift)(h) - 0.08 * (v.squeeze)(h);
@@ -2739,9 +2741,10 @@ fn paint_shelf(p: &mut Painter, v: &Islands) {
 /// The shelf's line under the time: the date, then the weather's
 /// temperature (" · 12°") when there is a forecast.
 fn shelf_date_line(clock: &(String, String), weather: Option<&(String, String, char)>) -> String {
+    // (The weather's symbol is in the symbol font, not the text's.)
     match weather {
-        Some((top, _, glyph)) if !clock.1.is_empty() => format!("{} \u{00B7} {glyph} {}", clock.1, lens_temp(top)),
-        Some((top, _, glyph)) => format!("{glyph} {}", lens_temp(top)),
+        Some((top, _, _)) if !clock.1.is_empty() => format!("{} \u{00B7} {}", clock.1, lens_temp(top)),
+        Some((top, _, _)) => lens_temp(top),
         None => clock.1.clone(),
     }
 }
