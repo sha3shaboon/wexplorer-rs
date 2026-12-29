@@ -44,12 +44,25 @@ pub fn bring_to_front(hwnd: HWND) {
             let _ = BringWindowToTop(hwnd);
             let _ = AttachThreadInput(me, fg_thread, false);
         }
-        if GetForegroundWindow() != hwnd && fg.is_invalid() {
-            // Nothing in front (Explorer just stopped, a window just
-            // closed): no input state to share. Input of ours makes us the
-            // last to give input, which lets us hand out the foreground. A
-            // mouse move of nothing reaches no app (a key such as Alt
-            // would open a menu bar).
+        // Nothing in front (Explorer just stopped, a window just closed),
+        // or a hidden window holds it (Windows' own "New notification"
+        // window, once its toast is gone): no input state to share there.
+        let hidden = !fg.is_invalid() && !IsWindowVisible(fg).as_bool();
+        if GetForegroundWindow() != hwnd && (fg.is_invalid() || hidden) {
+            if hidden {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| {
+                    super::log::info(&format!(
+                        "a hidden window holds the foreground: {:?} ({}, {}); taking it back with input of ours",
+                        super::tracker::title(fg),
+                        super::tracker::class_name(fg),
+                        wex_win::icons::window_exe(fg).unwrap_or_default()
+                    ))
+                });
+            }
+            // Input of ours makes us the last to give input, which lets us
+            // hand out the foreground. A mouse move of nothing reaches no
+            // app (a key such as Alt would open a menu bar).
             use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT};
             let nudge = INPUT {
                 r#type: INPUT_MOUSE,
