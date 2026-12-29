@@ -730,7 +730,8 @@ pub struct Surface {
     /// [`slow_frames`]).
     shown_frames: Cell<u32>,
     /// A frame was presented while the window was still hidden.
-    drew_hidden: Cell<bool>,
+    /// Shared by its clones (a window often draws through one).
+    drew_hidden: Rc<Cell<bool>>,
 }
 
 /// Swapchains are made with a frame latency handle (see `Surface::draw`).
@@ -1184,7 +1185,7 @@ impl Surface {
                 waitable,
                 last_dirty: RefCell::new(None),
                 shown_frames: Cell::new(0),
-                drew_hidden: Cell::new(false),
+                drew_hidden: Rc::new(Cell::new(false)),
             };
             s.bind_target()?;
             Ok(s)
