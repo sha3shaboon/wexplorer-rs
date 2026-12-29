@@ -93,7 +93,9 @@ away.
 
 ### A taskbar that does more
 
-Float it as islands or a dock, or keep a classic bar on any edge of any
+Float it as islands or a dock, gather it into one **lens** capsule, stand
+your apps on a bare **shelf**, keep it as a hairline **rail** that grows
+when you reach for it, or keep a classic bar on any edge of any
 screen, or let it **hide** until the pointer reaches the edge. Drop one app onto another to make a **group**. Pin a folder as a
 **stack** of its newest files. Turn on **live meters** to watch your
 processor, memory and network.
@@ -258,7 +260,7 @@ off until you turn it on.
 |---|---|
 | 🖥️ **Desktop** | Glass look, light and dark, live wallpaper, slideshow and Spotlight, icons, a big clock, weather, widgets |
 | 🎨 **Customization** | Themes (.wextheme files), colours per mode, glass tint, corners, font and text size, icon packs, video and shader wallpapers, pictures by time of day |
-| 📌 **Taskbar** | Islands, dock or classic, any edge, groups, folder stacks, live meters, tray icons, one per monitor |
+| 📌 **Taskbar** | Islands, lens, shelf, rail, dock or classic, any edge, groups, folder stacks, live meters, tray icons, one per monitor |
 | 🏝️ **Island** | Now playing, timers, alarms, volume, downloads, recording, notifications |
 | 🔍 **Start and search** | Instant search for apps, settings and every file on your PC, pinned apps, recent files |
 | ⚡ **Quick settings** | Wi-Fi, Bluetooth, sound, brightness, night light, focus, keep awake, cast |
@@ -971,7 +973,7 @@ mode = "auto"          # "auto" (follow Windows), "light" or "dark"
 
 [taskbar]
 position = "bottom"    # "bottom", "top", "left" or "right"
-style = "islands"      # "islands", "bar" or "dock"
+style = "islands"      # "islands", "bar", "dock", "lens", "shelf" or "rail"
 alignment = "center"   # "center" or "left"
 
 [taskbar.meters]
@@ -1069,7 +1071,7 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M23](docs/M23-TEST-PLAN.md) · [M24](docs/M24-TEST-PLAN.md) ·
   [M25](docs/M25-TEST-PLAN.md) · [M26](docs/M26-TEST-PLAN.md) ·
   [M27](docs/M27-TEST-PLAN.md) · [M28](docs/M28-TEST-PLAN.md) · [M30](docs/M30-TEST-PLAN.md) ·
-  [M31](docs/M31-TEST-PLAN.md) · [M32](docs/M32-TEST-PLAN.md)
+  [M31](docs/M31-TEST-PLAN.md) · [M32](docs/M32-TEST-PLAN.md) · [M33](docs/M33-TEST-PLAN.md)
 
 ## License
 

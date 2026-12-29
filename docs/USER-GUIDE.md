@@ -142,7 +142,9 @@ settings say. The [M31 test plan](M31-TEST-PLAN.md) has the details.
   Auto follows Windows.
 - **Colour:** pick a swatch on the *Dynamic colour* card, or let it follow
   your wallpaper.
-- **The taskbar:** Settings > Taskbar sets its style (islands, bar or dock),
+- **The taskbar:** Settings > Taskbar sets its style (islands, bar, dock, lens,
+  shelf or rail; the rail rests as a thin line until the pointer reaches
+  it),
   its edge on each monitor, its alignment and the live meters. *Hide
   automatically* keeps it out of sight until the pointer reaches the
   screen's edge (or Win, Win+T, a swipe from the edge, or an app asking
