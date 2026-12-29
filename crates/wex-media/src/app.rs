@@ -546,8 +546,10 @@ impl App {
             }
         });
         wex_win::uia::set_source(crate::access::tree);
+        // Drawn before it shows: DWM opens it with its content.
+        with(crate::paint::paint);
+        window::show_drawn(hwnd, SW_SHOWNORMAL);
         unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
             let _ = SetForegroundWindow(hwnd);
         }
         Ok(hwnd)
@@ -2754,9 +2756,7 @@ impl App {
                 if self.selftest.is_none() {
                     crate::exit_soon(0);
                 }
-                unsafe {
-                    let _ = ShowWindow(self.hwnd, SW_HIDE);
-                }
+                window::hide_at_once(self.hwnd);
                 self.pv.player = None;
                 if let Some(pv) = self.photo.as_mut() {
                     pv.anim = None;

@@ -131,10 +131,44 @@ pub fn apply_window(hwnd: HWND, kind: Backdrop, dark: bool) -> bool {
     }
 }
 
-/// Ask DWM to round the window's corners (Windows 11; ignored elsewhere).
+/// Ask DWM to round a frameless window's corners (Windows 11; ignored
+/// elsewhere). DWM draws no border round it: a rounded window otherwise
+/// gets a 1-pixel system border, which DWM shows at full strength while our
+/// content fades in or out (a ghost outline), and round the see-through
+/// parts of a window as well. The window draws its own rim.
 pub fn round_corners(hwnd: HWND, small: bool) {
     let pref = if small { DWMWCP_ROUNDSMALL } else { DWMWCP_ROUND };
     set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, pref.0 as u32);
+    no_border(hwnd);
+}
+
+/// Square corners and no system border, for a frameless window that fills
+/// a strip of the screen (a taskbar across the screen, whose see-through
+/// parts must show nothing of the window).
+pub fn square_corners(hwnd: HWND) {
+    set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
+    no_border(hwnd);
+}
+
+/// The border colour DWM draws round `hwnd` (0xFFFFFFFE: none), if it says.
+pub fn border_color(hwnd: HWND) -> Option<u32> {
+    let mut v = 0u32;
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &mut v as *mut u32 as *mut _, 4).ok().map(|_| v) }
+}
+
+/// DWM's corner preference for `hwnd` (0 default, 1 square, 2 round, 3 small).
+pub fn corner_preference(hwnd: HWND) -> Option<u32> {
+    let mut v = 0u32;
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &mut v as *mut u32 as *mut _, 4).ok().map(|_| v) }
+}
+
+/// Turn DWM's own open, close, minimize and restore animations for `hwnd`
+/// off (`true`) or back on.
+pub fn transitions_off(hwnd: HWND, off: bool) {
+    let v: u32 = off.into();
+    unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &v as *const u32 as *const _, 4);
+    }
 }
 
 /// Keep DWM from drawing any border color on our frameless windows.

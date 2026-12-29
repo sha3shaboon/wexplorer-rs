@@ -296,12 +296,16 @@ impl App {
         unsafe {
             SetTimer(Some(hwnd), TIMER_TICK, 500, None);
             SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime().max(300), None);
-            if !opts.hidden {
-                let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        }
+        with(|a| a.tick());
+        if !opts.hidden {
+            // Drawn before it shows: DWM opens it with its content.
+            with(crate::paint::paint);
+            window::show_drawn(hwnd, SW_SHOWNORMAL);
+            unsafe {
                 let _ = SetForegroundWindow(hwnd);
             }
         }
-        with(|a| a.tick());
         Ok(hwnd)
     }
 
@@ -1223,9 +1227,7 @@ impl App {
             WM_CHAR => self.char(wp.0 as u16),
             WM_CLOSE => {
                 self.engine.save();
-                unsafe {
-                    let _ = DestroyWindow(self.hwnd);
-                }
+                window::destroy_at_once(self.hwnd);
             }
             WM_DESTROY => {
                 // Downloads stop with the window; their parts are kept.

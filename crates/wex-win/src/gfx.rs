@@ -729,6 +729,8 @@ pub struct Surface {
     /// Frames drawn since the window was last seen hidden (for
     /// [`slow_frames`]).
     shown_frames: Cell<u32>,
+    /// A frame was presented while the window was still hidden.
+    drew_hidden: Cell<bool>,
 }
 
 /// Swapchains are made with a frame latency handle (see `Surface::draw`).
@@ -1182,6 +1184,7 @@ impl Surface {
                 waitable,
                 last_dirty: RefCell::new(None),
                 shown_frames: Cell::new(0),
+                drew_hidden: Cell::new(false),
             };
             s.bind_target()?;
             Ok(s)
@@ -1341,6 +1344,12 @@ impl Surface {
         self.shown_frames.get()
     }
 
+    /// Whether a frame was ready before the window was first shown (so
+    /// its opening animation shows the content, not an empty frame).
+    pub fn drew_before_shown(&self) -> bool {
+        self.drew_hidden.get()
+    }
+
     /// `x` (DIPs) where it is on screen, or back: the same either way.
     pub fn mirror_x(&self, x: f32) -> f32 {
         if self.mirror {
@@ -1490,6 +1499,9 @@ impl Surface {
                 }
             });
             self.shown_frames.set(n.saturating_add(1));
+            if !visible {
+                self.drew_hidden.set(true);
+            }
             if f.draw + f.end > SLOW_FRAME_MS {
                 let shown = if visible { format!("#{} after show", n + 1) } else { "hidden".to_owned() };
                 let note = FRAME_NOTE.with(|n| n.borrow().clone());
@@ -1766,6 +1778,46 @@ impl Painter<'_> {
         let Some(b) = self.vertical_gradient(y0, y1, top, bottom) else { return };
         let rr = rounded(r, radius);
         unsafe { self.ctx.FillRoundedRectangle(&rr, &b) }
+    }
+
+    /// A soft glow: `c` at (`cx`, `cy`), fading out to nothing at `rx` across
+    /// and `ry` up and down (an ellipse).
+    pub fn fill_glow(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, c: Color) {
+        if c.a <= 0.0 || rx <= 0.0 || ry <= 0.0 {
+            return;
+        }
+        let rt: &ID2D1RenderTarget = self.ctx;
+        let stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: color_f(c) },
+            D2D1_GRADIENT_STOP { position: 0.55, color: color_f(c.with_alpha(c.a * 0.45)) },
+            D2D1_GRADIENT_STOP { position: 1.0, color: color_f(c.with_alpha(0.0)) },
+        ];
+        unsafe {
+            let Ok(coll) = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                center: Vector2 { x: cx, y: cy },
+                gradientOriginOffset: Vector2 { x: 0.0, y: 0.0 },
+                radiusX: rx,
+                radiusY: ry,
+            };
+            let Ok(b) = rt.CreateRadialGradientBrush(&props, None, &coll) else { return };
+            let e = D2D1_ELLIPSE { point: Vector2 { x: cx, y: cy }, radiusX: rx, radiusY: ry };
+            self.ctx.FillEllipse(&e, &b);
+        }
+    }
+
+    /// Outline a circle.
+    pub fn stroke_circle(&mut self, cx: f32, cy: f32, r: f32, c: Color, width: f32) {
+        if c.a <= 0.0 {
+            return;
+        }
+        let e = D2D1_ELLIPSE { point: Vector2 { x: cx, y: cy }, radiusX: r, radiusY: r };
+        unsafe { self.ctx.DrawEllipse(&e, self.brush(c), width, None) }
+    }
+
+    /// Fill `r` with a vertical gradient over `y0..y1` (no rounding).
+    pub fn fill_rect_gradient(&mut self, r: Rect, y0: f32, y1: f32, top: Color, bottom: Color) {
+        self.fill_round_gradient(r, 0.0, y0, y1, top, bottom);
     }
 
     /// Outline a rounded rect with a colour running from `top` to `bottom`.

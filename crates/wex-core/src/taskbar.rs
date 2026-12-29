@@ -402,6 +402,11 @@ pub struct LayoutInput {
     /// Islands: weather at the start, the dock in the middle, status and
     /// the clock at the end, each its own rounded island (see [`islands`]).
     pub islands: bool,
+    /// Lens: one capsule in the middle for everything (see [`lens`]).
+    pub lens: bool,
+    /// Shelf: no bar; the clock at the start, the apps in the middle and
+    /// the status icons at the end, straight on the desktop (see [`shelf`]).
+    pub shelf: bool,
     /// Width the weather's text needs (0: no weather island).
     pub weather_width: f32,
     /// Gap between the islands and the screen edge.
@@ -620,10 +625,17 @@ const TRAY_MAX_SHARE: f32 = 0.3;
 
 pub fn layout(input: &LayoutInput) -> Layout {
     if input.vertical {
-        return if input.islands { vertical_islands(input) } else { vertical(input) };
+        // Down a side, the lens is the islands' column; the shelf is a bar.
+        return if input.islands || input.lens { vertical_islands(input) } else { vertical(input) };
     }
     if input.islands {
         return islands(input);
+    }
+    if input.lens {
+        return lens(input);
+    }
+    if input.shelf {
+        return shelf(input);
     }
     let h = (input.height - 2.0 * PAD).max(1.0);
     let y = PAD;
@@ -826,6 +838,187 @@ fn islands(input: &LayoutInput) -> Layout {
     out.islands = out.weather.into_iter().chain([dock]).chain(meters_island).chain([end]).collect();
     out
 }
+
+/// Lens: the gap between the apps and the status chip.
+pub const LENS_SPLIT: f32 = 10.0;
+/// Most tray icons the lens's chip shows before a chevron.
+const LENS_TRAY: usize = 4;
+
+/// The lens: one capsule in the middle of the edge, `margin` off it, sized
+/// to what it holds: Start, search and the apps, then a chip with the
+/// weather, the tray icons, the status icons, the clock and the bell.
+/// Too many apps overflow behind a "+n" button; the rest of the strip is
+/// the desktop.
+fn lens(input: &LayoutInput) -> Layout {
+    let margin = input.margin.max(0.0);
+    let ih = (input.height - margin - 4.0).max(24.0);
+    let y0 = if input.top { margin } else { input.height - margin - ih };
+    let s = ih - 2.0 * ISLAND_PAD;
+    let y = y0 + ISLAND_PAD;
+    let mut out = Layout::default();
+
+    // The chip: [weather][tray][indicators][clock][bell].
+    let weather_w = if input.weather_width > 0.0 { (s * 0.75).round() + 4.0 + input.weather_width + ISLAND_PAD } else { 0.0 };
+    let n_tray = input.tray_icons;
+    let tray_shown = n_tray.min(LENS_TRAY);
+    let tray_chevron = n_tray > tray_shown;
+    let ind: f32 = input.indicators.iter().map(|w| w.max(0.0)).sum();
+    let tray_w = (tray_shown + tray_chevron as usize) as f32 * TRAY_SLOT;
+    let clock_w = input.clock_width + 2.0 * ISLAND_PAD;
+    let chip_w = ISLAND_PAD + weather_w + tray_w + ind + clock_w + s;
+    let meters_w = if input.meters_len > 0.0 { input.meters_len + ISLAND_GAP } else { 0.0 };
+
+    // Start and search, then as many apps as fit.
+    let fixed_l = ISLAND_PAD + s + if input.search { ISLAND_GAP + s } else { 0.0 };
+    let fixed_r = LENS_SPLIT + meters_w + chip_w + ISLAND_PAD;
+    let per = s + ISLAND_GAP;
+    let room = (input.width - 2.0 * margin - fixed_l - fixed_r).max(0.0);
+    let n = input.buttons.len();
+    let fits = ((room + 0.01) / per).floor() as usize;
+    let (shown, overflow) = if n <= fits { (n, false) } else { (fits.saturating_sub(1), true) };
+    let w = fixed_l + (shown + overflow as usize) as f32 * per + fixed_r;
+    let x0 = ((input.width - w) / 2.0).max(margin).floor();
+    let capsule = Rect::new(x0, y0, w.min(input.width - 2.0 * margin).max(ih), ih);
+
+    let mut x = x0 + ISLAND_PAD;
+    out.launcher = Rect::new(x, y, s, s);
+    x += s;
+    if input.search {
+        x += ISLAND_GAP;
+        out.search = Some(Rect::new(x, y, s, s));
+        x += s;
+    }
+    for _ in 0..shown {
+        x += ISLAND_GAP;
+        out.buttons.push(Rect::new(x, y, s, s));
+        x += s;
+    }
+    if overflow {
+        x += ISLAND_GAP;
+        out.overflow = Some(Rect::new(x, y, s, s));
+        x += s;
+    }
+    x += LENS_SPLIT;
+    if input.meters_len > 0.0 {
+        out.meters = Some(Rect::new(x, y, input.meters_len, s));
+        x += meters_w;
+    }
+    let chip = Rect::new(x, y, chip_w, s);
+    out.status = Some(chip);
+    let mut x = chip.x + ISLAND_PAD;
+    if weather_w > 0.0 {
+        out.weather = Some(Rect::new(x - ISLAND_PAD, y, weather_w + ISLAND_PAD, s));
+        x += weather_w;
+    }
+    if tray_chevron {
+        out.tray_chevron = Some(Rect::new(x, y, TRAY_SLOT, s));
+        x += TRAY_SLOT;
+    }
+    for _ in 0..tray_shown {
+        out.tray.push(Rect::new(x, y, TRAY_SLOT, s));
+        x += TRAY_SLOT;
+    }
+    for w in &input.indicators {
+        let w = w.max(0.0);
+        out.indicators.push(Rect::new(x, y, w, s));
+        x += w;
+    }
+    out.clock = Rect::new(x, y, clock_w, s);
+    x += clock_w;
+    out.bell = Some(Rect::new(x, y, s, s));
+    out.show_desktop = Rect::new(input.width, 0.0, 0.0, 0.0);
+    out.islands = vec![capsule];
+    out
+}
+
+/// The shelf: no bar at all. The clock (with the date) at the start, Start,
+/// the apps and search in the middle, the tray, the status icons and the
+/// bell at the end, each straight on the desktop over a soft shade.
+fn shelf(input: &LayoutInput) -> Layout {
+    let h = input.height;
+    let s = (h - 2.0 * SHELF_PAD).max(16.0);
+    let y = (h - s) / 2.0;
+    let mut out = Layout::default();
+    let edge = SHELF_EDGE;
+
+    // Start: the clock.
+    let clock_w = (input.clock_width + 2.0 * PAD).min(input.width / 3.0).max(0.0);
+    out.clock = Rect::new(edge, 0.0, clock_w, h);
+
+    // End, from the corner in: the bell, the status icons, the tray.
+    let mut right = input.width - edge;
+    let bell = Rect::new(right - s, y, s, s);
+    out.bell = Some(bell);
+    right = bell.x - GAP;
+    let mut indicators = Vec::with_capacity(input.indicators.len());
+    for w in input.indicators.iter().rev() {
+        let w = w.max(0.0);
+        indicators.push(Rect::new(right - w, y, w, s));
+        right -= w;
+    }
+    indicators.reverse();
+    out.indicators = indicators;
+    let n_tray = input.tray_icons;
+    if n_tray > 0 {
+        let max_w = (input.width * TRAY_MAX_SHARE).max(TRAY_SLOT * 2.0);
+        let (shown, chevron) = if n_tray as f32 * TRAY_SLOT <= max_w + 0.01 {
+            (n_tray, false)
+        } else {
+            ((((max_w - TRAY_SLOT) / TRAY_SLOT).floor() as usize).min(n_tray), true)
+        };
+        let start = right - GAP - shown as f32 * TRAY_SLOT - if chevron { TRAY_SLOT } else { 0.0 };
+        let mut x = start;
+        if chevron {
+            out.tray_chevron = Some(Rect::new(x, y, TRAY_SLOT, s));
+            x += TRAY_SLOT;
+        }
+        for _ in 0..shown {
+            out.tray.push(Rect::new(x, y, TRAY_SLOT, s));
+            x += TRAY_SLOT;
+        }
+        right = start;
+    }
+    if input.meters_len > 0.0 {
+        let m = Rect::new(right - GAP - input.meters_len, y, input.meters_len, s);
+        out.meters = Some(m);
+        right = m.x;
+    }
+    out.show_desktop = Rect::new(input.width, 0.0, 0.0, 0.0);
+
+    // The middle: Start, the apps, search; centred on the screen if there is room.
+    let avail_l = out.clock.right() + SECTION_GAP * 2.0;
+    let avail_r = right - SECTION_GAP * 2.0;
+    let per = s + SHELF_GAP;
+    // Start, a wider gap, the apps (each with its gap after it), search.
+    let fixed = s + SHELF_GAP * 2.0 + if input.search { s } else { -SHELF_GAP };
+    let room = (avail_r - avail_l - fixed).max(0.0);
+    let n = input.buttons.len();
+    let fits = ((room + 0.01) / per).floor() as usize;
+    let (shown, overflow) = if n <= fits { (n, false) } else { (fits.saturating_sub(1), true) };
+    let mid_w = fixed + (shown + overflow as usize) as f32 * per;
+    let x0 = ((input.width - mid_w) / 2.0).clamp(avail_l, (avail_r - mid_w).max(avail_l)).floor();
+    let mut x = x0;
+    out.launcher = Rect::new(x, y, s, s);
+    x += s + SHELF_GAP * 2.0;
+    for _ in 0..shown {
+        out.buttons.push(Rect::new(x, y, s, s));
+        x += per;
+    }
+    if overflow {
+        out.overflow = Some(Rect::new(x, y, s, s));
+        x += per;
+    }
+    if input.search {
+        out.search = Some(Rect::new(x, y, s, s));
+    }
+    out
+}
+
+/// The shelf's room above and below its icons, its gap between apps, and
+/// how far its ends stay off the screen's corners.
+const SHELF_PAD: f32 = 5.0;
+const SHELF_GAP: f32 = 8.0;
+pub const SHELF_EDGE: f32 = 20.0;
 
 /// Height of a tray icon's row on a vertical bar.
 pub const TRAY_ROW: f32 = 28.0;
@@ -1305,6 +1498,8 @@ mod tests {
             search: false,
             dock: false,
             islands: false,
+            lens: false,
+            shelf: false,
             weather_width: 0.0,
             margin: 0.0,
             top: false,
@@ -1504,6 +1699,8 @@ mod tests {
             search: false,
             dock: false,
             islands: false,
+            lens: false,
+            shelf: false,
             weather_width: 0.0,
             margin: 0.0,
             top: false,
@@ -1663,6 +1860,78 @@ mod tests {
         let l = layout(&LayoutInput { weather_width: 0.0, ..i });
         assert_eq!(l.islands.len(), 2);
         assert!(l.weather.is_none());
+    }
+
+    #[test]
+    fn lens_is_one_capsule_in_the_middle() {
+        let i = LayoutInput {
+            width: 1280.0,
+            height: 56.0,
+            lens: true,
+            weather_width: 30.0,
+            margin: 8.0,
+            search: true,
+            show_labels: false,
+            ..input(vec![true; 6])
+        };
+        let l = layout(&i);
+        assert_eq!(l.islands.len(), 1, "one capsule");
+        let c = l.islands[0];
+        assert!((c.x + c.w / 2.0 - 640.0).abs() <= 1.0, "centred: {c:?}");
+        assert!((c.bottom() - 48.0).abs() < 0.01, "8 off the bottom");
+        assert!(c.w < 700.0, "sized to its content: {c:?}");
+        // Everything inside it, in order.
+        let chip = l.status.unwrap();
+        let inside = |r: Rect| c.contains(Point::new(r.x + 0.5, r.y + 0.5)) && r.right() <= c.right() + 0.01;
+        assert!(inside(l.launcher) && inside(chip) && l.buttons.iter().all(|r| inside(*r)));
+        assert!(l.launcher.right() < l.search.unwrap().x && l.search.unwrap().right() < l.buttons[0].x);
+        assert!(l.buttons[5].right() + LENS_SPLIT <= chip.x + 0.01, "the apps, then the chip");
+        let (w, bell) = (l.weather.unwrap(), l.bell.unwrap());
+        assert!(chip.x <= w.x && w.right() <= l.indicators[0].x + 0.01, "weather first in the chip");
+        assert!(l.indicators[1].right() <= l.clock.x + 0.01 && l.clock.right() <= bell.x + 0.01);
+        assert!(bell.right() <= chip.right() + 0.01);
+        assert_eq!(l.hit(Point::new(w.x + 8.0, w.y + 8.0)), Hit::Weather);
+        assert_eq!(l.hit(Point::new(bell.x + 5.0, bell.y + 5.0)), Hit::Bell);
+        assert_eq!(l.hit(Point::new(l.clock.x + 5.0, l.clock.y + 5.0)), Hit::Clock);
+        assert_eq!(l.hit(Point::new(c.right() + 20.0, 30.0)), Hit::Empty, "the desktop beside it");
+        // Top edge: 8 off the top.
+        assert!((layout(&LayoutInput { top: true, ..i.clone() }).islands[0].y - 8.0).abs() < 0.01);
+        // Too many apps: it stops at the margins and overflows.
+        let l = layout(&LayoutInput { buttons: vec![true; 80], ..i.clone() });
+        assert!(l.overflow.is_some());
+        assert!(l.islands[0].x >= 8.0 - 0.01 && l.islands[0].right() <= 1272.01, "{:?}", l.islands[0]);
+        assert!(l.bell.unwrap().right() <= l.islands[0].right() + 0.01);
+        // Many tray icons: a chevron, four shown.
+        let l = layout(&LayoutInput { tray_icons: 9, ..i.clone() });
+        assert!(l.tray_chevron.is_some() && l.tray.len() == LENS_TRAY);
+        // No weather: none in the chip. Right to left: mirrored as a whole.
+        assert!(layout(&LayoutInput { weather_width: 0.0, ..i.clone() }).weather.is_none());
+        let m = layout(&i).mirrored(1280.0);
+        assert!(m.launcher.x > m.bell.unwrap().x, "Start at the right end of the lens");
+    }
+
+    #[test]
+    fn shelf_has_the_clock_at_the_start_and_the_apps_in_the_middle() {
+        let i = LayoutInput { width: 1280.0, height: 56.0, shelf: true, search: true, show_labels: false, ..input(vec![true; 5]) };
+        let l = layout(&i);
+        assert!(l.islands.is_empty(), "no islands, no bar");
+        assert!((l.clock.x - SHELF_EDGE).abs() < 0.01, "clock at the start");
+        let first = l.launcher.x;
+        let last = l.search.unwrap().right();
+        assert!(((first + last) / 2.0 - 640.0).abs() <= 2.0, "apps centred: {first} {last}");
+        assert!(l.launcher.right() < l.buttons[0].x && l.buttons[4].right() < l.search.unwrap().x);
+        let bell = l.bell.unwrap();
+        assert!((bell.right() - (1280.0 - SHELF_EDGE)).abs() < 0.01, "the bell in the far corner");
+        assert!(l.tray[2].right() <= l.indicators[0].x + 0.01 && l.indicators[1].right() <= bell.x + 0.01);
+        assert!(l.status.is_none() && l.weather.is_none());
+        assert_eq!(l.hit(Point::new(l.clock.x + 4.0, 28.0)), Hit::Clock);
+        assert_eq!(l.hit(Point::new(bell.x + 4.0, bell.y + 4.0)), Hit::Bell);
+        // Crowded: it overflows before reaching the tray.
+        let l = layout(&LayoutInput { buttons: vec![true; 90], ..i.clone() });
+        assert!(l.overflow.is_some() && l.search.unwrap().right() < l.tray[0].x);
+        // Down a side it is a bar.
+        let v = layout(&LayoutInput { vertical: true, width: 56.0, height: 900.0, ..i });
+        assert!(v.launcher.y < v.clock.y);
     }
 
     #[test]

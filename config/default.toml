@@ -49,7 +49,7 @@ name = ""                    # the theme last applied (Settings > Personalizatio
 
 [taskbar]
 position = "bottom"          # "bottom", "top", "left" or "right"
-style = "islands"            # "islands" (weather, dock and status float apart), "bar" (full width) or "dock" (one floating dock)
+style = "islands"            # "islands" (weather, dock and status float apart), "bar" (full width), "dock" (one floating dock), "lens" (one capsule for everything), "shelf" (icons on the desktop) or "rail" (a hairline that grows into a bar)
 alignment = "center"         # Start and the buttons: "center" or "left"
 dock_margin = 8.0            # gap between the dock (or the islands) and the screen edge
 indicator_style = "dot"      # running windows: "dot" or "line"

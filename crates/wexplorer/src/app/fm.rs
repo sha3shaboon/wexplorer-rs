@@ -1416,8 +1416,10 @@ impl Shell {
             fw.tab_mut().restore = Some(Remembered::keys([k]));
         }
         dragdrop::register(hwnd);
+        // Drawn before it shows: DWM opens it with its content.
+        self.fm_paint(hwnd);
+        window::show_drawn(hwnd, SW_SHOWNORMAL);
         unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
             let _ = SetForegroundWindow(hwnd);
         }
         self.refresh_window(hwnd);
@@ -2960,6 +2962,7 @@ impl Shell {
             // Forget the window first: DestroyWindow sends WM_DESTROY while
             // the shell state is borrowed here, so it would not reach us.
             WM_CLOSE => {
+                window::hide_at_once(hwnd);
                 self.fm_closed(hwnd);
                 unsafe {
                     let _ = DestroyWindow(hwnd);

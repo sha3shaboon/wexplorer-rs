@@ -823,8 +823,10 @@ impl Shell {
         if let Some(sw) = self.sw(hwnd) {
             sw.relayout();
         }
+        // Drawn before it shows: DWM opens it with its content.
+        self.settings_paint(hwnd);
+        window::show_drawn(hwnd, SW_SHOWNORMAL);
         unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
             let _ = SetForegroundWindow(hwnd);
         }
         self.refresh_window(hwnd);
@@ -1798,6 +1800,7 @@ impl Shell {
                 return Some(LRESULT(1));
             }
             WM_CLOSE => {
+                window::hide_at_once(hwnd);
                 self.settings_closed(hwnd);
                 unsafe {
                     let _ = DestroyWindow(hwnd);
@@ -2218,7 +2221,7 @@ pub fn monitor_rows() -> Vec<MonitorRow> {
 
 /// A monitor row's chips: its edge (same as the main position, then each
 /// edge), its style (same, then each style), then three toggles.
-pub const MON_CHIPS: [&str; 12] = [
+pub const MON_CHIPS: [&str; 15] = [
     tx("Same"),
     tx("Bottom"),
     tx("Top"),
@@ -2228,6 +2231,9 @@ pub const MON_CHIPS: [&str; 12] = [
     tx("Islands"),
     tx("Bar"),
     tx("Dock"),
+    tx("Lens"),
+    tx("Shelf"),
+    tx("Rail"),
     tx("Taskbar"),
     tx("Clock"),
     tx("Search"),
@@ -2235,7 +2241,7 @@ pub const MON_CHIPS: [&str; 12] = [
 /// Where the style chips start in [`MON_CHIPS`].
 pub const STYLE_CHIP: usize = 5;
 /// Where the toggles start in [`MON_CHIPS`]: show, clock, search button.
-pub const TOGGLE_CHIP: usize = 9;
+pub const TOGGLE_CHIP: usize = 12;
 
 /// A chip's spoken name ("Edge: Left", "Style: Dock", "Clock").
 pub fn chip_name(k: usize) -> String {
@@ -2288,7 +2294,7 @@ pub fn edge_chips(card: Rect, rows: &[MonitorRow], i: usize) -> Vec<Rect> {
 
 /// Which of a monitor's chips are on: the chosen edge and style ("Same"
 /// when it has none of its own), and the toggles as its taskbar is.
-pub fn chip_states(tc: &wex_core::config::TaskbarConfig, key: &str) -> [bool; 12] {
+pub fn chip_states(tc: &wex_core::config::TaskbarConfig, key: &str) -> [bool; 15] {
     use wex_core::config::{Edge, TaskbarStyle};
     let own = tc.monitors.get(key).cloned().unwrap_or_default();
     let edge = own
@@ -2305,7 +2311,7 @@ pub fn chip_states(tc: &wex_core::config::TaskbarConfig, key: &str) -> [bool; 12
         .and_then(|e| TaskbarStyle::ALL.iter().position(|x| *x == e))
         .map_or(0, |k| k + 1);
     let look = tc.look_for(Some(key));
-    let mut on = [false; 12];
+    let mut on = [false; 15];
     on[edge] = true;
     on[STYLE_CHIP + style] = true;
     on[TOGGLE_CHIP] = look.show;

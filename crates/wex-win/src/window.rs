@@ -254,3 +254,32 @@ pub fn nudge_windows(class: &str) {
         }
     }
 }
+
+/// Show a window whose first frame was drawn while it was hidden. DWM then
+/// opens it with its content: shown first and drawn after, its opening
+/// animation plays an empty frame (border and shadow without the inside).
+pub fn show_drawn(hwnd: HWND, cmd: SHOW_WINDOW_CMD) {
+    unsafe {
+        // The frame drawn is with the compositor before the window shows.
+        let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+        let _ = ShowWindow(hwnd, cmd);
+    }
+}
+
+/// Hide a window of ours at once, before its content goes with its
+/// surface: DWM's closing animation would play its frame alone (a ghost
+/// border).
+pub fn hide_at_once(hwnd: HWND) {
+    crate::backdrop::transitions_off(hwnd, true);
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+    }
+}
+
+/// [`hide_at_once`], then destroy it.
+pub fn destroy_at_once(hwnd: HWND) {
+    hide_at_once(hwnd);
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+    }
+}

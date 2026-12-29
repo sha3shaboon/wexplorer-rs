@@ -373,8 +373,10 @@ impl App {
             }
         });
         wex_win::uia::set_source(crate::access::tree);
+        // Drawn before it shows: DWM opens it with its content.
+        with(crate::paint::paint);
+        window::show_drawn(hwnd, SW_SHOWNORMAL);
         unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
             let _ = SetForegroundWindow(hwnd);
         }
         Ok(hwnd)
@@ -1756,9 +1758,7 @@ impl App {
                 }
             }
             WM_CHAR => self.char(wp.0 as u16),
-            WM_CLOSE => unsafe {
-                let _ = DestroyWindow(self.hwnd);
-            },
+            WM_CLOSE => window::destroy_at_once(self.hwnd),
             WM_DESTROY => {
                 wex_win::uia::forget(self.hwnd);
                 unsafe { PostQuitMessage(0) };

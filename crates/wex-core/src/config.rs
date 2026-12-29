@@ -414,6 +414,15 @@ pub enum TaskbarStyle {
     Islands,
     Bar,
     Dock,
+    /// One glass capsule in the middle for everything; the app in front
+    /// sits on an accent glow that slides when another comes to the front.
+    Lens,
+    /// No bar: the icons stand on the desktop over a soft shade, the clock
+    /// in the corner.
+    Shelf,
+    /// A hairline along the edge with a colour for each running app, which
+    /// grows into a bar with icons and titles when the pointer comes to it.
+    Rail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -609,7 +618,7 @@ pub struct TaskbarConfig {
 pub struct MonitorBar {
     /// "bottom", "top", "left", "right" (wins over `[taskbar.edges]`).
     pub position: Option<String>,
-    /// "islands", "bar" or "dock".
+    /// "islands", "bar", "dock", "lens", "shelf" or "rail".
     pub style: Option<String>,
     /// "left" or "center".
     pub alignment: Option<String>,
@@ -632,14 +641,24 @@ pub struct BarLook {
 }
 
 impl TaskbarStyle {
-    pub const ALL: [TaskbarStyle; 3] = [TaskbarStyle::Islands, TaskbarStyle::Bar, TaskbarStyle::Dock];
+    pub const ALL: [TaskbarStyle; 6] =
+        [TaskbarStyle::Islands, TaskbarStyle::Bar, TaskbarStyle::Dock, TaskbarStyle::Lens, TaskbarStyle::Shelf, TaskbarStyle::Rail];
 
     pub fn slug(self) -> &'static str {
         match self {
             TaskbarStyle::Islands => "islands",
             TaskbarStyle::Bar => "bar",
             TaskbarStyle::Dock => "dock",
+            TaskbarStyle::Lens => "lens",
+            TaskbarStyle::Shelf => "shelf",
+            TaskbarStyle::Rail => "rail",
         }
+    }
+
+    /// Whether the window across the strip is see-through between the
+    /// parts it draws (it then has no blur of its own, and no frame).
+    pub fn see_through(self) -> bool {
+        matches!(self, TaskbarStyle::Islands | TaskbarStyle::Lens | TaskbarStyle::Shelf)
     }
 
     pub fn parse(s: &str) -> Option<TaskbarStyle> {

@@ -499,9 +499,9 @@ const TASKBAR: &[Group] = &[
                 "taskbar",
                 "style",
                 "Style",
-                "Islands float apart; a bar spans the screen; a dock floats in one piece",
-                &[("islands", "Islands"), ("bar", "Bar"), ("dock", "Dock")],
-                "dock islands bar taskbar look",
+                "Islands float apart; a bar spans the screen; a dock floats in one piece; a lens holds everything in one capsule; a shelf stands on the desktop; a rail grows from a hairline",
+                &[("islands", "Islands"), ("bar", "Bar"), ("dock", "Dock"), ("lens", "Lens"), ("shelf", "Shelf"), ("rail", "Rail")],
+                "dock islands bar lens shelf rail taskbar look",
             ),
             choice(
                 "taskbar",

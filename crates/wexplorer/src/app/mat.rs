@@ -58,6 +58,35 @@ pub fn island(p: &mut Painter, r: Rect, radius: f32, tint: Color, t: &Tokens) {
     p.glass(r, radius, tint, t.rim, t.stroke, t.sheen);
 }
 
+/// A taskbar island: glass under a quiet tint and one soft shadow, with no
+/// rim round it (an outline reads as a border at the screen's edge).
+pub fn island_clear(p: &mut Painter, r: Rect, radius: f32, tint: Color, t: &Tokens) {
+    if t.high_contrast {
+        // High contrast keeps its outline: the edge must show.
+        return island(p, r, radius, tint, t);
+    }
+    shadow(p, r, radius, t.dark, 1.0);
+    p.backdrop(r, radius);
+    p.fill_round(r, radius, tint);
+    if t.sheen > 0.0 {
+        let h = (r.h * 0.6).min(160.0);
+        p.fill_round_gradient(r, radius, r.y, r.y + h, Color::WHITE.with_alpha(t.sheen), Color::WHITE.with_alpha(0.0));
+    }
+}
+
+/// The Start mark of the lens and the shelf: a ring with a dot of the
+/// accent at its lower end.
+pub fn ring_mark(p: &mut Painter, r: Rect, ink: Color, accent: Color, ring_bg: Color) {
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let rad = (r.w.min(r.h) * 0.25).max(5.0);
+    let w = (rad * 0.24).clamp(1.6, 3.0);
+    p.stroke_circle(cx, cy, rad, ink, w);
+    let (dx, dy) = (cx + rad * 0.72, cy + rad * 0.72);
+    let d = (rad * 0.42).max(2.5);
+    p.fill_circle(dx, dy, d + w, ring_bg);
+    p.fill_circle(dx, dy, d, accent);
+}
+
 /// A group of controls on glass: a soft veil, lighter on hover.
 pub fn group(p: &mut Painter, r: Rect, radius: f32, t: &Tokens, hover: f32) {
     p.fill_round(r, radius, t.group);

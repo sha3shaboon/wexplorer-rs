@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, SW_MAXIMIZE, WINDOW_STYLE, WS_MAXIMIZEBOX, WS_THICKFRAME,
 };
 
-use wex_core::config::Edge;
+use wex_core::config::{Edge, TaskbarStyle};
 use wex_core::settings::{self as model, Value};
 use wex_core::{Color, Rect};
 use wex_win::gfx::{Align, Weight};
@@ -26,14 +26,44 @@ use super::shell::{self, Shell};
 
 /// The collapsed taskbar's height, in DIPs (before the zoom).
 pub const COLLAPSED_H: f32 = 22.0;
+/// The rail at rest: a hairline for each running app, on a strip this high.
+pub const RAIL_REST_H: f32 = 8.0;
 /// The taskbar's timer: go back down once the pointer has left it.
 pub const TIMER_COLLAPSE: usize = 40;
 const COLLAPSE_AFTER_MS: u32 = 4000;
+/// The rail goes back to rest soon after the pointer leaves it.
+const RAIL_REST_AFTER_MS: u32 = 700;
+
+/// How high the main taskbar is while collapsed, for its style.
+pub fn collapsed_h(style: TaskbarStyle) -> f32 {
+    if style == TaskbarStyle::Rail {
+        RAIL_REST_H
+    } else {
+        COLLAPSED_H
+    }
+}
 
 impl Shell {
-    /// Whether the main taskbar collapses (surface mode, and the setting on).
+    /// Whether the main taskbar collapses: the rail (at rest until wanted),
+    /// or surface mode with the setting on. Not down a side of the screen.
     pub fn taskbar_collapsible(&self) -> bool {
-        self.cfg.surface.collapsible()
+        self.taskbar_collapsible_as(self.taskbar.look.style) && !self.taskbar.edge.vertical()
+    }
+
+    pub fn taskbar_collapsible_as(&self, style: TaskbarStyle) -> bool {
+        style == TaskbarStyle::Rail || self.cfg.surface.collapsible()
+    }
+
+    /// The main taskbar is a rail (on the top or bottom edge).
+    pub fn taskbar_is_rail(&self) -> bool {
+        self.taskbar.look.style == TaskbarStyle::Rail && !self.taskbar.edge.vertical()
+    }
+
+    /// The pointer came onto the rail at rest: it grows.
+    pub fn rail_touched(&mut self) {
+        if self.taskbar_is_rail() && self.taskbar.collapsed {
+            self.set_taskbar_collapsed(false);
+        }
     }
 
     /// The quick settings tile: surface mode on or off. Writes "auto" when
@@ -73,7 +103,7 @@ impl Shell {
     /// Surface mode came or went: the taskbar starts collapsed when an app
     /// is in front.
     pub fn surface_mode_changed(&mut self) {
-        let collapse = self.taskbar_collapsible() && self.app_in_front();
+        let collapse = self.taskbar_collapsible() && (self.app_in_front() || self.taskbar_is_rail());
         self.taskbar.collapsed = collapse;
         self.position_taskbar();
         self.taskbar.invalidate();
@@ -98,6 +128,9 @@ impl Shell {
         unsafe {
             if collapsed {
                 let _ = KillTimer(Some(hwnd), TIMER_COLLAPSE);
+            } else if self.taskbar_is_rail() {
+                // The rail rests again soon after it is left.
+                SetTimer(Some(hwnd), TIMER_COLLAPSE, RAIL_REST_AFTER_MS, None);
             } else if self.app_in_front() {
                 // Up over an app: down again once left alone.
                 SetTimer(Some(hwnd), TIMER_COLLAPSE, COLLAPSE_AFTER_MS, None);
@@ -112,7 +145,8 @@ impl Shell {
     /// Something came to the front: an app collapses the taskbar, the
     /// desktop (nothing open) brings it up.
     pub fn surface_foreground(&mut self, hwnd: HWND) {
-        if !self.taskbar_collapsible() {
+        // (The rail rests whatever is in front.)
+        if !self.taskbar_collapsible() || self.taskbar_is_rail() {
             return;
         }
         let desktop = self.desktop.as_ref().is_some_and(|d| d.hwnd == hwnd);
@@ -126,7 +160,8 @@ impl Shell {
     /// The collapse timer: down, unless the pointer is on the taskbar or
     /// something it opened is up.
     pub fn taskbar_collapse_timer(&mut self) {
-        if !self.taskbar_collapsible() || self.taskbar.collapsed || !self.app_in_front() {
+        let rail = self.taskbar_is_rail();
+        if !self.taskbar_collapsible() || self.taskbar.collapsed || !(rail || self.app_in_front()) {
             // Nothing to send down (or the desktop is in front): stop asking.
             unsafe {
                 let _ = KillTimer(Some(self.taskbar.hwnd), TIMER_COLLAPSE);
@@ -137,7 +172,12 @@ impl Shell {
         let _ = unsafe { GetCursorPos(&mut pt) };
         let r = self.taskbar.rect;
         let over = pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom;
-        let busy = self.start_visible() || self.menu.is_some() || self.flyout.is_some() || self.quick.center.is_some();
+        let busy = self.start_visible()
+            || self.menu.is_some()
+            || self.flyout.is_some()
+            || self.quick.center.is_some()
+            || self.taskbar.nav.is_some()
+            || self.taskbar.drag.is_some();
         if over || busy {
             return;
         }
@@ -147,6 +187,9 @@ impl Shell {
     /// The collapsed taskbar: a handle in the middle and the time.
     pub fn paint_collapsed_taskbar(&mut self) {
         shell::validate_paint(self.taskbar.hwnd);
+        if self.taskbar_is_rail() {
+            return self.paint_resting_rail();
+        }
         let m = self.cfg.theme.tokens.m;
         let family = self.cfg.theme.font_family.clone();
         let dark = self.cfg.theme.tokens.dark;
@@ -173,6 +216,56 @@ impl Shell {
         });
         if let Err(e) = result {
             self.render_failed("collapsed taskbar", &e);
+        }
+    }
+
+    /// The rail at rest: on a quiet strip, a short line in each running
+    /// app's colour (longer for the app in front), centred.
+    fn paint_resting_rail(&mut self) {
+        let groups = self.groups();
+        let lines: Vec<(Color, bool)> = groups
+            .iter()
+            .filter(|g| !g.windows.is_empty())
+            .map(|g| {
+                let key = self.group_name(g).to_lowercase();
+                (mat::tint_of(&self.cfg.theme.tokens, &key).fill, g.is_active(&self.model))
+            })
+            .collect();
+        let t = self.cfg.theme.tokens;
+        let top = self.taskbar.edge == Edge::Top;
+        let mut surface = self.taskbar.surface.clone();
+        let (w, h) = surface.size_dip();
+        let result = surface.draw(|p| {
+            let full = Rect::new(0.0, 0.0, w, h);
+            p.clear(Color::TRANSPARENT);
+            let bg = if t.dark { t.m.surface_container_low } else { t.m.surface_container };
+            if p.backdrop(full, 0.0) {
+                p.fill_rect(full, bg.with_alpha(0.7));
+            } else {
+                p.fill_rect(full, bg);
+            }
+            let (long, short, gap, th) = (46.0, 26.0, 8.0, 3.0);
+            let total: f32 =
+                lines.iter().map(|(_, a)| if *a { long } else { short }).sum::<f32>() + gap * lines.len().saturating_sub(1) as f32;
+            let mut x = ((w - total) / 2.0).round();
+            // Nearer the screen edge than the apps.
+            let y = if top { (h - th) / 2.0 - 1.0 } else { (h - th) / 2.0 + 1.0 };
+            for (c, active) in &lines {
+                let lw = if *active { long } else { short };
+                let r = Rect::new(x, y.round(), lw, th);
+                if *active {
+                    p.fill_glow(r.x + lw / 2.0, r.y + th / 2.0, lw * 0.7, h, c.with_alpha(0.45));
+                }
+                p.fill_round(r, th / 2.0, if *active { *c } else { c.with_alpha(0.8) });
+                x += lw + gap;
+            }
+            if lines.is_empty() {
+                // Nothing running: a quiet handle, so the rail can be found.
+                p.fill_round(Rect::new((w - 40.0) / 2.0, (h - th) / 2.0, 40.0, th), th / 2.0, t.m.on_surface_variant.with_alpha(0.45));
+            }
+        });
+        if let Err(e) = result {
+            self.render_failed("resting rail", &e);
         }
     }
 

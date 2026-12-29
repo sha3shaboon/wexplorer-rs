@@ -24,7 +24,7 @@ use wex_core::motion::{Easing, Tweens};
 use wex_core::taskbar::{self, group_click, ClickAction, Group, GroupAction, Hit, Layout, LayoutInput, WindowId};
 use wex_core::tasklist::{Bar, Tone};
 use wex_core::tray::TrayMouse;
-use wex_core::{Point, Rect};
+use wex_core::{Color, Point, Rect};
 use wex_win::gfx::{Align, Gfx, Painter, Surface, TextStyle, Weight};
 use wex_win::util::{from_wide, x_of, y_of, WM_MOUSEHOVER, WM_MOUSELEAVE};
 use wex_win::window::{self, CreateSpec};
@@ -163,8 +163,6 @@ impl Taskbar {
         let mut surface = Surface::new(gfx, hwnd, w, h, dpi)?;
         surface.set_label("taskbar");
         let t_surface = t0.elapsed();
-        backdrop::apply(hwnd, cfg.taskbar.backdrop, cfg.taskbar.background, cfg.theme.tokens.dark);
-        backdrop::round_corners(hwnd, false);
         let t_backdrop = t0.elapsed();
         let mut t = Taskbar {
             hwnd,
@@ -196,9 +194,11 @@ impl Taskbar {
             shown_hover: Hit::Empty,
             shown_pressed: None,
             nav: None,
-            collapsed: false,
+            // A rail starts at rest (the main one, along the top or bottom).
+            collapsed: monitor.is_none() && look_of(cfg, monitor).style == TaskbarStyle::Rail && !cfg.taskbar.position.vertical(),
             autohide: Default::default(),
         };
+        t.apply_frame(cfg);
         t.update_clock(gfx, cfg);
         if monitor.is_none() {
             let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
@@ -272,8 +272,23 @@ impl Taskbar {
         self.topmost
     }
 
+    /// The window's own blur and corners, for its style. A see-through
+    /// strip (islands, lens, shelf) has neither: its parts draw their own
+    /// glass, and Windows' blur and border would cover the whole strip.
+    /// Only a dock, whose window is its glass, has round corners; no
+    /// style has Windows' border round it.
+    pub(super) fn apply_frame(&self, cfg: &Config) {
+        let kind = if self.look.style.see_through() { wex_core::config::Backdrop::None } else { cfg.taskbar.backdrop };
+        backdrop::apply(self.hwnd, kind, cfg.taskbar.background, cfg.theme.tokens.dark);
+        if self.look.style == TaskbarStyle::Dock {
+            backdrop::round_corners(self.hwnd, false);
+        } else {
+            backdrop::square_corners(self.hwnd);
+        }
+    }
+
     pub fn apply_config(&mut self, _gfx: &Gfx, cfg: &Config) {
-        backdrop::apply(self.hwnd, cfg.taskbar.backdrop, cfg.taskbar.background, cfg.theme.tokens.dark);
+        self.apply_frame(cfg);
         self.pinned_icons = None;
         self.clock_w = 0.0;
         self.invalidate();
@@ -450,7 +465,24 @@ impl Shell {
 
     /// The main taskbar shows the weather in an island of its own.
     pub fn taskbar_shows_weather(&self) -> bool {
-        self.taskbar.look.style == TaskbarStyle::Islands && !self.taskbar.collapsed && self.weather_lines().is_some()
+        let style = self.taskbar.look.style;
+        matches!(style, TaskbarStyle::Islands | TaskbarStyle::Lens | TaskbarStyle::Shelf)
+            && !self.taskbar.collapsed
+            && self.weather_lines().is_some()
+    }
+
+    /// The shelf's clock: the time, big, over the date and the weather.
+    fn shelf_clock_width(&self) -> f32 {
+        let clock = &self.taskbar.clock;
+        if clock.0.is_empty() {
+            return 0.0;
+        }
+        let f = &self.cfg.theme.font_family;
+        let weather = if self.taskbar.monitor.is_none() { self.weather_lines() } else { None };
+        let date = shelf_date_line(clock, weather.as_ref());
+        let (tw, _) = self.gfx.measure(&clock.0, &mat::text(f, wex_core::design::ty::SUBTITLE, Weight::Medium));
+        let (dw, _) = self.gfx.measure(&date, &mat::text(f, wex_core::design::ty::CAPTION, Weight::Normal));
+        tw.max(dw).ceil() + 4.0
     }
 
     fn layout_input(&self, groups: &[Group], tray: usize, views: &[IndicatorView], w: f32, h: f32) -> LayoutInput {
@@ -458,9 +490,16 @@ impl Shell {
         let look = self.taskbar.look;
         let dock = look.style == TaskbarStyle::Dock;
         let islands = look.style == TaskbarStyle::Islands;
-        let weather_width = match (islands, self.taskbar.monitor.is_none(), self.weather_lines()) {
+        let lens = look.style == TaskbarStyle::Lens;
+        let shelf = look.style == TaskbarStyle::Shelf;
+        let rail = look.style == TaskbarStyle::Rail;
+        let f = &self.cfg.theme.font_family;
+        let weather_width = match (islands || lens, self.taskbar.monitor.is_none(), self.weather_lines()) {
+            // The lens shows the temperature alone.
+            (true, true, Some((a, _, _))) if lens => {
+                self.gfx.measure(&lens_temp(&a), &mat::text(f, wex_core::design::ty::BODY, Weight::Medium)).0.ceil() + 2.0
+            }
             (true, true, Some((a, b, _))) => {
-                let f = &self.cfg.theme.font_family;
                 let (wa, _) = self.gfx.measure(&a, &mat::text(f, wex_core::design::ty::BODY, Weight::Medium));
                 let (wb, _) = self.gfx.measure(&b, &mat::text(f, wex_core::design::ty::CAPTION, Weight::Normal));
                 wa.max(wb).ceil() + 2.0
@@ -468,20 +507,25 @@ impl Shell {
             _ => 0.0,
         };
         let edge = self.taskbar.edge;
+        // The shelf's clock is bigger, and its date line carries the weather.
+        let clock_width = if shelf && !edge.vertical() { self.shelf_clock_width() } else { self.taskbar.clock_w };
         LayoutInput {
             width: w,
             height: h,
             buttons: groups.iter().map(|g| !g.windows.is_empty()).collect(),
             tray_icons: tray,
             indicators: views.iter().map(|v| v.width).collect(),
-            clock_width: self.taskbar.clock_w,
-            show_labels: tc.show_labels && !dock && !edge.vertical(),
+            clock_width,
+            // The rail names its running apps.
+            show_labels: (tc.show_labels || rail) && !dock && !edge.vertical(),
             button_min_width: tc.button_min_width,
             button_max_width: tc.button_max_width,
             center: look.alignment == TaskbarAlign::Center && !dock,
             search: look.search_button,
             dock,
             islands,
+            lens,
+            shelf,
             weather_width,
             margin: tc.dock_margin.max(0.0),
             top: edge.near(),
@@ -559,7 +603,14 @@ impl Shell {
         if look.clock != self.taskbar.look.clock {
             self.taskbar.clock_w = 0.0;
         }
+        let restyled = look.style != self.taskbar.look.style;
         self.taskbar.look = look;
+        if restyled {
+            self.taskbar.apply_frame(&self.cfg);
+            self.taskbar.tweens.clear();
+            // A rail starts at rest; another style starts up.
+            self.taskbar.collapsed = look.style == TaskbarStyle::Rail && self.taskbar.monitor.is_none();
+        }
         let dock = look.style == TaskbarStyle::Dock;
         let edge = look.edge;
         if edge.vertical() != self.taskbar.edge.vertical() {
@@ -569,19 +620,19 @@ impl Shell {
         self.taskbar.dpi = mon.dpi;
         let s = self.taskbar.scale();
         let thickness = (self.cfg.taskbar.height * s).round() as i32;
-        let islands = look.style == TaskbarStyle::Islands;
-        let margin = if dock || islands { (self.cfg.taskbar.dock_margin.max(0.0) * s).round() as i32 } else { 0 };
+        let floats = matches!(look.style, TaskbarStyle::Dock | TaskbarStyle::Islands | TaskbarStyle::Lens);
+        let margin = if floats { (self.cfg.taskbar.dock_margin.max(0.0) * s).round() as i32 } else { 0 };
         let b = mon.bounds;
         // Surface mode: the main taskbar keeps only a thin strip of the
         // screen, and comes up over the apps when expanded.
-        let collapsible = self.taskbar.monitor.is_none() && self.cfg.surface.collapsible() && !edge.vertical();
+        let collapsible = self.taskbar.monitor.is_none() && self.taskbar_collapsible_as(look.style) && !edge.vertical();
         if !collapsible {
             self.taskbar.collapsed = false;
         }
         // Auto-hide: none of the screen is kept, and windows get it all.
         let auto = self.autohide_wanted(collapsible);
         let reserve = if collapsible {
-            (super::surface::COLLAPSED_H * s).round() as i32
+            (super::surface::collapsed_h(look.style) * s).round() as i32
         } else if auto {
             0
         } else {
@@ -738,8 +789,11 @@ impl Shell {
             })
             .collect();
         let glyph_font = self.indicators.as_ref().map(|i| i.glyph_font.clone()).unwrap_or_else(|| "Segoe MDL2 Assets".into());
-        let islands = self.taskbar.look.style == TaskbarStyle::Islands;
-        let (marks, keys): (Vec<Mark>, Vec<String>) = if islands {
+        let style = self.taskbar.look.style;
+        // Islands, the lens and the shelf draw apps as marks (see `mat::app`).
+        let islands = matches!(style, TaskbarStyle::Islands | TaskbarStyle::Lens | TaskbarStyle::Shelf);
+        let rail = style == TaskbarStyle::Rail;
+        let (marks, keys): (Vec<Mark>, Vec<String>) = if islands || rail {
             let symbols_on = self.cfg.theme.app_icons == wex_core::config::AppIcons::Symbols;
             shown
                 .iter()
@@ -840,6 +894,16 @@ impl Shell {
                 tb.shown_pressed = pressed;
             }
             tb.tweens.toward(START_OPEN, now, 0.0, if start_open { 1.0 } else { 0.0 }, 0.3, if animations { Easing::SPRING } else { ease });
+            // The lens's glow under the app in front glides to the next one.
+            let glow = match (style, shown.iter().position(|g| g.is_active(model)).and_then(|i| layout.buttons.get(i))) {
+                (TaskbarStyle::Lens, Some(r)) if !edge.vertical() => {
+                    let x = r.x + r.w / 2.0;
+                    let (secs, ease) = if animations { (0.42, Easing::SPRING) } else { (0.0, Easing::Standard) };
+                    tb.tweens.toward(GLOW_X, now, x, x, secs, ease);
+                    Some(tb.tweens.get(GLOW_X, now, x))
+                }
+                _ => None,
+            };
             let lift = |h: Hit| tb.tweens.get(hit_key(h), now, 0.0).max(0.0);
             let squeeze = |h: Hit| tb.tweens.get(PRESS + hit_key(h), now, 0.0).clamp(0.0, 1.0);
             let view = Islands {
@@ -869,9 +933,16 @@ impl Shell {
                 bars: &bars,
                 badges: &badges,
                 now: t_now,
+                style,
+                size: (w, bar_h),
+                glow,
             };
             let r = tb.surface.draw(|p| {
-                paint_islands(p, &view);
+                if style == TaskbarStyle::Shelf {
+                    paint_shelf(p, &view);
+                } else {
+                    paint_islands(p, &view);
+                }
                 draw_ring(p);
             });
             moving = tb.tweens.running(now);
@@ -967,7 +1038,17 @@ impl Shell {
                         let tr = Rect::new(ir.right() + 8.0, r.y, r.right() - ir.right() - 16.0, r.h);
                         p.text(&labels[i], tr, &label, if dim { theme.foreground_dim } else { theme.foreground });
                     }
-                    if running {
+                    if running && rail && !edge.vertical() {
+                        // The rail: a line under the button in the app's colour.
+                        let c = keys.get(i).map(|k| mat::tint_of(t, k).fill).unwrap_or(tc.indicator);
+                        let (inset, th) = if active { (8.0, 3.0) } else { (12.0, 2.0) };
+                        let y = if edge == Edge::Top { r.y + 1.0 } else { r.bottom() - th - 1.0 };
+                        p.fill_round(
+                            Rect::new(r.x + inset, y, r.w - 2.0 * inset, th),
+                            th / 2.0,
+                            if active { c } else { c.with_alpha(0.6) },
+                        );
+                    } else if running {
                         // Running indicator: a dot (a short accent pill when active), or a dash.
                         let (iw, ih, color) = match (tc.indicator_style, active) {
                             (IndicatorStyle::Dot, true) => (12.0, 4.0, tc.indicator),
@@ -1142,6 +1223,11 @@ impl Shell {
     pub fn taskbar_message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let scale = self.taskbar.scale();
         if self.taskbar.collapsed && hwnd == self.taskbar.hwnd {
+            // The rail grows as soon as the pointer is on it.
+            if msg == WM_MOUSEMOVE && self.taskbar_is_rail() {
+                self.rail_touched();
+                return Some(LRESULT(0));
+            }
             // The thin bar: a tap or click brings the taskbar up.
             match msg {
                 WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP => {
@@ -2061,6 +2147,7 @@ impl Shell {
 
 const PRESS: u32 = 1000;
 const START_OPEN: u32 = 5000;
+const GLOW_X: u32 = 5001;
 
 /// A tween key for each part of the taskbar.
 fn hit_key(h: Hit) -> u32 {
@@ -2112,6 +2199,11 @@ struct Islands<'a> {
     bars: &'a [Option<Bar>],
     badges: &'a [Option<ID2D1Bitmap1>],
     now: f64,
+    style: TaskbarStyle,
+    /// The bar's size in DIPs.
+    size: (f32, f32),
+    /// The lens: where the glow under the app in front is (its centre's x).
+    glow: Option<f32>,
 }
 
 /// Redraws a progress bar whose end isn't known.
@@ -2182,9 +2274,15 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
     };
 
     let vertical = v.edge.vertical();
+    let lens = v.style == TaskbarStyle::Lens && !vertical;
     let round = |r: Rect| r.w.min(r.h) / 2.0;
     for r in &l.islands {
-        mat::island(p, *r, round(*r), t.base, t);
+        mat::island_clear(p, *r, round(*r), t.base, t);
+    }
+    // The lens: a soft accent glow under the app in front.
+    if let Some(gx) = v.glow {
+        let s = l.launcher.h;
+        p.fill_glow(gx, l.launcher.y + s / 2.0, s * 0.95, s * 0.78, t.accent.with_alpha(if t.dark { 0.5 } else { 0.38 }));
     }
 
     // The weather: on a vertical bar its icon over the temperature.
@@ -2198,6 +2296,19 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
             temp,
             Rect::new(r.x, icon.bottom(), r.w, taskbar::WEATHER_TEXT_H),
             &mat::text(family, wex_core::design::ty::CAPTION, Weight::Medium).align(Align::Center),
+            ink,
+        );
+    } else if let (true, Some(r), Some((top, _, glyph))) = (lens, l.weather, v.weather) {
+        // The lens's chip starts with the weather's symbol and temperature.
+        layer(p, r, r.h / 2.0, Hit::Weather, ink);
+        let s = (r.h * 0.75).round();
+        let icon = Rect::new(r.x + taskbar::ISLAND_PAD, r.y + (r.h - s) / 2.0, s, s);
+        p.text(&glyph.to_string(), mat::scaled(icon, grow(Hit::Weather)), &mat::sym_filled((s * 0.8).round()), t.warm);
+        let tx = icon.right() + 4.0;
+        p.text(
+            &lens_temp(top),
+            Rect::new(tx, r.y, r.right() - tx, r.h),
+            &mat::text(family, wex_core::design::ty::BODY, Weight::Medium),
             ink,
         );
     } else if let (Some(r), Some((top, bottom, glyph))) = (l.weather, v.weather) {
@@ -2220,9 +2331,18 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         p.fill_round(lr, radius, t.group_hover.with_alpha(t.group_hover.a * open));
     }
     layer(p, lr, radius, Hit::Launcher, ink);
-    mat::start_glyph(p, mat::scaled(lr, 0.9), t.text_accent);
+    if lens {
+        mat::ring_mark(p, lr, ink, t.accent, t.base.with_alpha(1.0));
+    } else {
+        mat::start_glyph(p, mat::scaled(lr, 0.9), t.text_accent);
+    }
 
-    if let (true, Some(sr)) = (vertical, l.search) {
+    if let (true, Some(sr)) = (lens, l.search) {
+        // The lens: search is a bare magnifier beside Start.
+        let sr2 = mat::scaled(sr, grow(Hit::Search));
+        layer(p, sr2, sr2.h / 2.0, Hit::Search, ink);
+        p.text(&wex_core::symbols::SEARCH.to_string(), sr2, &mat::sym(20.0).align(Align::Center), ink2);
+    } else if let (true, Some(sr)) = (vertical, l.search) {
         // A round search button: no room for the word.
         let sr2 = mat::scaled(sr, grow(Hit::Search));
         p.fill_round(sr2, sr2.h / 2.0, t.group);
@@ -2407,5 +2527,221 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
             p.fill_round(br, 7.0, t.accent);
             p.text(&label, br, &TextStyle::new(family, 9.0).align(Align::Center).weight(Weight::Bold), t.text_on_accent);
         }
+    }
+}
+
+/// The temperature alone, from the weather's first line ("12° Clear").
+fn lens_temp(line: &str) -> String {
+    line.split_whitespace().next().unwrap_or_default().to_owned()
+}
+
+/// The shelf: no bar. A soft shade rises from the screen edge; on it the
+/// clock (time over the date and the weather) at the start, Start, the
+/// apps and search in the middle, the tray, status icons and the bell at
+/// the end. The app in front stands a little higher, a light line under it.
+fn paint_shelf(p: &mut Painter, v: &Islands) {
+    let theme = &v.cfg.theme;
+    let t = &theme.tokens;
+    let m = &t.m;
+    let family = theme.font_family.as_str();
+    let l = v.layout;
+    let (w, h) = v.size;
+    let vertical = v.edge.vertical();
+    // Ink that reads on the shade whatever the wallpaper.
+    let ink = if t.dark { Color::WHITE.with_alpha(0.96) } else { Color::from_u32_rgba(0x1B1A1FFF) };
+    let ink2 = ink.with_alpha(0.68);
+    let shade = if t.high_contrast {
+        m.surface_container
+    } else if t.dark {
+        Color::from_u32_rgba(0x08060CFF).with_alpha(0.62)
+    } else {
+        Color::WHITE.with_alpha(0.66)
+    };
+    let full = Rect::new(0.0, 0.0, w, h);
+    p.clear(Color::TRANSPARENT);
+    match v.edge {
+        Edge::Bottom => p.fill_rect_gradient(full, 0.0, h, shade.with_alpha(0.0), shade),
+        Edge::Top => p.fill_rect_gradient(full, 0.0, h, shade, shade.with_alpha(0.0)),
+        _ => p.fill_rect(full, shade.with_alpha(shade.a * 0.8)),
+    }
+    let grow = |h: Hit| 1.0 + 0.08 * (v.lift)(h) - 0.08 * (v.squeeze)(h);
+    let layer = |p: &mut Painter, r: Rect, radius: f32, h: Hit| {
+        let a = 0.10 * (v.lift)(h) + 0.05 * (v.squeeze)(h);
+        if a > 0.0 {
+            p.fill_round(r, radius, ink.with_alpha(a));
+        }
+    };
+    // Up, away from the screen edge.
+    let away = match v.edge {
+        Edge::Bottom => (0.0, -1.0),
+        Edge::Top => (0.0, 1.0),
+        Edge::Left => (1.0, 0.0),
+        Edge::Right => (-1.0, 0.0),
+    };
+
+    // The clock: the time, big, over the date and the weather.
+    let c = l.clock;
+    layer(p, c.inset(-4.0, 2.0), 12.0, Hit::Clock);
+    if vertical {
+        let lines = clock_lines(v.clock, true);
+        let row = 16.0;
+        let y0 = c.y + (c.h - lines.len() as f32 * row) / 2.0;
+        for (k, line) in lines.iter().enumerate() {
+            let st = mat::text(family, wex_core::design::ty::BODY, if k == 0 { Weight::SemiBold } else { Weight::Normal });
+            p.text(line, Rect::new(c.x, y0 + k as f32 * row, c.w, row), &st.align(Align::Center), if k == 0 { ink } else { ink2 });
+        }
+    } else {
+        let date = shelf_date_line(v.clock, v.weather);
+        let time_st = mat::text(family, wex_core::design::ty::SUBTITLE, Weight::Medium);
+        if date.is_empty() {
+            p.text(&v.clock.0, c, &time_st, ink);
+        } else {
+            let mid = c.y + c.h / 2.0;
+            p.text(&v.clock.0, Rect::new(c.x + 2.0, mid - 22.0, c.w, 26.0), &time_st, ink);
+            p.text(
+                &date,
+                Rect::new(c.x + 2.0, mid + 3.0, c.w, 16.0),
+                &mat::text(family, wex_core::design::ty::CAPTION, Weight::Normal),
+                ink2,
+            );
+        }
+    }
+
+    // Start: the ring.
+    let lr = mat::scaled(l.launcher, grow(Hit::Launcher));
+    let open = v.start_open.clamp(0.0, 1.0);
+    if open > 0.0 {
+        p.fill_round(lr, lr.h * 0.3, ink.with_alpha(0.12 * open));
+    }
+    layer(p, lr, lr.h * 0.3, Hit::Launcher);
+    let ring_bg = if t.dark { Color::from_u32_rgba(0x141218FF) } else { Color::from_u32_rgba(0xF6F4F8FF) };
+    mat::ring_mark(p, lr, ink, t.accent, ring_bg);
+
+    for (i, (g, r)) in v.groups.iter().zip(&l.buttons).enumerate() {
+        let hit = Hit::Button(i);
+        let active = g.is_active(v.model);
+        // The app in front stands 4 DIP higher.
+        let rise = if active { 4.0 } else { 0.0 };
+        let base = Rect::new(r.x + away.0 * rise, r.y + away.1 * rise, r.w, r.h);
+        let rr = mat::scaled(base, grow(hit));
+        let dim = g.all_minimized(v.model);
+        match (v.quads.get(i).and_then(|q| q.as_ref()), v.marks.get(i), v.keys.get(i)) {
+            (Some((icons, names)), _, _) => super::tbgroups::paint_quad(p, rr, icons, names, t, family, if dim { 0.62 } else { 1.0 }),
+            (None, Some(mk), Some(key)) => mat::app(p, rr, key, mk, t, family, (v.lift)(hit), dim),
+            _ => {}
+        }
+        if g.is_flashing(v.model) {
+            p.stroke_round(rr.inset(-2.0, -2.0), rr.h * 0.3 + 2.0, t.tints[5].fill, 2.0);
+        }
+        if let Some(Some(b)) = v.bars.get(i) {
+            paint_button_bar(p, rr, v.edge, b, t, t.accent, v.now);
+        }
+        if let Some(Some(bmp)) = v.badges.get(i) {
+            paint_badge(p, mat::scaled(rr, 0.72), bmp, ring_bg);
+        }
+        if g.windows.len() > 1 {
+            let (bx, by) = (rr.right() - 2.0, rr.y + 3.0);
+            p.fill_circle(bx, by, 7.0, ring_bg);
+            p.fill_circle(bx, by, 6.0, t.accent);
+            let st = TextStyle::new(family, 8.5).align(Align::Center).weight(Weight::Bold);
+            p.text(&g.windows.len().min(99).to_string(), Rect::new(bx - 7.0, by - 6.5, 14.0, 13.0), &st, t.text_on_accent);
+        }
+        if !g.windows.is_empty() {
+            // A line under it, towards the screen edge: the accent, glowing,
+            // under the app in front.
+            let (len, c) = if active { (22.0, t.accent) } else { (6.0, ink2) };
+            let mark = match v.edge {
+                Edge::Bottom => Rect::new(r.x + (r.w - len) / 2.0, (h - 5.0).min(r.bottom() + 2.0), len, 3.0),
+                Edge::Top => Rect::new(r.x + (r.w - len) / 2.0, (2.0f32).max(r.y - 5.0), len, 3.0),
+                Edge::Left => Rect::new((2.0f32).max(r.x - 5.0), r.y + (r.h - len) / 2.0, 3.0, len),
+                Edge::Right => Rect::new((w - 5.0).min(r.right() + 2.0), r.y + (r.h - len) / 2.0, 3.0, len),
+            };
+            if active {
+                p.fill_glow(mark.x + mark.w / 2.0, mark.y + mark.h / 2.0, len, 8.0, c.with_alpha(0.55));
+            }
+            p.fill_round(mark, 1.5, c);
+        }
+    }
+    if let Some(d) = v.drag {
+        super::tbgroups::paint_drag(p, l, d, vertical, t);
+    }
+    if let Some(o) = l.overflow {
+        let oo = mat::scaled(o, grow(Hit::Overflow));
+        p.fill_round(oo, oo.h / 2.0, ink.with_alpha(0.12));
+        layer(p, oo, oo.h / 2.0, Hit::Overflow);
+        let st = TextStyle::new(family, wex_core::design::ty::CAPTION).align(Align::Center).weight(Weight::SemiBold);
+        p.text(&format!("+{}", v.overflow_count), oo, &st, ink);
+    }
+    if let Some(sr) = l.search {
+        let sr2 = mat::scaled(sr, grow(Hit::Search));
+        layer(p, sr2, sr2.h / 2.0, Hit::Search);
+        p.text(&wex_core::symbols::SEARCH.to_string(), sr2, &mat::sym(22.0).align(Align::Center), ink2);
+    }
+
+    // The end: tray icons, status icons and the bell, bare.
+    if let Some(cr) = l.tray_chevron {
+        layer(p, cr.inset(1.0, 3.0), 10.0, Hit::TrayChevron);
+        p.text(&wex_core::symbols::EXPAND_LESS.to_string(), cr, &mat::sym(18.0), ink);
+    }
+    for (slot, r) in l.tray.iter().enumerate() {
+        layer(p, r.inset(1.0, 3.0), 10.0, Hit::Tray(slot));
+        let ir = Rect::new((r.x + (r.w - 16.0) / 2.0).round(), (r.y + (r.h - 16.0) / 2.0).round(), 16.0, 16.0);
+        match v.tray_icons.get(slot) {
+            Some((Some(bmp), _)) => p.icon(bmp, ir, 1.0),
+            Some((None, tip)) => {
+                let st = TextStyle::new(family, wex_core::design::ty::CAPTION).align(Align::Center).weight(Weight::SemiBold);
+                p.fill_round(ir, 5.0, ink.with_alpha(0.14));
+                p.text(&tip.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(), ir, &st, ink);
+            }
+            None => {}
+        }
+    }
+    let glyph = TextStyle::new(v.glyph_font, 16.0).align(Align::Center);
+    for (i, (iv, r)) in v.views.iter().zip(&l.indicators).enumerate() {
+        layer(p, r.inset(1.0, 3.0), 10.0, Hit::Indicator(i));
+        let fg = if iv.dim { ink2 } else { ink };
+        match &iv.content {
+            Content::Glyph(c) => p.text(&c.to_string(), *r, &glyph, fg),
+            Content::Symbol(c) => p.text(&c.to_string(), *r, &wex_win::calm::sym(18.0).align(Align::Center), fg),
+            Content::Lines(a, b) => {
+                let st = TextStyle::new(family, wex_core::design::ty::CAPTION).align(Align::Center);
+                let half = r.h / 2.0;
+                p.text(a, Rect::new(r.x, r.y + 1.0, r.w, half - 1.0), &st, fg);
+                p.text(b, Rect::new(r.x, r.y + half, r.w, half - 1.0), &st, fg);
+            }
+        }
+    }
+    if let Some(mr) = l.meters {
+        super::tbmeters::paint(p, mr, v.meter_kinds, v.meters, t, family, vertical, false, (v.lift)(Hit::Meters));
+    }
+    if let Some(b) = l.bell {
+        let bb = mat::scaled(b, grow(Hit::Bell));
+        if v.center_open {
+            p.fill_circle(bb.x + bb.w / 2.0, bb.y + bb.h / 2.0, bb.w / 2.0, ink.with_alpha(0.14));
+        }
+        layer(p, bb, bb.h / 2.0, Hit::Bell);
+        let glyph = if v.focus {
+            wex_core::symbols::DO_NOT_DISTURB_ON
+        } else if v.unread > 0 {
+            wex_core::symbols::NOTIFICATIONS_ACTIVE
+        } else {
+            wex_core::symbols::NOTIFICATIONS
+        };
+        p.text(&glyph.to_string(), bb, &mat::sym(20.0).align(Align::Center), if v.unread > 0 { t.text_accent } else { ink });
+        if v.unread > 0 && !v.focus {
+            // An accent dot, not a count: the shelf stays quiet.
+            p.fill_circle(bb.right() - bb.w * 0.28, bb.y + bb.h * 0.26, 4.5, ring_bg);
+            p.fill_circle(bb.right() - bb.w * 0.28, bb.y + bb.h * 0.26, 3.5, t.accent);
+        }
+    }
+}
+
+/// The shelf's line under the time: the date, then the weather's
+/// temperature (" · 12°") when there is a forecast.
+fn shelf_date_line(clock: &(String, String), weather: Option<&(String, String, char)>) -> String {
+    match weather {
+        Some((top, _, glyph)) if !clock.1.is_empty() => format!("{} \u{00B7} {glyph} {}", clock.1, lens_temp(top)),
+        Some((top, _, glyph)) => format!("{glyph} {}", lens_temp(top)),
+        None => clock.1.clone(),
     }
 }

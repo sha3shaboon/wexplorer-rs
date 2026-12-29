@@ -22,7 +22,7 @@ use wex_core::config::{self, Config};
 use wex_core::settings::PageId;
 
 use super::openfolder::COPYDATA_THEME;
-use super::selftest::{SelfTest, AFTER, M32};
+use super::selftest::{SelfTest, M32, M33};
 use super::shell::Shell;
 use super::sysactions::bring_to_front;
 use super::{log, themes, tracker};
@@ -366,7 +366,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        15 if st.waited(800) => st.goto(AFTER),
+        15 if st.waited(800) => st.goto(M33),
         _ => {}
     }
 }
