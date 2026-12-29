@@ -53,6 +53,16 @@ jobs:
           # none of the runner's own tools on the shared desktop.
           Set-LocalUser -Name $env:USERNAME -FullName 'Alex Rivera'
           Get-ChildItem "$env:PUBLIC\Desktop" -Filter 'R *.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force
+          # One browser, as most people have.
+          Remove-Item "$env:PUBLIC\Desktop\Firefox.lnk", "$env:PUBLIC\Desktop\Google Chrome.lnk" -Force -ErrorAction SilentlyContinue
+          # The runner's agent keeps a console window open on this desktop,
+          # which the palette and Alt+Tab would list among the person's
+          # windows. Hidden only (the agent runs on as it was).
+          Add-Type -Namespace Film -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int cmd);'
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like '*HostedComputeAgent*' } | ForEach-Object {
+            "hiding the window of $($_.ProcessName) ($($_.Id))"
+            [Film.User32]::ShowWindow($_.MainWindowHandle, 0) | Out-Null
+          }
           Get-ChildItem "$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop" -ErrorAction SilentlyContinue | Format-Table Name
       - name: Tour
         timeout-minutes: 10

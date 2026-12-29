@@ -25,10 +25,11 @@ use wex_core::Rect;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_ESCAPE, VK_LMENU, VK_LWIN,
-    VK_RETURN, VK_SPACE,
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_LMENU, VK_RETURN, VK_SPACE,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, PostMessageW, SetCursorPos, WM_CHAR, WM_KEYDOWN};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetWindowRect, PostMessageW, SetCursorPos, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WM_CHAR, WM_KEYDOWN,
+};
 
 use super::flyout::Page;
 use super::island::Fly;
@@ -554,12 +555,49 @@ fn lens_chip(sh: &mut Shell) -> Option<(i32, i32)> {
     Some(settings_point(sw, sw.place(*sw.layout.rows[i].chips.get(k)?), 13.0))
 }
 
-fn save_theme_button(sh: &mut Shell) -> Option<(i32, i32)> {
+/// Where a hand presses the theme called `name`: low on its card, left of
+/// centre, clear of the little preview's switch. With `None`, the empty
+/// slot after the last card.
+fn theme_tile_point(sh: &mut Shell, name: Option<&str>) -> Option<(i32, i32)> {
     let sw = sh.settings.first()?;
     if sw.themes_card.h <= 0.0 {
         return None;
     }
-    Some(settings_point(sw, sw.place(super::settings::theme_buttons(sw.themes_card)[1]), 16.0))
+    let tiles = super::settings::theme_tiles(sw.themes_card, sw.themes.len());
+    let r = match name {
+        // Tile 0 is the look now; the themes follow.
+        Some(n) => *tiles.get(1 + sw.themes.iter().position(|t| t.entry.file.name == n)?)?,
+        None => {
+            let last = *tiles.last()?;
+            let gap = tiles.get(1).map(|t| t.x - tiles[0].right()).unwrap_or(16.0);
+            Rect::new(last.right() + gap, last.y, last.w, last.h)
+        }
+    };
+    let r = sw.place(r);
+    let s = sw.scale();
+    let mut pt = POINT { x: ((r.x + r.w * 0.3) * s) as i32, y: ((r.y + r.h * 0.82) * s) as i32 };
+    unsafe {
+        let _ = ClientToScreen(sw.hwnd, &mut pt);
+    }
+    Some((pt.x, pt.y))
+}
+
+/// The Settings window low on the screen, its bottom just above the
+/// taskbar.
+fn settings_low(sh: &Shell) {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    let Some(sw) = sh.settings.first() else { return };
+    let mut r = RECT::default();
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        if GetWindowRect(sw.hwnd, &mut r).is_err()
+            || !GetMonitorInfoW(MonitorFromWindow(sw.hwnd, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool()
+        {
+            return;
+        }
+        let top = (mi.rcWork.bottom - 12 - (r.bottom - r.top)).max(mi.rcWork.top);
+        let _ = SetWindowPos(sw.hwnd, None, r.left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 }
 
 /// The pointer where a hand would rest it on the Settings window: `dx`,
@@ -596,35 +634,22 @@ fn film(v: &mut Vec<Clip>) {
         setup: |sh| {
             film_desktop(sh, TaskbarStyle::Islands, false);
             sh.open_settings(Some(PageId::Taskbar));
+            settings_low(sh);
             if let Some(sw) = sh.settings.first_mut() {
                 if let Some((i, _)) = style_row(sw) {
-                    // The style row a third of the way down the page.
+                    // The style row near the bottom of the page, so the
+                    // film can frame it and the taskbar under it together.
                     let r = sw.place(sw.layout.rows[i].rect);
                     let view = sw.frame.content;
-                    sw.scroll += r.y - view.y - view.h / 3.0;
+                    sw.scroll += r.y - view.y - view.h * 0.78;
                     sw.clamp_scroll();
                     super::shell::invalidate(sw.hwnd);
                 }
             }
-            pointer_on_settings(sh, 330, 250);
+            pointer_on_settings(sh, 330, 120);
         },
         beats: vec![glide(900, 950, true, lens_chip)],
         length: 6500,
-        film: true,
-    });
-
-    // 2. The Win key, then "settings" typed: Start answers each key.
-    let mut beats = vec![chord(800, &[VK_LWIN])];
-    beats.extend(typed(2000, 140, "settings"));
-    v.push(Clip {
-        name: "film-start",
-        area: |m| m,
-        setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Lens, false);
-            pointer_corner();
-        },
-        beats,
-        length: 6200,
         film: true,
     });
 
@@ -646,20 +671,24 @@ fn film(v: &mut Vec<Clip>) {
         film: true,
     });
 
-    // 4. Settings › Personalization: the pointer presses Save as theme,
-    // the tea timer still counting in the island. It starts in the
-    // empty space under the theme cards, so none looks chosen. (The save
-    // dialog it opens is let go with Escape.)
+    // 4. Settings › Personalization: the pointer presses the Paper theme,
+    // and everything restyles at once (the tea timer still counting in
+    // the island). It starts in the empty slot beside the last theme, so
+    // no other card looks chosen on the way.
     v.push(Clip {
         name: "film-theme",
         area: |m| m,
         setup: |sh| {
             film_desktop(sh, TaskbarStyle::Lens, true);
             sh.open_settings(Some(PageId::Personalization));
-            pointer_on_settings(sh, 140, 290);
+            if let Some((x, y)) = theme_tile_point(sh, None) {
+                unsafe {
+                    let _ = SetCursorPos(x, y);
+                }
+            }
         },
-        beats: vec![glide(900, 900, true, save_theme_button), chord(4400, &[VK_ESCAPE])],
-        length: 4800,
+        beats: vec![glide(900, 900, true, |sh| theme_tile_point(sh, Some("Paper")))],
+        length: 5000,
         film: true,
     });
 }
