@@ -797,6 +797,24 @@ impl Shell {
         self.desk_invalidate_all();
         self.widgets_sync();
     }
+
+    /// The launch film's desktop widgets: what a person keeps there, and
+    /// nothing that reads the recording machine (its CPU and memory count
+    /// the recorder's own work; it has no battery).
+    pub fn film_widgets(&mut self) {
+        use wex_core::board::Board;
+        let family = self.cfg.theme.font_family.clone();
+        let mut desk = Board::new(self.cfg.widgets.desktop_cols());
+        desk.add_sized(Kind::Today, Size::Medium);
+        let note = desk.add_sized(Kind::Notes, Size::Medium);
+        desk.add_sized(Kind::Clocks, Size::Medium);
+        self.wdesk.board = desk;
+        self.wdesk.note(note, &family).edit.set_text("Saturday\nFarmers' market at 9\nCall Sam about the trip");
+        self.wdesk.reenter();
+        self.desk_layout();
+        self.desk_invalidate_all();
+        self.widgets_sync();
+    }
 }
 
 fn size_index(s: Size) -> u32 {

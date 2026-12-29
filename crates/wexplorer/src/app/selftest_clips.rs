@@ -211,11 +211,11 @@ fn clips() -> Vec<Clip> {
     v.push(Clip {
         name: "start",
         area: |m| {
-            // Start opens by its button, which the islands taskbar puts
-            // just left of the middle: Start spans about x 750 to 1530 on
-            // a 1920 px screen.
+            // Start opens by its button: with the islands taskbar it
+            // spans about x 530 to 1310 on a 1920 px screen (further right
+            // under the lens), so the area starts well left of the middle.
             let (w, h) = (1100.min(m.width()), 940.min(m.height()));
-            let x = (m.left + m.width() / 2 - 320).clamp(m.left, m.right - w);
+            let x = (m.left + m.width() / 2 - 520).clamp(m.left, m.right - w);
             PxRect::new(x, m.bottom - h, x + w, m.bottom)
         },
         setup: |sh| base(sh, true, Idle::Hide),
@@ -439,11 +439,14 @@ fn run(sh: &mut Shell, st: &SelfTest, cx: &mut Ctx) -> bool {
 // the pointer's position logged for each frame. One desktop all through:
 // dark, our wallpaper, the widgets, the island resting as a pill.
 
-/// The film's desktop, with the taskbar in `style`.
-fn film_desktop(sh: &mut Shell, style: TaskbarStyle) {
+/// The film's desktop, with the taskbar in `style`. The island starts
+/// quiet, unless `keep_island` (a timer started in the take before runs on).
+fn film_desktop(sh: &mut Shell, style: TaskbarStyle, keep_island: bool) {
     base(sh, true, Idle::Pill);
-    island_quiet(sh);
-    sh.showcase_widgets();
+    if !keep_island {
+        island_quiet(sh);
+    }
+    sh.film_widgets();
     set_taskbar_style(sh, style);
     // Settings saves a choice into the config file and applies the file:
     // the file holds this look too, or a press there would bring back the
@@ -514,10 +517,12 @@ fn typed(at: u64, every: u64, text: &str) -> Vec<(u64, Beat)> {
         .collect()
 }
 
-/// The middle of `r` (DIPs on the Settings window) on the screen.
-fn settings_point(sw: &SettingsWindow, r: Rect) -> (i32, i32) {
+/// A point `dx` in from the left of `r` (DIPs on the Settings window),
+/// half way down, on the screen. A hand presses a button by its edge, so
+/// the pointer leaves the label readable.
+fn settings_point(sw: &SettingsWindow, r: Rect, dx: f32) -> (i32, i32) {
     let s = sw.scale();
-    let mut pt = POINT { x: ((r.x + r.w / 2.0) * s) as i32, y: ((r.y + r.h / 2.0) * s) as i32 };
+    let mut pt = POINT { x: ((r.x + dx.min(r.w / 2.0)) * s) as i32, y: ((r.y + r.h / 2.0) * s) as i32 };
     unsafe {
         let _ = ClientToScreen(sw.hwnd, &mut pt);
     }
@@ -537,7 +542,7 @@ fn style_row(sw: &SettingsWindow) -> Option<(usize, usize)> {
 fn lens_chip(sh: &mut Shell) -> Option<(i32, i32)> {
     let sw = sh.settings.first()?;
     let (i, k) = style_row(sw)?;
-    Some(settings_point(sw, sw.place(*sw.layout.rows[i].chips.get(k)?)))
+    Some(settings_point(sw, sw.place(*sw.layout.rows[i].chips.get(k)?), 13.0))
 }
 
 fn save_theme_button(sh: &mut Shell) -> Option<(i32, i32)> {
@@ -545,7 +550,7 @@ fn save_theme_button(sh: &mut Shell) -> Option<(i32, i32)> {
     if sw.themes_card.h <= 0.0 {
         return None;
     }
-    Some(settings_point(sw, sw.place(super::settings::theme_buttons(sw.themes_card)[1])))
+    Some(settings_point(sw, sw.place(super::settings::theme_buttons(sw.themes_card)[1]), 16.0))
 }
 
 /// The pointer where a hand would rest it on the Settings window: `dx`,
@@ -566,7 +571,7 @@ fn film(v: &mut Vec<Clip>) {
         name: "film-desktop",
         area: |m| m,
         setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Islands);
+            film_desktop(sh, TaskbarStyle::Islands, false);
             pointer_corner();
         },
         beats: Vec::new(),
@@ -580,7 +585,7 @@ fn film(v: &mut Vec<Clip>) {
         name: "film-lens",
         area: |m| m,
         setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Islands);
+            film_desktop(sh, TaskbarStyle::Islands, false);
             sh.open_settings(Some(PageId::Taskbar));
             if let Some(sw) = sh.settings.first_mut() {
                 if let Some((i, _)) = style_row(sw) {
@@ -606,7 +611,7 @@ fn film(v: &mut Vec<Clip>) {
         name: "film-start",
         area: |m| m,
         setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Lens);
+            film_desktop(sh, TaskbarStyle::Lens, false);
             pointer_corner();
         },
         beats,
@@ -615,15 +620,16 @@ fn film(v: &mut Vec<Clip>) {
     });
 
     // 3. Alt+Space, a timer typed in the palette, Enter: it lands in the
-    // island.
+    // island. (Typing starts at once: the empty palette lists the open
+    // windows, and on the recording machine that is its agent's console.)
     let mut beats = vec![chord(800, &[VK_LMENU, VK_SPACE])];
-    beats.extend(typed(1700, 120, "timer 10m tea"));
-    beats.push(chord(3600, &[VK_RETURN]));
+    beats.extend(typed(1050, 120, "timer 10m tea"));
+    beats.push(chord(2950, &[VK_RETURN]));
     v.push(Clip {
         name: "film-timer",
         area: |m| m,
         setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Lens);
+            film_desktop(sh, TaskbarStyle::Lens, false);
             pointer_corner();
         },
         beats,
@@ -631,15 +637,17 @@ fn film(v: &mut Vec<Clip>) {
         film: true,
     });
 
-    // 4. Settings › Personalization: the pointer presses Save as theme.
-    // (The save dialog it opens is let go with Escape.)
+    // 4. Settings › Personalization: the pointer presses Save as theme,
+    // the tea timer still counting in the island. It starts in the
+    // empty space under the theme cards, so none looks chosen. (The save
+    // dialog it opens is let go with Escape.)
     v.push(Clip {
         name: "film-theme",
         area: |m| m,
         setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Lens);
+            film_desktop(sh, TaskbarStyle::Lens, true);
             sh.open_settings(Some(PageId::Personalization));
-            pointer_on_settings(sh, -120, 230);
+            pointer_on_settings(sh, 140, 290);
         },
         beats: vec![glide(900, 900, true, save_theme_button), chord(4400, &[VK_ESCAPE])],
         length: 4800,

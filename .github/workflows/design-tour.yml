@@ -45,6 +45,15 @@ jobs:
           Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -Type DWord
           Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 3
+      - name: A sample person's desktop
+        shell: pwsh
+        run: |
+          # The pictures and the film show a person's desktop, not the
+          # runner's: a full name on the account (Start greets by it) and
+          # none of the runner's own tools on the shared desktop.
+          Set-LocalUser -Name $env:USERNAME -FullName 'Alex Rivera'
+          Get-ChildItem "$env:PUBLIC\Desktop" -Filter 'R *.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force
+          Get-ChildItem "$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop" -ErrorAction SilentlyContinue | Format-Table Name
       - name: Tour
         timeout-minutes: 10
         shell: pwsh
