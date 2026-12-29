@@ -507,6 +507,18 @@ fn unescape(s: &str) -> String {
     out
 }
 
+/// Previous, play, next (or any row of transport controls laid out from
+/// the start edge), in the order to lay them out on a surface that is
+/// mirrored for a right-to-left language: media controls stay left to
+/// right there, the way media apps keep them, so the first and the last
+/// trade places (the mirror then puts them back where they were).
+pub fn transport_order<T>(mut row: [T; 3], mirrored: bool) -> [T; 3] {
+    if mirrored {
+        row.swap(0, 2);
+    }
+    row
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -647,5 +659,11 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{} strings marked; problems:\n{}", keys.len(), problems.join("\n"));
+    }
+
+    #[test]
+    fn transport_controls_stay_left_to_right() {
+        assert_eq!(super::transport_order(["prev", "play", "next"], false), ["prev", "play", "next"]);
+        assert_eq!(super::transport_order(["prev", "play", "next"], true), ["next", "play", "prev"]);
     }
 }

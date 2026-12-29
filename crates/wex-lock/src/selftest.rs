@@ -262,6 +262,17 @@ pub fn run(hwnd: HWND, dir: &Path) -> bool {
         a.invalidate();
     });
     shot(&mut run, hwnd, dir, "lock-curtain-ar");
+    // Media controls stay left to right: previous on the left of the
+    // screen, next on the right.
+    let (prev, next) = a(|a| {
+        let at = |want: Hit| a.hits.iter().find(|(_, h, _)| *h == want).map(|(r, _, _)| a.surface.mirror_rect(*r).x);
+        (at(Hit::Prev), at(Hit::Next))
+    });
+    run.check(
+        "lock_arabic_media_left_to_right",
+        matches!((prev, next), (Some(p), Some(n)) if p < n),
+        format!("previous at {prev:?}, next at {next:?} (screen x)"),
+    );
     key(hwnd, VK_SPACE);
     shot(&mut run, hwnd, dir, "lock-password-ar");
     let arabic = tree_text().contains(wex_core::i18n::tr("Sign-in options")) && wex_core::i18n::tr("Sign-in options") != "Sign-in options";

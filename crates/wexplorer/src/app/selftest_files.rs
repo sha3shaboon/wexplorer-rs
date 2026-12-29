@@ -25,6 +25,9 @@ use super::shell::Shell;
 const N: usize = 100_000;
 const EXTRA: usize = 3;
 /// A network place that does not exist.
+/// The test folder's making: how long it took, or why it failed.
+static MADE: std::sync::Mutex<Option<Result<f64, String>>> = std::sync::Mutex::new(None);
+
 const UNREACHABLE: &str = r"\\wex-no-such-host-7f3a\share";
 /// Where the test goes when done.
 const AFTER: u32 = super::selftest::APPS;
@@ -145,14 +148,27 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     }
     match s {
         0 => {
-            uncover_desktop();
-            let t0 = Instant::now();
-            if let Err(e) = make_test_folder() {
-                st.check("files_test_folder", false, e.to_string());
-                st.goto(AFTER);
+            // The files are made on a thread of their own (over a minute on
+            // a CI machine), so the UI thread goes on answering.
+            if st.step_just_started() {
+                uncover_desktop();
+                *MADE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                log::spawn("selftest-files", || {
+                    let t0 = Instant::now();
+                    let r = make_test_folder().map(|()| ms(t0)).map_err(|e| e.to_string());
+                    *MADE.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+                });
                 return;
             }
-            log::info(&format!("self-test: made {N} files in {:.0} ms", ms(t0)));
+            let Some(made) = MADE.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+            match made {
+                Ok(t) => log::info(&format!("self-test: made {N} files in {t:.0} ms")),
+                Err(e) => {
+                    st.check("files_test_folder", false, e);
+                    st.goto(AFTER);
+                    return;
+                }
+            }
             super::selftest::memory_note("with the files made");
             let before = sh.folders.len();
             sh.launch(launch::request("explorer.exe", &format!("\"{}\"", dir_str()), Origin::Menu));
@@ -481,7 +497,10 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let left = sh.folders.iter().filter(|f| test_window(f)).count();
             st.check("folder_windows_close", left == 0, format!("{left} left; {} Files windows open in all", sh.folders.len()));
             super::selftest::memory_note("with the folder windows closed");
-            let _ = std::fs::remove_dir_all(test_dir());
+            // Off the UI thread too: 100,000 files take a while to go.
+            log::spawn("selftest-files", || {
+                let _ = std::fs::remove_dir_all(test_dir());
+            });
             restore_windows();
             st.goto(AFTER);
         }

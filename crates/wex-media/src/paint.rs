@@ -614,13 +614,22 @@ fn draw_player(p: &mut Painter, app: &mut App, l: &Look, area: Rect, compact: bo
     );
     let small = |x: f32| Rect::new(x, row + 8.0, 40.0, 40.0);
     let many = app.queue.len() > 1;
+    // Back on the left, forward on the right, even in a right-to-left
+    // language (the surface is mirrored there).
+    let mirrored = p.mirrored();
+    let ltr = |back: f32, fwd: f32| {
+        let [b, _, f] = wex_core::i18n::transport_order([back, 0.0, fwd], mirrored);
+        (b, f)
+    };
     if many {
-        icon_button(p, app, small(mid - 84.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), fg, true);
-        icon_button(p, app, small(mid + 44.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), fg, true);
+        let (prev, next) = ltr(mid - 84.0, mid + 44.0);
+        icon_button(p, app, small(prev), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), fg, true);
+        icon_button(p, app, small(next), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), fg, true);
     }
     let off = if many { 132.0 } else { 84.0 };
-    icon_button(p, app, small(mid - off), symbols::REPLAY_10, Hit::Tool(Tool::Back10), tr("Back 10 seconds"), fg, false);
-    icon_button(p, app, small(mid + off - 40.0), symbols::FORWARD_10, Hit::Tool(Tool::Fwd10), tr("Forward 10 seconds"), fg, false);
+    let (back, fwd) = ltr(mid - off, mid + off - 40.0);
+    icon_button(p, app, small(back), symbols::REPLAY_10, Hit::Tool(Tool::Back10), tr("Back 10 seconds"), fg, false);
+    icon_button(p, app, small(fwd), symbols::FORWARD_10, Hit::Tool(Tool::Fwd10), tr("Forward 10 seconds"), fg, false);
     if !video && !compact {
         let shuffle = app.queue.shuffled();
         let repeat = app.queue.repeat;
@@ -738,7 +747,8 @@ fn draw_mini(p: &mut Painter, app: &mut App, l: &Look, area: Rect, video: bool, 
         p.text(&app.pv.artist.clone(), Rect::new(tx, area.y + 46.0, tw, 20.0), &l.t(12.0, Weight::Normal), fg.with_alpha(0.7));
         let bx = area.right() - 136.0;
         let y = area.y + (area.h - 40.0) / 2.0 - 6.0;
-        icon_button(p, app, Rect::new(bx, y, 40.0, 40.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), fg, true);
+        let [prev_x, _, next_x] = wex_core::i18n::transport_order([bx, 0.0, bx + 88.0], p.mirrored());
+        icon_button(p, app, Rect::new(prev_x, y, 40.0, 40.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), fg, true);
         let pr = Rect::new(bx + 44.0, y, 40.0, 40.0);
         p.fill_round(pr, 20.0, l.m.primary);
         icon_button(
@@ -751,7 +761,7 @@ fn draw_mini(p: &mut Painter, app: &mut App, l: &Look, area: Rect, video: bool, 
             l.m.on_primary,
             true,
         );
-        icon_button(p, app, Rect::new(bx + 88.0, y, 40.0, 40.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), fg, true);
+        icon_button(p, app, Rect::new(next_x, y, 40.0, 40.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), fg, true);
         let frac = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
         p.fill_rect(Rect::new(area.x, area.bottom() - 3.0, area.w, 3.0), fg.with_alpha(0.15));
         p.fill_rect(Rect::new(area.x, area.bottom() - 3.0, area.w * frac, 3.0), l.m.primary);
@@ -1399,8 +1409,9 @@ fn draw_now_bar(p: &mut Painter, app: &mut App, l: &Look, r: Rect) {
         true,
     );
     let small = |x: f32| Rect::new(x, y + 4.0, 40.0, 40.0);
-    icon_button(p, app, small(mid - 76.0), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), m.on_surface, true);
-    icon_button(p, app, small(mid + 36.0), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), m.on_surface, true);
+    let [prev_x, _, next_x] = wex_core::i18n::transport_order([mid - 76.0, 0.0, mid + 36.0], p.mirrored());
+    icon_button(p, app, small(prev_x), symbols::SKIP_PREVIOUS, Hit::Tool(Tool::PrevTrack), tr("Previous"), m.on_surface, true);
+    icon_button(p, app, small(next_x), symbols::SKIP_NEXT, Hit::Tool(Tool::NextTrack), tr("Next"), m.on_surface, true);
     let (shuffle, repeat) = (app.queue.shuffled(), app.queue.repeat);
     toggle_button(p, app, small(mid - 124.0), symbols::SHUFFLE, Hit::Tool(Tool::Shuffle), tr("Shuffle"), shuffle, l);
     let ri = if repeat == Repeat::One { symbols::REPEAT_ONE } else { symbols::REPEAT };

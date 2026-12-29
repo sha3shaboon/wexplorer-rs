@@ -85,7 +85,16 @@ fn on_picture(p: &mut Painter, tk: &Tokens, text: &str, r: Rect, st: &TextStyle,
     // backdrop of the sign-in (light mode), faded white would vanish: the
     // theme's own text colour instead.
     let soft = SOFT.with(|c| c.get());
-    let (fg, shade) = if tk.high_contrast || soft { (tk.text, Color::TRANSPARENT) } else { (Color::WHITE, Color::BLACK.with_alpha(0.28)) };
+    let (fg, shade) = if tk.high_contrast {
+        (tk.text, Color::TRANSPARENT)
+    } else if soft {
+        // The big, thin clock reads faintly in the theme's text colour on
+        // a bright picture: nearer black and fully opaque there.
+        let ink = if big && !tk.dark { tk.text.mix(Color::BLACK, 0.6).with_alpha(1.0) } else { tk.text };
+        (ink, Color::TRANSPARENT)
+    } else {
+        (Color::WHITE, Color::BLACK.with_alpha(0.28))
+    };
     let draw = |p: &mut Painter, s: &str, r: Rect, c: Color| {
         if big {
             p.big_text(s, r, st, c)
@@ -204,16 +213,20 @@ fn draw(p: &mut Painter, app: &mut App) {
                 &t(app, 13.0, Weight::Normal),
                 tk.text_secondary.with_alpha(fade),
             );
-            let buttons = [
-                (Hit::Prev, symbols::SKIP_PREVIOUS, m.can_prev, tr("Previous")),
-                (
-                    Hit::Play,
-                    if m.playing { symbols::PAUSE } else { symbols::PLAY_ARROW },
-                    true,
-                    if m.playing { tr("Pause") } else { tr("Play") },
-                ),
-                (Hit::Next, symbols::SKIP_NEXT, m.can_next, tr("Next")),
-            ];
+            // Left to right even in a right-to-left language.
+            let buttons = wex_core::i18n::transport_order(
+                [
+                    (Hit::Prev, symbols::SKIP_PREVIOUS, m.can_prev, tr("Previous")),
+                    (
+                        Hit::Play,
+                        if m.playing { symbols::PAUSE } else { symbols::PLAY_ARROW },
+                        true,
+                        if m.playing { tr("Pause") } else { tr("Play") },
+                    ),
+                    (Hit::Next, symbols::SKIP_NEXT, m.can_next, tr("Next")),
+                ],
+                p.mirrored(),
+            );
             for (i, (hit, glyph, on, name)) in buttons.into_iter().enumerate() {
                 let b = Rect::new(r.right() - 12.0 - (3 - i) as f32 * 40.0, r.y + (r.h - 36.0) / 2.0, 36.0, 36.0);
                 let (cx, cy) = (b.x + 18.0, b.y + 18.0);

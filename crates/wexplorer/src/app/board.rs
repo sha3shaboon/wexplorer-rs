@@ -560,11 +560,15 @@ impl BoardHost {
         let by = if large { r.bottom() - 48.0 } else { r.bottom() - 44.0 };
         let bx = if large { r.x + r.w / 2.0 - 60.0 } else { tx - 4.0 };
         let hover = self.hover.filter(|h| h.0 == it.id).map(|h| h.1);
-        let buttons = [
-            (symbols::SKIP_PREVIOUS, Part::MediaPrev, m.can_prev),
-            (if m.playing { symbols::PAUSE } else { symbols::PLAY_ARROW }, Part::MediaToggle, m.can_toggle),
-            (symbols::SKIP_NEXT, Part::MediaNext, m.can_next),
-        ];
+        // Left to right even in a right-to-left language.
+        let buttons = wex_core::i18n::transport_order(
+            [
+                (symbols::SKIP_PREVIOUS, Part::MediaPrev, m.can_prev),
+                (if m.playing { symbols::PAUSE } else { symbols::PLAY_ARROW }, Part::MediaToggle, m.can_toggle),
+                (symbols::SKIP_NEXT, Part::MediaNext, m.can_next),
+            ],
+            p.mirrored(),
+        );
         for (n, (icon, part, on)) in buttons.into_iter().enumerate() {
             let b = Rect::new(bx + n as f32 * 40.0, by, 36.0, 36.0);
             let main = part == Part::MediaToggle;

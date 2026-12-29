@@ -165,10 +165,19 @@ fn main_layout(v: &View) -> MainLayout {
 }
 
 /// Previous, play/pause and next along the media card's bottom.
-fn media_buttons(card: Rect) -> [Rect; 3] {
+/// Previous, play and next on the media card; left to right even on a
+/// surface mirrored for a right-to-left language.
+fn media_buttons(card: Rect, mirrored: bool) -> [Rect; 3] {
     let y = card.bottom() - 14.0 - 44.0;
     let cx = card.x + card.w / 2.0;
-    [Rect::new(cx - 32.0 - 20.0 - 44.0, y, 44.0, 44.0), Rect::new(cx - 32.0, y, 64.0, 44.0), Rect::new(cx + 32.0 + 20.0, y, 44.0, 44.0)]
+    wex_core::i18n::transport_order(
+        [
+            Rect::new(cx - 32.0 - 20.0 - 44.0, y, 44.0, 44.0),
+            Rect::new(cx - 32.0, y, 64.0, 44.0),
+            Rect::new(cx + 32.0 + 20.0, y, 44.0, 44.0),
+        ],
+        mirrored,
+    )
 }
 
 fn battery_rect(q: &QuickLayout) -> Rect {
@@ -823,7 +832,7 @@ impl Shell {
                         } else {
                             p.line(c.x + 20.0, wy, c.right() - 20.0, wy, t.divider.with_alpha(t.divider.a * 2.0 * a), 2.0);
                         }
-                        let bts = media_buttons(c);
+                        let bts = media_buttons(c, p.mirrored());
                         for (r, icon, enabled, part) in [
                             (bts[0], symbols::SKIP_PREVIOUS, md.can_prev, Part::MediaPrev),
                             (bts[2], symbols::SKIP_NEXT, md.can_next, Part::MediaNext),
@@ -1131,7 +1140,7 @@ impl Shell {
                 }
             }
             if let (Some(card), Some(_)) = (l.q.media, &view.media) {
-                let b = media_buttons(card);
+                let b = media_buttons(card, f.surface.mirrored());
                 for (r, part) in b.iter().zip([Part::MediaPrev, Part::MediaToggle, Part::MediaNext]) {
                     if r.contains(pt) {
                         return Some(part);
@@ -1783,7 +1792,7 @@ impl Shell {
                 out.push((Part::BrightnessTrack, row.track));
             }
             if let (Some(card), Some(_)) = (l.q.media, &view.media) {
-                for (r, p) in media_buttons(card).iter().zip([Part::MediaPrev, Part::MediaToggle, Part::MediaNext]) {
+                for (r, p) in media_buttons(card, f.surface.mirrored()).iter().zip([Part::MediaPrev, Part::MediaToggle, Part::MediaNext]) {
                     out.push((p, *r));
                 }
             }

@@ -537,10 +537,12 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let (can_prev, can_next) = m.map(|m| (m.can_prev, m.can_next)).unwrap_or((false, false));
             let side = |dx: f32| Rect::new(cx + dx - 20.0, cy - 20.0, 40.0, 40.0);
             let off = |on: bool| if on { 1.0 } else { 0.35 };
-            button(p, hot, side(-72.0), Part::Prev, symbols::SKIP_PREVIOUS, Color::TRANSPARENT, WHITE.with_alpha(off(can_prev)), 26.0);
+            // Left to right even in a right-to-left language.
+            let [prev_x, _, next_x] = wex_core::i18n::transport_order([-72.0, 0.0, 72.0], p.mirrored());
+            button(p, hot, side(prev_x), Part::Prev, symbols::SKIP_PREVIOUS, Color::TRANSPARENT, WHITE.with_alpha(off(can_prev)), 26.0);
             let big = Rect::new(cx - 24.0, cy - 24.0, 48.0, 48.0);
             button(p, hot, big, Part::Toggle, if playing { symbols::PAUSE } else { symbols::PLAY_ARROW }, WHITE, INK, 28.0);
-            button(p, hot, side(72.0), Part::Next, symbols::SKIP_NEXT, Color::TRANSPARENT, WHITE.with_alpha(off(can_next)), 26.0);
+            button(p, hot, side(next_x), Part::Next, symbols::SKIP_NEXT, Color::TRANSPARENT, WHITE.with_alpha(off(can_next)), 26.0);
         }
         Kind::Notification => {
             let Some(n) = &v.note else { return };

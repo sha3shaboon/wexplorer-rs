@@ -289,10 +289,13 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
     let mut bx = tx - 8.0;
     toggle_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), symbols::SHUFFLE, Hit::On(On::SpShuffle), tr("Shuffle"), pl.shuffle, l);
     bx += 44.0;
+    // Previous on the left and next on the right, even in a right-to-left
+    // language (the surface is mirrored there).
+    let [prev_x, _, next_x] = wex_core::i18n::transport_order([bx, 0.0, bx + 96.0], p.mirrored());
     icon_button(
         p,
         app,
-        Rect::new(bx, cy + 4.0, 40.0, 40.0),
+        Rect::new(prev_x, cy + 4.0, 40.0, 40.0),
         symbols::SKIP_PREVIOUS,
         Hit::On(On::SpPrev),
         tr("Previous"),
@@ -313,7 +316,7 @@ fn draw_spotify(p: &mut Painter, app: &mut App, l: &Look, body: Rect, y0: f32) {
         true,
     );
     bx += 52.0;
-    icon_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), symbols::SKIP_NEXT, Hit::On(On::SpNext), tr("Next"), m.on_surface, true);
+    icon_button(p, app, Rect::new(next_x, cy + 4.0, 40.0, 40.0), symbols::SKIP_NEXT, Hit::On(On::SpNext), tr("Next"), m.on_surface, true);
     bx += 44.0;
     let rep_icon = if pl.repeat == "track" { symbols::REPEAT_ONE } else { symbols::REPEAT };
     toggle_button(p, app, Rect::new(bx, cy + 4.0, 40.0, 40.0), rep_icon, Hit::On(On::SpRepeat), "Repeat", pl.repeat != "off", l);
