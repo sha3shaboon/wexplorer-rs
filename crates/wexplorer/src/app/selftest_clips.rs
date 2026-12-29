@@ -560,6 +560,20 @@ fn pointer_on_settings(sh: &Shell, dx: i32, dy: i32) {
 }
 
 fn film(v: &mut Vec<Clip>) {
+    // 0. The desktop at rest, as the film opens on it: the islands
+    // taskbar, the widgets the other takes show, nothing open.
+    v.push(Clip {
+        name: "film-desktop",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Islands);
+            pointer_corner();
+        },
+        beats: Vec::new(),
+        length: 3000,
+        film: true,
+    });
+
     // 1. The pointer picks the Lens style in Settings, and the taskbar
     // below changes from islands to the lens.
     v.push(Clip {
