@@ -41,7 +41,7 @@ use wex_core::taskbar::NavKey;
 use wex_win::backdrop;
 
 use super::hardware::DevBroadcastVolume;
-use super::selftest::{key_event, send, SelfTest, AFTER, M31};
+use super::selftest::{key_event, send, SelfTest, M31, M32};
 use super::selftest_desk::{play, In};
 use super::shell::{Mode, Shell};
 use super::snapping::Opened;
@@ -836,7 +836,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        44 if st.waited(800) => st.goto(AFTER),
+        44 if st.waited(800) => st.goto(M32),
         _ => {}
     }
 }
