@@ -124,6 +124,7 @@ pub const CHECK_CIRCLE: char = '\u{F0BE}';
 pub const HARD_DRIVE: char = '\u{F80E}';
 pub const STORAGE: char = '\u{E1DB}';
 pub const SAVE: char = '\u{E161}';
+pub const FILE_OPEN: char = '\u{EAF3}';
 pub const IMAGE: char = '\u{E3F4}';
 pub const PHOTO_LIBRARY: char = '\u{E413}';
 pub const ECO: char = '\u{EA35}';

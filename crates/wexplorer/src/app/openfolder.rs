@@ -28,6 +28,8 @@ use super::{log, reg};
 pub const COPYDATA_OPEN: usize = 0x5745_0F01;
 /// WM_COPYDATA `dwData`: UTF-16 Settings page to open ("" for home).
 pub const COPYDATA_SETTINGS: usize = 0x5745_0F02;
+/// WM_COPYDATA `dwData`: UTF-16 path of a theme file to install and apply.
+pub const COPYDATA_THEME: usize = 0x5745_0F03;
 
 /// The classes whose "open" verb we take over.
 const CLASSES: [&str; 3] = ["Folder", "Directory", "Drive"];
@@ -74,6 +76,18 @@ pub fn forward_settings(page: &str) -> u32 {
             log::error(&format!("--settings: {e}"));
             1
         }
+    }
+}
+
+/// `--theme FILE`: returns the exit code.
+pub fn forward_theme(file: &str) -> u32 {
+    let target = absolute(&clean_arg(file));
+    if hand_to_shell(COPYDATA_THEME, &target) {
+        log::info(&format!("--theme {target:?}: handed to the shell"));
+        0
+    } else {
+        log::warn(&format!("--theme {target:?}: no shell took it"));
+        1
     }
 }
 
@@ -174,12 +188,19 @@ pub fn registered() -> bool {
 impl Shell {
     /// WM_COPYDATA to the controller. Returns whether it was ours and handled.
     pub fn open_copydata(&mut self, cds: &COPYDATASTRUCT) -> bool {
-        if cds.dwData != COPYDATA_OPEN && cds.dwData != COPYDATA_SETTINGS {
+        if ![COPYDATA_OPEN, COPYDATA_SETTINGS, COPYDATA_THEME].contains(&cds.dwData) {
             return false;
         }
         let bytes = super::trayhost::copydata_bytes(cds);
         let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let loc = String::from_utf16_lossy(&units);
+        if cds.dwData == COPYDATA_THEME {
+            log::info(&format!("asked to install the theme {loc:?}"));
+            // Settings on its Themes card, where the outcome shows.
+            self.open_settings(Some(wex_core::settings::PageId::Personalization));
+            self.import_theme_file(std::path::PathBuf::from(loc));
+            return true;
+        }
         if cds.dwData == COPYDATA_SETTINGS {
             log::info(&format!("asked to open settings {loc:?}"));
             return self.open_settings(wex_core::settings::PageId::from_slug(&loc)).is_some();

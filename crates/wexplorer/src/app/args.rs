@@ -24,6 +24,7 @@ pub const USAGE: &str = "wexplorer: a native replacement for the Windows shell
   wexplorer --exthost       context-menu host the shell starts (other apps'
                             menu entries run there, not in the shell)
   wexplorer --open PATH     open PATH in a folder window of the running shell
+  wexplorer --theme FILE    install and apply a .wextheme in the running shell
   wexplorer --settings [PAGE]
                             open the running shell's Settings app, on PAGE
                             (home, personalization, taskbar, start, files,
@@ -59,6 +60,8 @@ pub struct Options {
     pub open: Option<String>,
     /// Open the running shell's Settings app, on this page ("" for home).
     pub settings: Option<String>,
+    /// Install and apply this theme file in the running shell.
+    pub theme: Option<String>,
     /// Take over (true) or give back (false) "open" on folders.
     pub register_folders: Option<bool>,
     /// Crash on purpose (`panic` or `exception`), to test crash reports.
@@ -131,6 +134,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 }
                 o.settings = Some(page);
             }
+            "--theme" => o.theme = Some(it.next().ok_or("--theme needs a theme file")?),
             "--register-folders" => o.register_folders = Some(true),
             "--unregister-folders" => o.register_folders = Some(false),
             "--crash-test" => o.crash_test = Some(it.next().ok_or("--crash-test needs panic or exception")?),

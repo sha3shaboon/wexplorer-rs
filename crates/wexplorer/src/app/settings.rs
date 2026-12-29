@@ -117,6 +117,13 @@ pub enum Hit {
     Control(usize),
     /// A row's choice (row, option).
     Chip(usize, usize),
+    /// A row's reset button: back to the default.
+    Reset(usize),
+    /// A theme's tile on the Themes card.
+    Theme(usize),
+    /// The Themes card's buttons: 0 open a theme file, 1 save the look as
+    /// one, 2 the Themes folder.
+    ThemeButton(usize),
     /// A Windows settings page (by index in [`model::LINKS`]).
     Link(usize),
     /// Open config.toml (the Shell page).
@@ -203,6 +210,14 @@ pub struct SettingsWindow {
     pub entered: Option<f64>,
     /// The values each control last drew (to animate a change).
     pub shown: HashMap<String, Value>,
+    /// The settings the config file sets (these rows offer a reset).
+    pub explicit: wex_core::config::Explicit,
+    /// The Personalization page's Themes card, its tiles (the look now,
+    /// then each theme), and a line on the last import or export.
+    pub themes_card: Rect,
+    pub themes: Vec<ThemeTile>,
+    pub now_tile: Option<ThemeTile>,
+    pub theme_note: String,
     pub stats: SettingsStats,
 }
 
@@ -253,6 +268,13 @@ impl SettingsWindow {
         }
         let cw = self.content_w();
         self.layout = model::layout(&self.groups, cw);
+        if !self.searching() && self.page == PageId::Personalization {
+            // The Themes card goes first; the settings below it.
+            self.themes_card = Rect::new(0.0, 0.0, cw, themes_card_h(self.themes.len(), cw, !self.theme_note.is_empty()));
+            shift_layout(&mut self.layout, self.themes_card.h + model::CARD_GAP);
+        } else {
+            self.themes_card = Rect::default();
+        }
         self.home = model::home_layout(cw, self.welcome);
         let mut y = if self.groups.is_empty() { 0.0 } else { self.layout.height + model::CARD_GAP };
         if !self.links.is_empty() && !self.groups.is_empty() {
@@ -328,6 +350,7 @@ impl SettingsWindow {
 
     /// The controls Tab moves between, in order, with where they are.
     pub fn focusables(&self) -> Vec<(Hit, Rect)> {
+        let explicit = &self.explicit;
         let mut out = Vec::new();
         let home = !self.searching() && self.page == PageId::Home;
         if home {
@@ -351,9 +374,20 @@ impl SettingsWindow {
             }
             out.push((Hit::Wifi, self.place(wifi_switch(h.wifi))));
         }
+        if self.themes_card.h > 0.0 {
+            for (k, r) in theme_buttons(self.themes_card).into_iter().enumerate() {
+                out.push((Hit::ThemeButton(k), self.place(r)));
+            }
+            for (k, r) in theme_tiles(self.themes_card, self.themes.len()).into_iter().skip(1).enumerate() {
+                out.push((Hit::Theme(k), self.place(r)));
+            }
+        }
         for (i, row) in self.layout.rows.iter().enumerate() {
+            if explicit.has(&row.setting.path()) {
+                out.push((Hit::Reset(i), self.place(row.reset)));
+            }
             match row.setting.control {
-                Control::Choice(_) => {
+                Control::Choice(_) | Control::Color(_) => {
                     for (k, c) in row.chips.iter().enumerate() {
                         out.push((Hit::Chip(i, k), self.place(*c)));
                     }
@@ -377,6 +411,73 @@ impl SettingsWindow {
         }
         out
     }
+}
+
+/// A theme as the Themes card shows it: its colours worked out for now.
+#[derive(Debug, Clone)]
+pub struct ThemeTile {
+    pub entry: super::themes::ThemeEntry,
+    pub tokens: wex_core::design::Tokens,
+    pub roundness: f32,
+    pub family: String,
+    /// What moves behind it ("Aurora" for a shader), if anything.
+    pub moving: Option<&'static str>,
+    pub in_use: bool,
+}
+
+pub const THEME_TILE_W: f32 = 168.0;
+pub const THEME_TILE_H: f32 = 136.0;
+const THEMES_HEAD: f32 = 64.0;
+
+/// The Themes card's height for `n` themes (and the look now).
+pub fn themes_card_h(n: usize, cw: f32, note: bool) -> f32 {
+    let tiles = model::grid(n + 1, cw - 40.0, THEME_TILE_W, THEME_TILE_H);
+    THEMES_HEAD + tiles.last().map_or(0.0, |r| r.bottom()) + if note { 34.0 } else { 0.0 } + 20.0
+}
+
+/// The tiles: the look now first, then each theme.
+pub fn theme_tiles(card: Rect, n: usize) -> Vec<Rect> {
+    model::grid(n + 1, card.w - 40.0, THEME_TILE_W, THEME_TILE_H)
+        .into_iter()
+        .map(|r| Rect::new(card.x + 20.0 + r.x, card.y + THEMES_HEAD + r.y, r.w, r.h))
+        .collect()
+}
+
+pub const THEME_BUTTONS: [&str; 3] = [tx("Open theme file"), tx("Save as theme"), tx("Themes folder")];
+
+/// The card's buttons, at the right of its heading.
+pub fn theme_buttons(card: Rect) -> [Rect; 3] {
+    let mut x = card.right() - 20.0;
+    let mut out = [Rect::default(); 3];
+    for k in (0..3).rev() {
+        let w = model::chip_w(tr(THEME_BUTTONS[k]));
+        x -= w;
+        out[k] = Rect::new(x, card.y + 16.0, w, model::CHIP_H);
+        x -= model::CHIP_GAP;
+    }
+    out
+}
+
+/// The line under the tiles (the last import or export).
+pub fn theme_note_rect(card: Rect) -> Rect {
+    Rect::new(card.x + 20.0, card.bottom() - 20.0 - 30.0, card.w - 40.0, 26.0)
+}
+
+/// Move every card and row of `l` down by `dy`.
+fn shift_layout(l: &mut PageLayout, dy: f32) {
+    let down = |r: &mut Rect| r.y += dy;
+    for g in &mut l.groups {
+        down(&mut g.rect);
+        down(&mut g.title);
+    }
+    for r in &mut l.rows {
+        down(&mut r.rect);
+        down(&mut r.text);
+        down(&mut r.control);
+        down(&mut r.reset);
+        r.chips.iter_mut().for_each(down);
+    }
+    l.height += dy;
 }
 
 /// The compatibility card's height, for `n` features.
@@ -480,6 +581,9 @@ pub fn hit_key(h: Hit) -> Option<u32> {
         Hit::Link(i) => 200 + i as u32,
         Hit::Control(i) => 1_000 + i as u32,
         Hit::Chip(i, k) => 2_000 + (i * 16 + k) as u32,
+        Hit::Reset(i) => 4_000 + i as u32,
+        Hit::Theme(i) => 5_000 + i as u32,
+        Hit::ThemeButton(i) => 80 + i as u32,
         _ => return None,
     })
 }
@@ -707,9 +811,15 @@ impl Shell {
             shown_hover: Hit::None,
             entered: self.animations.then(mat::now),
             shown: HashMap::new(),
+            explicit: self.cfg_raw.explicit.clone(),
+            themes_card: Rect::default(),
+            themes: Vec::new(),
+            now_tile: None,
+            theme_note: String::new(),
             stats: SettingsStats::default(),
         };
         self.settings.push(sw);
+        self.settings_themes();
         if let Some(sw) = self.sw(hwnd) {
             sw.relayout();
         }
@@ -761,6 +871,9 @@ impl Shell {
         sw.kfocus = None;
         sw.drag = None;
         sw.entered = anim.then_some(now);
+        sw.theme_note.clear();
+        self.settings_themes();
+        let Some(sw) = self.sw(hwnd) else { return };
         sw.relayout();
         shell::invalidate(hwnd);
         wex_win::uia::invalidate(hwnd);
@@ -872,8 +985,74 @@ impl Shell {
         self.settings_invalidate();
     }
 
-    pub fn settings_invalidate(&mut self) {
+    /// Work out the Themes card's tiles (on the Personalization page).
+    pub fn settings_themes(&mut self) {
+        let wanted = self.settings.iter().any(|sw| sw.page == PageId::Personalization);
+        let (tiles, now) = if wanted {
+            let tile = |entry: super::themes::ThemeEntry, raw: &Config, in_use: bool| {
+                let eff = wex_core::access::effective(raw, &self.access);
+                let moving = match wex_core::livewall::kind(&raw.desktop) {
+                    wex_core::config::LiveWallpaper::Shader => {
+                        wex_core::livewall::shader_index(&raw.desktop.shader).map(|i| wex_core::livewall::SHADERS[i].1)
+                    }
+                    wex_core::config::LiveWallpaper::Video => Some("Video"),
+                    wex_core::config::LiveWallpaper::Off => None,
+                };
+                ThemeTile {
+                    entry,
+                    tokens: eff.theme.tokens,
+                    roundness: raw.theme.roundness,
+                    family: raw.theme.font_family.clone(),
+                    moving,
+                    in_use,
+                }
+            };
+            let current = self.cfg_raw.theme.name.clone();
+            let tiles: Vec<ThemeTile> = super::themes::list()
+                .into_iter()
+                .map(|e| {
+                    let raw = e.file.preview();
+                    let in_use = !current.is_empty() && e.file.name.eq_ignore_ascii_case(&current);
+                    tile(e, &raw, in_use)
+                })
+                .collect();
+            let now_entry = super::themes::ThemeEntry {
+                file: wex_core::look::ThemeFile { name: tr("Your look now").into(), ..Default::default() },
+                dir: None,
+            };
+            let now = tile(now_entry, &self.cfg_raw.clone(), false);
+            (tiles, Some(now))
+        } else {
+            (Vec::new(), None)
+        };
         for sw in &mut self.settings {
+            if sw.page == PageId::Personalization {
+                let relayout = sw.themes.len() != tiles.len();
+                sw.themes = tiles.clone();
+                sw.now_tile = now.clone();
+                if relayout {
+                    sw.relayout();
+                }
+            } else {
+                sw.themes.clear();
+                sw.now_tile = None;
+            }
+        }
+    }
+
+    /// A line on the Themes card (the last import or export).
+    pub fn settings_theme_note(&mut self, note: String) {
+        for sw in &mut self.settings {
+            sw.theme_note = note.clone();
+            sw.relayout();
+        }
+        self.settings_invalidate();
+    }
+
+    pub fn settings_invalidate(&mut self) {
+        self.settings_themes();
+        for sw in &mut self.settings {
+            sw.explicit = self.cfg_raw.explicit.clone();
             shell::invalidate(sw.hwnd);
             wex_win::uia::invalidate(sw.hwnd);
         }
@@ -989,11 +1168,24 @@ impl Shell {
                     _ => {}
                 }
             }
+            Hit::Theme(k) => {
+                let Some(t) = self.sw(hwnd).and_then(|sw| sw.themes.get(k)).map(|t| t.entry.clone()) else { return };
+                self.apply_theme(&t);
+            }
+            Hit::ThemeButton(0) => self.import_theme(hwnd),
+            Hit::ThemeButton(1) => self.export_theme(hwnd),
+            Hit::ThemeButton(_) => self.open_themes_folder(),
+            Hit::Reset(i) => {
+                let Some(sw) = self.sw(hwnd) else { return };
+                let Some(row) = sw.layout.rows.get(i) else { return };
+                let s = row.setting;
+                self.edit_config_text(|t| model::reset(t, s), &format!("{} back to its default", s.path()));
+            }
             Hit::Chip(i, k) => {
                 let Some(sw) = self.sw(hwnd) else { return };
                 let Some(row) = sw.layout.rows.get(i) else { return };
                 let s = row.setting;
-                if let Control::Choice(opts) = s.control {
+                if let Control::Choice(opts) | Control::Color(opts) = s.control {
                     if let Some(o) = opts.get(k) {
                         if let Some(sw) = self.sw(hwnd) {
                             // The chosen chip pops.
@@ -1100,12 +1292,28 @@ impl Shell {
             }
             return Hit::Content;
         }
+        if sw.themes_card.contains(q) {
+            for (k, r) in theme_buttons(sw.themes_card).into_iter().enumerate() {
+                if r.contains(q) {
+                    return Hit::ThemeButton(k);
+                }
+            }
+            for (k, r) in theme_tiles(sw.themes_card, sw.themes.len()).into_iter().enumerate().skip(1) {
+                if r.contains(q) {
+                    return Hit::Theme(k - 1);
+                }
+            }
+            return Hit::Content;
+        }
         for (i, row) in sw.layout.rows.iter().enumerate() {
             if !row.rect.contains(q) {
                 continue;
             }
+            if row.reset.contains(q) && self.cfg_raw.explicit.has(&row.setting.path()) {
+                return Hit::Reset(i);
+            }
             match row.setting.control {
-                Control::Choice(_) => {
+                Control::Choice(_) | Control::Color(_) => {
                     for (k, c) in row.chips.iter().enumerate() {
                         if c.contains(q) {
                             return Hit::Chip(i, k);
@@ -1703,6 +1911,23 @@ impl Shell {
                 .disabled(on.is_none());
             tree.add(content, if net.is_empty() { wifi } else { wifi.with_help(net) });
         }
+        if sw.themes_card.h > 0.0 {
+            let card = tree.add(content, Node::new(id(sax::THEMES, 0), Role::Group, tr("Themes"), px(sw.place(sw.themes_card))));
+            for (k, r) in theme_buttons(sw.themes_card).into_iter().enumerate() {
+                tree.add(card, Node::button(id(sax::THEME_BUTTON, k), tr(THEME_BUTTONS[k]), px(sw.place(r))));
+            }
+            for (k, (t, r)) in sw.themes.iter().zip(theme_tiles(sw.themes_card, sw.themes.len()).into_iter().skip(1)).enumerate() {
+                let node =
+                    Node::item(id(sax::THEME, k), Role::ToggleButton, t.entry.file.name.clone(), px(sw.place(r))).with_toggle(t.in_use);
+                tree.add(card, if t.entry.file.description.is_empty() { node } else { node.with_help(t.entry.file.description.clone()) });
+            }
+            if !sw.theme_note.is_empty() {
+                tree.add(
+                    card,
+                    Node::new(id(sax::THEMES, 1), Role::Text, sw.theme_note.clone(), px(sw.place(theme_note_rect(sw.themes_card)))),
+                );
+            }
+        }
         let mut cards: Vec<u32> = Vec::new();
         for (gi, (g, gl)) in sw.groups.iter().zip(&sw.layout.groups).enumerate() {
             cards.push(tree.add(content, Node::new(id(sax::GROUP, 10 + gi), Role::Group, g.title.clone(), px(sw.place(gl.rect)))));
@@ -1750,17 +1975,28 @@ impl Shell {
                             .with_help(tr(st.help)),
                     );
                 }
-                Control::Choice(opts) => {
+                Control::Choice(opts) | Control::Color(opts) => {
                     let cur = v.map(|v| v.as_str().to_owned()).unwrap_or_default();
+                    let chosen = |k: usize, o: &(&str, &str)| match st.control {
+                        Control::Color(_) => model::swatch_index(opts, &cur) == k,
+                        _ => cur == o.0,
+                    };
                     let g = tree.add(parent, Node::new(id(sax::ROW, i), Role::Group, tr(st.title), px(r)).with_help(tr(st.help)));
                     for (k, (o, c)) in opts.iter().zip(&row.chips).enumerate() {
                         tree.add(
                             g,
                             Node::item(id(sax::CHIP, i * 16 + k), Role::ToggleButton, model::option_label(st, o), px(sw.place(*c)))
-                                .with_toggle(cur == o.0),
+                                .with_toggle(chosen(k, o)),
                         );
                     }
                 }
+            }
+            if sw.explicit.has(&st.path()) {
+                tree.add(
+                    parent,
+                    Node::button(id(sax::RESET, i), tr_fmt("Reset {name}", &[("name", &tr(st.title))]), px(sw.place(row.reset)))
+                        .with_help(tr("Back to the default")),
+                );
             }
         }
         for (k, (&li, r)) in sw.links.iter().zip(&sw.link_rects).enumerate() {
@@ -1884,6 +2120,9 @@ impl Shell {
                 }
             }
             sax::CHIP => Hit::Chip(i / 16, i % 16),
+            sax::RESET => Hit::Reset(i),
+            sax::THEME => Hit::Theme(i),
+            sax::THEME_BUTTON => Hit::ThemeButton(i),
             sax::LINK => Hit::Link(i),
             sax::EDIT_CONFIG => Hit::EditConfig,
             sax::CRASH => Hit::Crash(i),
@@ -1924,6 +2163,10 @@ mod sax {
     pub const COMPAT: u32 = 24;
     pub const COMPAT_ROW: u32 = 25;
     pub const WELCOME: u32 = 26;
+    pub const RESET: u32 = 27;
+    pub const THEMES: u32 = 28;
+    pub const THEME: u32 = 29;
+    pub const THEME_BUTTON: u32 = 30;
 }
 
 /// The marker that this account has seen the welcome card.

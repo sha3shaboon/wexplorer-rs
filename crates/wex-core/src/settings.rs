@@ -21,6 +21,9 @@ pub enum Control {
     Slider { min: f32, max: f32, step: f32, int: bool },
     /// Free text.
     Text { placeholder: &'static str },
+    /// A colour from these swatches (hex, name); the first, with no
+    /// colour, leaves it to the scheme (the line is commented out).
+    Color(&'static [(&'static str, &'static str)]),
 }
 
 /// One setting: a key of `[section]` in the config file.
@@ -171,6 +174,86 @@ pub const MODE: Setting = choice(
     "theme dark light colour color appearance",
 );
 
+const fn color(
+    section: &'static str,
+    key: &'static str,
+    title: &'static str,
+    help: &'static str,
+    swatches: &'static [(&'static str, &'static str)],
+    keywords: &'static str,
+) -> Setting {
+    Setting { section, key, title, help, control: Control::Color(swatches), keywords }
+}
+
+const fn slider(
+    section: &'static str,
+    key: &'static str,
+    title: &'static str,
+    help: &'static str,
+    (min, max, step): (f32, f32, f32),
+    keywords: &'static str,
+) -> Setting {
+    Setting { section, key, title, help, control: Control::Slider { min, max, step, int: false }, keywords }
+}
+
+/// Accent swatches.
+const ACCENTS: &[(&str, &str)] = &[
+    ("", "Automatic"),
+    ("#0067C0", "Blue"),
+    ("#4F5BD5", "Indigo"),
+    ("#8E44AD", "Purple"),
+    ("#9C4A5A", "Raspberry"),
+    ("#D13438", "Red"),
+    ("#FF7A3D", "Orange"),
+    ("#E3B53B", "Sunflower"),
+    ("#3C6E3A", "Forest"),
+    ("#3DDC97", "Mint"),
+    ("#0099BC", "Teal"),
+    ("#7A7574", "Grey"),
+];
+/// Surface swatches for light mode.
+const LIGHT_SURFACES: &[(&str, &str)] = &[
+    ("", "Automatic"),
+    ("#FFFFFF", "White"),
+    ("#F4EEE3", "Cream"),
+    ("#EAF3FB", "Mist"),
+    ("#F1ECF7", "Lilac"),
+    ("#EAF4EC", "Sage"),
+    ("#F7ECEC", "Rose"),
+];
+/// Surface swatches for dark mode.
+const DARK_SURFACES: &[(&str, &str)] = &[
+    ("", "Automatic"),
+    ("#000000", "Black"),
+    ("#141414", "Graphite"),
+    ("#0A1622", "Navy"),
+    ("#0B1A1E", "Deep teal"),
+    ("#16101E", "Plum"),
+    ("#1A0F0C", "Ember"),
+];
+/// Glass tints.
+const TINTS: &[(&str, &str)] = &[
+    ("", "None"),
+    ("#7AA2FF", "Blue"),
+    ("#B38CFF", "Purple"),
+    ("#FF8FB1", "Pink"),
+    ("#FF9F5A", "Orange"),
+    ("#FFD166", "Gold"),
+    ("#3DDC97", "Mint"),
+    ("#5AD1E6", "Teal"),
+];
+
+/// The fonts offered (any installed font works in the file).
+const FONTS: &[(&str, &str)] = &[
+    ("Segoe UI Variable", "Segoe UI Variable"),
+    ("Google Sans Flex", "Google Sans Flex"),
+    ("Segoe UI", "Segoe UI"),
+    ("Bahnschrift", "Bahnschrift"),
+    ("Trebuchet MS", "Trebuchet MS"),
+    ("Georgia", "Georgia"),
+    ("Cascadia Code", "Cascadia Code"),
+];
+
 const PERSONALIZATION: &[Group] = &[
     Group {
         title: "Colour",
@@ -235,6 +318,75 @@ const PERSONALIZATION: &[Group] = &[
                 &[("wallpaper", "Wallpaper"), ("system", "Windows")],
                 "blur backdrop dwm",
             ),
+            color("theme", "glass_tint", "Glass tint", "A colour washed into the glass", TINTS, "glass tint colour color wash"),
+            slider(
+                "theme",
+                "glass_tint_strength",
+                "Tint strength",
+                "How strongly the tint colours the glass",
+                (0.0, 1.0, 0.05),
+                "glass tint strength",
+            ),
+        ],
+    },
+    Group {
+        title: "Colours for each mode",
+        settings: &[
+            color(
+                "theme.light",
+                "accent",
+                "Light mode accent",
+                "Buttons, switches and highlights in light mode",
+                ACCENTS,
+                "accent colour color light",
+            ),
+            color(
+                "theme.light",
+                "surface",
+                "Light mode surfaces",
+                "The taskbar, menus and windows in light mode",
+                LIGHT_SURFACES,
+                "surface background colour color light",
+            ),
+            color(
+                "theme.dark",
+                "accent",
+                "Dark mode accent",
+                "Buttons, switches and highlights in dark mode",
+                ACCENTS,
+                "accent colour color dark",
+            ),
+            color(
+                "theme.dark",
+                "surface",
+                "Dark mode surfaces",
+                "The taskbar, menus and windows in dark mode",
+                DARK_SURFACES,
+                "surface background colour color dark oled black",
+            ),
+        ],
+    },
+    Group {
+        title: "Shape and text",
+        settings: &[
+            slider(
+                "theme",
+                "roundness",
+                "Corners",
+                "From square to rounder than designed",
+                (0.0, 1.5, 0.25),
+                "corners round radius square shape",
+            ),
+            choice("theme", "font_family", "Font", "The font every surface writes in", FONTS, "font typeface family text"),
+            slider("theme", "text_scale", "Text size", "Every text larger or smaller", (0.9, 1.2, 0.05), "text size font bigger smaller"),
+            Setting {
+                section: "theme",
+                key: "icon_pack",
+                title: "Icon pack",
+                help: "A folder of icons for folders, files and the shell's symbols",
+                control: Control::Text { placeholder: "C:\\Users\\you\\Icons\\Pack" },
+                keywords: "icons icon pack folder symbols",
+            },
         ],
     },
     Group {
@@ -279,6 +431,61 @@ const PERSONALIZATION: &[Group] = &[
                 "How the picture fills the screen",
                 &[("fill", "Fill"), ("fit", "Fit"), ("stretch", "Stretch"), ("center", "Centre"), ("tile", "Tile"), ("span", "Span")],
                 "background wallpaper picture",
+            ),
+            Setting {
+                section: "desktop",
+                key: "wallpaper_dark",
+                title: "Dark mode picture",
+                help: "Shown in dark mode instead (the wallpaper is then light mode's)",
+                control: Control::Text { placeholder: "C:\\Users\\you\\Pictures\\night.jpg" },
+                keywords: "wallpaper dark night picture mode",
+            },
+            Setting {
+                section: "desktop",
+                key: "timed",
+                title: "Pictures by time of day",
+                help: "A folder of pictures named by the time each starts, such as 07-00.jpg",
+                control: Control::Text { placeholder: "C:\\Users\\you\\Pictures\\Day" },
+                keywords: "wallpaper time day night dynamic timed",
+            },
+        ],
+    },
+    Group {
+        title: "Moving wallpaper",
+        settings: &[
+            choice(
+                "desktop",
+                "live",
+                "Moving wallpaper",
+                "A looping video or a shader behind the desktop; it rests when unseen",
+                &[("off", "Off"), ("video", "Video"), ("shader", "Shader")],
+                "live animated video shader moving wallpaper",
+            ),
+            choice(
+                "desktop",
+                "shader",
+                "Shader",
+                "What the shader draws",
+                crate::livewall::SHADERS,
+                "shader aurora waves nebula gradient particles",
+            ),
+            Setting {
+                section: "desktop",
+                key: "video",
+                title: "Video",
+                help: "Looped without sound",
+                control: Control::Text { placeholder: "C:\\Users\\you\\Videos\\loop.mp4" },
+                keywords: "video live wallpaper mp4 webm",
+            },
+            slider("desktop", "shader_speed", "Speed", "How fast the shader moves", (0.25, 3.0, 0.25), "speed shader"),
+            toggle("desktop", "live_pointer", "Follow the pointer", "The shader leans toward the pointer", "pointer mouse shader"),
+            toggle("desktop", "live_music", "Move with music", "The shader breathes with what is playing", "music audio shader"),
+            toggle(
+                "desktop",
+                "live_on_battery",
+                "Keep moving on battery",
+                "Otherwise it rests on battery (always with battery saver on)",
+                "battery power live wallpaper",
             ),
         ],
     },
@@ -1351,7 +1558,30 @@ pub fn literal(s: &Setting, v: &Value) -> String {
 
 /// The config file `text` with `s` set to `v`.
 pub fn edit(text: &str, s: &Setting, v: &Value) -> String {
-    config::set_value(text, s.section, s.key, &literal(s, v))
+    match (s.control, v) {
+        // No colour: back to the scheme's.
+        (Control::Color(_), Value::Str(x)) if x.is_empty() => config::unset_value(text, s.section, s.key),
+        _ => config::set_value(text, s.section, s.key, &literal(s, v)),
+    }
+}
+
+/// Which of `swatches` the colour `hex` is ("" or none: the first); a
+/// colour of none of them counts as none.
+pub fn swatch_index(swatches: &[(&str, &str)], hex: &str) -> usize {
+    let want = hex.trim().to_ascii_uppercase();
+    let want = want.get(..7).unwrap_or(&want);
+    swatches.iter().position(|(h, _)| !h.is_empty() && h.eq_ignore_ascii_case(want)).unwrap_or(0)
+}
+
+/// The value a setting has in the file, or none when the line is not there
+/// (it follows the default): what a reset button shows for.
+pub fn is_set(cfg: &Config, s: &Setting) -> bool {
+    cfg.explicit.has(&s.path())
+}
+
+/// Back to the default: the setting's line commented out.
+pub fn reset(text: &str, s: &Setting) -> String {
+    config::unset_value(text, s.section, s.key)
 }
 
 /// A slider's value snapped to its steps and range.
@@ -1380,6 +1610,7 @@ pub fn shown(s: &Setting, v: &Value) -> String {
     match (s.control, v) {
         (Control::Toggle, Value::Bool(b)) => if *b { "On" } else { "Off" }.into(),
         (Control::Choice(opts), Value::Str(x)) => opts.iter().find(|o| o.0 == x).map_or(x.clone(), |o| o.1.into()),
+        (Control::Color(opts), Value::Str(x)) => opts.get(swatch_index(opts, x)).map_or(x.clone(), |o| o.1.into()),
         (Control::Slider { int: true, .. }, Value::Num(n)) => format!("{}", n.round() as i64),
         (Control::Slider { .. }, Value::Num(n)) => format!("{}%", (n * 100.0).round() as i64),
         (_, Value::Str(x)) => x.clone(),
@@ -1407,7 +1638,7 @@ pub fn search(query: &str) -> Vec<Found> {
     let mut out: Vec<Found> = all()
         .filter(|(p, s)| {
             let opts = match s.control {
-                Control::Choice(o) => o.iter().map(|o| o.1).collect::<Vec<_>>().join(" "),
+                Control::Choice(o) | Control::Color(o) => o.iter().map(|o| o.1).collect::<Vec<_>>().join(" "),
                 _ => String::new(),
             };
             let tr = crate::i18n::tr;
@@ -1439,7 +1670,8 @@ pub fn strings() -> Vec<&'static str> {
                 out.extend([st.title, st.help]);
                 match st.control {
                     Control::Choice(o) if st.key == "language" => out.push(o[0].1),
-                    Control::Choice(o) => out.extend(o.iter().map(|o| o.1)),
+                    Control::Choice(_) if st.key == "font_family" => {}
+                    Control::Choice(o) | Control::Color(o) => out.extend(o.iter().map(|o| o.1)),
                     Control::Text { placeholder } => out.push(placeholder),
                     _ => {}
                 }
@@ -1488,7 +1720,7 @@ pub fn text_units(s: &str) -> f32 {
 /// A choice's label as shown: translated, except the language names,
 /// which are shown in themselves.
 pub fn option_label(s: &Setting, o: &(&'static str, &'static str)) -> &'static str {
-    if s.key == "language" && o.0 != "auto" {
+    if (s.key == "language" && o.0 != "auto") || s.key == "font_family" {
         o.1
     } else {
         crate::i18n::tr(o.1)
@@ -1519,7 +1751,13 @@ pub struct RowLayout {
     pub control: Rect,
     /// A choice's chips.
     pub chips: Vec<Rect>,
+    /// The button that puts the setting back to its default (shown while
+    /// the file sets it).
+    pub reset: Rect,
 }
+
+/// The reset button's size.
+pub const RESET_W: f32 = 32.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupLayout {
@@ -1559,8 +1797,10 @@ pub fn layout(groups: &[GroupRef], width: f32) -> PageLayout {
                     (Rect::new(x + inner_w - FIELD_W, y + (ROW_H - 40.0) / 2.0, FIELD_W, 40.0), Vec::new(), ROW_H)
                 }
                 Control::Text { .. } => (Rect::new(x, y + ROW_H - 6.0, inner_w, 40.0), Vec::new(), ROW_H + 42.0),
-                Control::Choice(opts) => {
-                    let widths: Vec<f32> = opts.iter().map(|o| chip_w(option_label(s, o))).collect();
+                Control::Choice(opts) | Control::Color(opts) => {
+                    let swatches = matches!(s.control, Control::Color(_));
+                    let widths: Vec<f32> =
+                        opts.iter().map(|o| if swatches && !o.0.is_empty() { CHIP_H } else { chip_w(option_label(s, o)) }).collect();
                     let total = widths.iter().sum::<f32>() + CHIP_GAP * (widths.len().saturating_sub(1)) as f32;
                     if total <= room {
                         let mut cx = x + inner_w - total;
@@ -1593,7 +1833,13 @@ pub fn layout(groups: &[GroupRef], width: f32) -> PageLayout {
                 }
             };
             let beside = control.y < y + ROW_H - 10.0;
-            let text_w = if beside { (control.x - x - 16.0).max(80.0) } else { inner_w };
+            // The reset button sits before the control, or at the end of
+            // the text's line when the control is under it.
+            // (A slider beside its text shows its value before it.)
+            let label = if beside && matches!(s.control, Control::Slider { .. }) { 60.0 } else { 0.0 };
+            let reset_x = if beside { control.x - label - RESET_W - 8.0 } else { x + inner_w - RESET_W };
+            let reset = Rect::new(reset_x, y + (ROW_H - RESET_W) / 2.0, RESET_W, RESET_W);
+            let text_w = (reset.x - x - 12.0).max(80.0);
             out.rows.push(RowLayout {
                 group: gi,
                 setting: s,
@@ -1601,6 +1847,7 @@ pub fn layout(groups: &[GroupRef], width: f32) -> PageLayout {
                 text: Rect::new(x, y, text_w, ROW_H),
                 control,
                 chips,
+                reset,
             });
             y += h;
         }
@@ -1728,6 +1975,10 @@ mod tests {
     fn every_setting_is_in_the_config() {
         let t = default_table();
         for (p, s) in all() {
+            if matches!(s.control, Control::Color(_)) {
+                assert_eq!(value(&t, s), None, "{} has no colour by default", s.path());
+                continue;
+            }
             let v = value(&t, s).unwrap_or_else(|| panic!("{} ({}) is not in the config", s.path(), p.title));
             match (s.control, &v) {
                 (Control::Toggle, Value::Bool(_)) | (Control::Slider { .. }, Value::Num(_)) | (Control::Text { .. }, Value::Str(_)) => {}
@@ -1736,6 +1987,11 @@ mod tests {
                 }
                 _ => panic!("{}: {v:?} does not suit {:?}", s.path(), s.control),
             }
+        }
+        // Colours are left to the scheme by default.
+        for (_, s) in all().filter(|(_, s)| matches!(s.control, Control::Color(_))) {
+            let Control::Color(opts) = s.control else { unreachable!() };
+            assert!(opts[0].0.is_empty() && opts[1..].iter().all(|o| crate::Color::parse(o.0).is_some()), "{}", s.path());
         }
         // Paths are unique.
         let mut paths: Vec<String> = all().map(|(_, s)| s.path()).collect();
@@ -1753,11 +2009,19 @@ mod tests {
                 Control::Choice(opts) => opts.iter().map(|o| Value::Str(o.0.into())).collect(),
                 Control::Slider { min, max, .. } => vec![Value::Num(min as f64), Value::Num(max as f64)],
                 Control::Text { .. } => vec![Value::Str("Paris, \"France\"".into()), Value::Str(String::new())],
+                Control::Color(opts) => opts.iter().map(|o| Value::Str(o.0.into())).collect(),
             };
             for v in values {
                 let text = edit(DEFAULT_CONFIG_TOML, s, &v);
                 let cfg = Config::from_toml(&text).unwrap_or_else(|e| panic!("{} = {}: {e}", s.path(), literal(s, &v)));
-                assert_eq!(value(&table(&cfg), s), Some(v.clone()), "{} = {}", s.path(), literal(s, &v));
+                let want = match (&v, s.control) {
+                    (Value::Str(x), Control::Color(_)) if x.is_empty() => None,
+                    _ => Some(v.clone()),
+                };
+                assert_eq!(value(&table(&cfg), s), want, "{} = {}", s.path(), literal(s, &v));
+                // And back to the default.
+                let back = Config::from_toml(&reset(&text, s)).unwrap();
+                assert!(!is_set(&back, s), "{} reset", s.path());
             }
         }
     }

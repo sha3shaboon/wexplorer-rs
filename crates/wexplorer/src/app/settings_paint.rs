@@ -231,6 +231,7 @@ fn paint(p: &mut Painter, sw: &mut SettingsWindow, l: &Look) {
     if home {
         paint_home(p, sw, l);
     }
+    paint_themes(p, sw, l);
     paint_groups(p, sw, l);
     paint_links(p, sw, l);
     paint_edit_config(p, sw, l);
@@ -709,6 +710,14 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
     p.text(tr(s.help), Rect::new(text.x, text.y + 34.0, text.w, 18.0), &l.t(12.5, Weight::Normal), m.on_surface_variant);
     let v = l.value(s);
     let c = at(row.control);
+    if sw.explicit.has(&s.path()) {
+        // Back to the default.
+        let r = at(row.reset);
+        let hk = Hit::Reset(i);
+        let st = wex_win::calm::State::new(lift(sw, hk, l.now) > 0.5, pressed(sw, hk));
+        let fg = wex_win::calm::option_back(p, r, false, st, l.tk());
+        p.text(&sym(symbols::UNDO), r, &mat::sym(16.0).align(Align::Center), fg);
+    }
     match s.control {
         Control::Toggle => {
             let on = v.as_ref().is_some_and(|v| v.as_bool());
@@ -738,6 +747,44 @@ fn paint_row(p: &mut Painter, sw: &SettingsWindow, l: &Look, i: usize, dy: f32) 
                     &l.t(13.0, Weight::Medium),
                     fg,
                 );
+            }
+        }
+        Control::Color(opts) => {
+            let cur = v.as_ref().map(|v| v.as_str().to_owned()).unwrap_or_default();
+            let chosen = model::swatch_index(opts, &cur);
+            let pop = sw.tweens.get(value_key(s), l.now, 1.0).clamp(0.0, 1.2);
+            for (k, (o, chip)) in opts.iter().zip(&row.chips).enumerate() {
+                let on = k == chosen;
+                let hk = Hit::Chip(i, k);
+                let r = at(*chip);
+                let hover = lift(sw, hk, l.now).clamp(0.0, 1.0);
+                let Some(col) = Color::parse(o.0) else {
+                    // "Automatic": a chip like a choice's.
+                    let st = wex_win::calm::State::new(hover > 0.5, pressed(sw, hk));
+                    let fg = wex_win::calm::option_back(p, r, on, st, l.tk());
+                    p.text(
+                        wex_core::settings::option_label(s, o),
+                        Rect::new(r.x, r.y, r.w, r.h),
+                        &l.t(13.0, Weight::Medium).align(Align::Center),
+                        fg,
+                    );
+                    continue;
+                };
+                let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+                let full = r.h / 2.0;
+                if on {
+                    p.arc(cx, cy, full - 1.0, 0.0, 360.0, m.on_surface, 2.0);
+                } else if hover > 0.0 {
+                    p.arc(cx, cy, full - 1.0, 0.0, 360.0, m.on_surface_variant.with_alpha(0.5 * hover), 1.5);
+                }
+                let dot = if on { (full - 5.0) * (0.92 + 0.08 * pop) } else { full - 3.0 - (1.0 - hover) };
+                p.fill_circle(cx, cy, dot, col);
+                // White on a light card, black on a dark one: an edge keeps it visible.
+                p.arc(cx, cy, dot, 0.0, 360.0, l.tk().control_stroke, 1.0);
+                if on {
+                    let ink = if col.luminance() > 0.4 { Color::BLACK } else { Color::WHITE };
+                    p.text(&sym(symbols::CHECK), r, &mat::sym(16.0).align(Align::Center), ink);
+                }
             }
         }
         Control::Slider { .. } => {
@@ -1059,4 +1106,103 @@ fn paint_scrollbar(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
     let thumb = (track_h * c.h / sw.content_h.max(1.0)).clamp(32.0, track_h);
     let y = c.y + 8.0 + (track_h - thumb) * (sw.scroll / max);
     p.fill_round(Rect::new(c.right() - PANEL_GAP - 4.0, y, 4.0, thumb), 2.0, l.m.on_surface_variant.with_alpha(0.35));
+}
+
+/// The Personalization page's Themes card: the look now and each theme as
+/// a small picture of a desktop in its colours and shape, to apply with a
+/// click, and buttons to open a theme file, save the look as one, and open
+/// the Themes folder.
+fn paint_themes(p: &mut Painter, sw: &SettingsWindow, l: &Look) {
+    use super::settings::{theme_buttons, theme_note_rect, theme_tiles, THEME_BUTTONS};
+    if sw.themes_card.h <= 0.0 {
+        return;
+    }
+    let m = l.m;
+    let card = sw.place(sw.themes_card);
+    let clip = sw.frame.content;
+    if card.bottom() < clip.y - 40.0 || card.y > clip.bottom() {
+        return;
+    }
+    p.fill_round(card, wex_core::design::shape::CARD + 2.0, l.card());
+    p.text(tr("Themes"), Rect::new(card.x + 20.0, card.y + 16.0, 220.0, 36.0), &l.t(16.0, Weight::Medium), m.on_surface);
+    let icons = [symbols::FILE_OPEN, symbols::SAVE, symbols::FOLDER_OPEN];
+    for (k, r) in theme_buttons(sw.themes_card).into_iter().enumerate() {
+        let r = sw.place(r);
+        let hk = Hit::ThemeButton(k);
+        let st = wex_win::calm::State::new(lift(sw, hk, l.now) > 0.5, pressed(sw, hk));
+        let fg = wex_win::calm::option_back(p, r, false, st, l.tk());
+        p.text(&sym(icons[k]), Rect::new(r.x + 12.0, r.y, 20.0, r.h), &mat::sym(16.0), fg);
+        p.text(tr(THEME_BUTTONS[k]), Rect::new(r.x + 36.0, r.y, r.w - 42.0, r.h), &l.t(13.0, Weight::Medium), fg);
+    }
+    let rects = theme_tiles(sw.themes_card, sw.themes.len());
+    let tiles = sw.now_tile.iter().chain(sw.themes.iter());
+    for (k, (t, r)) in tiles.zip(rects).enumerate() {
+        let r = sw.place(r);
+        if r.bottom() < clip.y || r.y > clip.bottom() {
+            continue;
+        }
+        let hk = if k == 0 { Hit::None } else { Hit::Theme(k - 1) };
+        let hover = if k == 0 { 0.0 } else { lift(sw, hk, l.now).clamp(0.0, 1.0) };
+        let pic = Rect::new(r.x, r.y, r.w, r.h - 34.0);
+        theme_picture(p, pic, t);
+        if t.in_use {
+            p.stroke_round(pic.inset(-3.0, -3.0), wex_core::design::shape::CONTROL + 3.0, l.th.tokens.accent, 2.0);
+        } else if hover > 0.0 {
+            p.stroke_round(
+                pic.inset(-3.0, -3.0),
+                wex_core::design::shape::CONTROL + 3.0,
+                m.on_surface_variant.with_alpha(0.5 * hover),
+                1.5,
+            );
+        }
+        let name_r = Rect::new(r.x + 2.0, pic.bottom() + 6.0, r.w - 4.0, 22.0);
+        let (name, weight) =
+            if k == 0 { (t.entry.file.name.as_str(), Weight::Medium) } else { (t.entry.file.name.as_str(), Weight::Normal) };
+        if t.in_use {
+            p.text(&sym(symbols::CHECK), Rect::new(name_r.x, name_r.y, 18.0, name_r.h), &mat::sym(16.0), l.th.tokens.text_accent);
+            p.text(name, Rect::new(name_r.x + 20.0, name_r.y, name_r.w - 20.0, name_r.h), &l.t(13.0, Weight::Medium), m.on_surface);
+        } else {
+            p.text(name, name_r, &l.t(13.0, weight), if k == 0 { m.on_surface_variant } else { m.on_surface });
+        }
+    }
+    if !sw.theme_note.is_empty() {
+        let r = sw.place(theme_note_rect(sw.themes_card));
+        p.text(&sw.theme_note, r, &l.t(12.5, Weight::Normal), m.on_surface_variant);
+    }
+}
+
+/// A small desktop in a theme's colours and shape: its wallpaper (or what
+/// moves there), a window with text and a switch, and the taskbar.
+fn theme_picture(p: &mut Painter, r: Rect, t: &super::settings::ThemeTile) {
+    let k = &t.tokens;
+    // Corners as the theme has them (the painter applies the look in use).
+    let own = |radius: f32| radius * t.roundness / wex_win::gfx::roundness().max(0.01);
+    let back_top = k.m.primary_container.mix(k.content, 0.25);
+    let back_bottom = k.m.tertiary_container.mix(k.content, 0.45);
+    p.fill_round_gradient(r, own(wex_core::design::shape::CONTROL), r.y, r.bottom(), back_top, back_bottom);
+    if let Some(what) = t.moving {
+        let badge = Rect::new(r.right() - 30.0, r.y + 6.0, 24.0, 24.0);
+        p.fill_circle(badge.x + 12.0, badge.y + 12.0, 12.0, Color::BLACK.with_alpha(0.25));
+        p.text(&sym(symbols::PLAY_ARROW), badge, &mat::sym(16.0).align(Align::Center), Color::WHITE);
+        let _ = what;
+    }
+    // A window.
+    let win = Rect::new(r.x + 12.0, r.y + 12.0, (r.w * 0.62).min(120.0), r.h - 48.0);
+    p.fill_round(win, own(8.0), k.solid(k.flyout));
+    p.stroke_round(win, own(8.0), k.stroke, 1.0);
+    let style = TextStyle::new(&t.family, 11.0);
+    p.text("Aa", Rect::new(win.x + 8.0, win.y + 4.0, win.w - 16.0, 18.0), &style.weight(Weight::Medium), k.text);
+    p.fill_round(Rect::new(win.x + 8.0, win.y + 24.0, win.w * 0.6, 4.0), 2.0, k.text_secondary.with_alpha(0.6));
+    p.fill_round(Rect::new(win.x + 8.0, win.y + 32.0, win.w * 0.42, 4.0), 2.0, k.text_secondary.with_alpha(0.4));
+    // A switch, on.
+    let sw = Rect::new(win.right() - 30.0, win.bottom() - 18.0, 22.0, 12.0);
+    p.fill_round(sw, own(6.0), k.accent);
+    p.fill_circle(sw.right() - 6.0, sw.y + 6.0, 4.0, k.text_on_accent);
+    // The taskbar.
+    let bar = Rect::new(r.x + r.w * 0.2, r.bottom() - 24.0, r.w * 0.6, 16.0);
+    p.fill_round(bar, own(8.0), k.solid(k.base));
+    for i in 0..4 {
+        let c = if i == 1 { k.accent } else { k.text_secondary.with_alpha(0.55) };
+        p.fill_round(Rect::new(bar.x + 10.0 + i as f32 * 16.0, bar.y + 4.0, 8.0, 8.0), own(2.5), c);
+    }
 }

@@ -125,6 +125,7 @@ mod tbgroups;
 mod tbmeters;
 mod tbpop;
 mod testclient;
+mod themes;
 mod tiler;
 mod tileview;
 mod toastpop;
@@ -185,6 +186,10 @@ pub fn main() -> u32 {
     if let Some(page) = &opts.settings {
         log::init(&paths::log_file(), "settings");
         return openfolder::forward_settings(page);
+    }
+    if let Some(file) = &opts.theme {
+        log::init(&paths::log_file(), "theme");
+        return openfolder::forward_theme(file);
     }
     if opts.exthost {
         return exthost::host_main();

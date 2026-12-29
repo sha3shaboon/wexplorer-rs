@@ -16,6 +16,7 @@ pub mod calm;
 pub mod capture;
 pub mod clipboard;
 pub mod crash;
+pub mod dialog;
 pub mod gfx;
 pub mod hang;
 pub mod icons;

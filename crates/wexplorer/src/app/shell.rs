@@ -1494,6 +1494,11 @@ impl Shell {
                 self.on_launched(*outcome);
                 Some(LRESULT(0))
             }
+            super::themes::WM_WEX_THEMES => {
+                let done = unsafe { Box::from_raw(lp.0 as *mut super::themes::Done) };
+                self.themes_done(*done);
+                Some(LRESULT(0))
+            }
             WM_WEX_CONFIG => {
                 // Editors save in bursts; settle before reloading.
                 unsafe { SetTimer(Some(hwnd), TIMER_CONFIG, 200, None) };

@@ -391,6 +391,28 @@ fn register_media(root: HKEY, dir: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+/// `.wextheme` files open in wexplorer's Settings, which installs and
+/// applies the theme.
+fn register_themes(root: HKEY, exe: &Path) -> Result<(), String> {
+    let base = format!(r"Software\Classes\{THEME_PROGID}");
+    reg::create(root, &base)?.set_string("", "wexplorer theme")?;
+    reg::create(root, &format!(r"{base}\DefaultIcon"))?.set_string("", &format!("{},0", s(exe)))?;
+    reg::create(root, &format!(r"{base}\shell\open\command"))?.set_string("", &format!("\"{}\" --theme \"%1\"", s(exe)))?;
+    let ext = reg::create(root, r"Software\Classes\.wextheme")?;
+    ext.set_string("", THEME_PROGID)?;
+    ext.set_string("Content Type", "application/x-wextheme")?;
+    Ok(())
+}
+
+const THEME_PROGID: &str = "wexplorer.Theme";
+
+fn unregister_themes(root: HKEY) {
+    reg::delete_tree(root, &format!(r"Software\Classes\{THEME_PROGID}"));
+    if reg::open(root, r"Software\Classes\.wextheme").and_then(|k| k.string("")).as_deref() == Some(THEME_PROGID) {
+        reg::delete_tree(root, r"Software\Classes\.wextheme");
+    }
+}
+
 fn unregister_media(root: HKEY) {
     for k in plan::MediaKind::ALL {
         reg::delete_tree(root, &format!(r"Software\Classes\{}", k.progid()));
@@ -538,6 +560,10 @@ pub fn install_machine(folders: bool, out: &mut Out) -> Result<(), String> {
         Ok(false) => {}
         Err(e) => out.warn(format!("Media is not registered: {e}")),
     }
+    match register_themes(HKEY_LOCAL_MACHINE, &dir.join("wexplorer.exe")) {
+        Ok(()) => out.note("Theme files (.wextheme) open in wexplorer"),
+        Err(e) => out.warn(format!("Theme files are not registered: {e}")),
+    }
     match register_downloads(HKEY_LOCAL_MACHINE, &dir, &programs_dir(true)) {
         Ok(true) => out.note(format!("Downloads: in Start; the browser extension is in {}", dir.join("extension").display())),
         Ok(false) => {}
@@ -682,6 +708,10 @@ pub fn install_user(folders: bool, out: &mut Out) -> Result<(), String> {
         Ok(false) => {}
         Err(e) => out.warn(format!("Media is not registered: {e}")),
     }
+    match register_themes(HKEY_CURRENT_USER, &dir.join("wexplorer.exe")) {
+        Ok(()) => out.note("Theme files (.wextheme) open in wexplorer"),
+        Err(e) => out.warn(format!("Theme files are not registered: {e}")),
+    }
     match register_downloads(HKEY_CURRENT_USER, &dir, &programs_dir(false)) {
         Ok(true) => out.note(format!("Downloads: in Start; the browser extension is in {}", dir.join("extension").display())),
         Ok(false) => {}
@@ -716,6 +746,7 @@ pub fn uninstall_machine(out: &mut Out) -> Result<(), String> {
     restore_edges(out);
     restore_taskmgr(out);
     unregister_media(HKEY_LOCAL_MACHINE);
+    unregister_themes(HKEY_LOCAL_MACHINE);
     unregister_downloads(HKEY_LOCAL_MACHINE, &programs_dir(true));
     if reg::open(HKEY_LOCAL_MACHINE, plan::STATE_KEY).and_then(|k| k.get("MediaDefaults")).is_some() {
         use std::os::windows::process::CommandExt;
@@ -772,6 +803,7 @@ pub fn uninstall_user(out: &mut Out) -> Result<(), String> {
         }
     }
     unregister_media(HKEY_CURRENT_USER);
+    unregister_themes(HKEY_CURRENT_USER);
     unregister_downloads(HKEY_CURRENT_USER, &programs_dir(false));
     if unregister_folders(HKEY_CURRENT_USER, "") {
         notify_associations();
