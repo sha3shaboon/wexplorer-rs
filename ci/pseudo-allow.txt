@@ -195,3 +195,10 @@ rgb
 PostgreSQL release notes
 Strawberry Perl Release Notes
 Temp (D:)
+# The bundled themes: theme names are data (a theme file names itself,
+# and its folder and the config keep that name)
+Aurora
+Ember
+Graphite
+Ocean
+Paper

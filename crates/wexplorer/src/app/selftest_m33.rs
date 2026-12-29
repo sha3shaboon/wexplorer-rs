@@ -5,17 +5,21 @@
 //! grows when the pointer comes onto it and rests again once it leaves.
 //! See-through taskbars have square corners and no frame line from the
 //! window manager, and so does a pop-up; a Files window has its first
-//! frame drawn before it is shown. The config is put back at the end.
+//! frame drawn before it is shown. Maximized, Files and Notepad fill
+//! their monitor's work area exactly, with no black strips along their
+//! edges. The config is put back at the end.
 
 use std::cell::RefCell;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetCursorPos, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetCursorPos, ShowWindow, SW_MAXIMIZE, WM_CLOSE};
 
 use wex_core::config::{Config, Edge, TaskbarStyle};
 
+use super::launch::{self, Origin};
 use super::selftest::{SelfTest, AFTER, M33};
 use super::shell::Shell;
+use super::tracker;
 
 /// DWM's "no colour" for a window's frame line.
 const NO_COLOR: u32 = 0xFFFF_FFFE;
@@ -26,6 +30,8 @@ const SQUARE: u32 = 1;
 struct Ctx {
     raw: Option<Config>,
     files: Option<HWND>,
+    notepads_before: Vec<HWND>,
+    notepad: Option<HWND>,
 }
 
 thread_local! {
@@ -34,6 +40,41 @@ thread_local! {
 
 fn ctx<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
     CTX.with(|c| f(&mut c.borrow_mut()))
+}
+
+fn notepads(sh: &Shell) -> Vec<HWND> {
+    SelfTest::find_notepads(sh).into_iter().map(tracker::hwnd_of).collect()
+}
+
+/// A maximized window: on its monitor's work area exactly, and how many
+/// pixels in a 3-pixel strip inside each edge are black, as a detail line.
+fn maximized_ok(hwnd: HWND) -> (bool, String) {
+    let Some(mon) = wex_win::window::monitor_of_window(hwnd) else { return (false, "no monitor".into()) };
+    let Some(b) = wex_win::backdrop::visible_bounds(hwnd) else { return (false, "no bounds".into()) };
+    let zoomed = unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd) }.as_bool();
+    let fits = b == mon.work;
+    let px = wex_win::capture::capture_pixels(b).unwrap_or_default();
+    let (w, h) = (b.width() as usize, b.height() as usize);
+    let black = |x: usize, y: usize| px.get(y * w + x).is_some_and(|p| (p >> 16) & 0xFF < 6 && (p >> 8) & 0xFF < 6 && p & 0xFF < 6);
+    let mut edges = [0usize; 4];
+    if px.len() == w * h && w > 8 && h > 8 {
+        for d in 0..3 {
+            for x in 0..w {
+                edges[0] += black(x, d) as usize;
+                edges[1] += black(x, h - 1 - d) as usize;
+            }
+            for y in 0..h {
+                edges[2] += black(d, y) as usize;
+                edges[3] += black(w - 1 - d, y) as usize;
+            }
+        }
+    }
+    // More than a tenth of an edge's strip black: a hole, not a dark pixel.
+    let holes = edges[0] * 10 > w * 3 || edges[1] * 10 > w * 3 || edges[2] * 10 > h * 3 || edges[3] * 10 > h * 3;
+    (
+        zoomed && fits && !holes && !px.is_empty(),
+        format!("zoomed {zoomed}, bounds {b:?}, work {:?}, black at top/bottom/left/right {edges:?}", mon.work),
+    )
 }
 
 fn put_style(sh: &mut Shell, style: TaskbarStyle) {
@@ -174,7 +215,42 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("files_draws_before_it_shows", drew == Some(true), format!("{drew:?}"));
             if let Some(h) = h {
                 unsafe {
+                    let _ = ShowWindow(h, SW_MAXIMIZE);
+                }
+            }
+            ctx(|c| c.notepads_before = notepads(sh));
+            launch::spawn(launch::request("notepad.exe", "", Origin::SelfTest), sh.controller);
+            st.next();
+        }
+        9 if st.waited(1500) => {
+            let h = ctx(|c| c.files);
+            let (ok, why) = h.map_or((false, "no Files window".into()), maximized_ok);
+            st.check("files_maximizes_to_the_work_area", ok, why);
+            st.shot(sh, "m33-files-maximized");
+            if let Some(h) = h {
+                unsafe {
                     let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+            let before = ctx(|c| c.notepads_before.clone());
+            let new = notepads(sh).into_iter().find(|h| !before.contains(h));
+            if let Some(n) = new {
+                super::sysactions::bring_to_front(n);
+                unsafe {
+                    let _ = ShowWindow(n, SW_MAXIMIZE);
+                }
+            }
+            ctx(|c| c.notepad = new);
+            st.next();
+        }
+        10 if st.waited(1500) => {
+            let n = ctx(|c| c.notepad);
+            let (ok, why) = n.map_or((false, "Notepad did not open".into()), maximized_ok);
+            st.check("notepad_maximizes_to_the_work_area", ok, why);
+            st.shot(sh, "m33-notepad-maximized");
+            if let Some(n) = n {
+                unsafe {
+                    let _ = PostMessageW(Some(n), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
             }
             if let Some(raw) = ctx(|c| c.raw.take()) {
@@ -183,7 +259,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        9 if st.waited(800) => st.goto(AFTER),
+        11 if st.waited(800) => st.goto(AFTER),
         _ => {}
     }
 }

@@ -290,3 +290,40 @@ unsafe fn global_copy(bytes: &[u8]) -> Result<HANDLE> {
         Ok(HANDLE(h.0))
     }
 }
+
+/// The composed desktop inside `r` (physical pixels), as 0x00RRGGBB per
+/// pixel, row by row from the top.
+pub fn capture_pixels(r: PxRect) -> Option<Vec<u32>> {
+    let (w, h) = (r.width(), r.height());
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, bmp.into());
+        let blt = BitBlt(mem, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY | CAPTUREBLT);
+        SelectObject(mem, old);
+        let mut out = vec![0u32; (w * h) as usize];
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                // Negative: top-down rows.
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lines =
+            if blt.is_ok() { GetDIBits(mem, bmp, 0, h as u32, Some(out.as_mut_ptr() as *mut _), &mut info, DIB_RGB_COLORS) } else { 0 };
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        let _ = DeleteObject(bmp.into());
+        (lines == h).then(|| out.into_iter().map(|p| p & 0x00FF_FFFF).collect())
+    }
+}
