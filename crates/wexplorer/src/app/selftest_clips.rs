@@ -214,9 +214,12 @@ fn clips() -> Vec<Clip> {
     v.push(Clip {
         name: "start",
         area: |m| {
-            // Start opens on the left with the islands taskbar.
+            // Start opens by its button, which the islands taskbar puts
+            // just left of the middle: Start spans about x 750 to 1530 on
+            // a 1920 px screen.
             let (w, h) = (1100.min(m.width()), 940.min(m.height()));
-            PxRect::new(m.left, m.bottom - h, m.left + w, m.bottom)
+            let x = (m.left + m.width() / 2 - 320).clamp(m.left, m.right - w);
+            PxRect::new(x, m.bottom - h, x + w, m.bottom)
         },
         setup: |sh| base(sh, true, Idle::Hide),
         beats,
