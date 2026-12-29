@@ -173,6 +173,18 @@ impl Default for StartConfig {
     }
 }
 
+/// Colours for one mode, over what the scheme works out.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModeColors {
+    /// The scheme's source colour in this mode (wins over `theme.accent`).
+    pub accent: Option<Color>,
+    /// The colour of the surfaces (taskbar, flyouts, windows) in this mode:
+    /// its hue and colourfulness, kept dark enough (or light enough) that
+    /// text stays readable.
+    pub surface: Option<Color>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Theme {
@@ -210,6 +222,23 @@ pub struct Theme {
     pub input_border: Color,
     pub selection: Color,
     pub error: Color,
+    /// How round corners are: 1 as designed, 0 square, up to 1.5 rounder.
+    pub roundness: f32,
+    /// Every text this many times its size (0.9 to 1.2).
+    pub text_scale: f32,
+    /// A colour washed into the glass surfaces (none: the scheme's own).
+    pub glass_tint: Option<Color>,
+    /// How strongly `glass_tint` colours the glass (0 to 1).
+    pub glass_tint_strength: f32,
+    /// Colours for light mode only: an accent and a surface colour.
+    pub light: ModeColors,
+    /// Colours for dark mode only.
+    pub dark: ModeColors,
+    /// A folder of icons for folders, files and the shell's own symbols
+    /// (see `iconpack`); empty: Windows' and our own.
+    pub icon_pack: String,
+    /// The name of the theme last applied (see `look`); empty: none.
+    pub name: String,
     /// Right-to-left layout (worked out from [`AccessibilityConfig::direction`]).
     #[serde(skip)]
     pub rtl: bool,
@@ -257,6 +286,14 @@ impl Default for Theme {
             input_border: Color::parse("#FFFFFF30").unwrap(),
             selection: Color::parse("#4CC2FF70").unwrap(),
             error: Color::parse("#FF99A4").unwrap(),
+            roundness: 1.0,
+            text_scale: 1.0,
+            glass_tint: None,
+            glass_tint_strength: 0.5,
+            light: ModeColors::default(),
+            dark: ModeColors::default(),
+            icon_pack: String::new(),
+            name: String::new(),
             rtl: false,
             high_contrast: false,
             solid: false,
@@ -734,6 +771,37 @@ pub struct DesktopConfig {
     pub slideshow_minutes: u32,
     /// In a random order.
     pub shuffle: bool,
+    /// The picture in dark mode (`wallpaper` is then light mode's); empty:
+    /// `wallpaper` in both.
+    pub wallpaper_dark: String,
+    /// A folder of pictures named by the time they start ("07-00 dawn.jpg",
+    /// "1930.png"): each shows from its time until the next one's.
+    pub timed: String,
+    /// Something moving behind the desktop.
+    pub live: LiveWallpaper,
+    /// The video `live = "video"` loops (no sound).
+    pub video: String,
+    /// The built-in shader `live = "shader"` draws (see `livewall::SHADERS`).
+    pub shader: String,
+    /// How fast the shader moves (0.25 to 3).
+    pub shader_speed: f32,
+    /// The shader follows the pointer.
+    pub live_pointer: bool,
+    /// The shader moves with what is playing.
+    pub live_music: bool,
+    /// Keep moving on battery (it always rests with battery saver on, under
+    /// a full-screen app, and when windows cover the desktop).
+    pub live_on_battery: bool,
+}
+
+/// What moves behind the desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LiveWallpaper {
+    #[default]
+    Off,
+    Video,
+    Shader,
 }
 
 /// The island: a pill that shows what is happening and grows to show more.
@@ -864,6 +932,15 @@ impl Default for DesktopConfig {
             slideshow: String::new(),
             slideshow_minutes: 30,
             shuffle: true,
+            wallpaper_dark: String::new(),
+            timed: String::new(),
+            live: LiveWallpaper::Off,
+            video: String::new(),
+            shader: "aurora".into(),
+            shader_speed: 1.0,
+            live_pointer: true,
+            live_music: true,
+            live_on_battery: false,
         }
     }
 }
@@ -1323,6 +1400,12 @@ impl Config {
         let t = &mut self.theme;
         t.font_size = clamp_or(t.font_size, 6.0, 48.0, 12.0);
         t.corner_radius = clamp_or(t.corner_radius, 0.0, 24.0, 6.0);
+        t.roundness = clamp_or(t.roundness, 0.0, 1.5, 1.0);
+        t.text_scale = clamp_or(t.text_scale, 0.9, 1.2, 1.0);
+        t.glass_tint_strength = clamp_or(t.glass_tint_strength, 0.0, 1.0, 0.5);
+        let d = &mut self.desktop;
+        d.shader_speed = clamp_or(d.shader_speed, 0.25, 3.0, 1.0);
+        let t = &mut self.theme;
         if t.font_family.trim().is_empty() {
             t.font_family = Theme::default().font_family;
         }

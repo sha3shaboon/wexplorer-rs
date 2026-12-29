@@ -1,0 +1,17 @@
+name = "Paper"
+author = "wexplorer"
+description = "Light and warm, like paper: cream surfaces, a brown accent, rounder corners and a floating dock."
+
+[theme]
+mode = "light"
+color_source = "accent"
+glass = 0.25
+roundness = 1.25
+text_scale = 1.05
+
+[theme.light]
+accent = "#9A5B2E"
+surface = "#F4EEE3"
+
+[taskbar]
+style = "dock"

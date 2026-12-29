@@ -703,6 +703,8 @@ pub fn run(opts: Options) -> u32 {
     let cfg = wex_core::access::effective(&cfg_raw, &access);
     // Surface mode draws everything larger: set before any surface is made.
     wex_win::gfx::set_ui_zoom(cfg.surface.zoom());
+    wex_win::gfx::set_roundness(cfg.theme.roundness);
+    wex_win::gfx::set_text_scale(cfg.theme.text_scale);
     let animations = wex_core::access::animations(&cfg_raw, &access);
     gfx.set_rtl(cfg.theme.rtl);
     log::info(&format!(
@@ -2081,6 +2083,15 @@ impl Shell {
         }
         self.gfx.set_glass_light(!self.cfg.theme.tokens.dark);
         self.apply_leftovers();
+        let shaped = self.cfg.theme.roundness != wex_win::gfx::roundness() || self.cfg.theme.text_scale != wex_win::gfx::text_scale();
+        if shaped {
+            // Pictures kept of rounded or written things were drawn for the old shape.
+            wex_win::gfx::set_roundness(self.cfg.theme.roundness);
+            wex_win::gfx::set_text_scale(self.cfg.theme.text_scale);
+            wex_win::gfx::forget_prerendered();
+            self.gfx.trim();
+            log::info(&format!("look: roundness {:.2}, text {:.2}x", self.cfg.theme.roundness, self.cfg.theme.text_scale));
+        }
         let zoom = self.cfg.surface.zoom();
         let zoomed = zoom != wex_win::gfx::ui_zoom();
         if zoomed {

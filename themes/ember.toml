@@ -1,0 +1,22 @@
+name = "Ember"
+author = "wexplorer"
+description = "Glowing embers: a vivid orange accent on smoky glass, round corners and a slow nebula behind."
+
+[theme]
+mode = "dark"
+scheme = "vibrant"
+glass = 0.7
+roundness = 1.5
+font_family = "Bahnschrift"
+
+[theme.dark]
+accent = "#FF7A3D"
+surface = "#1A0F0C"
+
+[taskbar]
+style = "dock"
+
+[desktop]
+live = "shader"
+shader = "nebula"
+shader_speed = 0.6

@@ -224,6 +224,9 @@ pub mod shape {
     }
 }
 
+/// The most colourful a surface is let be (text on it stays calm).
+const SURFACE_CHROMA: f64 = 40.0;
+
 impl Tokens {
     /// Tokens for `dark` or light mode made from the accent `palette` (or
     /// `accent`, from the config) as Material's source colour.
@@ -399,6 +402,49 @@ impl Tokens {
         self
     }
 
+    /// The surfaces in `color`'s hue and colourfulness: its darkness (in
+    /// light mode, lightness) moves them only as far as keeps text readable.
+    pub fn with_surface(mut self, color: Color) -> Tokens {
+        if self.high_contrast {
+            return self;
+        }
+        let (hue, chroma, tone) = crate::material::hct(color);
+        let chroma = chroma.min(SURFACE_CHROMA);
+        let reference = crate::material::hct(self.content).2;
+        let target = if self.dark { tone.clamp(0.0, 18.0) } else { tone.clamp(90.0, 100.0) };
+        let shift = target - reference;
+        for c in [
+            &mut self.base,
+            &mut self.flyout,
+            &mut self.content,
+            &mut self.chrome,
+            &mut self.toolbar,
+            &mut self.pane,
+            &mut self.card,
+            &mut self.card_hover,
+        ] {
+            let t = crate::material::hct(*c).2;
+            *c = crate::material::from_hct(hue, chroma, t + shift, c.a);
+        }
+        self
+    }
+
+    /// The glass surfaces (taskbar, flyouts, panes, window chrome) washed
+    /// with `color`'s hue, `strength` (0 to 1) of its colourfulness; their
+    /// darkness stays, so text reads as before.
+    pub fn with_glass_tint(mut self, color: Color, strength: f32) -> Tokens {
+        if self.high_contrast || strength <= 0.0 {
+            return self;
+        }
+        let (hue, chroma, _) = crate::material::hct(color);
+        let chroma = (chroma * strength.clamp(0.0, 1.0) as f64).min(SURFACE_CHROMA);
+        for c in [&mut self.base, &mut self.flyout, &mut self.pane, &mut self.chrome] {
+            let (_, own, t) = crate::material::hct(*c);
+            *c = crate::material::from_hct(hue, chroma.max(own * (1.0 - strength as f64)), t, c.a);
+        }
+        self
+    }
+
     /// What a translucent surface looks like over a typical backdrop for
     /// the mode (for contrast checks and for drawing without a backdrop).
     pub fn solid(&self, surface: Color) -> Color {
@@ -492,6 +538,31 @@ mod tests {
         }
         let hc = Tokens::high_contrast(&crate::access::HcPalette::black());
         assert_eq!(hc.glassy(1.0), hc);
+    }
+
+    #[test]
+    fn any_surface_colour_stays_readable() {
+        for surface in ["#FFFFFF", "#000000", "#FF0000", "#00FF00", "#2040FF", "#F3EDE4", "#101418", "#FFD700"] {
+            let s = Color::parse(surface).unwrap();
+            for dark in [true, false] {
+                let t = Tokens::new(dark, &AccentPalette::default(), None).with_surface(s);
+                assert_eq!(t.dark, dark);
+                check_readable(&t);
+                check_readable(&t.glassy(0.75));
+                let g = Tokens::new(dark, &AccentPalette::default(), None).with_glass_tint(s, 1.0);
+                check_readable(&g);
+            }
+        }
+        // A dark surface colour in dark mode is taken as it is (near enough).
+        let t = Tokens::new(true, &AccentPalette::default(), None).with_surface(hex("#000000"));
+        assert!(t.content.luminance() < 0.002, "{:?}", t.content);
+        // Its hue shows.
+        let red = Tokens::new(false, &AccentPalette::default(), None).with_surface(hex("#F0D0D0"));
+        assert!(red.content.r > red.content.b + 0.02, "{:?}", red.content);
+        // Translucency is kept.
+        let g = Tokens::new(true, &AccentPalette::default(), None).glassy(1.0);
+        assert_eq!(g.with_surface(hex("#203040")).flyout.a, g.flyout.a);
+        assert_eq!(g.with_glass_tint(hex("#203040"), 0.0), g);
     }
 
     #[test]

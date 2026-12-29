@@ -1,0 +1,21 @@
+name = "Aurora"
+author = "wexplorer"
+description = "Northern lights moving behind deep green glass."
+
+[theme]
+mode = "dark"
+scheme = "vibrant"
+glass = 0.9
+glass_tint = "#3DDC97"
+glass_tint_strength = 0.4
+
+[theme.dark]
+accent = "#3DDC97"
+surface = "#0B1A1E"
+
+[taskbar]
+style = "islands"
+
+[desktop]
+live = "shader"
+shader = "aurora"

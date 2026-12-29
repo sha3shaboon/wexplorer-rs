@@ -20,6 +20,12 @@ transparency = "on"          # "on" (glass even with Windows' Transparency effec
 glass_source = "wallpaper"   # "wallpaper": glass over a blurred copy of the wallpaper, drawn by wexplorer (works
                              # on any PC); "system": Windows blurs what is behind (needs Transparency effects,
                              # uses the backdrop settings below)
+roundness = 1.0              # corners: 1 as designed, 0 square, up to 1.5 rounder
+text_scale = 1.0             # every text this many times its size (0.9 to 1.2)
+glass_tint_strength = 0.5    # how strongly glass_tint (below) colours the glass
+icon_pack = ""               # a folder of icons for folders, files and the shell's symbols; "" = Windows' and our own
+name = ""                    # the theme last applied (Settings > Personalization > Themes sets it)
+# glass_tint = "#7AA2FF"     # a colour washed into the glass
 # Colors follow light/dark mode and the wallpaper (or the accent). Uncomment
 # a line to fix that color whatever the mode (accent sets the scheme's colour):
 # accent = "#4CC2FF"
@@ -32,6 +38,14 @@ glass_source = "wallpaper"   # "wallpaper": glass over a blurred copy of the wal
 # input_border = "#FFFFFF30"
 # selection = "#4CC2FF70"
 # error = "#FF99A4"
+# One mode's own accent and surface colour (the surface keeps its
+# darkness, or lightness, so text stays readable):
+# [theme.light]
+# accent = "#0067C0"
+# surface = "#F3EDE4"
+# [theme.dark]
+# accent = "#4CC2FF"
+# surface = "#101418"
 
 [taskbar]
 position = "bottom"          # "bottom", "top", "left" or "right"
@@ -137,6 +151,16 @@ widgets = true               # a big clock, the date and widgets (today, battery
 slideshow = ""               # a folder whose pictures take turns as the wallpaper
 slideshow_minutes = 30       # how long each stays
 shuffle = true               # in a random order
+wallpaper_dark = ""          # the picture in dark mode (wallpaper is then light mode's); "" = the same in both
+timed = ""                   # a folder of pictures named by the time each starts ("07-00 dawn.jpg", "1930.png")
+live = "off"                 # something moving behind the desktop: "off", "video" or "shader"
+video = ""                   # the video live = "video" loops, without sound (MP4, WebM...)
+shader = "aurora"            # live = "shader": "aurora", "waves", "nebula", "gradient" or "particles"
+shader_speed = 1.0           # how fast it moves (0.25 to 3)
+live_pointer = true          # the shader follows the pointer
+live_music = true            # the shader moves with what is playing
+live_on_battery = false      # keep moving on battery (it always rests with battery saver on, under
+                             # a full-screen app and when windows cover the desktop)
 
 [shell]
 hotkeys = true               # Win+R etc. (only when explorer is not running)

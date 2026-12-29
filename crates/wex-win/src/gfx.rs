@@ -354,9 +354,10 @@ impl Gfx {
 
     /// A cached DirectWrite format for `style`.
     pub fn format(&self, style: &TextStyle) -> Result<IDWriteTextFormat> {
+        let size = drawn_size(style);
         let key = FormatKey {
             family: style.family.clone(),
-            size_centi: (style.size * 100.0).round() as u32,
+            size_centi: (size * 100.0).round() as u32,
             weight: style.weight,
             align: style.align,
             wrap: style.wrap,
@@ -373,7 +374,7 @@ impl Gfx {
                 Weight::SemiBold => DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 Weight::Bold => DWRITE_FONT_WEIGHT_BOLD,
             };
-            let family = wide(&self.resolve_family(&style.family, style.size));
+            let family = wide(&self.resolve_family(&style.family, size));
             let locale = wide("");
             let embedded =
                 if EMBEDDED_FAMILIES.iter().any(|f| f.eq_ignore_ascii_case(&style.family)) { self.embedded_fonts() } else { None };
@@ -383,7 +384,7 @@ impl Gfx {
                 weight,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
-                style.size,
+                size,
                 PCWSTR(locale.as_ptr()),
             )?;
             if style.wrap {
@@ -840,7 +841,7 @@ unsafe fn prerender_now(texts: &[String], style: &TextStyle, c: Color, cell: (f3
         dwrite_weight(style.weight),
         DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL,
-        style.size,
+        drawn_size(style),
         PCWSTR(locale.as_ptr()),
     )?;
     fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
@@ -1017,6 +1018,55 @@ fn note_text(s: &str) {
             }
         }
     }
+}
+
+static ROUNDNESS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
+static TEXT_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
+
+/// Every rounded corner `r` times as round (the theme's roundness: 0
+/// square, 1 as designed).
+pub fn set_roundness(r: f32) {
+    ROUNDNESS.store(r.clamp(0.0, 1.5).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn roundness() -> f32 {
+    f32::from_bits(ROUNDNESS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Every text (not symbols) `s` times its size (the theme's text size).
+pub fn set_text_scale(s: f32) {
+    TEXT_SCALE.store(s.clamp(0.9, 1.2).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn text_scale() -> f32 {
+    f32::from_bits(TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The size `style` is drawn at: text follows the text scale, symbols and
+/// emoji keep theirs.
+fn drawn_size(style: &TextStyle) -> f32 {
+    let symbol = style.family == wex_core::symbols::FONT
+        || style.family == wex_core::symbols::FONT_FILLED
+        || style.family.starts_with("Segoe Fluent")
+        || style.family.starts_with("Segoe MDL2")
+        || style.family.contains("Emoji");
+    if symbol {
+        style.size
+    } else {
+        style.size * text_scale()
+    }
+}
+
+/// The theme's roundness and text size, for every surface made after.
+pub fn apply_shape(theme: &wex_core::config::Theme) {
+    set_roundness(theme.roundness);
+    set_text_scale(theme.text_scale);
+}
+
+/// A rounded rectangle with the theme's roundness.
+fn rounded(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
+    let radius = radius * roundness();
+    D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius }
 }
 
 static UI_ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
@@ -1490,7 +1540,7 @@ fn fill_backdrop(
     radius: f32,
     to_local: impl Fn(f32, f32, f32, f32) -> Rect,
 ) -> Result<()> {
-    let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+    let rr = rounded(r, radius);
     let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
         extendModeX: D2D1_EXTEND_MODE_CLAMP,
         extendModeY: D2D1_EXTEND_MODE_CLAMP,
@@ -1648,7 +1698,7 @@ impl Painter<'_> {
         if c.a <= 0.0 || r.is_empty() {
             return;
         }
-        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        let rr = rounded(r, radius);
         unsafe { self.ctx.FillRoundedRectangle(&rr, self.brush(c)) }
     }
 
@@ -1658,7 +1708,7 @@ impl Painter<'_> {
         }
         // Inset by half the stroke so it stays inside `r`.
         let r = r.inset(width / 2.0, width / 2.0);
-        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        let rr = rounded(r, radius);
         unsafe { self.ctx.DrawRoundedRectangle(&rr, self.brush(c), width, None) }
     }
 
@@ -1681,7 +1731,7 @@ impl Painter<'_> {
             return;
         }
         let Some(b) = self.vertical_gradient(y0, y1, top, bottom) else { return };
-        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        let rr = rounded(r, radius);
         unsafe { self.ctx.FillRoundedRectangle(&rr, &b) }
     }
 
@@ -1692,7 +1742,7 @@ impl Painter<'_> {
         }
         let r = r.inset(width / 2.0, width / 2.0);
         let Some(b) = self.vertical_gradient(r.y, r.bottom(), top, bottom) else { return };
-        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        let rr = rounded(r, radius);
         unsafe { self.ctx.DrawRoundedRectangle(&rr, &b, width, None) }
     }
 
@@ -2211,7 +2261,7 @@ impl Painter<'_> {
     /// Draw only inside a rounded rectangle (and at `opacity`) until
     /// [`Painter::pop_layer`]. False (push nothing) if the layer could not be made.
     pub fn push_round_clip(&mut self, r: Rect, radius: f32, opacity: f32) -> bool {
-        let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: radius, radiusY: radius };
+        let rr = rounded(r, radius);
         let Ok(g) = (unsafe { self.gfx.d2d_factory.CreateRoundedRectangleGeometry(&rr) }) else { return false };
         let params = D2D1_LAYER_PARAMETERS1 {
             contentBounds: rect_f(r),

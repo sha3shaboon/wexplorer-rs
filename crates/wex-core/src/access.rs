@@ -121,7 +121,14 @@ pub fn apply_look(cfg: &mut Config, raw: &Config, look: &SystemLook) {
         Follow::Auto => look.no_transparency,
     };
     let make = |dark: bool| {
-        let t = Tokens::material(dark, source, raw.theme.scheme);
+        let own = if dark { raw.theme.dark } else { raw.theme.light };
+        let mut t = Tokens::material(dark, own.accent.unwrap_or(source), raw.theme.scheme);
+        if let Some(s) = own.surface {
+            t = t.with_surface(s);
+        }
+        if let Some(g) = raw.theme.glass_tint {
+            t = t.with_glass_tint(g, raw.theme.glass_tint_strength);
+        }
         if solid {
             t.opaque()
         } else {

@@ -1,0 +1,17 @@
+name = "Graphite"
+author = "wexplorer"
+description = "Dark and grey, little glass, tighter corners, one full-width bar."
+
+[theme]
+mode = "dark"
+scheme = "neutral"
+glass = 0.35
+roundness = 0.5
+font_family = "Segoe UI"
+
+[theme.dark]
+accent = "#9AA7B8"
+surface = "#141414"
+
+[taskbar]
+style = "bar"

@@ -136,6 +136,18 @@ fn from_rgb(c: Rgb) -> Color {
     Color::rgba(c.red as f32 / 255.0, c.green as f32 / 255.0, c.blue as f32 / 255.0, 1.0)
 }
 
+/// `c`'s hue, chroma and tone (Material's HCT).
+pub fn hct(c: Color) -> (f64, f64, f64) {
+    let h = Hct::new(to_rgb(c));
+    (h.get_hue(), h.get_chroma(), h.get_tone())
+}
+
+/// The colour of `hue`, `chroma` and `tone` (chroma is cut to what the tone
+/// can hold), with `alpha`.
+pub fn from_hct(hue: f64, chroma: f64, tone: f64, alpha: f32) -> Color {
+    from_rgb(Rgb::from(Hct::from(hue.rem_euclid(360.0), chroma.max(0.0), tone.clamp(0.0, 100.0)))).with_alpha(alpha)
+}
+
 impl Scheme {
     /// The scheme made from `source` for `dark` or light mode.
     pub fn new(source: Color, dark: bool, style: SchemeStyle) -> Scheme {

@@ -1,0 +1,19 @@
+name = "Ocean"
+author = "wexplorer"
+description = "Light or dark with Windows, blue on both, and waves rolling behind."
+
+[theme]
+mode = "auto"
+glass = 0.8
+
+[theme.light]
+accent = "#1E6FD9"
+surface = "#EAF3FB"
+
+[theme.dark]
+accent = "#5AB0FF"
+surface = "#0A1622"
+
+[desktop]
+live = "shader"
+shader = "waves"

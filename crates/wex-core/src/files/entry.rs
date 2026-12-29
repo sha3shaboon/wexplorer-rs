@@ -118,8 +118,11 @@ impl Kind {
         if e.folder {
             return Some(Kind::Folders);
         }
-        let ext = e.ext();
-        let ext = ext.as_str();
+        Kind::of_ext(&e.ext())
+    }
+
+    /// The kind a file with the (lower case) extension `ext` is.
+    pub fn of_ext(ext: &str) -> Option<Kind> {
         [(Kind::Images, IMAGES), (Kind::Documents, DOCUMENTS), (Kind::Videos, VIDEOS), (Kind::Music, MUSIC)]
             .into_iter()
             .find(|(_, list)| list.contains(&ext))

@@ -82,5 +82,6 @@ pub fn resolve(raw: &Config, look: Option<&Look>) -> (Config, Theme) {
     }
     let cfg = wex_core::access::effective(&raw, &sys);
     let theme = wex_core::access::files_theme(&cfg);
+    wex_win::gfx::apply_shape(&theme);
     (cfg, theme)
 }
