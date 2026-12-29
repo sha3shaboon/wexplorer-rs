@@ -5,27 +5,28 @@
 **Windows 11's desktop, rebuilt from scratch to be instant.**
 
 Start, the taskbar, your files, notifications, Alt+Tab and the lock screen,
-plus a lot of things Windows never had.
-All of it opens before you finish blinking.
+plus a lot that Windows never had. All of it opens before you finish blinking.
 
 [![CI](https://github.com/sha3shaboon/wexplorer-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/sha3shaboon/wexplorer-rs/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/sha3shaboon/wexplorer-rs)](https://github.com/sha3shaboon/wexplorer-rs/releases/latest)
 ![Windows 11 22H2+](https://img.shields.io/badge/Windows%2011-22H2%2B-0a5bd6)
 ![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-555)
 
-[![wexplorer in 20 seconds: explorer.exe is killed, the new shell blooms in, Start, quick settings and menus open in about 5 ms, every surface, the drop shelf and sticky notes](docs/brag/teaser.webp)](docs/brag/wexplorer-launch.mp4)
+[![wexplorer in 20 seconds: explorer.exe is killed, the new shell blooms in, Start, quick settings and menus open in a few milliseconds, every surface, the drop shelf and sticky notes](docs/brag/teaser.webp)](docs/brag/wexplorer-launch.mp4)
 
-**[▶ Watch the launch video with sound](docs/brag/wexplorer-launch.mp4)** (21 s) ·
-**[▶ Then the feature tour](#what-you-get)** (31 s)
+**[▶ The launch video](docs/brag/wexplorer-launch.mp4)** (21 s) ·
+**[▶ The feature tour](docs/brag/wexplorer-features.mp4)** (31 s) ·
+**[Try it in one minute](#try-it-in-one-minute)**
+
+**1.6** · free and open source · Windows 11 22H2 or later · eight languages ·
+Explorer is always one click away
 
 </div>
 
-> **Status: 1.2** · free and open source · Windows 11 22H2 or later ·
-> eight languages · Explorer is always one click away.
-> 1.2 brings back [everything Explorer did quietly](#everything-explorer-did-quietly):
-> touchpad gestures, snap layouts on the maximize button, AutoPlay and more.
-> 1.1 brought a [tiling window manager](#tiling-for-keyboard-lovers).
-> New here? Read the [user guide](docs/USER-GUIDE.md).
+> **New in 1.6: a taskbar of its own.** Six looks to choose from, three of
+> them new: one glowing **lens**, a bare **shelf**, and a hairline **rail**
+> that grows when you reach for it. Menus, pop-ups and windows now open and
+> close without a ghostly outline. [See them all](#a-taskbar-thats-yours).
 
 ## Try it in one minute
 
@@ -39,76 +40,78 @@ irm https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/try.
 irm https://raw.githubusercontent.com/sha3shaboon/wexplorer-rs/HEAD/scripts/install.ps1 | iex
 ```
 
-Nothing is changed for good when you try it, and the download is checked
-before it runs. Prefer clicking? Grab the zip from the
+Trying it changes nothing for good, and the download is checked before it
+runs. Prefer clicking? Get the zip from the
 [latest release](https://github.com/sha3shaboon/wexplorer-rs/releases/latest).
-More ways are [below](#quick-start).
+There are more ways [further down](#quick-start).
 
 ## What you get
 
 <p align="center"><a href="docs/brag/wexplorer-features.mp4"><img src="docs/brag/features-teaser.webp" width="860" alt="The feature tour: tiling with four layouts, Alt-Tab and Task View, the island, widgets, bulk rename and zips in Files, the colour picker, emoji and screenshots, taskbar meters, stacks and groups, replying to a notification, Task Manager and Media, the lock screen, Arabic, high contrast and touch"></a></p>
-<p align="center"><b><a href="docs/brag/wexplorer-features.mp4">▶ Watch the feature tour with sound</a></b> (31 s): everything the launch video didn't have time for</p>
 
 ### Faster than you can blink
 
-A blink takes about 100 milliseconds. Start opens in **8**, quick settings
-in **6**, and a folder of **100,000 files** shows its first files in a
-twentieth of a second. Timed from outside on the same machine, a Files
-window is on screen **3 times sooner than Explorer's** (the first time,
-**20 times**), Start **almost twice as soon**, and the whole desktop uses **less than
-half the memory** of Explorer and its helpers. When you aren't touching
-it, wexplorer uses **almost none of your processor**, so your battery lasts
-and your fans stay quiet. These numbers aren't marketing: a fresh Windows
-machine measures them on every change, and the build fails if one gets
-slower ([see all of them](#speed)).
+A blink takes about 100 milliseconds. Start opens in **6 ms**, quick
+settings in **6 ms**, and a folder of **100,000 files** shows its first
+files in a twentieth of a second. Timed from outside on the same machine, a
+Files window is on screen **2.7× sooner than Explorer's** (the first
+time, **26×**), and the whole desktop uses **less than half
+the memory** of Explorer and its helpers. When you aren't touching it,
+wexplorer uses **almost none of your processor**, so your battery lasts and
+your fans stay quiet. A fresh Windows machine measures all of this on every
+change, and the build fails if anything gets slower
+([every number](#speed)).
 
-### A desktop that looks the part
+### A taskbar that's yours
 
-Frosted glass everywhere, a single accent colour, soft shadows and smooth
-motion. Light and dark follow Windows and switch live, and so does the
-built-in *Liquid* wallpaper.
+Pick a look in **Settings › Taskbar › Style**, for every screen or one
+screen at a time:
 
-**Make it yours.** Pick colours for light and dark, how strong and how
-tinted the glass is, rounder or squarer corners, the font and the text
-size, all live in Settings, with a reset beside each. Apply a theme in one
-click, save your look as a `.wextheme` file to share, or open one someone
-sent you. Swap the folder and file icons for an icon pack. Let the
-wallpaper move: a looping video, or a soft animated aurora, waves or
-nebula that follows your pointer and breathes with your music, and rests
-when you can't see it.
+<p align="center"><img src="docs/img/readme/taskbar-styles.jpg" width="900" alt="The six taskbar styles: islands, lens, shelf, dock, bar and rail, resting and grown"></p>
 
-<p align="center"><img src="docs/img/readme/clip-light-and-dark.webp" width="860" alt="Switching between dark and light mode: every surface and the wallpaper follow"></p>
+- **Islands** (the default) float the weather, your apps and the clock as three pieces.
+- **Lens** gathers everything into one capsule, with a soft glow that glides to the app in front.
+- **Shelf** has no bar at all: a big clock on the left, your apps standing in the middle.
+- **Rail** rests as a thin line in your apps' colours, and grows into a full bar under the pointer.
+- **Dock** and **Bar** for something familiar, on any edge of the screen.
 
-| Light | Dark |
-|---|---|
-| ![The desktop in light mode, with its clock and widgets](docs/img/readme/widgets-light.jpg) | ![The desktop in dark mode](docs/img/readme/widgets-dark.jpg) |
+<p align="center"><img src="docs/img/readme/clip-taskbar-styles.webp" width="900" alt="The taskbar changing from islands to lens, shelf, dock and bar, then the rail growing under the pointer and resting again"></p>
 
-### Start and search that keep up with your typing
-
-Press Win and start typing. Apps, settings and every file on your PC turn
-up as fast as you type, with your pinned apps and recent files a glance
-away.
-
-<p align="center"><img src="docs/img/readme/clip-start.webp" width="760" alt="Start opening and searching"></p>
-
-### A taskbar that does more
-
-Float it as islands or a dock, gather it into one **lens** capsule, stand
-your apps on a bare **shelf**, keep it as a hairline **rail** that grows
-when you reach for it, or keep a classic bar on any edge of any
-screen, or let it **hide** until the pointer reaches the edge. Drop one app onto another to make a **group**. Pin a folder as a
-**stack** of its newest files. Turn on **live meters** to watch your
-processor, memory and network.
+Drop one app onto another to make a **group**, pin a folder as a **stack**
+of its newest files, turn on **live meters** for your processor, memory and
+network, or let the taskbar **hide** until you need it.
 
 | Groups | Folder stacks |
 |---|---|
 | ![A taskbar group of four apps, its pop-up open](docs/img/readme/group-pop-up-dark.jpg) | ![A folder stack's grid of newest files](docs/img/readme/stack-dark.jpg) |
 
+### A desktop that looks the part
+
+Frosted glass, one accent colour, soft shadows and smooth motion. Light and
+dark follow Windows and switch live, and so does the built-in *Liquid*
+wallpaper.
+
+**Make it yours:** colours for light and dark, how strong and how tinted the
+glass is, the corners, the font and the text size, all live, each with a
+reset. Apply a theme in one click, share your look as a `.wextheme` file,
+swap the file icons for an icon pack, or let the wallpaper move: a looping
+video, or an aurora, waves or nebula that follows your pointer and rests
+when you can't see it.
+
+<p align="center"><img src="docs/img/readme/clip-light-and-dark.webp" width="860" alt="Switching between dark and light mode: every surface and the wallpaper follow"></p>
+
+### Start and search that keep up with your typing
+
+Press Win and start typing. Apps, settings and every file on your PC turn up
+as fast as you type, with your pinned apps and recent files a glance away.
+
+<p align="center"><img src="docs/img/readme/clip-start.webp" width="760" alt="Start opening and searching"></p>
+
 ### The island: what's happening, at a glance
 
-A little capsule at the top of the screen shows what's playing, your
-timers, the volume, a download or a call, then springs open when you want
-more. Notifications drop into it, and quick settings grows out of it.
+A small capsule at the top of the screen shows what's playing, your timers,
+the volume, a download or a call, and springs open when you want more.
+Notifications drop into it, and quick settings grows out of it.
 
 <p align="center"><img src="docs/img/readme/clip-island.webp" width="760" alt="The island: a timer, a stopwatch, the volume, a notification, and quick settings growing out of it"></p>
 
@@ -123,8 +126,8 @@ message right from its notification. The calendar sits beside them.
 
 ### Widgets on your desktop
 
-Weather, a focus timer, your processor and memory, notes and to-do lists,
-your agenda, world clocks, what's playing and a photo frame. Drag them
+The weather, a focus timer, your processor and memory, notes and to-do
+lists, your agenda, world clocks, what's playing and a photo frame. Drag them
 where you like, and press **Win+W** for a second board.
 
 <p align="center"><img src="docs/img/readme/clip-widgets.webp" width="860" alt="The desktop's widgets, then the widget panel sliding in"></p>
@@ -140,78 +143,48 @@ setting, do sums (`2+3*4`), search the web, or say `timer 10m tea`.
 
 Tabs, big picture previews, and a peek at any file with the **Space** bar.
 Zip and 7z archives open like folders. Rename a hundred files in one go,
-find duplicate files, and see what's keeping a file locked. Huge folders
-and slow network drives never freeze the window.
+find duplicates, and see what's keeping a file locked. Huge folders and slow
+network drives never freeze the window.
 
 | Cards with previews | Rename many files at once |
 |---|---|
 | ![Files in the Cards view, with previews](docs/img/readme/files-cards-dark.jpg) | ![Batch rename, previewing every new name](docs/img/readme/show-rename.jpg) |
 
-| A copy, with its speed | Clear choices when names clash | Properties |
-|---|---|---|
-| ![The copy progress card with its speed graph](docs/img/readme/copy-progress.jpg) | ![The name conflict dialog](docs/img/readme/conflict.jpg) | ![The Properties sheet](docs/img/readme/properties.jpg) |
-
 ### Windows where you want them
 
-Alt+Tab shows live previews. Task View shows every window and desktop.
-Snap layouts arrange two, three or four windows with one move.
+Alt+Tab with live previews, Task View with your desktops, and snap layouts
+that arrange two, three or four windows in one move. Or press
+**Win+Shift+E** and every window **tiles** itself: no overlaps, neat gaps,
+four layouts, and the keys tiling fans know from i3. Press it again and
+every window goes back where it was.
+
+<p align="center"><img src="docs/img/readme/clip-tiling.webp" width="860" alt="Files and Settings tiled, cycling through the layouts: manual splits, tabs, scrolling columns, main and stack, and spiral"></p>
 
 | Alt+Tab | Task View | Snap layouts |
 |---|---|---|
 | ![Alt+Tab with live previews](docs/img/readme/alt-tab.jpg) | ![Task View with the desktop strip](docs/img/readme/task-view-dark.jpg) | ![The snap layouts flyout](docs/img/readme/snap-layouts.jpg) |
 
-### Tiling, for keyboard lovers
-
-**Since 1.1.** Press **Win+Shift+E** and every window tiles itself. No
-overlaps, no dragging, neat gaps, and an outline round the one you're in.
-Pick from four layouts: splits you arrange yourself (with tabs), scrolling
-columns, a main window with a stack beside it, or a spiral. Move around
-with the keys from i3, the favourite of Linux tilers. Your virtual
-desktops are your workspaces. Drag a window onto another to swap them,
-and press Win+Shift+E again to put every window back where it was.
-
-<p align="center"><img src="docs/img/readme/clip-tiling.webp" width="860" alt="Files and Settings tiled, cycling through the layouts: manual splits, tabs, scrolling columns, main and stack, and spiral"></p>
-
-### Everything Explorer did quietly
-
-**New in 1.2.** The little things you'd miss without Explorer all still
-work:
-
-- **Touchpad gestures**: three fingers up for Task View, down for the
-  desktop, sideways to switch apps; four fingers to change desktops.
-  Change any of them in Settings.
-- **Snap layouts on the maximize button**, the **snap bar** when you drag
-  a window to the top, and **title bar shake**.
-- **Windows' own shortcuts**: Win+1 to Win+0 for your taskbar apps,
-  Win+T to walk the taskbar, Win+Home, Win+, to peek at the desktop,
-  Win+Print Screen, Win+I for Settings, Win+P to project.
-- **Privacy icons** by the clock while an app uses your microphone,
-  camera or location.
-- **Safely Remove Hardware** and **AutoPlay** for USB drives and cards.
-- A **wallpaper slideshow** and **Windows Spotlight** that change by
-  themselves.
-
 ### Little helpers, built in
 
 | Drop shelf | Sticky notes on anything | Downloads, fast |
 |---|---|---|
-| ![The drop shelf holding files, text and a link](docs/img/readme/show-shelf.jpg) | ![A note stuck to a folder in Files](docs/img/readme/show-notes.jpg) | ![A download in the island, at 38 MB/s](docs/img/readme/show-downloads.jpg) |
+| ![The drop shelf holding files, text and a link](docs/img/readme/show-shelf.jpg) | ![A note stuck to a folder in Files](docs/img/readme/show-notes.jpg) | ![A download in the island](docs/img/readme/show-downloads.jpg) |
 
-| Emoji and symbols | Screenshots and recording | Colour picker |
-|---|---|---|
-| ![The emoji panel](docs/img/readme/emoji.jpg) | ![The screenshot bar](docs/img/readme/screenshot.jpg) | ![The colour picker's magnifier](docs/img/readme/color-picker.jpg) |
-
-- **Clipboard history** (Win+V) keeps everything you copied, pictures too.
-- **Screenshots** (Win+Shift+S) and **screen recording** (Win+Shift+R).
+- **Clipboard history** (Win+V), **emoji** (Win+.), **screenshots**
+  (Win+Shift+S) and **screen recording** (Win+Shift+R).
 - **Copy text from anything on screen** (Win+Shift+T), even from a picture.
-- **Colour picker** (Win+Shift+C) and a **screen ruler** (Win+Shift+M).
-- **Drop shelf**: shake the pointer while dragging to park things for a moment.
+- A **colour picker** (Win+Shift+C) and a **screen ruler** (Win+Shift+M).
+- A **drop shelf**: shake the pointer while dragging to park things for a moment.
 - **Sticky notes** that stay with the document, folder, app or website they're about (Win+Shift+N).
-- **Workspaces**: save your open windows and bring them all back later.
-- **Keep awake** stops the PC sleeping for as long as you say.
-- **Keep on top** (Win+Ctrl+T) pins a window above the rest.
+- **Workspaces** bring back a whole set of windows; **keep awake** stops the
+  PC sleeping; **keep on top** (Win+Ctrl+T) pins a window above the rest.
 - **Downloads** fetches files over many connections at once, survives
-  restarts, and takes over your browser's downloads with a small extension.
+  restarts, and takes over your browser's downloads.
+
+And everything Explorer did quietly still works: touchpad gestures, snap
+layouts on the maximize button, Windows' own Win shortcuts, the privacy
+icons by the clock, Safely Remove Hardware, AutoPlay, and a wallpaper
+slideshow or Windows Spotlight.
 
 ### Apps that come with it
 
@@ -225,25 +198,21 @@ edits pictures, and brings in YouTube and Spotify.
 
 ### Its own lock screen
 
-Your notifications and music controls at a glance, then your password or
-PIN. It wears your desktop's wallpaper and colours, light or dark. It's
-off until you turn it on.
+Your notifications and music at a glance, then your password or PIN, in
+your desktop's wallpaper and colours. It's off until you turn it on.
 
 ![The lock screen: the time, notifications and music controls, then the password box](docs/img/readme/show-lock.jpg)
 
-### Your language, everyone's desktop
+### For everyone
 
 | In Arabic, mirrored right to left | Touch first on tablets | High contrast |
 |---|---|---|
 | ![Start in Arabic, laid out right to left](docs/img/readme/show-languages.jpg) | ![Surface mode: Start full screen](docs/img/readme/surface.jpg) | ![High contrast everywhere](docs/img/readme/high-contrast.jpg) |
 
-- **Eight languages**: English, العربية, Español, Français, Deutsch,
-  简体中文, 日本語 and Português, switched live.
-- **Tablets and 2-in-1s** get big targets, swipes from the edges and
-  pinch to zoom.
-- **Screen readers** (Narrator and NVDA), voice access, high contrast and
-  reduced motion all work.
-- **Every monitor** gets its own taskbar.
+**Eight languages** (English, العربية, Español, Français, Deutsch, 简体中文,
+日本語 and Português), switched live. Big targets and edge swipes on
+tablets. Narrator, NVDA, voice access, high contrast and reduced motion all
+work, and every monitor gets its own taskbar.
 
 ### Safe to try, easy to leave
 
@@ -260,14 +229,14 @@ off until you turn it on.
 |---|---|
 | 🖥️ **Desktop** | Glass look, light and dark, live wallpaper, slideshow and Spotlight, icons, a big clock, weather, widgets |
 | 🎨 **Customization** | Themes (.wextheme files), colours per mode, glass tint, corners, font and text size, icon packs, video and shader wallpapers, pictures by time of day |
-| 📌 **Taskbar** | Islands, lens, shelf, rail, dock or classic, any edge, groups, folder stacks, live meters, tray icons, one per monitor |
+| 📌 **Taskbar** | Islands, lens, shelf, rail, dock or bar, any edge, auto-hide, groups, folder stacks, live meters, tray icons, one per monitor |
 | 🏝️ **Island** | Now playing, timers, alarms, volume, downloads, recording, notifications |
 | 🔍 **Start and search** | Instant search for apps, settings and every file on your PC, pinned apps, recent files |
 | ⚡ **Quick settings** | Wi-Fi, Bluetooth, sound, brightness, night light, focus, keep awake, cast |
 | 🔔 **Notifications** | Every app's notifications, with pictures, progress bars, buttons and reply boxes, beside a calendar |
 | ⌨️ **Command palette** | Apps, files, windows, settings, sums, timers, web search, commands |
 | 📁 **Files** | Tabs, previews, Quick Look, archives, batch rename, resize pictures, duplicates, what's locking a file, sticky notes |
-| 🪟 **Windows** | Alt+Tab with previews, Task View, virtual desktops, snap layouts, snap assist, snap bar, shake, **tiling** |
+| 🪟 **Windows** | Alt+Tab with previews, Task View, virtual desktops, snap layouts, snap assist, snap bar, shake, tiling |
 | 🖐️ **Touchpad and keys** | Three- and four-finger gestures, Windows' own Win shortcuts |
 | 🔌 **Devices** | Microphone, camera and location icons, Safely Remove Hardware, AutoPlay |
 | 🧰 **Helpers** | Clipboard history, emoji, screenshots, screen recording, text from screen, colour picker, ruler, keep on top, workspaces, drop shelf |
@@ -325,7 +294,7 @@ parts are Win32, some XAML, some web views. It is slow to open things and
 it keeps working while you aren't touching it. wexplorer replaces all of
 it with one native renderer and one look. The aims:
 
-- **Instant.** Start, quick settings and menus open in about 5 ms. The
+- **Instant.** Start, quick settings and menus open in about 6 ms. The
   shell's first frame is up about 50 ms after it starts.
 - **Quiet.** It uses 0% CPU when you aren't using it, because no timers
   tick in between.
@@ -385,6 +354,9 @@ again on every push.
 
 ![The desktop in light mode](docs/img/readme/widgets-light.jpg)
 
+- **Clean edges.** Menus, pop-ups, the taskbar and wexplorer's own
+  windows have no hairline frame from Windows, and they appear already
+  drawn and vanish at once, so nothing leaves a ghostly outline behind.
 - **Calm glass.** Every surface is near-neutral frosted glass over a
   blurred copy of the wallpaper, with a trace of its colour. There is one
   accent colour, one soft shadow and a lit rim. The type is Segoe UI
@@ -429,14 +401,28 @@ again on every push.
   unless you allow it), behind a full-screen app, while windows cover the
   desktop, and while the PC is locked.
 
-<p align="center"><img src="docs/img/readme/clip-light-and-dark.webp" width="860" alt="Switching between dark and light mode: every surface and the wallpaper follow"></p>
-
 ### The taskbar
 
-- **Islands that float.** Weather is on the left; Start, search and your
-  apps are in the middle; the tray and clock are on the right. Or choose
-  one floating dock, or a classic full-width bar, centred or on the left.
-  It can sit on any edge (bottom, top, left or right), set per monitor.
+- **Six styles**, per monitor (Settings › Taskbar › Style):
+  - **Islands** (the default): weather on the left; Start, search and your
+    apps in the middle; the tray and clock on the right, each a floating
+    piece of glass.
+  - **Lens**: one capsule in the middle for everything, its status chip
+    holding the temperature, tray, clock and bell. A soft accent glow
+    glides under the app in front.
+  - **Shelf**: no bar. A soft shade rises from the edge, with a big clock
+    and the date at the start and your apps standing in the middle.
+  - **Rail**: a thin line in your running apps' colours, the active one
+    brighter. Point at it and it grows into a full bar with titles; it
+    rests again a moment after you leave, and windows get almost the
+    whole screen.
+  - **Dock**: one floating, rounded dock. **Bar**: a classic full-width
+    bar, centred or on the left.
+
+  It sits on any edge (bottom, top, left or right). On the sides, the
+  lens floats as islands and the shelf and rail stand as a bar.
+- **The Start button** is wexplorer's own mark: a ring with an accent
+  dot, in every style.
 - **Hide it automatically** (Settings > Taskbar > *Hide automatically*)
   and windows get the whole screen. It slides up when the pointer
   reaches the edge, with Win, Win+T or a swipe from the edge, and when
@@ -471,10 +457,6 @@ again on every push.
 
 ### Start and search
 
-<p align="center">
-  <img src="docs/img/readme/clip-start.webp" width="720" alt="Start opening, then searching for settings as you type">
-</p>
-
 - Start opens with **Win, Ctrl+Esc or the Start button**. It shows a
   greeting, pinned apps, a today card with the weather and a focus timer,
   and the files you opened recently.
@@ -494,10 +476,6 @@ again on every push.
 | ![Start in dark mode](docs/img/readme/start-dark.jpg) | ![Start searching](docs/img/readme/search-dark.jpg) |
 
 ### The island
-
-<p align="center">
-  <img src="docs/img/readme/clip-island.webp" width="760" alt="The island: a timer starts, a stopwatch joins it, it opens and closes, the volume changes, a notification arrives, and quick settings grows out of it">
-</p>
 
 A dark capsule at the top of the screen shows what is going on, then
 springs open to show more. You can drag it to the bottom of the screen
@@ -522,10 +500,6 @@ or into the taskbar.
 | ![The island open on a timer](docs/img/readme/island-open-dark.jpg) | ![A notification in the island](docs/img/readme/island-notification-dark.jpg) | ![Quick settings grown out of the island](docs/img/readme/island-quick-dark.jpg) |
 
 ### Widgets
-
-<p align="center">
-  <img src="docs/img/readme/clip-widgets.webp" width="860" alt="The desktop's widgets, then the Win+W widget panel sliding in">
-</p>
 
 There is a board of glass widgets on the desktop, and a second board in a
 panel that **Win+W** opens.
@@ -584,10 +558,6 @@ panel that **Win+W** opens.
 | ![The notification centre and the calendar](docs/img/readme/notifications-dark.jpg) | ![A toast with a picture, a progress bar and a reply box](docs/img/readme/toast-reply.jpg) |
 
 ### The command palette
-
-<p align="center">
-  <img src="docs/img/readme/clip-palette.webp" width="760" alt="Typing 'timer 5m tea' into the palette starts a timer in the island">
-</p>
 
 **Alt+Space** opens one box for everything:
 
@@ -655,8 +625,8 @@ wexplorer's file manager opens for Win+E, for desktop folders and for
 - **Views:** Cards with picture previews, details, tiles, and three icon
   sizes. Filter chips narrow the list by kind (folders, images,
   documents, videos, music).
-- **Huge folders:** a folder of 100,000 files lists in about 130 ms, with
-  the first items after about 40 ms. Slow and network drives never block
+- **Huge folders:** a folder of 100,000 files lists in about 140 ms, with
+  the first items after about 25 ms. Slow and network drives never block
   the window.
 - **Search** through every folder below, and type-to-find.
 - **A preview pane**, and **Quick Look** with Space.
@@ -893,25 +863,25 @@ number goes over it.
 
 | What | Median | Budget |
 |---|---|---|
-| First frame after the shell starts | 64 ms | 400 ms |
-| Start opens | 8.4 ms | 25 ms |
-| Quick settings opens | 5.6 ms | 25 ms |
-| Alt+Tab opens (once it shows) | 6.0 ms | 20 ms |
-| Menus open | 7.5 ms | 25 ms |
-| Notification centre opens | 9.2 ms | 25 ms |
+| First frame after the shell starts | 47 ms | 400 ms |
+| Start opens | 6.3 ms | 25 ms |
+| Quick settings opens | 6.1 ms | 25 ms |
+| Alt+Tab opens (once it shows) | 4.3 ms | 20 ms |
+| Menus open | 6.0 ms | 25 ms |
+| Notification centre opens | 7.8 ms | 25 ms |
 | The emoji panel opens | 6.3 ms | 25 ms |
-| Task View opens | 25 ms | 40 ms |
-| A folder window opens | 33 ms | 60 ms |
-| The slowest first open of any of these | 43 ms | 150 ms (worst, not median) |
-| A frame's work | 4.5 ms | 6 ms (16 ms at the 95th percentile) |
-| A key or click is answered on screen | 51 ms | 66 ms (95th percentile, with up to three waits for the screen) |
-| A folder of 100,000 files lists | 0.8 s just after the files are made, 0.11 s after that (first items after 26 to 61 ms) | 5 s |
-| CPU while idle | 0.7% | under 1% |
-| CPU with the live meters on | 1.6% | under 3% |
-| Private memory after the whole self-test | 102 MB | 130 MB |
+| Task View opens | 20 ms | 40 ms |
+| A folder window opens | 48 ms | 60 ms |
+| The slowest first open of any of these | 83 ms | 150 ms (worst, not median) |
+| A frame's work | 3.2 ms | 6 ms (16 ms at the 95th percentile) |
+| A key or click is answered on screen | 64 ms | 66 ms (95th percentile, with up to three waits for the screen) |
+| A folder of 100,000 files lists | 1.5 s just after the files are made, 0.14 s after that (first items after 24 ms; 0.9 s the first time) | 5 s |
+| CPU while idle | 0.5% | under 1% |
+| CPU with the live meters on | 1.2% | under 3% |
+| Private memory after the whole self-test | 108 MB | 130 MB |
 
 These are wexplorer's own timings, from the moment it is asked until its
-frame is drawn. The self-test runs 593 checks in shell mode. See
+frame is drawn. The self-test runs 621 checks in shell mode. See
 [docs/M14-TEST-PLAN.md](docs/M14-TEST-PLAN.md) for how it measures.
 
 ### Next to Explorer
@@ -923,19 +893,19 @@ wexplorer, ten presses each after a first one.
 
 | | Explorer | wexplorer | |
 |---|---:|---:|---|
-| Start (Win) | 111 ms | 68 ms | 1.6× sooner |
-| Start, the first time | 206 ms | 60 ms | 3.4× sooner |
-| A Files window (Win+E) | 332 ms | 92 ms | 3.6× sooner |
-| A Files window, until it keeps still | 1,101 ms | 123 ms | 9.0× sooner |
-| A Files window, the first time | 2,518 ms | 110 ms | 23× sooner |
-| Alt+Tab | 126 ms | 186 ms | 1.5× later |
-| Private memory | 207 MB | 82 MB | 2.5× less |
-| Working set | 591 MB | 213 MB | 2.8× less |
+| Start (Win) | 94 ms | 67 ms | 1.4× sooner |
+| Start, the first time | 158 ms | 45 ms | 3.5× sooner |
+| A Files window (Win+E) | 275 ms | 101 ms | 2.7× sooner |
+| A Files window, until it keeps still | 930 ms | 148 ms | 6.3× sooner |
+| A Files window, the first time | 2,056 ms | 80 ms | 26× sooner |
+| Alt+Tab | 141 ms | 177 ms | 1.3× later |
+| Private memory | 213 MB | 88 MB | 2.4× less |
+| Working set | 598 MB | 221 MB | 2.7× less |
 
 Explorer's memory is explorer.exe with the processes behind its Start,
 notifications and search (StartMenuExperienceHost, ShellExperienceHost
 and SearchHost); wexplorer's is the one wexplorer.exe. One look at the
-screen took about 28 ms in wexplorer's turn and 17 ms in Explorer's, so
+screen took about 29 ms in wexplorer's turn and 16 ms in Explorer's, so
 each time is good to about that much.
 
 Alt+Tab is the one wexplorer loses. It waits up to 120 ms before showing

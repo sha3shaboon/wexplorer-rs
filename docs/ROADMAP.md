@@ -237,7 +237,7 @@ checks on a real Windows desktop with `explorer.exe` gone.
   that follow the pointer and the music, resting on battery saver, behind
   full-screen apps, when covered and while locked
   ([test plan](M32-TEST-PLAN.md)).
-- 🚧 **A taskbar of our own, and clean edges (M33).** Three new styles
+- ✅ **A taskbar of our own, and clean edges (M33).** Three new styles
   next to islands, bar and dock: the **lens** (one capsule in the middle,
   an accent glow gliding under the app in front, the weather, tray and
   clock in a chip), the **shelf** (no bar: a shade from the screen edge,
@@ -247,8 +247,9 @@ checks on a real Windows desktop with `explorer.exe` gone.
   taskbars and every pop-up ask DWM for no frame line, so no thin border
   and no ghost outline while they fade; our apps draw before they show
   and hide at once on close. CI maximizes Files and Notepad and checks
-  each fills the work area with no black edges
-  ([test plan](M33-TEST-PLAN.md)).
+  each fills the work area with no black edges. Settings paints a new
+  choice before the rest of the shell restyles, and Start greets you by
+  the account's full name ([test plan](M33-TEST-PLAN.md)).
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 
