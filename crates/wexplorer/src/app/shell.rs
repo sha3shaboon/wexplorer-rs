@@ -1177,6 +1177,8 @@ impl Shell {
                 log::warn(&format!("session changes will not be heard: {e}"));
             }
         }
+        // A live wallpaper starts once the shell is up (not in its way).
+        self.live_config_changed();
         self.taskbar.invalidate();
         if self.tray_enabled() {
             self.broadcast_taskbar_created();
@@ -1362,8 +1364,14 @@ impl Shell {
                 const WTS_SESSION_LOCK: usize = 0x7;
                 const WTS_SESSION_UNLOCK: usize = 0x8;
                 match wp.0 {
-                    WTS_SESSION_LOCK => log::info("session locked"),
-                    WTS_SESSION_UNLOCK => self.session_back("unlocked"),
+                    WTS_SESSION_LOCK => {
+                        log::info("session locked");
+                        super::livepaper::set_locked(true);
+                    }
+                    WTS_SESSION_UNLOCK => {
+                        super::livepaper::set_locked(false);
+                        self.session_back("unlocked");
+                    }
                     WTS_CONSOLE_CONNECT => self.session_back("switched back to"),
                     WTS_REMOTE_CONNECT => self.session_back("connected remotely"),
                     _ => {}
@@ -1788,7 +1796,7 @@ impl Shell {
         }
     }
 
-    fn is_fullscreen_app(&self, hwnd: HWND) -> bool {
+    pub(super) fn is_fullscreen_app(&self, hwnd: HWND) -> bool {
         if tracker::traits(hwnd, self.own_pid).own {
             return false;
         }
@@ -2126,6 +2134,7 @@ impl Shell {
             d.reload_wallpaper(&self.cfg);
         }
         self.reload_glass();
+        self.live_config_changed();
         self.weather_config_changed();
         self.widgets_config_changed();
         self.island_config_changed();

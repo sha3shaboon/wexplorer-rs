@@ -26,12 +26,14 @@ pub mod notebox;
 pub mod perf;
 pub mod search;
 pub mod service;
+pub mod shader;
 pub mod textbox;
 pub mod thumb;
 pub mod touch;
 pub mod uia;
 pub mod userenv;
 pub mod util;
+pub mod video;
 pub mod window;
 
 pub use windows;

@@ -311,3 +311,47 @@ pub fn set_default_output(id: &str) -> bool {
         (0..3).all(|role| pc.SetDefaultEndpoint(PCWSTR(w.as_ptr()), role).is_ok())
     }
 }
+
+/// How loud the default output is right now (its peak, 0 to 1), for
+/// visuals that move with the music. Opened lazily, and again after the
+/// output device changes or fails.
+#[derive(Default)]
+pub struct PeakMeter {
+    meter: Option<windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation>,
+    failed_at: Option<std::time::Instant>,
+}
+
+impl PeakMeter {
+    pub fn peak(&mut self) -> f32 {
+        if self.meter.is_none() {
+            // Not more often than every few seconds when there is no device.
+            if self.failed_at.is_some_and(|t| t.elapsed().as_secs() < 5) {
+                return 0.0;
+            }
+            self.meter = unsafe {
+                CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
+                    .and_then(|e| e.GetDefaultAudioEndpoint(eRender, eMultimedia))
+                    .and_then(|d| d.Activate(CLSCTX_ALL, None))
+                    .ok()
+            };
+            if self.meter.is_none() {
+                self.failed_at = Some(std::time::Instant::now());
+                return 0.0;
+            }
+        }
+        match self.meter.as_ref().map(|m| unsafe { m.GetPeakValue() }) {
+            Some(Ok(v)) => v.clamp(0.0, 1.0),
+            _ => {
+                self.meter = None;
+                self.failed_at = Some(std::time::Instant::now());
+                0.0
+            }
+        }
+    }
+
+    /// Open the device again (the default output changed).
+    pub fn reset(&mut self) {
+        self.meter = None;
+        self.failed_at = None;
+    }
+}

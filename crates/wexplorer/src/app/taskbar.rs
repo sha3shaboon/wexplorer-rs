@@ -1338,6 +1338,16 @@ impl Shell {
                 }
                 self.widgets_minute();
                 self.island_minute();
+                // Pictures by time of day move on when their time comes.
+                if !self.cfg.desktop.timed.trim().is_empty() {
+                    let before = self.desktop.as_ref().map(|d| d.wallpaper_path().to_owned());
+                    if let Some(d) = &mut self.desktop {
+                        d.reload_wallpaper(&self.cfg);
+                    }
+                    if self.desktop.as_ref().map(|d| d.wallpaper_path().to_owned()) != before {
+                        self.reload_glass();
+                    }
+                }
                 // A newer wexplorer, once a day.
                 self.check_for_updates(false);
                 self.schedule_clock();

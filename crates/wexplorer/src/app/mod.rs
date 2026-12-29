@@ -48,6 +48,7 @@ mod island_paint;
 mod jumplist;
 mod launch;
 mod leftover;
+mod livepaper;
 mod log;
 mod mat;
 mod measure;

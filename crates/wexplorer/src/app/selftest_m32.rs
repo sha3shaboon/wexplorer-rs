@@ -7,14 +7,16 @@
 //! applied; a broken theme file is refused with a note; the default theme
 //! puts the look back. An icon pack's pictures stand in for folder and file
 //! icons in Files and for the shell's symbols, and go when it is unset.
-//! The config file is restored at the end.
+//! Every live wallpaper shader builds; one moves, rests while a window
+//! covers the desktop and moves again after; a video plays. The config
+//! file is restored at the end.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, ShowWindow, SW_MAXIMIZE, WM_CLOSE};
 
 use wex_core::config::{self, Config};
 use wex_core::settings::PageId;
@@ -22,7 +24,8 @@ use wex_core::settings::PageId;
 use super::openfolder::COPYDATA_THEME;
 use super::selftest::{SelfTest, AFTER, M32};
 use super::shell::Shell;
-use super::themes;
+use super::sysactions::bring_to_front;
+use super::{log, themes, tracker};
 
 const SAVED_NAME: &str = "Selftest look";
 
@@ -33,6 +36,15 @@ struct Ctx {
     file: Option<PathBuf>,
     /// The Files window open on the icon pack's test folder.
     files: Option<windows::Win32::Foundation::HWND>,
+    /// The test window that covers the desktop.
+    tile: Option<windows::Win32::Foundation::HWND>,
+    frames_at_rest: u64,
+}
+
+/// The live wallpaper's frames so far, whether it moves, why it rests, and
+/// the time a frame takes (ms).
+fn live_state(sh: &Shell) -> (u64, bool, Option<&'static str>, f64) {
+    sh.desktop.as_ref().and_then(|d| d.live.as_ref()).map_or((0, false, None, 0.0), |l| (l.frames, l.moving, l.why_resting, l.frame_ms))
 }
 
 thread_local! {
@@ -119,7 +131,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         3 if st.waited(600) => {
-            let Some(file) = ctx(|c| c.file.clone()) else { return st.goto(M32 + 8) };
+            let Some(file) = ctx(|c| c.file.clone()) else { return st.goto(M32 + 14) };
             let took = hand_over(sh, &file);
             st.check("the_shell_takes_a_theme_file", took, format!("{}", file.display()));
             st.next();
@@ -216,7 +228,117 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
+        // Live wallpapers: every shader builds; one moves, rests while a
+        // window covers the desktop and moves again after; a video plays.
         8 => {
+            let built: Vec<String> = (0..wex_win::shader::SOURCES.len())
+                .filter_map(|i| {
+                    wex_win::shader::ShaderWall::new(&sh.gfx, i).err().map(|e| format!("{}: {e}", wex_core::livewall::SHADERS[i].0))
+                })
+                .collect();
+            st.check("every_live_shader_builds", built.is_empty(), built.join("; "));
+            if sh.desktop.is_none() {
+                log::info("self-test: no desktop of ours (dev mode): the live wallpaper steps are left out");
+                return st.goto(M32 + 14);
+            }
+            sh.edit_config_text(
+                |t| {
+                    let t = config::set_value(t, "desktop", "live", "\"shader\"");
+                    let t = config::set_value(&t, "desktop", "shader", "\"aurora\"");
+                    config::set_value(&t, "desktop", "live_on_battery", "true")
+                },
+                "live wallpaper (self-test)",
+            );
+            st.next();
+        }
+        9 if st.waited(2000) => {
+            let (frames, moving, why, ms) = live_state(sh);
+            st.check(
+                "shader_wallpaper_moves",
+                frames >= 15 && moving,
+                format!("{frames} frames in 2 s, moving {moving} (resting for {why:?}), {ms:.1} ms a frame"),
+            );
+            st.start_client("tile");
+            st.next();
+        }
+        10 => {
+            let tile = tracker::enumerate(sh.own_pid).into_iter().find(|h| tracker::class_name(*h) == "WexTestTile");
+            if let Some(h) = tile {
+                unsafe {
+                    let _ = ShowWindow(h, SW_MAXIMIZE);
+                }
+                bring_to_front(h);
+                ctx(|c| c.tile = Some(h));
+                st.next();
+            } else if st.waited(15_000) {
+                st.check("live_wallpaper_rests_when_covered", false, "no test window after 15 s");
+                st.goto(M32 + 12);
+            }
+        }
+        11 if st.waited(2500) => {
+            let (frames, moving, why, _) = live_state(sh);
+            st.check(
+                "live_wallpaper_rests_when_covered",
+                !moving && matches!(why, Some("covered") | Some("full screen")),
+                format!("moving {moving}, resting for {why:?}, {frames} frames"),
+            );
+            ctx(|c| c.frames_at_rest = frames);
+            if let Some(h) = ctx(|c| c.tile.take()) {
+                unsafe {
+                    let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+            st.next();
+        }
+        12 if st.waited(2500) => {
+            let (frames, moving, why, _) = live_state(sh);
+            let before = ctx(|c| c.frames_at_rest);
+            st.check(
+                "live_wallpaper_moves_again_when_uncovered",
+                moving && frames > before,
+                format!("moving {moving} (resting for {why:?}), frames {before} -> {frames}"),
+            );
+            // A short video made with the bundled ffmpeg.
+            let video = st.dir.join("live.mp4");
+            let made = super::snip::ffmpeg_exe().is_some_and(|ff| {
+                let _ = std::fs::remove_file(&video);
+                std::process::Command::new(ff)
+                    .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30", "-t", "3"])
+                    .args(["-c:v", "h264_mf", "-pix_fmt", "nv12"])
+                    .arg(&video)
+                    .status()
+                    .is_ok_and(|s| s.success())
+                    && video.is_file()
+            });
+            if !made {
+                log::info("self-test: no test video could be made (ffmpeg or its H.264 encoder is missing): the video step is left out");
+                return st.goto(M32 + 14);
+            }
+            if !wex_win::video::available() {
+                log::info("self-test: Media Foundation is not on this machine: the video step is left out");
+                return st.goto(M32 + 14);
+            }
+            let value = format!("'{}'", video.display());
+            sh.edit_config_text(
+                |t| {
+                    let t = config::set_value(t, "desktop", "live", "\"video\"");
+                    config::set_value(&t, "desktop", "video", &value)
+                },
+                "video wallpaper (self-test)",
+            );
+            st.next();
+        }
+        13 if st.waited(3000) => {
+            let (frames, moving, why, _) = live_state(sh);
+            let video = sh.desktop.as_ref().and_then(|d| d.live.as_ref()).map(|l| (l.is_video(), l.video_error()));
+            st.check(
+                "video_wallpaper_plays",
+                video.is_some_and(|(v, e)| v && e.is_none()) && frames > 0,
+                format!("video {video:?} (is video, error), {frames} frames, moving {moving} (resting for {why:?})"),
+            );
+            st.next();
+        }
+        14 => {
             // The default theme puts the look back.
             if let Some(d) = themes::list().into_iter().find(|t| t.file.name == "wexplorer") {
                 sh.apply_theme(&d);
@@ -244,7 +366,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        9 if st.waited(800) => st.goto(AFTER),
+        15 if st.waited(800) => st.goto(AFTER),
         _ => {}
     }
 }

@@ -38,6 +38,8 @@ pub struct Desktop {
     wallpaper_key: String,
     /// Bumped on every reload so a slow, outdated decode is ignored.
     generation: u64,
+    /// The live wallpaper (a video or a shader), drawn in place of the picture.
+    pub live: Option<super::livepaper::Live>,
 }
 
 /// A wallpaper decoded on a worker thread.
@@ -86,13 +88,38 @@ fn own_wallpaper(dark: bool) -> String {
     path.display().to_string()
 }
 
+/// Minutes since local midnight.
+pub fn local_minutes() -> u32 {
+    let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    st.wHour as u32 * 60 + st.wMinute as u32
+}
+
+/// `desktop.timed`: the picture in that folder whose time (its name, such
+/// as 07-00.jpg) has come.
+fn timed_picture(cfg: &Config) -> Option<String> {
+    let dir = cfg.desktop.timed.trim();
+    if dir.is_empty() {
+        return None;
+    }
+    let dir = std::path::PathBuf::from(wex_win::util::expand_env(dir));
+    let names = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    let list = wex_core::livewall::timed_list(names);
+    let i = wex_core::livewall::timed_pick(&list, local_minutes())?;
+    Some(dir.join(&list[i].1).display().to_string())
+}
+
 /// The picture the desktop shows: the configured one, ours, else Windows' own.
 pub fn wallpaper_file(cfg: &Config) -> String {
     // The slideshow's (or Spotlight's) picture of the moment.
     if let Some(slide) = super::slideshow::current_slide() {
         return slide;
     }
-    match cfg.desktop.wallpaper.as_str() {
+    // Pictures by time of day: the one whose time has come.
+    if let Some(p) = timed_picture(cfg) {
+        return p;
+    }
+    // Dark mode's own picture, if there is one.
+    match wex_core::livewall::picture_for_mode(&cfg.desktop, cfg.theme.tokens.dark) {
         "" => system_wallpaper(),
         w if w.eq_ignore_ascii_case(OWN_WALLPAPER) => own_wallpaper(cfg.theme.tokens.dark),
         // Spotlight with no pictures on this PC yet: Windows' own.
@@ -123,6 +150,7 @@ impl Desktop {
             peeking: false,
             wallpaper_key: String::new(),
             generation: 0,
+            live: None,
         };
         d.reload_wallpaper(cfg);
         Ok(d)
@@ -415,6 +443,9 @@ impl Shell {
             None
         };
         let axis = self.desk_axis();
+        let live_size = self.desktop.as_ref().map(|d| (d.origin.width() as u32, d.origin.height() as u32)).unwrap_or((1, 1));
+        let live = self.live_frame(live_size);
+        let live_video = self.desktop.as_ref().and_then(|d| d.live.as_ref()).is_some_and(|l| l.is_video());
         let Some(d) = &mut self.desktop else { return };
         let scale = d.surface.scale();
         // Only part of the screen changed (the widgets' springs, an icon's
@@ -442,9 +473,24 @@ impl Shell {
         let theme = &self.cfg.theme;
         let desk = &mut self.desk;
         let focused = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == d.hwnd;
+        let whole = to_dip(origin);
         let result = d.surface.draw_in(partial.as_deref(), |p| {
             p.clear(bg);
-            if let Some(bmp) = &wallpaper {
+            if let Some(bmp) = &live {
+                let size = unsafe { bmp.GetPixelSize() };
+                let (iw, ih) = (size.width as f32, size.height as f32);
+                if live_video {
+                    // A video fills each monitor, as a picture would.
+                    for m in &monitors {
+                        p.push_clip(*m);
+                        p.picture(bmp, m.place_image(iw, ih, WallpaperMode::Fill), 1.0);
+                        p.pop_clip();
+                    }
+                } else {
+                    // A shader is drawn for the whole desktop at once.
+                    p.picture(bmp, whole, 1.0);
+                }
+            } else if let Some(bmp) = &wallpaper {
                 let size = unsafe { bmp.GetPixelSize() };
                 let (iw, ih) = (size.width as f32 / scale, size.height as f32 / scale);
                 for m in &monitors {
@@ -522,6 +568,10 @@ impl Shell {
                 Some(LRESULT(0))
             }
             WM_ERASEBKGND => Some(LRESULT(1)),
+            WM_TIMER if wp.0 == super::livepaper::TIMER_LIVE => {
+                self.live_tick();
+                Some(LRESULT(0))
+            }
             WM_WEX_WALLPAPER => {
                 let decoded = unsafe { Box::from_raw(lp.0 as *mut Decoded) };
                 if let Some(d) = &mut self.desktop {
