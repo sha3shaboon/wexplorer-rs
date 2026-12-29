@@ -14,23 +14,33 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use wex_core::config::{Follow, TaskbarStyle};
 use wex_core::geom::PxRect;
 use wex_core::island::Idle;
 use wex_core::quick::TileKind;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetCursorPos, WM_CHAR, WM_KEYDOWN};
+use wex_core::settings::{Control, PageId};
+use wex_core::Rect;
+use windows::core::w;
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_ESCAPE, VK_LCONTROL, VK_LMENU,
+    VK_LSHIFT, VK_LWIN, VK_RETURN, VK_SPACE,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, GetCursorPos, GetWindowRect, PostMessageW, SetCursorPos, WM_CHAR, WM_CLOSE, WM_KEYDOWN,
+};
 
 use super::flyout::Page;
 use super::island::Fly;
 use super::island_paint::Part;
 use super::log;
 use super::osd::OsdKind;
-use super::selftest::SelfTest;
+use super::selftest::{key_event, send, type_text, SelfTest};
 use super::selftest_tour::{close_all, make_samples, pointer_away, put_taskbar_style, set_look, set_taskbar_style};
+use super::settings::SettingsWindow;
 use super::shell::Shell;
 use super::snip::{record_clip, Recorded};
 
@@ -50,6 +60,9 @@ struct Clip {
     beats: Vec<(u64, Beat)>,
     /// How long it records, in ms.
     length: u64,
+    /// A take for the launch film: the setup puts the pointer where the
+    /// take starts it, and where it is goes in a log beside the clip.
+    film: bool,
 }
 
 enum Phase {
@@ -171,6 +184,7 @@ fn clips() -> Vec<Clip> {
         },
         beats,
         length: 19800,
+        film: false,
     });
 
     // The palette starts a timer, which lands in the island.
@@ -188,6 +202,7 @@ fn clips() -> Vec<Clip> {
         },
         beats,
         length: 9200,
+        film: false,
     });
 
     // Start, then search as you type.
@@ -206,6 +221,7 @@ fn clips() -> Vec<Clip> {
         setup: |sh| base(sh, true, Idle::Hide),
         beats,
         length: 7200,
+        film: false,
     });
 
     // Quick settings: focus and night light on, the Project page, and
@@ -227,6 +243,7 @@ fn clips() -> Vec<Clip> {
             }),
         ],
         length: 9600,
+        film: false,
     });
 
     // A notification pops up, then the notification center over the calendar.
@@ -250,6 +267,7 @@ fn clips() -> Vec<Clip> {
             }),
         ],
         length: 8000,
+        film: false,
     });
 
     // The desktop's widgets, then the Win+W panel.
@@ -262,6 +280,7 @@ fn clips() -> Vec<Clip> {
         },
         beats: vec![beat(1200, |sh| sh.toggle_widget_panel()), beat(4800, |sh| sh.close_widget_panel())],
         length: 6200,
+        film: false,
     });
 
     // The taskbar's styles, one after another, then the rail growing under
@@ -288,6 +307,7 @@ fn clips() -> Vec<Clip> {
         },
         beats,
         length: 16400,
+        film: false,
     });
 
     // Dark to light and back, following Windows.
@@ -300,7 +320,9 @@ fn clips() -> Vec<Clip> {
         },
         beats: vec![beat(1500, |sh| base(sh, false, Idle::Hide)), beat(4500, |sh| base(sh, true, Idle::Hide))],
         length: 6500,
+        film: false,
     });
+    film(&mut v);
     // Beats run in time order.
     for c in &mut v {
         c.beats.sort_by_key(|b| b.0);
@@ -346,18 +368,20 @@ fn run(sh: &mut Shell, st: &SelfTest, cx: &mut Ctx) -> bool {
         Phase::Setup => {
             close_all(sh);
             (clip.setup)(sh);
-            // The pointer out of the way (recordings leave it out, but not
-            // what it hovers).
-            let m = monitor();
-            unsafe {
-                let _ = SetCursorPos(m.left + 1, m.top + 1);
+            if !clip.film {
+                // The pointer out of the way (recordings leave it out, but
+                // not what it hovers).
+                let m = monitor();
+                unsafe {
+                    let _ = SetCursorPos(m.left + 1, m.top + 1);
+                }
             }
             cx.phase = Phase::Settle(Instant::now());
         }
         Phase::Settle(t) if t.elapsed().as_millis() < 1800 => cx.phase = Phase::Settle(t),
         Phase::Settle(_) => {
             let out: PathBuf = st.dir.join(format!("clip-{}.mp4", clip.name));
-            match record_clip(area, FPS, out) {
+            match record_clip(area, FPS, out, clip.film) {
                 Ok((stop, done)) => {
                     log::info(&format!("clip {}: recording {}x{} at {},{}", clip.name, area.width(), area.height(), area.left, area.top));
                     cx.phase = Phase::Recording { t0: Instant::now(), next: 0, stop, done };
@@ -408,4 +432,233 @@ fn run(sh: &mut Shell, st: &SelfTest, cx: &mut Ctx) -> bool {
         }
     }
     false
+}
+
+// The launch film's takes (`dist/product-film`): whole-screen recordings
+// driven with real input (`SendInput`, as a person's mouse and keys), with
+// the pointer's position logged for each frame. One desktop all through:
+// dark, our wallpaper, the widgets, the island resting as a pill.
+
+/// The film's desktop, with the taskbar in `style`.
+fn film_desktop(sh: &mut Shell, style: TaskbarStyle) {
+    base(sh, true, Idle::Pill);
+    island_quiet(sh);
+    sh.showcase_widgets();
+    set_taskbar_style(sh, style);
+}
+
+/// The pointer glides from where it is to `to` over `ms` (eased in and
+/// out, as a hand moves), then rests and, with `press`, clicks there.
+fn glide(at: u64, ms: u64, press: bool, to: fn(&mut Shell) -> Option<(i32, i32)>) -> (u64, Beat) {
+    beat(at, move |sh: &mut Shell| {
+        let Some((x, y)) = to(sh) else {
+            log::warn("film: no target for the pointer");
+            return;
+        };
+        log::spawn("film pointer", move || {
+            let mut p = POINT::default();
+            unsafe {
+                let _ = GetCursorPos(&mut p);
+            }
+            let (x0, y0) = (p.x as f64, p.y as f64);
+            let t0 = Instant::now();
+            loop {
+                let t = (t0.elapsed().as_secs_f64() * 1000.0 / ms.max(1) as f64).min(1.0);
+                let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
+                let (px, py) = (x0 + (x as f64 - x0) * e, y0 + (y as f64 - y0) * e);
+                unsafe {
+                    let _ = SetCursorPos(px.round() as i32, py.round() as i32);
+                }
+                if t >= 1.0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(6));
+            }
+            if press {
+                // A landing, then a press of a person's length.
+                std::thread::sleep(Duration::from_millis(320));
+                let mouse = |flags| INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+                };
+                send(&[mouse(MOUSEEVENTF_LEFTDOWN)]);
+                std::thread::sleep(Duration::from_millis(130));
+                send(&[mouse(MOUSEEVENTF_LEFTUP)]);
+            }
+        });
+    })
+}
+
+/// Keys pressed together, as real input (the first held while the rest go
+/// down), then let go in reverse.
+fn chord(at: u64, vks: &'static [VIRTUAL_KEY]) -> (u64, Beat) {
+    beat(at, move |_sh: &mut Shell| {
+        let mut inputs: Vec<INPUT> = vks.iter().map(|&vk| key_event(vk, false)).collect();
+        inputs.extend(vks.iter().rev().map(|&vk| key_event(vk, true)));
+        send(&inputs);
+    })
+}
+
+/// `text` typed as real keys, a character every `every` ms.
+fn typed(at: u64, every: u64, text: &str) -> Vec<(u64, Beat)> {
+    text.chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let s = c.to_string();
+            beat(at + i as u64 * every, move |_sh: &mut Shell| type_text(&s))
+        })
+        .collect()
+}
+
+/// The middle of `r` (DIPs on the Settings window) on the screen.
+fn settings_point(sw: &SettingsWindow, r: Rect) -> (i32, i32) {
+    let s = sw.scale();
+    let mut pt = POINT { x: ((r.x + r.w / 2.0) * s) as i32, y: ((r.y + r.h / 2.0) * s) as i32 };
+    unsafe {
+        let _ = ClientToScreen(sw.hwnd, &mut pt);
+    }
+    (pt.x, pt.y)
+}
+
+/// The Taskbar page's style row: its index and the Lens chip's index.
+fn style_row(sw: &SettingsWindow) -> Option<(usize, usize)> {
+    let i = sw.layout.rows.iter().position(|r| r.setting.section == "taskbar" && r.setting.key == "style")?;
+    let k = match sw.layout.rows[i].setting.control {
+        Control::Choice(opts) => opts.iter().position(|o| o.0 == "lens")?,
+        _ => return None,
+    };
+    Some((i, k))
+}
+
+fn lens_chip(sh: &mut Shell) -> Option<(i32, i32)> {
+    let sw = sh.settings.first()?;
+    let (i, k) = style_row(sw)?;
+    Some(settings_point(sw, sw.place(*sw.layout.rows[i].chips.get(k)?)))
+}
+
+fn save_theme_button(sh: &mut Shell) -> Option<(i32, i32)> {
+    let sw = sh.settings.first()?;
+    if sw.themes_card.h <= 0.0 {
+        return None;
+    }
+    Some(settings_point(sw, sw.place(super::settings::theme_buttons(sw.themes_card)[1])))
+}
+
+/// The pointer where a hand would rest it on the Settings window: `dx`,
+/// `dy` from its middle.
+fn pointer_on_settings(sh: &Shell, dx: i32, dy: i32) {
+    let Some(sw) = sh.settings.first() else { return };
+    let mut r = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(sw.hwnd, &mut r);
+        let _ = SetCursorPos((r.left + r.right) / 2 + dx, (r.top + r.bottom) / 2 + dy);
+    }
+}
+
+fn film(v: &mut Vec<Clip>) {
+    // 1. The pointer picks the Lens style in Settings, and the taskbar
+    // below changes from islands to the lens.
+    v.push(Clip {
+        name: "film-lens",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Islands);
+            sh.open_settings(Some(PageId::Taskbar));
+            if let Some(sw) = sh.settings.first_mut() {
+                if let Some((i, _)) = style_row(sw) {
+                    // The style row a third of the way down the page.
+                    let r = sw.place(sw.layout.rows[i].rect);
+                    let view = sw.frame.content;
+                    sw.scroll += r.y - view.y - view.h / 3.0;
+                    sw.clamp_scroll();
+                    super::shell::invalidate(sw.hwnd);
+                }
+            }
+            pointer_on_settings(sh, 330, 250);
+        },
+        beats: vec![glide(900, 950, true, lens_chip)],
+        length: 6500,
+        film: true,
+    });
+
+    // 2. The Win key, then "settings" typed: Start answers each key.
+    let mut beats = vec![chord(800, &[VK_LWIN])];
+    beats.extend(typed(2000, 140, "settings"));
+    v.push(Clip {
+        name: "film-start",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Lens);
+            pointer_corner();
+        },
+        beats,
+        length: 6200,
+        film: true,
+    });
+
+    // 3. Alt+Space, a timer typed in the palette, Enter: it lands in the
+    // island.
+    let mut beats = vec![chord(800, &[VK_LMENU, VK_SPACE])];
+    beats.extend(typed(1700, 120, "timer 10m tea"));
+    beats.push(chord(3600, &[VK_RETURN]));
+    v.push(Clip {
+        name: "film-timer",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Lens);
+            pointer_corner();
+        },
+        beats,
+        length: 7600,
+        film: true,
+    });
+
+    // 4. Ctrl+Shift+Esc: our Task Manager, then "wexplorer" typed to find
+    // the shell's own row.
+    let mut beats = vec![chord(800, &[VK_LCONTROL, VK_LSHIFT, VK_ESCAPE])];
+    beats.extend(typed(3400, 130, "wexplorer"));
+    v.push(Clip {
+        name: "film-taskmgr",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Lens);
+            pointer_corner();
+        },
+        beats,
+        length: 7800,
+        film: true,
+    });
+
+    // 5. Settings › Personalization: the pointer presses Save as theme.
+    // (The save dialog it opens is let go with Escape.)
+    v.push(Clip {
+        name: "film-theme",
+        area: |m| m,
+        setup: |sh| {
+            close_task_manager();
+            film_desktop(sh, TaskbarStyle::Lens);
+            sh.open_settings(Some(PageId::Personalization));
+            pointer_on_settings(sh, -120, 230);
+        },
+        beats: vec![glide(900, 900, true, save_theme_button), chord(4400, &[VK_ESCAPE])],
+        length: 4800,
+        film: true,
+    });
+}
+
+/// The pointer in the screen's corner, clear of everything.
+fn pointer_corner() {
+    let m = monitor();
+    unsafe {
+        let _ = SetCursorPos(m.left + 1, m.top + 1);
+    }
+}
+
+/// Our Task Manager (another process) closed, as its close button would.
+fn close_task_manager() {
+    unsafe {
+        if let Ok(h) = FindWindowW(w!("WexTaskManager"), None) {
+            let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+    }
 }

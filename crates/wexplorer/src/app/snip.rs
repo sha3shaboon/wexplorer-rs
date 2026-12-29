@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VIRTUAL_KEY, VK_ESCAPE, VK_RETURN, VK_TAB};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, ReleaseCapture, SetCapture, SetFocus, VIRTUAL_KEY, VK_ESCAPE, VK_LBUTTON, VK_RETURN, VK_TAB,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use wex_core::geom::PxRect;
@@ -962,7 +964,7 @@ impl Shell {
         {
             let (stop, path) = (stop.clone(), path.clone());
             let spawned = std::thread::Builder::new().name("screen recording".into()).spawn(move || {
-                let done = record(&ffmpeg, r, fps, &path, &stop, true);
+                let done = record(&ffmpeg, r, fps, &path, &stop, true, None);
                 let raw = Box::into_raw(Box::new(done));
                 unsafe {
                     if PostMessageW(Some(HWND(notify as *mut _)), WM_WEX_RECORDED, WPARAM(0), LPARAM(raw as isize)).is_err() {
@@ -1201,7 +1203,16 @@ fn encoder(exe: &Path) -> Result<&'static str, String> {
 /// A recording for the README clips (`--clips`): `r` at `fps` into `out`
 /// on a thread, with no control and nothing shown in the island. Set the
 /// flag to stop it; the thread returns once FFmpeg has written the file.
-pub(super) fn record_clip(r: PxRect, fps: u32, out: PathBuf) -> Result<(Arc<AtomicBool>, std::thread::JoinHandle<Recorded>), String> {
+/// With `pointer`, the pointer is left out of the picture as always, but
+/// where it was for each frame (and whether its button was down) goes in
+/// `out` with `.pointer.jsonl` for its extension: one line a frame, `t`
+/// ms after the first.
+pub(super) fn record_clip(
+    r: PxRect,
+    fps: u32,
+    out: PathBuf,
+    pointer: bool,
+) -> Result<(Arc<AtomicBool>, std::thread::JoinHandle<Recorded>), String> {
     let exe = ffmpeg_exe().ok_or("ffmpeg.exe isn't beside wexplorer.exe")?;
     // The encoder wants even sizes.
     let r = PxRect::new(r.left, r.top, r.left + (r.width() & !1), r.top + (r.height() & !1));
@@ -1209,12 +1220,19 @@ pub(super) fn record_clip(r: PxRect, fps: u32, out: PathBuf) -> Result<(Arc<Atom
     let flag = stop.clone();
     let handle = std::thread::Builder::new()
         .name("clip recording".into())
-        .spawn(move || record(&exe, r, fps, &out, &flag, false))
+        .spawn(move || {
+            let mut log = pointer.then(Vec::new);
+            let done = record(&exe, r, fps, &out, &flag, false, log.as_mut());
+            if let Some(lines) = log {
+                let _ = std::fs::write(out.with_extension("pointer.jsonl"), lines.join("\n") + "\n");
+            }
+            done
+        })
         .map_err(|e| format!("recording thread: {e}"))?;
     Ok((stop, handle))
 }
 
-fn record(exe: &Path, r: PxRect, fps: u32, out: &Path, stop: &AtomicBool, cursor: bool) -> Recorded {
+fn record(exe: &Path, r: PxRect, fps: u32, out: &Path, stop: &AtomicBool, cursor: bool, mut pointer: Option<&mut Vec<String>>) -> Recorded {
     let t0 = Instant::now();
     let mut frames = 0u64;
     let result = (|| -> Result<String, String> {
@@ -1235,6 +1253,7 @@ fn record(exe: &Path, r: PxRect, fps: u32, out: &Path, stop: &AtomicBool, cursor
         let period = Duration::from_secs_f64(1.0 / fps as f64);
         let mut next = Instant::now();
         let mut write_err = None;
+        let mut first: Option<Instant> = None;
         while !stop.load(Ordering::Relaxed) {
             if grab.grab(r.left, r.top, cursor).is_ok() {
                 if let Err(e) = stdin.write_all(grab.pixels()) {
@@ -1242,6 +1261,15 @@ fn record(exe: &Path, r: PxRect, fps: u32, out: &Path, stop: &AtomicBool, cursor
                     break;
                 }
                 frames += 1;
+                if let Some(log) = pointer.as_deref_mut() {
+                    let t = first.get_or_insert_with(Instant::now).elapsed().as_secs_f64() * 1000.0;
+                    let mut p = POINT::default();
+                    let down = unsafe {
+                        let _ = GetCursorPos(&mut p);
+                        GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0
+                    };
+                    log.push(format!("{{\"t\":{t:.1},\"x\":{},\"y\":{},\"down\":{down}}}", p.x - r.left, p.y - r.top));
+                }
             }
             next += period;
             let now = Instant::now();
