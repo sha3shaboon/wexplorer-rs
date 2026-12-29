@@ -181,17 +181,6 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-/// The four rounded squares of the Start button.
-pub fn start_glyph(p: &mut Painter, r: Rect, c: Color) {
-    let sq = (r.w * 0.2).round().max(3.0);
-    let gap = (r.w * 0.07).round().max(1.0);
-    let ox = r.x + (r.w - 2.0 * sq - gap) / 2.0;
-    let oy = r.y + (r.h - 2.0 * sq - gap) / 2.0;
-    for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-        p.fill_round(Rect::new(ox + dx * (sq + gap), oy + dy * (sq + gap), sq, sq), sq * 0.3, c);
-    }
-}
-
 /// How every surface answers the pointer: hover lifts and presses ease
 /// in on a quick spring and out on the standard curve, in the same time
 /// everywhere (instantly with animations off).

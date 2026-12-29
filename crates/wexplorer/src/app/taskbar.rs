@@ -973,18 +973,14 @@ impl Shell {
                     }
                 }
 
-                // Launcher: four squares.
+                // Launcher: our ring with its accent dot.
                 let l = layout.launcher;
                 if let Some(bg) = state_bg(Hit::Launcher).or(start_open.then_some(tc.item_hover)) {
                     p.fill_round(l, radius, bg);
                 }
-                let sq = (icon * 0.44).round();
-                let gap = (icon * 0.12).round().max(1.0);
-                let ox = l.x + (l.w - 2.0 * sq - gap) / 2.0;
-                let oy = l.y + (l.h - 2.0 * sq - gap) / 2.0;
-                for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                    p.fill_round(Rect::new(ox + dx * (sq + gap), oy + dy * (sq + gap), sq, sq), 1.5, theme.accent);
-                }
+                let mark = (icon * 1.3).round();
+                let mr = Rect::new((l.x + (l.w - mark) / 2.0).round(), (l.y + (l.h - mark) / 2.0).round(), mark, mark);
+                mat::ring_mark(p, mr, theme.foreground, theme.accent, tc.background.with_alpha(1.0));
 
                 if let Some(sr) = layout.search {
                     if let Some(bg) = state_bg(Hit::Search) {
@@ -2323,7 +2319,7 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         p.text(bottom, Rect::new(tx, mid + 0.5, tw, 15.0), &mat::text(family, wex_core::design::ty::CAPTION, Weight::Normal), ink2);
     }
 
-    // Start: the four squares in the accent colour, on a veil while Start is open.
+    // Start: our ring mark, on a veil while Start is open.
     let lr = mat::scaled(l.launcher, grow(Hit::Launcher));
     let radius = (lr.h * 0.3).round();
     let open = v.start_open.clamp(0.0, 1.0);
@@ -2331,11 +2327,8 @@ fn paint_islands(p: &mut Painter, v: &Islands) {
         p.fill_round(lr, radius, t.group_hover.with_alpha(t.group_hover.a * open));
     }
     layer(p, lr, radius, Hit::Launcher, ink);
-    if lens {
-        mat::ring_mark(p, lr, ink, t.accent, t.base.with_alpha(1.0));
-    } else {
-        mat::start_glyph(p, mat::scaled(lr, 0.9), t.text_accent);
-    }
+    // Our Start mark: a ring with an accent dot, in every style.
+    mat::ring_mark(p, lr, ink, t.accent, t.base.with_alpha(1.0));
 
     if let (true, Some(sr)) = (lens, l.search) {
         // The lens: search is a bare magnifier beside Start.
