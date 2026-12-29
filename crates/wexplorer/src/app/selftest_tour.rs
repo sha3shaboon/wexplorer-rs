@@ -297,7 +297,14 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
         }
         "desktop" => {}
         "start" => sh.show_start(false),
-        "search" => sh.show_start(true),
+        // Start searching, with a query typed: results, not the empty box.
+        "search" => {
+            sh.show_start(true);
+            if let Some(st) = sh.start.as_mut() {
+                st.textbox.edit.set_text("settings");
+            }
+            sh.start_search();
+        }
         "quick-settings" => sh.open_quick_settings(None, Page::Main),
         "calendar" => sh.key_command(Command::Calendar),
         "notifications" => sh.open_center(),
