@@ -729,7 +729,7 @@ pub struct FolderWindow {
     /// Icons by `folder::icon_key`; None: there is none (do not ask again).
     pub icons: HashMap<String, Option<ID2D1Bitmap1>>,
     worker: IconWorker,
-    last_wanted: Vec<String>,
+    pub last_wanted: Vec<String>,
     pub focus: Focus,
     pub focused: bool,
     pub caret_on: bool,

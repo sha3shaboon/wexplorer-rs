@@ -369,6 +369,118 @@ unsafe fn shell_icon(gfx: &Gfx, path: &str, extra: SHGFI_FLAGS, size_px: u32) ->
     bitmap_at(gfx, icon.0, size_px)
 }
 
+/// A picture from an icon pack (PNG or anything WIC reads, or SVG drawn by
+/// Direct2D) at `px` × `px`, fitted and centred, as premultiplied BGRA.
+/// Works on any thread with COM started.
+pub fn picture_pixels(wic: &windows::Win32::Graphics::Imaging::IWICImagingFactory, path: &std::path::Path, px: u32) -> Option<Vec<u8>> {
+    let svg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    let pixels = if svg { svg_pixels(wic, path, px) } else { raster_pixels(wic, path, px) };
+    pixels.ok().filter(|p| p.chunks_exact(4).any(|c| c[3] != 0))
+}
+
+fn raster_pixels(
+    wic: &windows::Win32::Graphics::Imaging::IWICImagingFactory,
+    path: &std::path::Path,
+    px: u32,
+) -> windows::core::Result<Vec<u8>> {
+    use windows::core::Interface;
+    use windows::Win32::Foundation::GENERIC_READ;
+    use windows::Win32::Graphics::Imaging::*;
+    unsafe {
+        let name = wide(&path.to_string_lossy());
+        let dec = wic.CreateDecoderFromFilename(PCWSTR(name.as_ptr()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let frame = dec.GetFrame(0)?;
+        let (mut w, mut h) = (0u32, 0u32);
+        frame.GetSize(&mut w, &mut h)?;
+        let fit = (px as f32 / w.max(1) as f32).min(px as f32 / h.max(1) as f32);
+        let (sw, sh) = (((w as f32 * fit).round() as u32).clamp(1, px), ((h as f32 * fit).round() as u32).clamp(1, px));
+        let conv = wic.CreateFormatConverter()?;
+        conv.Initialize(&frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
+        let source: IWICBitmapSource = if (w, h) != (sw, sh) {
+            let scaler = wic.CreateBitmapScaler()?;
+            scaler.Initialize(&conv, sw, sh, WICBitmapInterpolationModeHighQualityCubic)?;
+            scaler.cast()?
+        } else {
+            conv.cast()?
+        };
+        let mut part = vec![0u8; (sw * sh * 4) as usize];
+        source.CopyPixels(std::ptr::null(), sw * 4, &mut part)?;
+        let mut pixels = vec![0u8; (px * px * 4) as usize];
+        let (ox, oy) = ((px - sw) / 2, (px - sh) / 2);
+        for row in 0..sh {
+            let src = (row * sw * 4) as usize;
+            let dst = (((oy + row) * px + ox) * 4) as usize;
+            pixels[dst..dst + (sw * 4) as usize].copy_from_slice(&part[src..src + (sw * 4) as usize]);
+        }
+        Ok(pixels)
+    }
+}
+
+fn svg_pixels(
+    wic: &windows::Win32::Graphics::Imaging::IWICImagingFactory,
+    path: &std::path::Path,
+    px: u32,
+) -> windows::core::Result<Vec<u8>> {
+    use windows::core::{w, Interface};
+    use windows::Win32::Graphics::Direct2D::Common::*;
+    use windows::Win32::Graphics::Direct2D::*;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+    use windows::Win32::Graphics::Imaging::*;
+    let bytes = std::fs::read(path).map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+    unsafe {
+        let stream = windows::Win32::UI::Shell::SHCreateMemStream(Some(&bytes))
+            .ok_or(windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY))?;
+        let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        let bitmap = wic.CreateBitmap(px, px, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;
+        let props = D2D1_RENDER_TARGET_PROPERTIES {
+            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            ..Default::default()
+        };
+        let rt = factory.CreateWicBitmapRenderTarget(&bitmap, &props)?;
+        let dc: ID2D1DeviceContext5 = rt.cast()?;
+        let size = D2D_SIZE_F { width: px as f32, height: px as f32 };
+        let doc = dc.CreateSvgDocument(&stream, size)?;
+        // Drawn to fit: a picture with a size and no viewBox gets one.
+        let root = doc.GetRoot()?;
+        if !root.IsAttributeSpecified(w!("viewBox"), None).as_bool() {
+            let mut lw = D2D1_SVG_LENGTH::default();
+            let mut lh = D2D1_SVG_LENGTH::default();
+            let len = std::mem::size_of::<D2D1_SVG_LENGTH>() as u32;
+            let got_w = root.GetAttributeValue2(w!("width"), D2D1_SVG_ATTRIBUTE_POD_TYPE_LENGTH, &mut lw as *mut _ as *mut _, len).is_ok();
+            let got_h = root.GetAttributeValue2(w!("height"), D2D1_SVG_ATTRIBUTE_POD_TYPE_LENGTH, &mut lh as *mut _ as *mut _, len).is_ok();
+            if got_w
+                && got_h
+                && lw.units == D2D1_SVG_LENGTH_UNITS_NUMBER
+                && lh.units == D2D1_SVG_LENGTH_UNITS_NUMBER
+                && lw.value > 0.0
+                && lh.value > 0.0
+            {
+                let vb = D2D1_SVG_VIEWBOX { x: 0.0, y: 0.0, width: lw.value, height: lh.value };
+                let _ = root.SetAttributeValue2(
+                    w!("viewBox"),
+                    D2D1_SVG_ATTRIBUTE_POD_TYPE_VIEWBOX,
+                    &vb as *const _ as *const _,
+                    std::mem::size_of::<D2D1_SVG_VIEWBOX>() as u32,
+                );
+            }
+        }
+        let full = D2D1_SVG_LENGTH { value: 100.0, units: D2D1_SVG_LENGTH_UNITS_PERCENTAGE };
+        let len = std::mem::size_of::<D2D1_SVG_LENGTH>() as u32;
+        let _ = root.SetAttributeValue2(w!("width"), D2D1_SVG_ATTRIBUTE_POD_TYPE_LENGTH, &full as *const _ as *const _, len);
+        let _ = root.SetAttributeValue2(w!("height"), D2D1_SVG_ATTRIBUTE_POD_TYPE_LENGTH, &full as *const _ as *const _, len);
+        dc.BeginDraw();
+        dc.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+        dc.DrawSvgDocument(&doc);
+        dc.EndDraw(None, None)?;
+        let mut pixels = vec![0u8; (px * px * 4) as usize];
+        bitmap.CopyPixels(std::ptr::null(), px * 4, &mut pixels)?;
+        Ok(pixels)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

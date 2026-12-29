@@ -584,14 +584,24 @@ fn icon_thread(target: isize, shared: Arc<(Mutex<Queue>, Condvar)>) {
                 Some(p) => item_from_parsing_name(&p),
                 None => Err(e),
             });
+            // The icon pack's picture, if it has one, in place of Windows' icon.
+            let pack = |icon_only: &mut bool| {
+                let p = super::packicons::pixels_for(&wic, &job.item, job.folder, job.px);
+                if p.is_some() && job.thumbnail {
+                    *icon_only = true;
+                }
+                p
+            };
             let pixels = item.ok().and_then(|item| unsafe {
                 if job.thumbnail {
                     icon_pixels(&item, job.px, true, &wic).or_else(|| {
-                        icon_only = true;
-                        icon_pixels(&item, job.px, false, &wic)
+                        pack(&mut icon_only).or_else(|| {
+                            icon_only = true;
+                            icon_pixels(&item, job.px, false, &wic)
+                        })
                     })
                 } else {
-                    icon_pixels(&item, job.px, false, &wic)
+                    pack(&mut icon_only).or_else(|| icon_pixels(&item, job.px, false, &wic))
                 }
             });
             if icon_only {

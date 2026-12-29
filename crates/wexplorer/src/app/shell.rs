@@ -704,6 +704,7 @@ pub fn run(opts: Options) -> u32 {
     // Surface mode draws everything larger: set before any surface is made.
     wex_win::gfx::set_ui_zoom(cfg.surface.zoom());
     wex_win::gfx::set_roundness(cfg.theme.roundness);
+    super::packicons::set(&cfg.theme.icon_pack);
     wex_win::gfx::set_text_scale(cfg.theme.text_scale);
     let animations = wex_core::access::animations(&cfg_raw, &access);
     gfx.set_rtl(cfg.theme.rtl);
@@ -2096,6 +2097,9 @@ impl Shell {
             wex_win::gfx::forget_prerendered();
             self.gfx.trim();
             log::info(&format!("look: roundness {:.2}, text {:.2}x", self.cfg.theme.roundness, self.cfg.theme.text_scale));
+        }
+        if super::packicons::set(&self.cfg.theme.icon_pack) {
+            self.icon_pack_changed();
         }
         let zoom = self.cfg.surface.zoom();
         let zoomed = zoom != wex_win::gfx::ui_zoom();

@@ -36,6 +36,9 @@ use crate::util::wide;
 
 const MEASURE_EXTENT: f32 = 100_000.0;
 
+/// Pictures of an icon pack's symbols by symbol and size in pixels.
+type SymbolPictures = HashMap<(char, u32), Option<ID2D1Bitmap1>>;
+
 /// Device-level objects shared by every surface on the UI thread.
 pub struct Gfx {
     pub d3d: ID3D11Device,
@@ -76,6 +79,9 @@ pub struct Gfx {
     embedded: std::cell::OnceCell<Option<(IDWriteFontCollection, IDWriteInMemoryFontFileLoader)>>,
     /// Text reads right to left (leading alignment is then the right edge).
     rtl: std::cell::Cell<bool>,
+    /// The icon pack's symbol pictures drawn so far, by symbol and size in
+    /// pixels (None: the picture would not draw), for the pack generation.
+    symbol_pics: RefCell<(u64, SymbolPictures)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -235,6 +241,7 @@ impl Gfx {
         self.backdrops_seen.borrow_mut().clear();
         self.big_texts.borrow_mut().clear();
         self.layers.borrow_mut().clear();
+        self.symbol_pics.borrow_mut().1.clear();
         unsafe {
             self.res_ctx.Flush(None, None).ok();
             if let Ok(dxgi) = self.d3d.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() {
@@ -242,6 +249,11 @@ impl Gfx {
             }
         }
         n
+    }
+
+    /// How many icon-pack symbol pictures are drawn and kept.
+    pub fn symbol_pictures(&self) -> usize {
+        self.symbol_pics.borrow().1.values().filter(|b| b.is_some()).count()
     }
 
     /// Glass shows the light-mode picture (true) or the dark-mode one.
@@ -299,6 +311,7 @@ impl Gfx {
                 glyph_tick: Cell::new(0),
                 layers: RefCell::new(Vec::new()),
                 rtl: std::cell::Cell::new(false),
+                symbol_pics: RefCell::new((0, HashMap::new())),
             }))
         }
     }
@@ -1040,6 +1053,26 @@ pub fn set_text_scale(s: f32) {
 
 pub fn text_scale() -> f32 {
     f32::from_bits(TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The icon pack's pictures for shell symbols, and how often they changed.
+static SYMBOL_PACK: std::sync::RwLock<(u64, Option<HashMap<char, std::path::PathBuf>>)> = std::sync::RwLock::new((0, None));
+
+/// Draw these pictures in place of the symbols (empty: the symbols again).
+/// Every surface picks them up from its next frame.
+pub fn set_symbol_pack(pictures: Vec<(char, std::path::PathBuf)>) {
+    if let Ok(mut g) = SYMBOL_PACK.write() {
+        g.0 += 1;
+        g.1 = (!pictures.is_empty()).then(|| pictures.into_iter().collect());
+    }
+}
+
+/// The picture standing in for symbol `c`, if the pack has one, and the
+/// pack's generation.
+fn symbol_picture(c: char) -> Option<(u64, std::path::PathBuf)> {
+    let g = SYMBOL_PACK.read().ok()?;
+    let p = g.1.as_ref()?.get(&c)?.clone();
+    Some((g.0, p))
 }
 
 /// The size `style` is drawn at: text follows the text scale, symbols and
@@ -1974,6 +2007,14 @@ impl Painter<'_> {
             };
             return self.upright(r, |p| p.text(&turned, r, style, c));
         }
+        if style.family == wex_core::symbols::FONT || style.family == wex_core::symbols::FONT_FILLED {
+            let mut chars = s.chars();
+            if let (Some(ch), None) = (chars.next(), chars.next()) {
+                if self.pack_symbol(ch, r, style, c) {
+                    return;
+                }
+            }
+        }
         let Ok(fmt) = self.gfx.format(style) else { return };
         let utf16: Vec<u16> = s.encode_utf16().collect();
         let brush = self.brush(c);
@@ -1987,6 +2028,49 @@ impl Painter<'_> {
                 DWRITE_MEASURING_MODE_NATURAL,
             )
         })
+    }
+
+    /// The icon pack's picture for symbol `ch`, tinted `c`, where the
+    /// symbol would be: a square of the font's size, placed as the text
+    /// would be. False when the pack has none (or it would not draw).
+    fn pack_symbol(&mut self, ch: char, r: Rect, style: &TextStyle, c: Color) -> bool {
+        let Some((generation, path)) = symbol_picture(ch) else { return false };
+        let sc = self.scale.max(0.01);
+        let size = style.size.min(r.h.max(1.0) * 1.5);
+        let px = (size * sc).round().clamp(4.0, 256.0) as u32;
+        let bmp = {
+            let mut cache = self.gfx.symbol_pics.borrow_mut();
+            if cache.0 != generation {
+                *cache = (generation, HashMap::new());
+            }
+            match cache.1.get(&(ch, px)) {
+                Some(b) => b.clone(),
+                None => {
+                    let made = crate::icons::picture_pixels(&self.gfx.wic, &path, px).and_then(|pixels| {
+                        let img = DecodedImage { width: px, height: px, stride: px * 4, pixels, source_size: (px, px) };
+                        self.gfx.bitmap_from_pixels(&img).ok()
+                    });
+                    cache.1.insert((ch, px), made.clone());
+                    made
+                }
+            }
+        };
+        let Some(bmp) = bmp else { return false };
+        let leading_right = self.gfx.rtl.get();
+        let x = match (style.align, leading_right) {
+            (Align::Center, _) => r.x + (r.w - size) / 2.0,
+            (Align::Leading, false) | (Align::Trailing, true) => r.x,
+            _ => r.right() - size,
+        };
+        let dest = snap_to_pixels(Rect::new(x, r.y + (r.h - size) / 2.0, size, size), sc);
+        let brush = self.brush(c);
+        unsafe {
+            let mode = self.ctx.GetAntialiasMode();
+            self.ctx.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+            self.ctx.FillOpacityMask(&bmp, brush, Some(&rect_f(dest)), None);
+            self.ctx.SetAntialiasMode(mode);
+        }
+        true
     }
 
     /// Draw what `draw` draws over `r` from a picture of it kept under

@@ -58,6 +58,7 @@ mod notify;
 mod ocr;
 mod openfolder;
 mod osd;
+mod packicons;
 mod palette;
 mod paths;
 mod peek;

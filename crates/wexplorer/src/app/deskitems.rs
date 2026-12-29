@@ -215,7 +215,10 @@ fn scan(target: isize, generation: u64, px: u32, known: &HashSet<String>) {
         }
         // Pictures and videos show their content; folders and the rest their icon.
         let thumbnail = !d.system && !d.folder && !d.link;
-        let pixels = unsafe { icon_pixels(item, px, thumbnail, &wic) }.or_else(|| unsafe { icon_pixels(item, px, false, &wic) });
+        let thumb = if thumbnail { unsafe { icon_pixels(item, px, true, &wic) } } else { None };
+        let pixels = thumb
+            .or_else(|| if d.system { None } else { super::packicons::pixels_for(&wic, &d.key, d.folder, px) })
+            .or_else(|| unsafe { icon_pixels(item, px, false, &wic) });
         if let Some(p) = pixels {
             batch.push((d.stamp.clone(), p));
             extracted += 1;

@@ -52,6 +52,8 @@ const CODE: &[&str] = &[
     "bat", "cmd", "css", "scss", "sql",
 ];
 const PROGRAMS: &[&str] = &["exe", "msi", "msix", "appx", "com", "scr"];
+/// Files whose icon is their own (an app's): a pack leaves them be.
+const OWN_ICON: &[&str] = &["exe", "lnk", "ico", "url", "cur", "ani", "msc", "scr", "cpl", "appref-ms", "pif", "website", "com"];
 
 impl IconPack {
     /// A pack from the file names in its folder (`ui/` ones included, with
@@ -84,6 +86,46 @@ impl IconPack {
             }
         }
         pack
+    }
+
+    /// The pack in `dir`: its pictures, those in `ui/`, and `pack.toml`.
+    pub fn load(dir: &std::path::Path) -> std::io::Result<IconPack> {
+        let mut names = Vec::new();
+        for e in std::fs::read_dir(dir)?.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if e.path().is_dir() {
+                if name.eq_ignore_ascii_case("ui") {
+                    for u in std::fs::read_dir(e.path())?.flatten() {
+                        names.push(format!("{name}/{}", u.file_name().to_string_lossy()));
+                    }
+                }
+            } else {
+                names.push(name);
+            }
+        }
+        let manifest = std::fs::read_to_string(dir.join(MANIFEST)).ok();
+        Ok(IconPack::from_names(names, manifest.as_deref()))
+    }
+
+    /// The picture for a Files or desktop item: a drive (`C:\`), a known
+    /// folder (`special`), a folder, or a file by its extension. Programs,
+    /// shortcuts and icons keep their own (apps keep their icons).
+    pub fn item(&self, path: &str, folder: bool, special: Option<&str>, drive: Option<Drive>) -> Option<&str> {
+        if let Some(d) = drive {
+            return self.drive(d);
+        }
+        if folder {
+            return self.folder(special);
+        }
+        let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+        let ext = match name.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
+            _ => String::new(),
+        };
+        if OWN_ICON.contains(&ext.as_str()) {
+            return None;
+        }
+        self.file(&ext)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -235,5 +277,36 @@ mod tests {
         assert_eq!(kind_of("rs"), Some("code"));
         assert_eq!(kind_of("exe"), Some("program"));
         assert_eq!(kind_of("qqq"), None);
+    }
+
+    #[test]
+    fn items_pick_drives_folders_and_files_but_not_apps() {
+        let names = ["folder.svg", "folder-music.svg", "drive.png", "drive-removable.svg", "file.svg", "image.svg", "pdf.png"];
+        let p = IconPack::from_names(names.iter().map(|s| s.to_string()), None);
+        assert_eq!(p.item("E:\\", true, None, Some(Drive::Removable)), Some("drive-removable.svg"));
+        assert_eq!(p.item("D:\\", true, None, Some(Drive::Network)), Some("drive.png"));
+        assert_eq!(p.item("C:\\Users\\a\\Music", true, Some("music"), None), Some("folder-music.svg"));
+        assert_eq!(p.item("C:\\x", true, None, None), Some("folder.svg"));
+        assert_eq!(p.item("C:\\x\\a.PDF", false, None, None), Some("pdf.png"));
+        assert_eq!(p.item("C:\\x\\a.jpg", false, None, None), Some("image.svg"));
+        assert_eq!(p.item("C:\\x\\.gitignore", false, None, None), Some("file.svg"));
+        assert_eq!(p.item("C:\\x\\Edge.lnk", false, None, None), None);
+        assert_eq!(p.item("C:\\x\\setup.exe", false, None, None), None);
+    }
+
+    #[test]
+    fn a_pack_loads_from_its_folder() {
+        let dir = std::env::temp_dir().join(format!("wex-pack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("ui")).unwrap();
+        for f in ["folder.svg", "file.png", "notes.txt", "ui/wifi.svg"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        std::fs::write(dir.join(MANIFEST), "name = \"Test\"").unwrap();
+        let p = IconPack::load(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(p.name, "Test");
+        assert_eq!(p.len(), 3);
+        assert_eq!(p.symbol(crate::symbols::WIFI), Some("ui/wifi.svg"));
     }
 }

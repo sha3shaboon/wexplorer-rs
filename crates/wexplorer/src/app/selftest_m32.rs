@@ -5,7 +5,9 @@
 //! current look saved as a `.wextheme`, handed to the shell as
 //! `wexplorer --theme FILE` would, lands in the Themes folder and is
 //! applied; a broken theme file is refused with a note; the default theme
-//! puts the look back. The config file is restored at the end.
+//! puts the look back. An icon pack's pictures stand in for folder and file
+//! icons in Files and for the shell's symbols, and go when it is unset.
+//! The config file is restored at the end.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -29,6 +31,8 @@ struct Ctx {
     /// The config file as it was.
     text_was: Option<String>,
     file: Option<PathBuf>,
+    /// The Files window open on the icon pack's test folder.
+    files: Option<windows::Win32::Foundation::HWND>,
 }
 
 thread_local! {
@@ -115,7 +119,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             st.next();
         }
         3 if st.waited(600) => {
-            let Some(file) = ctx(|c| c.file.clone()) else { return st.goto(M32 + 6) };
+            let Some(file) = ctx(|c| c.file.clone()) else { return st.goto(M32 + 8) };
             let took = hand_over(sh, &file);
             st.check("the_shell_takes_a_theme_file", took, format!("{}", file.display()));
             st.next();
@@ -153,7 +157,66 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 st.next();
             }
         }
+        // An icon pack: folders, files and a shell symbol.
         6 => {
+            let pack = st.dir.join("selftest-pack");
+            let _ = std::fs::create_dir_all(pack.join("ui"));
+            let square = |fill: &str| {
+                format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><rect x=\"2\" y=\"2\" width=\"20\" height=\"20\" fill=\"{fill}\"/></svg>")
+            };
+            let _ = std::fs::write(pack.join("folder.svg"), square("#ff0000"));
+            let _ = std::fs::write(pack.join("file.svg"), square("#0000ff"));
+            let _ = std::fs::write(pack.join("ui").join("file_open.svg"), square("#000000"));
+            let _ = std::fs::write(pack.join(wex_core::iconpack::MANIFEST), "name = \"Self-test\"\n");
+            let docs = st.dir.join("pack-files");
+            let _ = std::fs::create_dir_all(docs.join("inner"));
+            let _ = std::fs::write(docs.join("notes.txt"), b"x");
+            let value = format!("'{}'", pack.display());
+            sh.edit_config_text(|t| config::set_value(t, "theme", "icon_pack", &value), "icon pack (self-test)");
+            let h = sh.open_folder_window(&docs.display().to_string());
+            ctx(|c| c.files = h);
+            if let Some(h) = sh.settings.first().map(|sw| sw.hwnd) {
+                super::shell::invalidate(h);
+            }
+            st.next();
+        }
+        7 if st.waited(2500) => {
+            let loaded = super::packicons::current().map(|l| (l.pack.name.clone(), l.pack.len()));
+            let docs = st.dir.join("pack-files");
+            let wic: Option<windows::Win32::Graphics::Imaging::IWICImagingFactory> = unsafe {
+                windows::Win32::System::Com::CoCreateInstance(
+                    &windows::Win32::Graphics::Imaging::CLSID_WICImagingFactory,
+                    None,
+                    windows::Win32::System::Com::CLSCTX_INPROC_SERVER,
+                )
+                .ok()
+            };
+            // The folder picture drawn: red in its middle.
+            let red =
+                wic.as_ref().and_then(|w| super::packicons::pixels_for(w, &docs.join("inner").display().to_string(), true, 32)).map(|p| {
+                    let i = ((16 * 32 + 16) * 4) as usize;
+                    (p[i], p[i + 1], p[i + 2], p[i + 3])
+                });
+            let h = ctx(|c| c.files);
+            let fw = sh.folders.iter().find(|f| Some(f.hwnd) == h);
+            let icons = fw.map(|f| f.icons.iter().filter(|(k, b)| k.ends_with("|<folder>") && b.is_some()).count()).unwrap_or(0);
+            st.check(
+                "an_icon_pack_draws_folders_and_files",
+                loaded.is_some() && red == Some((0, 0, 255, 255)) && icons > 0,
+                format!("pack {loaded:?}, folder picture's middle (BGRA) {red:?}, folder icons in Files {icons}, window {}", fw.is_some()),
+            );
+            let drawn = sh.gfx.symbol_pictures();
+            st.check("an_icon_pack_draws_the_shell_symbols", drawn > 0, format!("{drawn} symbol pictures drawn"));
+            sh.edit_config_text(|t| config::unset_value(t, "theme", "icon_pack"), "no icon pack (self-test)");
+            st.check("no_icon_pack_brings_windows_icons_back", super::packicons::current().is_none(), String::new());
+            if let Some(h) = h {
+                unsafe {
+                    let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+            st.next();
+        }
+        8 => {
             // The default theme puts the look back.
             if let Some(d) = themes::list().into_iter().find(|t| t.file.name == "wexplorer") {
                 sh.apply_theme(&d);
@@ -181,7 +244,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        7 if st.waited(800) => st.goto(AFTER),
+        9 if st.waited(800) => st.goto(AFTER),
         _ => {}
     }
 }
