@@ -153,7 +153,36 @@ settings say. The [M31 test plan](M31-TEST-PLAN.md) has the details.
 - **Wallpaper:** Settings > Personalization chooses Liquid, Windows
   Spotlight or Windows' own wallpaper (its slideshow and Spotlight too),
   or a slideshow folder of your own. The desktop's menu has *Next
-  desktop background*.
+  desktop background*. *Dark mode picture* shows another picture in dark
+  mode; *Pictures by time of day* takes a folder of pictures named by the
+  time each starts (`07-00.jpg`, `12-00.jpg`, `19-30.jpg`) and moves on
+  when the time comes.
+- **Moving wallpaper:** Settings > Personalization > *Moving wallpaper*
+  plays a video (MP4, looped, without sound) or a shader: Aurora, Waves,
+  Nebula, Gradient or Particles, in your accent colour. Shaders can follow
+  the pointer and move with the music, at the speed you choose. It rests
+  on battery saver, on battery (unless *Keep moving on battery* is on),
+  behind a full-screen app, while windows cover the desktop, and while the
+  PC is locked.
+- **Themes:** the card at the top of Settings > Personalization. Click a
+  theme to apply it; *Save as theme* writes your look to a `.wextheme`
+  file you can share; *Open theme file* installs one (so does opening a
+  `.wextheme` file in Files). Installed themes live in
+  `%APPDATA%\wexplorer\themes`, one folder each (*Themes folder* opens
+  it). The *wexplorer* theme puts every look setting back to its default.
+- **Colours, glass, corners and text:** Settings > Personalization sets an
+  accent and a surface colour for light and for dark mode, a tint for the
+  glass and how strong it is, how round corners are, the font and the
+  text size. Each setting you changed has a reset button beside it.
+- **Icon packs:** put a folder of SVG or PNG icons in
+  `%APPDATA%\wexplorer\icons` and type its name (or any folder's path) in
+  Settings > Personalization > *Icon pack*. Name the pictures by what they
+  stand for: `folder`, `folder-documents` (also desktop, downloads, music,
+  pictures, videos, home), `drive`, `drive-removable`, `drive-network`,
+  `drive-cd`, `file`, a kind (`image`, `video`, `audio`, `document`,
+  `archive`, `code`, `program`) or an extension (`pdf`). A `ui` folder
+  inside replaces the shell's symbols by their names (`ui/wifi.svg`,
+  `ui/volume_up.svg`). A `pack.toml` may give its `name` and `author`.
 - **The island:** Settings > The island chooses where it sits and what it
   shows: timers, media, calls and the volume.
 - **Language:** Settings > Shell > Language. wexplorer speaks English,

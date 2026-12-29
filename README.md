@@ -68,6 +68,15 @@ Frosted glass everywhere, a single accent colour, soft shadows and smooth
 motion. Light and dark follow Windows and switch live, and so does the
 built-in *Liquid* wallpaper.
 
+**Make it yours.** Pick colours for light and dark, how strong and how
+tinted the glass is, rounder or squarer corners, the font and the text
+size, all live in Settings, with a reset beside each. Apply a theme in one
+click, save your look as a `.wextheme` file to share, or open one someone
+sent you. Swap the folder and file icons for an icon pack. Let the
+wallpaper move: a looping video, or a soft animated aurora, waves or
+nebula that follows your pointer and breathes with your music, and rests
+when you can't see it.
+
 <p align="center"><img src="docs/img/readme/clip-light-and-dark.webp" width="860" alt="Switching between dark and light mode: every surface and the wallpaper follow"></p>
 
 | Light | Dark |
@@ -248,6 +257,7 @@ off until you turn it on.
 | | |
 |---|---|
 | 🖥️ **Desktop** | Glass look, light and dark, live wallpaper, slideshow and Spotlight, icons, a big clock, weather, widgets |
+| 🎨 **Customization** | Themes (.wextheme files), colours per mode, glass tint, corners, font and text size, icon packs, video and shader wallpapers, pictures by time of day |
 | 📌 **Taskbar** | Islands, dock or classic, any edge, groups, folder stacks, live meters, tray icons, one per monitor |
 | 🏝️ **Island** | Now playing, timers, alarms, volume, downloads, recording, notifications |
 | 🔍 **Start and search** | Instant search for apps, settings and every file on your PC, pinned apps, recent files |
@@ -390,6 +400,32 @@ again on every push.
   [widgets](#widgets) to its right.
 - **Motion.** Surfaces open and close on springs in DirectComposition.
   Motion turns off when Windows' animation effects are off.
+- **Themes.** Settings > Personalization starts with a card of themes:
+  your look now and six that come with wexplorer (Graphite, Paper, Aurora,
+  Ember, Ocean and wexplorer's own), each shown as a small desktop in its
+  colours and corners. A click applies one. *Save as theme* writes your
+  look, and the pictures it uses, to a `.wextheme` file (a zip with a
+  `theme.toml`); opening one, from Settings, Files or
+  `wexplorer --theme FILE`, puts it in your Themes folder and applies it.
+- **Every part of the look**, live, with a reset button beside each
+  setting: an accent and a surface colour for light mode and for dark, a
+  tint and its strength for the glass, corners from square to rounder than
+  designed, the font and the text size (90% to 120%). Surface colours keep
+  their tone in a range where text stays readable.
+- **Icon packs.** A folder of SVG or PNG pictures named by what they stand
+  for (`folder.svg`, `folder-music.svg`, `drive-removable.svg`, `pdf.svg`,
+  `image.svg`, `file.svg`) replaces Windows' folder, drive and file icons in
+  Files and on the desktop. Pictures in its `ui` folder, named as the
+  shell's symbols are (`ui/wifi.svg`), replace those symbols everywhere,
+  tinted like the symbol was. Apps keep their own icons.
+- **Wallpapers that change and move.** A second picture for dark mode; a
+  folder of pictures named by the time each starts (`07-00.jpg`,
+  `19-30.jpg`); a looping video without sound; or one of five small GPU
+  shaders (aurora, waves, nebula, gradient, particles) in your accent
+  colour that lean toward the pointer and move with the music. A moving
+  wallpaper rests on its last frame on battery saver (and on battery
+  unless you allow it), behind a full-screen app, while windows cover the
+  desktop, and while the PC is locked.
 
 <p align="center"><img src="docs/img/readme/clip-light-and-dark.webp" width="860" alt="Switching between dark and light mode: every surface and the wallpaper follow"></p>
 
@@ -1032,7 +1068,8 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M21](docs/M21-TEST-PLAN.md) · [M22](docs/M22-TEST-PLAN.md) ·
   [M23](docs/M23-TEST-PLAN.md) · [M24](docs/M24-TEST-PLAN.md) ·
   [M25](docs/M25-TEST-PLAN.md) · [M26](docs/M26-TEST-PLAN.md) ·
-  [M27](docs/M27-TEST-PLAN.md) · [M28](docs/M28-TEST-PLAN.md) · [M30](docs/M30-TEST-PLAN.md)
+  [M27](docs/M27-TEST-PLAN.md) · [M28](docs/M28-TEST-PLAN.md) · [M30](docs/M30-TEST-PLAN.md) ·
+  [M31](docs/M31-TEST-PLAN.md) · [M32](docs/M32-TEST-PLAN.md)
 
 ## License
 

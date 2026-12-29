@@ -222,6 +222,22 @@ checks on a real Windows desktop with `explorer.exe` gone.
   every thread the shell starts has a name. The CPU checks count
   processor cycles, which timer ticks measured to only 0.4% in 4 s.
 
+- ✅ **Customization, in 1.5.0.** Settings > Personalization edits every
+  part of the look live, with a reset beside each setting: accent and
+  surface colours for light and dark (surface tones kept where text stays
+  readable), the glass's tint and strength, corners from square to
+  rounder than designed, the font and the text size. Themes are fragments
+  of the config: six come built in, `.wextheme` files (a zip of
+  `theme.toml`, its wallpaper and icon pack) install into a Themes folder
+  from Settings, Files or `wexplorer --theme`, and the current look saves
+  as one. Icon packs (SVG drawn by Direct2D, or PNG) replace folder, drive
+  and file icons in Files and on the desktop, and the shell's own symbols.
+  The wallpaper can be another picture in dark mode, change by time of
+  day, loop a video (Media Foundation), or run one of five HLSL shaders
+  that follow the pointer and the music, resting on battery saver, behind
+  full-screen apps, when covered and while locked
+  ([test plan](M32-TEST-PLAN.md)).
+
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 
 - Cargo workspace. `wex-core` holds the platform-independent logic and runs
