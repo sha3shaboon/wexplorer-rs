@@ -126,16 +126,16 @@ pub(super) fn close_system_popups() {
             std::thread::sleep(std::time::Duration::from_millis(150));
         }
     }
-    hide_stray_notifications();
+    hide_stray_notifications(0);
 }
 
 /// Hide a notification Windows itself keeps on screen (another program's
 /// "New notification" window, seen holding the foreground on a CI machine
 /// for minutes), which would take every activation the tests check.
-fn hide_stray_notifications() {
+pub(super) fn hide_stray_notifications(step: u32) {
     use windows::Win32::Foundation::HWND;
-    use windows_core::BOOL;
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE};
+    use windows_core::BOOL;
     unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
         let out = unsafe { &mut *(lp.0 as *mut Vec<(isize, u32)>) };
         let mut pid = 0u32;
@@ -151,8 +151,9 @@ fn hide_stray_notifications() {
     }
     for (h, pid) in found {
         let hwnd = HWND(h as *mut _);
+        let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == hwnd;
         log::info(&format!(
-            "self-test: hiding Windows' notification window ({}, pid {pid}, {})",
+            "self-test: hiding Windows' notification window at step {step} ({}, pid {pid}, {}, in front {front})",
             super::tracker::class_name(hwnd),
             wex_win::icons::window_exe(hwnd).unwrap_or_default()
         ));

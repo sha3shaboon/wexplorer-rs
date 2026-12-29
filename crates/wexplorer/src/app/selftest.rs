@@ -241,6 +241,7 @@ impl SelfTest {
     pub(super) fn next(&mut self) {
         log::info(&format!("selftest step {} -> {}", self.step, self.step + 1));
         self.step += 1;
+        super::selftest_tour::hide_stray_notifications(self.step);
         self.step_started = Instant::now();
         self.entered = false;
         wex_win::gfx::set_frame_note(&format!("step {}", self.step));
@@ -260,6 +261,7 @@ impl SelfTest {
             ));
             super::selftest_tour::close_system_popups();
         }
+        super::selftest_tour::hide_stray_notifications(step);
         self.step = step;
         self.step_started = Instant::now();
         self.entered = false;
