@@ -2031,8 +2031,10 @@ impl Shell {
     pub(super) fn apply_leftovers(&self) {
         use super::leftover::{set, Hide};
         // The self-test runs on a throwaway machine where Windows' banners
-        // would only take the foreground from the windows under test.
-        set(if (self.mode == Mode::Shell && self.cfg.quick.hide_windows_popups) || self.selftest.is_some() {
+        // would only take the foreground from the windows under test. (The
+        // option, not `self.selftest`: a step runs with that taken out, and a
+        // setting it changes must not turn the hiding off.)
+        set(if (self.mode == Mode::Shell && self.cfg.quick.hide_windows_popups) || self.opts.selftest.is_some() {
             Hide::All
         } else {
             Hide::Nothing
