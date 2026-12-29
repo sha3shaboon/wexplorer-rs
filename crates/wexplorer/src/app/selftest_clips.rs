@@ -22,16 +22,13 @@ use wex_core::island::Idle;
 use wex_core::quick::TileKind;
 use wex_core::settings::{Control, PageId};
 use wex_core::Rect;
-use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_ESCAPE, VK_LCONTROL, VK_LMENU,
-    VK_LSHIFT, VK_LWIN, VK_RETURN, VK_SPACE,
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_ESCAPE, VK_LMENU, VK_LWIN,
+    VK_RETURN, VK_SPACE,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetCursorPos, GetWindowRect, PostMessageW, SetCursorPos, WM_CHAR, WM_CLOSE, WM_KEYDOWN,
-};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, PostMessageW, SetCursorPos, WM_CHAR, WM_KEYDOWN};
 
 use super::flyout::Page;
 use super::island::Fly;
@@ -448,6 +445,10 @@ fn film_desktop(sh: &mut Shell, style: TaskbarStyle) {
     island_quiet(sh);
     sh.showcase_widgets();
     set_taskbar_style(sh, style);
+    // Settings saves a choice into the config file and applies the file:
+    // the file holds this look too, or a press there would bring back the
+    // look it had.
+    let _ = std::fs::write(&sh.cfg_path, sh.cfg_raw.to_toml());
 }
 
 /// The pointer glides from where it is to `to` over `ms` (eased in and
@@ -616,29 +617,12 @@ fn film(v: &mut Vec<Clip>) {
         film: true,
     });
 
-    // 4. Ctrl+Shift+Esc: our Task Manager, then "wexplorer" typed to find
-    // the shell's own row.
-    let mut beats = vec![chord(800, &[VK_LCONTROL, VK_LSHIFT, VK_ESCAPE])];
-    beats.extend(typed(3400, 130, "wexplorer"));
-    v.push(Clip {
-        name: "film-taskmgr",
-        area: |m| m,
-        setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Lens);
-            pointer_corner();
-        },
-        beats,
-        length: 7800,
-        film: true,
-    });
-
-    // 5. Settings › Personalization: the pointer presses Save as theme.
+    // 4. Settings › Personalization: the pointer presses Save as theme.
     // (The save dialog it opens is let go with Escape.)
     v.push(Clip {
         name: "film-theme",
         area: |m| m,
         setup: |sh| {
-            close_task_manager();
             film_desktop(sh, TaskbarStyle::Lens);
             sh.open_settings(Some(PageId::Personalization));
             pointer_on_settings(sh, -120, 230);
@@ -654,14 +638,5 @@ fn pointer_corner() {
     let m = monitor();
     unsafe {
         let _ = SetCursorPos(m.left + 1, m.top + 1);
-    }
-}
-
-/// Our Task Manager (another process) closed, as its close button would.
-fn close_task_manager() {
-    unsafe {
-        if let Ok(h) = FindWindowW(w!("WexTaskManager"), None) {
-            let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
-        }
     }
 }
