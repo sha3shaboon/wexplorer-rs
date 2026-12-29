@@ -96,6 +96,11 @@ amd
 # The CI machine: account, computer and paths
 runneradmin
 Runneradmin
+# The sample full name the design tour gives the account
+Alex
+Rivera
+# An app installed on the CI machine (Start's search lists it)
+WSL
 runnervm
 Server
 Datacenter
