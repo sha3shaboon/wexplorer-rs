@@ -8,9 +8,9 @@ use std::path::PathBuf;
 
 use windows::core::w;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE, WM_RBUTTONUP};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, SetCursorPos, WM_CLOSE, WM_RBUTTONUP};
 
-use wex_core::config::ThemeMode;
+use wex_core::config::{TaskbarStyle, ThemeMode};
 use wex_core::keys::Command;
 use wex_core::settings::PageId;
 
@@ -22,6 +22,9 @@ use super::shell::Shell;
 /// The surfaces, in the order they are shown.
 const SCENES: &[&str] = &[
     "desktop",
+    "taskbar-lens",
+    "taskbar-shelf",
+    "taskbar-rail",
     "start",
     "search",
     "quick-settings",
@@ -235,7 +238,41 @@ pub(super) fn close_all(sh: &mut Shell) {
     }
 }
 
+/// The taskbar style a scene shows: its own for the taskbar scenes,
+/// islands (the default) for the rest.
+fn scene_style(scene: &str) -> TaskbarStyle {
+    match scene {
+        "taskbar-lens" => TaskbarStyle::Lens,
+        "taskbar-shelf" => TaskbarStyle::Shelf,
+        "taskbar-rail" => TaskbarStyle::Rail,
+        _ => TaskbarStyle::Islands,
+    }
+}
+
+/// The taskbar in `style`, with the pointer resting on it for the rail
+/// (so it grows) and well away from it otherwise.
+pub(super) fn put_taskbar_style(sh: &mut Shell, style: TaskbarStyle) {
+    if sh.cfg_raw.taskbar.style != style {
+        let mut raw = sh.cfg_raw.clone();
+        raw.taskbar.style = style;
+        sh.set_config(raw);
+        sh.position_taskbar();
+    }
+    let b = sh.taskbar.band;
+    let (x, y) = if style == TaskbarStyle::Rail { ((b.left + b.right) / 2, b.bottom - 2) } else { ((b.left + b.right) / 2, b.top - 300) };
+    unsafe {
+        let _ = SetCursorPos(x, y);
+    }
+    if style == TaskbarStyle::Rail {
+        sh.rail_touched();
+    }
+}
+
 fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
+    let style = scene_style(scene);
+    if style != TaskbarStyle::Islands || sh.cfg_raw.taskbar.style != TaskbarStyle::Islands {
+        put_taskbar_style(sh, style);
+    }
     let samples = sample_dir(st).display().to_string();
     let (group, stack) = tools(sh, st, matches!(scene, "taskbar-tools" | "group-pop-up" | "stack"));
     match scene {
@@ -435,6 +472,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
     // The first scene waits for the wallpaper; windows take longer to settle.
     let settle = match scene {
         "desktop" => 4000,
+        "taskbar-lens" | "taskbar-shelf" | "taskbar-rail" => 2000,
         "widgets" | "widgets-panel" | "taskbar-tools" | "stack" => 2500,
         "files-cards" | "files-details" | "settings" | "rename" | "notes" | "downloads" | "tiling" | "tiling-tabs" | "tiling-columns"
         | "tiling-main" | "tiling-spiral" => 2500,

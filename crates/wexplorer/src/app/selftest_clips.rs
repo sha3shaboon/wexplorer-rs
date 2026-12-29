@@ -3,8 +3,9 @@
 //! Each clip sets the shell up, records part of the screen with the
 //! screen recorder (FFmpeg beside wexplorer.exe), and plays a short scene
 //! with animations on: the island, the palette, Start, quick settings,
-//! notifications, the widgets panel and light and dark. Every clip is
-//! `DIR\clip-NAME.mp4`; `DIR\clips.txt` lists them with their sizes.
+//! notifications, the widgets panel, the taskbar's styles and light and
+//! dark. Every clip is `DIR\clip-NAME.mp4`; `DIR\clips.txt` lists them
+//! with their sizes.
 //! The design tour workflow runs it; the README shows the clips as
 //! animated WebP.
 
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use wex_core::config::Follow;
+use wex_core::config::{Follow, TaskbarStyle};
 use wex_core::geom::PxRect;
 use wex_core::island::Idle;
 use wex_core::quick::TileKind;
@@ -29,7 +30,7 @@ use super::island_paint::Part;
 use super::log;
 use super::osd::OsdKind;
 use super::selftest::SelfTest;
-use super::selftest_tour::{close_all, make_samples, set_look};
+use super::selftest_tour::{close_all, make_samples, put_taskbar_style, set_look};
 use super::shell::Shell;
 use super::snip::{record_clip, Recorded};
 
@@ -261,6 +262,39 @@ fn clips() -> Vec<Clip> {
         },
         beats: vec![beat(1200, |sh| sh.toggle_widget_panel()), beat(4800, |sh| sh.close_widget_panel())],
         length: 6200,
+    });
+
+    // The taskbar's styles, one after another, then the rail growing under
+    // the pointer and resting again.
+    let styles = [
+        (1400, TaskbarStyle::Lens),
+        (3400, TaskbarStyle::Shelf),
+        (5400, TaskbarStyle::Dock),
+        (7400, TaskbarStyle::Bar),
+        (9400, TaskbarStyle::Rail),
+    ];
+    let mut beats: Vec<(u64, Beat)> = styles.into_iter().map(|(at, style)| beat(at, move |sh| put_taskbar_style(sh, style))).collect();
+    // Onto the resting rail, then away (put_taskbar_style moves the pointer).
+    beats.push(beat(10800, |sh| put_taskbar_style(sh, TaskbarStyle::Rail)));
+    beats.push(beat(13000, |sh| {
+        let b = sh.taskbar.band;
+        unsafe {
+            let _ = SetCursorPos((b.left + b.right) / 2, b.top - 300);
+        }
+    }));
+    beats.push(beat(14600, |sh| put_taskbar_style(sh, TaskbarStyle::Islands)));
+    v.push(Clip {
+        name: "taskbar-styles",
+        area: |m| {
+            let h = 220.min(m.height());
+            PxRect::new(m.left, m.bottom - h, m.right, m.bottom)
+        },
+        setup: |sh| {
+            base(sh, true, Idle::Hide);
+            put_taskbar_style(sh, TaskbarStyle::Islands);
+        },
+        beats,
+        length: 16200,
     });
 
     // Dark to light and back, following Windows.
