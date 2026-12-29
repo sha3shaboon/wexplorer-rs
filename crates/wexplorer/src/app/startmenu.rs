@@ -332,6 +332,17 @@ pub fn force_foreground(hwnd: HWND) {
     }
 }
 
+/// Leave a hidden pop-up's surface empty. The next opening presents its
+/// new frame on the swap chain's queue, but its animation starts at the
+/// compositor's next commit, which can come first: what that first frame
+/// shows is whatever the surface last held, the menu as it was last time,
+/// fading in over the new one.
+pub(super) fn blank(surface: &mut wex_win::gfx::Surface) {
+    if let Err(e) = surface.draw(|_| {}) {
+        log::warn(&format!("blank surface: {e}"));
+    }
+}
+
 impl Shell {
     pub fn start_visible(&self) -> bool {
         self.start.as_ref().is_some_and(|s| s.visible)
@@ -664,6 +675,7 @@ impl Shell {
                 }
                 None => {
                     let _ = ShowWindow(st.hwnd, SW_HIDE);
+                    blank(&mut st.surface);
                 }
             }
         }
@@ -1806,10 +1818,12 @@ impl Shell {
                 unsafe {
                     let _ = KillTimer(Some(hwnd), TIMER_HIDE);
                 }
-                if !self.start.as_ref()?.visible {
+                let st = self.start.as_mut()?;
+                if !st.visible {
                     unsafe {
                         let _ = ShowWindow(hwnd, SW_HIDE);
                     }
+                    blank(&mut st.surface);
                 }
             }
             WM_TIMER if wp.0 == TIMER_CONFIRM => {

@@ -258,6 +258,7 @@ impl Shell {
                 }
                 if let Some(o) = &mut self.quick.osd {
                     o.shown = None;
+                    super::startmenu::blank(&mut o.surface);
                 }
             }
             _ => return None,
