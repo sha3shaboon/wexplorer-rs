@@ -261,8 +261,33 @@ pub fn load_state() -> StartState {
     StartState::parse(&std::fs::read_to_string(state_file()).unwrap_or_default())
 }
 
+/// The account's name as a person reads it: its full name when it has one
+/// (as Windows greets you), else the sign-in name. Read once.
 pub(super) fn user_name() -> String {
-    std::env::var("USERNAME").unwrap_or_else(|_| "User".into())
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let login = std::env::var("USERNAME").unwrap_or_else(|_| "User".into());
+        full_name(&login).unwrap_or(login)
+    })
+    .clone()
+}
+
+/// The local account's full name, if it has one set.
+fn full_name(login: &str) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::NetworkManagement::NetManagement::{NetApiBufferFree, NetUserGetInfo, USER_INFO_10};
+    let wide: Vec<u16> = login.encode_utf16().chain(Some(0)).collect();
+    let mut buf: *mut u8 = std::ptr::null_mut();
+    unsafe {
+        if NetUserGetInfo(PCWSTR::null(), PCWSTR(wide.as_ptr()), 10, &mut buf) != 0 || buf.is_null() {
+            return None;
+        }
+        let info = &*(buf as *const USER_INFO_10);
+        let name = if info.usri10_full_name.is_null() { String::new() } else { info.usri10_full_name.to_string().unwrap_or_default() };
+        NetApiBufferFree(Some(buf as *const _));
+        let name = name.trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
 }
 
 /// The name to greet: the user name's first word, capitalised.

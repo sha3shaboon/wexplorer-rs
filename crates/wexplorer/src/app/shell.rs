@@ -148,7 +148,7 @@ pub struct Shell {
     pub cfg_raw: Config,
     /// The config file as last read: a reload changes settings only when the
     /// file itself changed (not when settings were set in memory).
-    cfg_file: Config,
+    pub(super) cfg_file: Config,
     /// What the system's accessibility settings are.
     pub access: wex_core::access::SystemAccess,
     /// Play open animations (off: reduce motion).

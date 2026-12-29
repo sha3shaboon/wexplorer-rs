@@ -931,6 +931,18 @@ impl Shell {
         for sw in &mut self.settings {
             sw.stats.saves += 1;
         }
+        // The file now holds this: the watcher's reload of our own write
+        // has nothing to do (it used to apply the whole change again).
+        self.cfg_file = cfg.clone();
+        // Show the choice first, then restyle the rest of the shell:
+        // Settings would otherwise paint only after every surface had
+        // rebuilt, a few hundred milliseconds after the click.
+        self.cfg_raw = cfg.clone();
+        self.settings_invalidate();
+        let open: Vec<HWND> = self.settings.iter().map(|sw| sw.hwnd).collect();
+        for hwnd in open {
+            self.settings_paint(hwnd);
+        }
         self.apply_config(cfg, true);
         self.settings_invalidate();
         true
