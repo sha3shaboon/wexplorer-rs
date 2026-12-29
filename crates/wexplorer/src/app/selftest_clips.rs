@@ -366,7 +366,16 @@ fn run(sh: &mut Shell, st: &SelfTest, cx: &mut Ctx) -> bool {
     let area = (clip.area)(monitor());
     match std::mem::replace(&mut cx.phase, Phase::Setup) {
         Phase::Setup => {
+            // A film take's setup says itself whether the island starts
+            // quiet (`film_desktop`): a timer started in one take can run
+            // on into the next.
+            let island = clip.film.then(|| (sh.island.clocks.clone(), sh.island.model.clone()));
             close_all(sh);
+            if let Some((clocks, model)) = island {
+                sh.island.clocks = clocks;
+                sh.island.model = model;
+                sh.island_sync();
+            }
             (clip.setup)(sh);
             if !clip.film {
                 // The pointer out of the way (recordings leave it out, but
