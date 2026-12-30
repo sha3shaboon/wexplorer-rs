@@ -349,6 +349,15 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                     && names.iter().any(|n| n.starts_with("To do")),
                 format!("open {open}, {} widgets, UIA {names:?}", sh.wpanel.host.board.items.len()),
             );
+            // The cards enter with an animation: the panel keeps drawing
+            // until they are in (a paint once cleared its own request for
+            // the next frame, and the panel sat empty for a second).
+            let frames = sh.wpanel.win.as_ref().map(|w| w.surface.frames_since_shown()).unwrap_or(0);
+            st.check(
+                "widgets_panel_cards_animate_in",
+                !sh.animations || frames >= 10,
+                format!("{frames} frames in the first 1.2 s (animations {})", sh.animations),
+            );
             st.shot(sh, "m18-05-panel");
             if let Some(h) = sh.wpanel.win.as_ref().map(|w| w.hwnd) {
                 sh.widget_panel_message(h, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0));

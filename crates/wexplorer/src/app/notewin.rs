@@ -829,8 +829,8 @@ impl Shell {
         let gfx = self.gfx.clone();
         match msg {
             WM_PAINT => {
-                self.paint_note(i);
                 shell::validate_paint(hwnd);
+                self.paint_note(i);
                 Some(LRESULT(0))
             }
             WM_ERASEBKGND => Some(LRESULT(1)),

@@ -282,8 +282,10 @@ impl Shell {
         let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
         match msg {
             WM_PAINT => {
-                self.paint_widget_panel();
+                // Validate first: a paint that asks for the next frame
+                // (cards entering) must not have that request cleared.
                 shell::validate_paint(hwnd);
+                self.paint_widget_panel();
                 return Some(LRESULT(0));
             }
             WM_ERASEBKGND => return Some(LRESULT(1)),

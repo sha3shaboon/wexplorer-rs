@@ -287,6 +287,7 @@ impl Shell {
         let is_balloon = self.balloon.as_ref().is_some_and(|b| b.hwnd == hwnd);
         match msg {
             WM_PAINT => {
+                shell::validate_paint(hwnd);
                 if let Some(mut b) = self.tip.take() {
                     if b.hwnd == hwnd {
                         self.paint_bubble(&mut b);
@@ -299,7 +300,6 @@ impl Shell {
                     }
                     self.balloon = Some(b);
                 }
-                shell::validate_paint(hwnd);
                 Some(LRESULT(0))
             }
             WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),

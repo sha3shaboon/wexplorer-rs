@@ -295,8 +295,8 @@ impl Shell {
         let pt = Point::new(x_of(lp) as f32 / scale, y_of(lp) as f32 / scale);
         match msg {
             WM_PAINT => {
-                self.paint_peek();
                 shell::validate_paint(hwnd);
+                self.paint_peek();
                 Some(LRESULT(0))
             }
             WM_ERASEBKGND => Some(LRESULT(1)),

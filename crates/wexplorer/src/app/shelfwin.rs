@@ -893,8 +893,8 @@ impl Shell {
         let n = self.shelf_count();
         match msg {
             WM_PAINT => {
-                self.paint_shelf();
                 shell::validate_paint(hwnd);
+                self.paint_shelf();
                 Some(LRESULT(0))
             }
             WM_ERASEBKGND => Some(LRESULT(1)),
