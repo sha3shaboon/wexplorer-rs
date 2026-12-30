@@ -1768,13 +1768,14 @@ fn node_part(n: u32) -> Option<Part> {
 
 impl Shell {
     /// Where a hand presses the tile for `kind` on quick settings' main
-    /// page (screen px): on its label side, a third of the way in.
+    /// page (screen px): on its icon, so the hand leaves the tile's label
+    /// and state ("On") in view.
     pub fn quick_tile_point(&self, kind: TileKind) -> Option<(i32, i32)> {
         let i = self.quick_tiles().iter().position(|&k| k == kind)?;
         let f = self.flyout.as_ref()?;
         let r = self.quick_parts().into_iter().find(|(p, _)| *p == Part::Tile(i))?.1;
         let s = f.surface.scale();
-        let mut pt = POINT { x: ((r.x + r.w * 0.3) * s) as i32, y: ((r.y + r.h * 0.5) * s) as i32 };
+        let mut pt = POINT { x: ((r.x + r.w * 0.14) * s) as i32, y: ((r.y + r.h * 0.5) * s) as i32 };
         unsafe {
             let _ = windows::Win32::Graphics::Gdi::ClientToScreen(f.hwnd, &mut pt);
         }

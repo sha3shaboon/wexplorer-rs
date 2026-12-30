@@ -634,7 +634,7 @@ fn film(v: &mut Vec<Clip>) {
     // 1. The pointer presses Start on the islands taskbar, and "settings"
     // is typed into its search.
     let mut beats = vec![glide(700, 900, true, |sh| taskbar_point(sh, |l| Some(l.launcher)))];
-    beats.extend(typed(2700, 120, "settings"));
+    beats.extend(typed(2700, 70, "settings"));
     beats.push(beat(6000, |sh| {
         sh.hide_start();
     }));
