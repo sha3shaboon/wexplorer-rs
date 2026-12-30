@@ -543,6 +543,29 @@ impl WidgetData {
         });
     }
 
+    /// The launch film's agenda: a few sample events today and tomorrow,
+    /// held as freshly read so no fetch replaces them while it records.
+    pub fn film_agenda(&mut self, cfg: &wex_core::config::WidgetsConfig) {
+        let now = utc_now();
+        let hour = 3600;
+        let at = |h: i64, len: i64, summary: &str, location: &str| Event {
+            summary: summary.to_owned(),
+            location: location.to_owned(),
+            start: now + h * hour,
+            end: now + (h + len) * hour,
+            all_day: false,
+            calendar: 0,
+        };
+        self.agenda = vec![
+            at(1, 1, "Design review", "Studio"),
+            at(3, 1, "Lunch with Sam", "Corner café"),
+            at(26, 2, "Farmers' market", "Town square"),
+        ];
+        self.agenda_asked = Some((cfg.calendar_links(), cfg.windows_calendar));
+        self.agenda_generation += 1;
+        self.agenda_state = AgendaState { fetching: false, fetched: Some(Instant::now()), errors: Vec::new(), sources: 1 };
+    }
+
     pub fn agenda_arrived(&mut self) -> bool {
         let Some(r) = self.agenda_done.lock().unwrap_or_else(|e| e.into_inner()).take() else { return false };
         if r.generation != self.agenda_generation {

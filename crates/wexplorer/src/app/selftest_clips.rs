@@ -458,6 +458,8 @@ fn film_desktop(sh: &mut Shell, style: TaskbarStyle, keep_island: bool) {
         island_quiet(sh);
     }
     sh.film_widgets();
+    let widgets = sh.cfg.widgets.clone();
+    sh.wdata.film_agenda(&widgets);
     set_taskbar_style(sh, style);
     // Settings saves a choice into the config file and applies the file:
     // the file holds this look too, or a press there would bring back the
@@ -627,7 +629,62 @@ fn film(v: &mut Vec<Clip>) {
         film: true,
     });
 
-    // 1. The pointer picks the Lens style in Settings, and the taskbar
+    // They are recorded in the tall film's story order, so the clock and the
+    // taskbar's style run on from one take to the next.
+    // 1. The pointer presses Start on the islands taskbar, and "settings"
+    // is typed into its search.
+    let mut beats = vec![glide(700, 900, true, |sh| taskbar_point(sh, |l| Some(l.launcher)))];
+    beats.extend(typed(2700, 120, "settings"));
+    beats.push(beat(6000, |sh| {
+        sh.hide_start();
+    }));
+    v.push(Clip {
+        name: "film-start",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Islands, false);
+            pointer_resting();
+        },
+        beats,
+        length: 6600,
+        film: true,
+    });
+
+    // 2. The pointer opens quick settings from the taskbar and turns Focus
+    // on; it is put back off once the take is over.
+    v.push(Clip {
+        name: "film-quick",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Islands, false);
+            pointer_resting();
+        },
+        beats: vec![
+            glide(700, 900, true, |sh| taskbar_point(sh, |l| l.status)),
+            glide(2700, 800, true, |sh| sh.quick_tile_point(TileKind::Focus)),
+            beat(6000, |sh| {
+                sh.close_flyout();
+                sh.quick_tile(TileKind::Focus);
+            }),
+        ],
+        length: 6600,
+        film: true,
+    });
+
+    // 3. Win+W, as real keys: the widgets panel.
+    v.push(Clip {
+        name: "film-widgets",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Islands, false);
+            pointer_corner();
+        },
+        beats: vec![chord(800, &[VK_LWIN, VK_W]), beat(4600, |sh| sh.close_widget_panel())],
+        length: 5200,
+        film: true,
+    });
+
+    // 4. The pointer picks the Lens style in Settings, and the taskbar
     // below changes from islands to the lens.
     v.push(Clip {
         name: "film-lens",
@@ -654,7 +711,7 @@ fn film(v: &mut Vec<Clip>) {
         film: true,
     });
 
-    // 3. Alt+Space, a timer typed in the palette, Enter: it lands in the
+    // 5. Alt+Space, a timer typed in the palette, Enter: it lands in the
     // island. (Typing starts at once: the empty palette lists the open
     // windows, and on the recording machine that is its agent's console.)
     let mut beats = vec![chord(800, &[VK_LMENU, VK_SPACE])];
@@ -672,7 +729,7 @@ fn film(v: &mut Vec<Clip>) {
         film: true,
     });
 
-    // 4. Settings › Personalization: the pointer presses the Paper theme,
+    // 6. Settings › Personalization: the pointer presses the Paper theme,
     // and everything restyles at once (the tea timer still counting in
     // the island). It starts in the empty slot beside the last theme, so
     // no other card looks chosen on the way.
@@ -690,59 +747,6 @@ fn film(v: &mut Vec<Clip>) {
         },
         beats: vec![glide(900, 900, true, |sh| theme_tile_point(sh, Some("Paper")))],
         length: 5000,
-        film: true,
-    });
-
-    // The tall film's takes. 5. The pointer presses Start on the islands
-    // taskbar, and "settings" is typed into its search.
-    let mut beats = vec![glide(700, 900, true, |sh| taskbar_point(sh, |l| Some(l.launcher)))];
-    beats.extend(typed(2700, 120, "settings"));
-    beats.push(beat(6000, |sh| {
-        sh.hide_start();
-    }));
-    v.push(Clip {
-        name: "film-start",
-        area: |m| m,
-        setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Islands, false);
-            pointer_resting();
-        },
-        beats,
-        length: 6600,
-        film: true,
-    });
-
-    // 6. The pointer opens quick settings from the taskbar and turns Focus
-    // on; it is put back off once the take is over.
-    v.push(Clip {
-        name: "film-quick",
-        area: |m| m,
-        setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Islands, false);
-            pointer_resting();
-        },
-        beats: vec![
-            glide(700, 900, true, |sh| taskbar_point(sh, |l| l.status)),
-            glide(2700, 800, true, |sh| sh.quick_tile_point(TileKind::Focus)),
-            beat(6000, |sh| {
-                sh.close_flyout();
-                sh.quick_tile(TileKind::Focus);
-            }),
-        ],
-        length: 6600,
-        film: true,
-    });
-
-    // 7. Win+W, as real keys: the widgets panel.
-    v.push(Clip {
-        name: "film-widgets",
-        area: |m| m,
-        setup: |sh| {
-            film_desktop(sh, TaskbarStyle::Islands, false);
-            pointer_corner();
-        },
-        beats: vec![chord(800, &[VK_LWIN, VK_W]), beat(4600, |sh| sh.close_widget_panel())],
-        length: 5200,
         film: true,
     });
 }
