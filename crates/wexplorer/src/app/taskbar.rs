@@ -94,6 +94,8 @@ pub struct Taskbar {
     clock_h: f32,
     /// Surface mode: the main taskbar is down to a thin bar (see `surface`).
     pub collapsed: bool,
+    /// A new size is being painted before the window takes it (see `place_taskbar`).
+    painting_new_size: bool,
     /// Out of sight until wanted (see `autohide`).
     pub autohide: super::autohide::AutoHide,
     /// What the last frame showed (hit testing between frames, menus, self-test).
@@ -196,6 +198,7 @@ impl Taskbar {
             nav: None,
             // A rail starts at rest (the main one, along the top or bottom).
             collapsed: monitor.is_none() && look_of(cfg, monitor).style == TaskbarStyle::Rail && !cfg.taskbar.position.vertical(),
+            painting_new_size: false,
             autohide: Default::default(),
         };
         t.apply_frame(cfg);
@@ -659,6 +662,23 @@ impl Shell {
         self.taskbar.rect = rect;
         let show = self.autohide_placed(auto, b);
         let sliding = self.autohide_sliding();
+        // A new size empties the surface (its buffers are made again), and the
+        // window would show that until the next paint: when a style changes,
+        // other surfaces restyle first and the bar is blank for a frame or two.
+        // So the new size is drawn before the window takes it, back to back
+        // with the resize; the window then moves in the same frame.
+        let resized = self.taskbar.surface.would_resize(rect.width() as u32, rect.height() as u32, self.taskbar.dpi);
+        if let Err(e) = self.taskbar.surface.resize(rect.width() as u32, rect.height() as u32, self.taskbar.dpi) {
+            self.render_failed("taskbar resize", &e);
+        }
+        let painted = resized && !self.taskbar.painting_new_size;
+        if painted {
+            // A dock's paint may place the bar again (its width follows what it
+            // shows); that inner placing then paints without coming back here.
+            self.taskbar.painting_new_size = true;
+            self.paint_taskbar();
+            self.taskbar.painting_new_size = false;
+        }
         let tb = &mut self.taskbar;
         unsafe {
             let after = if tb.topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
@@ -670,14 +690,13 @@ impl Shell {
                 let _ = SetWindowPos(tb.hwnd, Some(after), rect.left, rect.top, rect.width(), rect.height(), SWP_NOACTIVATE | vis);
             }
         }
-        if let Err(e) = tb.surface.resize(rect.width() as u32, rect.height() as u32, tb.dpi) {
-            self.render_failed("taskbar resize", &e);
-        }
         if work_areas {
             self.apply_work_areas();
         }
         self.autohide_sync_strips();
-        self.taskbar.invalidate();
+        if !painted {
+            self.taskbar.invalidate();
+        }
     }
 
     /// Wake up at the next minute boundary to update the clock.

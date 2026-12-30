@@ -1306,12 +1306,19 @@ impl Surface {
         (self.width as f32 / self.scale(), self.height as f32 / self.scale())
     }
 
-    pub fn resize(&mut self, width: u32, height: u32, dpi: u32) -> Result<()> {
+    /// Whether `resize` with these would make the buffers again (which
+    /// leaves the surface empty until the next frame is drawn).
+    pub fn would_resize(&self, width: u32, height: u32, dpi: u32) -> bool {
         let (width, height) = (width.max(1), height.max(1));
-        let zoom = ui_zoom();
-        if width == self.width && height == self.height && dpi as f32 == self.dpi && zoom == self.zoom {
+        !(width == self.width && height == self.height && dpi as f32 == self.dpi && ui_zoom() == self.zoom)
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32, dpi: u32) -> Result<()> {
+        if !self.would_resize(width, height, dpi) {
             return Ok(());
         }
+        let (width, height) = (width.max(1), height.max(1));
+        let zoom = ui_zoom();
         unsafe {
             self.ctx.SetTarget(None);
             self.swapchain.ResizeBuffers(2, width, height, DXGI_FORMAT_B8G8R8A8_UNORM, SWAP_FLAGS)?;
