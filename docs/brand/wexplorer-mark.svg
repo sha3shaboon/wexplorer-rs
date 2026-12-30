@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- wexplorer's mark, as the Start button draws it (mat::ring_mark):
+       a ring of radius r and stroke 0.24r, and the accent dot (0.42r) at
+       (+0.72r, +0.72r) on a halo of the ground. -->
+  <circle cx="236" cy="236" r="150" fill="none" stroke="#F9EEEE" stroke-width="36"/>
+  <circle cx="344" cy="344" r="99" fill="#1A1520"/>
+  <circle cx="344" cy="344" r="63" fill="#F0909C"/>
+</svg>
