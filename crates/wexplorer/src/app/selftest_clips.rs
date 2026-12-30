@@ -25,7 +25,8 @@ use wex_core::Rect;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_LMENU, VK_RETURN, VK_SPACE,
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_LMENU, VK_LWIN, VK_RETURN, VK_SPACE,
+    VK_W,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowRect, PostMessageW, SetCursorPos, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WM_CHAR, WM_KEYDOWN,
@@ -691,6 +692,74 @@ fn film(v: &mut Vec<Clip>) {
         length: 5000,
         film: true,
     });
+
+    // The tall film's takes. 5. The pointer presses Start on the islands
+    // taskbar, and "settings" is typed into its search.
+    let mut beats = vec![glide(700, 900, true, |sh| taskbar_point(sh, |l| Some(l.launcher)))];
+    beats.extend(typed(2700, 120, "settings"));
+    beats.push(beat(6000, |sh| {
+        sh.hide_start();
+    }));
+    v.push(Clip {
+        name: "film-start",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Islands, false);
+            pointer_resting();
+        },
+        beats,
+        length: 6600,
+        film: true,
+    });
+
+    // 6. The pointer opens quick settings from the taskbar and turns Focus
+    // on; it is put back off once the take is over.
+    v.push(Clip {
+        name: "film-quick",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Islands, false);
+            pointer_resting();
+        },
+        beats: vec![
+            glide(700, 900, true, |sh| taskbar_point(sh, |l| l.status)),
+            glide(2700, 800, true, |sh| sh.quick_tile_point(TileKind::Focus)),
+            beat(6000, |sh| {
+                sh.close_flyout();
+                sh.quick_tile(TileKind::Focus);
+            }),
+        ],
+        length: 6600,
+        film: true,
+    });
+
+    // 7. Win+W, as real keys: the widgets panel.
+    v.push(Clip {
+        name: "film-widgets",
+        area: |m| m,
+        setup: |sh| {
+            film_desktop(sh, TaskbarStyle::Islands, false);
+            pointer_corner();
+        },
+        beats: vec![chord(800, &[VK_LWIN, VK_W]), beat(4600, |sh| sh.close_widget_panel())],
+        length: 5200,
+        film: true,
+    });
+}
+
+/// The middle of a part of the taskbar, on the screen.
+fn taskbar_point(sh: &Shell, part: fn(&wex_core::taskbar::Layout) -> Option<Rect>) -> Option<(i32, i32)> {
+    let r = part(sh.taskbar.last_layout.as_ref()?)?;
+    Some(super::a11y::center_of(sh.taskbar.to_screen(r)))
+}
+
+/// The pointer at rest a little right of and above the screen's middle,
+/// where a hand leaves it.
+fn pointer_resting() {
+    let m = monitor();
+    unsafe {
+        let _ = SetCursorPos(m.left + m.width() * 3 / 5, m.top + m.height() * 3 / 5);
+    }
 }
 
 /// The pointer in the screen's corner, clear of everything.
