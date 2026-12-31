@@ -17,6 +17,7 @@ plus a lot that Windows never had. All of it opens before you finish blinking.
 **[▶ The launch video](docs/brag/wexplorer-launch.mp4)** (21 s) ·
 **[▶ The feature tour](docs/brag/wexplorer-features.mp4)** (31 s) ·
 **[▶ Vertical, for phones](docs/brag/wexplorer-vertical.mp4)** (21 s) ·
+**[▶ Every feature, then how to install](docs/brag/wexplorer-smooth-vertical.mp4)** (61 s, vertical) ·
 **[Try it in one minute](#try-it-in-one-minute)**
 
 **1.6** · free and open source · Windows 11 22H2 or later · eight languages ·
