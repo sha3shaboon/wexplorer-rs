@@ -18,6 +18,7 @@ plus a lot that Windows never had. All of it opens before you finish blinking.
 **[▶ The feature tour](docs/brag/wexplorer-features.mp4)** (31 s) ·
 **[▶ Vertical, for phones](docs/brag/wexplorer-vertical.mp4)** (21 s) ·
 **[▶ The trailer](docs/brag/wexplorer-trailer-vertical.mp4)** (74 s, vertical, 60 fps) ·
+**[▶ Minus the wait: the usual shell vs wexplorer](docs/brag/wexplorer-minus-the-wait.mp4)** (62 s, vertical) ·
 **[▶ Every feature, then how to install](docs/brag/wexplorer-smooth-vertical.mp4)** (61 s, vertical) ·
 **[Try it in one minute](#try-it-in-one-minute)**
 
