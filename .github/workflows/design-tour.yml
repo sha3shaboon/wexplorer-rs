@@ -39,12 +39,6 @@ jobs:
           catch { "kept the screen as it is: $($_.Exception.Message)" }
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-      - name: Stop explorer.exe
-        shell: pwsh
-        run: |
-          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -Type DWord
-          Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
       - name: A sample person's desktop
         shell: pwsh
         run: |
@@ -64,6 +58,19 @@ jobs:
             [Film.User32]::ShowWindow($_.MainWindowHandle, 0) | Out-Null
           }
           Get-ChildItem "$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop" -ErrorAction SilentlyContinue | Format-Table Name
+      - name: Stock Windows, for the film's before shots
+        timeout-minutes: 5
+        shell: pwsh
+        run: ci\stock-windows.ps1 -Out (Join-Path $PWD 'film')
+      - name: Stop explorer.exe
+        shell: pwsh
+        run: |
+          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -Type DWord
+          Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+      - name: The wallpaper alone, for the film's tour
+        shell: pwsh
+        run: ci\stock-windows.ps1 -Out (Join-Path $PWD 'film\walls') -Wallpaper
       - name: Tour
         timeout-minutes: 10
         shell: pwsh
@@ -80,6 +87,23 @@ jobs:
           }
           Get-ChildItem $out -Filter 'tour-*.png' | Format-Table Name, Length
           "exit code: $($p.ExitCode)"
+      - name: Film tour (the surfaces the film turns Windows into, on its wallpaper)
+        timeout-minutes: 6
+        shell: pwsh
+        env:
+          WEX_TOUR_WALLPAPERS: ${{ github.workspace }}\film\walls
+          WEX_TOUR_SCENES: desktop,start,search,quick-settings,calendar,notifications,files-cards,widgets
+          WEX_TOUR_LOOK: light
+        run: |
+          $out = Join-Path $PWD 'film'
+          $p = Start-Process target\release\wexplorer.exe -ArgumentList '--selftest',"`"$out`"",'--tour' -PassThru `
+            -RedirectStandardOutput "$out\stdout.txt" -RedirectStandardError "$out\stderr.txt"
+          if (-not $p.WaitForExit(300000)) {
+            "film tour still running after 5 minutes; stopping it"
+            Get-Process wexplorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
+          Get-ChildItem $out -Filter '*.png' | Format-Table Name, Length
       - name: Clips
         timeout-minutes: 12
         shell: pwsh
@@ -162,3 +186,12 @@ jobs:
           path: |
             tour/*.png
             tour/wexplorer.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film-before-after
+          path: |
+            film/win-*.png
+            film/walls/wallpaper-light.jpg
+            film/tour-*.png
+            film/wexplorer.log

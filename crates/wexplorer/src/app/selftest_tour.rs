@@ -503,26 +503,48 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
     }
 }
 
-pub fn step(sh: &mut Shell, st: &mut SelfTest) {
-    let per = SCENES.len() as u32 + 1;
-    let (look, i) = (st.step / per, st.step % per);
+/// The scenes this tour shows: all of them, or those named in
+/// `WEX_TOUR_SCENES` (comma separated; a film's pass needs only a few).
+fn scenes() -> Vec<&'static str> {
+    let only = std::env::var("WEX_TOUR_SCENES").unwrap_or_default();
+    let named: Vec<&str> = only.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    SCENES.iter().copied().filter(|s| named.is_empty() || named.contains(s)).collect()
+}
+
+/// The looks, in order: dark then light, or only light when
+/// `WEX_TOUR_LOOK` is `light` (to match a light desktop beside it).
+fn looks() -> Vec<bool> {
+    if std::env::var("WEX_TOUR_LOOK").is_ok_and(|v| v == "light") {
+        return vec![false];
+    }
     // In another language one look is enough: it is about the words and
     // the mirroring, not light and dark.
-    let looks = if wex_core::i18n::lang() == wex_core::i18n::Lang::En { 2 } else { 1 };
-    if look >= looks {
+    if wex_core::i18n::lang() == wex_core::i18n::Lang::En {
+        vec![true, false]
+    } else {
+        vec![true]
+    }
+}
+
+pub fn step(sh: &mut Shell, st: &mut SelfTest) {
+    let scenes = scenes();
+    let looks = looks();
+    let per = scenes.len() as u32 + 1;
+    let (look, i) = (st.step / per, st.step % per);
+    if look as usize >= looks.len() {
         close_all(sh);
         super::selftest::write_drawn_text(st);
         log::info(&format!("tour finished: {} screenshots", st.screenshots.len()));
         sh.quit(0);
         return;
     }
-    let dark = look == 0;
+    let dark = looks[look as usize];
     if i == 0 {
         if !st.waited(1500) {
             return;
         }
         close_all(sh);
-        if dark {
+        if look == 0 {
             // Other programs' windows (the runner's console) out of the way.
             sh.toggle_show_desktop();
         }
@@ -531,7 +553,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         st.next();
         return;
     }
-    let scene = SCENES[i as usize - 1];
+    let scene = scenes[i as usize - 1];
     // The first scene waits for the wallpaper; windows take longer to settle.
     let settle = match scene {
         "desktop" => 4000,
