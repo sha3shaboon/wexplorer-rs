@@ -43,6 +43,7 @@ mod guards;
 mod hardware;
 mod http;
 mod hub_paint;
+mod hubdrop;
 mod hubwin;
 mod indicators;
 mod island;

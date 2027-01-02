@@ -1312,6 +1312,11 @@ impl Shell {
                 self.clips_reply(*reply);
                 Some(LRESULT(0))
             }
+            super::hubdrop::WM_WEX_HUBDROP => {
+                let m = unsafe { Box::from_raw(lp.0 as *mut super::hubdrop::DropMsg) };
+                self.hub_drop_message(*m);
+                Some(LRESULT(0))
+            }
             super::hubwin::WM_WEX_HUB => {
                 let m = unsafe { Box::from_raw(lp.0 as *mut super::hubwin::HubMsg) };
                 self.hub_message(*m);
@@ -1468,7 +1473,11 @@ impl Shell {
             }
             winkey::WM_WEX_SHELF => {
                 let (x, y) = (wex_win::util::x_of(lp), wex_win::util::y_of(lp));
-                self.shelf_triggered(wp.0, (x, y));
+                match wp.0 {
+                    3 => self.hub_drag_near(true),
+                    4 => self.hub_drag_near(false),
+                    how => self.shelf_triggered(how, (x, y)),
+                }
                 Some(LRESULT(0))
             }
             WM_DEVICECHANGE => {

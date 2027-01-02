@@ -314,6 +314,9 @@ pub enum Size {
     Large,
     Phone,
     Custom(u32, u32),
+    /// This percent of the picture's own size (100: the same size, for a
+    /// change of format only).
+    Scale(u32),
 }
 
 impl Size {
@@ -326,6 +329,7 @@ impl Size {
             Size::Large => (1920, 1080),
             Size::Phone => (320, 568),
             Size::Custom(w, h) => (w, h),
+            Size::Scale(_) => (0, 0),
         }
     }
 
@@ -337,6 +341,7 @@ impl Size {
             Size::Large => format!("Large ({w} \u{d7} {h})"),
             Size::Phone => format!("Phone ({w} \u{d7} {h})"),
             Size::Custom(..) => format!("Custom ({w} \u{d7} {h})"),
+            Size::Scale(p) => format!("{p}%"),
         }
     }
 
@@ -347,6 +352,9 @@ impl Size {
             Size::Large => "Large",
             Size::Phone => "Phone",
             Size::Custom(..) => "Resized",
+            Size::Scale(50) => "50%",
+            Size::Scale(100) => "",
+            Size::Scale(_) => "Scaled",
         }
     }
 }
@@ -396,6 +404,15 @@ pub fn target(w: u32, h: u32, spec: &ResizeSpec) -> Option<Target> {
     if w == 0 || h == 0 {
         return None;
     }
+    if let Size::Scale(p) = spec.size {
+        let tw = ((w as u64 * p as u64 + 50) / 100).max(1) as u32;
+        let th = ((h as u64 * p as u64 + 50) / 100).max(1) as u32;
+        // The same size is still worth writing in another format.
+        if (tw, th) == (w, h) && spec.format == Format::Keep {
+            return None;
+        }
+        return Some(((tw, th), (0, 0, tw, th)));
+    }
     let (bw, bh) = spec.size.box_px();
     if bw == 0 || bh == 0 {
         return None;
@@ -434,7 +451,8 @@ pub fn resized_name(name: &str, spec: &ResizeSpec) -> String {
         Format::Jpeg => "jpg".into(),
         Format::Png => "png".into(),
     };
-    let stem = if spec.in_place { stem.to_owned() } else { format!("{stem} ({})", spec.size.tag()) };
+    let tag = spec.size.tag();
+    let stem = if spec.in_place || tag.is_empty() { stem.to_owned() } else { format!("{stem} ({tag})") };
     if ext.is_empty() {
         stem
     } else {
@@ -503,6 +521,18 @@ pub fn wasted(groups: &[Vec<Dup>]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scaled_pictures() {
+        let half = ResizeSpec { size: Size::Scale(50), shrink_only: false, ..Default::default() };
+        assert_eq!(target(1001, 600, &half), Some(((501, 300), (0, 0, 501, 300))));
+        assert_eq!(resized_name("photo.jpg", &half), "photo (50%).jpg");
+        let png = ResizeSpec { size: Size::Scale(100), format: Format::Png, shrink_only: false, ..Default::default() };
+        assert_eq!(target(640, 480, &png), Some(((640, 480), (0, 0, 640, 480))));
+        assert_eq!(resized_name("photo.jpg", &png), "photo.png");
+        let same = ResizeSpec { size: Size::Scale(100), ..Default::default() };
+        assert_eq!(target(640, 480, &same), None);
+    }
 
     fn files(names: &[&str]) -> Vec<RenameIn> {
         names.iter().map(|n| RenameIn { name: n.to_string(), modified: 1_700_000_000, dir: false }).collect()

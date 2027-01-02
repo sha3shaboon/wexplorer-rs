@@ -12,7 +12,7 @@
 //! alone (which would open the app's menu bar).
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -310,6 +310,22 @@ pub fn shelf_sees_injected(on: bool) {
     SHELF_INJECTED.store(on, Ordering::Relaxed);
 }
 
+/// Where a drag calls the island's drop targets (screen pixels: left,
+/// top, right, bottom); empty when they are off.
+static ISLAND_ZONE: [AtomicI32; 4] = [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)];
+
+pub fn set_island_zone(r: Option<(i32, i32, i32, i32)>) {
+    let (l, t, rr, b) = r.unwrap_or((0, 0, 0, 0));
+    for (a, v) in ISLAND_ZONE.iter().zip([l, t, rr, b]) {
+        a.store(v, Ordering::Relaxed);
+    }
+}
+
+fn in_island_zone(x: i32, y: i32) -> bool {
+    let [l, t, r, b] = [0, 1, 2, 3].map(|i| ISLAND_ZONE[i].load(Ordering::Relaxed));
+    r > l && x >= l && x < r && y >= t && y < b
+}
+
 /// The pointer moves before a press is a drag (pixels).
 const DRAG_SLOP: i32 = 10;
 /// How long the pointer rests at the edge (ms).
@@ -323,13 +339,20 @@ struct DragWatch {
     edge_since: Option<u32>,
     /// Called once per drag.
     fired: bool,
+    /// The island was told this drag came near it.
+    island: bool,
 }
 
 impl DragWatch {
     fn event(&mut self, m: u32, x: i32, y: i32, t: u32) {
         match m {
             WM_LBUTTONDOWN => *self = DragWatch { down: Some((x, y)), ..Default::default() },
-            WM_LBUTTONUP => *self = DragWatch::default(),
+            WM_LBUTTONUP => {
+                if self.island {
+                    self.post(4, x, y);
+                }
+                *self = DragWatch::default();
+            }
             WM_MOUSEMOVE => {
                 let Some((dx, dy)) = self.down else { return };
                 if !self.dragging {
@@ -337,6 +360,10 @@ impl DragWatch {
                         return;
                     }
                     self.dragging = true;
+                }
+                if !self.island && in_island_zone(x, y) {
+                    self.island = true;
+                    self.post(3, x, y);
                 }
                 if self.fired {
                     return;
@@ -360,6 +387,12 @@ impl DragWatch {
 
     fn fire(&mut self, how: usize, x: i32, y: i32) {
         self.fired = true;
+        self.post(how, x, y);
+    }
+
+    /// `WM_WEX_SHELF`: 1 shaken, 2 at the right edge, 3 near the island,
+    /// 4 let go after coming near the island.
+    fn post(&self, how: usize, x: i32, y: i32) {
         let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);
         if target.0.is_null() {
             return;

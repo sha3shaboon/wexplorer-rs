@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 
 use wex_core::config::Config;
-use wex_core::hub::{self, Layout, Page};
+use wex_core::hub::{self, Dragged, DropLayout, Layout, Page, Target};
 use wex_core::island::{Form, Idle, Look, Placement};
 
 use super::island_paint::Part;
@@ -189,6 +189,110 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
         }
         7 if st.waited(900) => {
             st.check("hub_closes_after_typing", form(sh) == Some(Form::Glance) && !sh.island.hub.typing, format!("{:?}", form(sh)));
+            // Drops: files made for it, the targets as four drops.
+            let dir = drop_dir();
+            let _ = std::fs::remove_dir_all(&dir);
+            let made = std::fs::create_dir_all(dir.join("dest")).is_ok()
+                && std::fs::write(dir.join("notes.txt"), "island drop self-test").is_ok()
+                && std::fs::write(dir.join("photo.bmp"), bmp(8, 6)).is_ok();
+            st.check("drop_files_made", made, dir.display().to_string());
+            drop_layout(sh, DropLayout::Drops);
+            sh.hub_drag_enter(Dragged { files: true, pictures: true }, 2);
+            st.next();
+        }
+        8 if st.waited(900) => {
+            let targets = sh.island.drop.targets.clone();
+            st.check(
+                "drop_targets_show",
+                form(sh) == Some(Form::Drop) && targets == [Target::Keep, Target::Share, Target::PathMove, Target::Tools],
+                format!("{:?} with {targets:?}", form(sh)),
+            );
+            st.shot(sh, "m35-drop-drops");
+            // Resting on Path · Move opens it.
+            let on = sh.hub_drop_point(2).and_then(|p| sh.hub_drag_over(p));
+            st.check("drop_hover_finds_target", on == Some(Target::PathMove), format!("{on:?}"));
+            st.next();
+        }
+        9 if st.waited(hub::SPRING_MS as u64 + 400) => {
+            let t = sh.island.drop.targets.clone();
+            st.check("drop_group_springs_open", t.first() == Some(&Target::Back) && t.contains(&Target::CopyPath), format!("{t:?}"));
+            st.shot(sh, "m35-drop-group");
+            let i = t.iter().position(|x| *x == Target::CopyPath).unwrap_or(0);
+            let on = sh.hub_drop_point(i).and_then(|p| sh.hub_drag_over(p));
+            sh.hub_drop(on, files());
+            st.next();
+        }
+        10 if st.waited(600) => {
+            let clip = wex_win::clipboard::get_text(sh.controller).unwrap_or_default();
+            let want = drop_dir().join("notes.txt").display().to_string();
+            st.check("drop_copies_path", clip.contains(&want), clip.chars().take(200).collect::<String>());
+            st.check("drop_closes_after", form(sh) == Some(Form::Glance), format!("{:?}", form(sh)));
+            sh.hub_run(Target::Zip, files());
+            sh.hub_run(Target::Convert, files());
+            sh.hub_run(Target::Resize, files());
+            ctx(|c| c.page = sh.shelf_count());
+            sh.hub_run(Target::Keep, super::shelfwin::Dropped { text: Some("Island drop self-test".into()), ..Default::default() });
+            st.next();
+        }
+        11 if st.waited(3000) => {
+            let dir = drop_dir();
+            let zip = dir.join("drop-self-test.zip");
+            let zipped = zip.exists() || dir.join("notes.zip").exists();
+            st.check(
+                "drop_zips",
+                zipped,
+                std::fs::read_dir(&dir)
+                    .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", "))
+                    .unwrap_or_default(),
+            );
+            st.check("drop_converts_picture", dir.join("photo.png").exists(), "photo.png".to_string());
+            st.check("drop_halves_picture", dir.join("photo (50%).bmp").exists(), "photo (50%).bmp".to_string());
+            let before = ctx(|c| c.page);
+            let n = sh.shelf_count();
+            st.check("drop_keeps_on_shelf", n == before + 1, format!("{before} -> {n}"));
+            if n > before {
+                if let Some(id) = sh.shelf_items().items.last().map(|i| i.id) {
+                    sh.shelf_remove(&[id]);
+                }
+            }
+            let key = dir.join("notes.txt").display().to_string();
+            sh.hub_move(vec![key], dir.join("dest").display().to_string());
+            st.next();
+        }
+        12 if st.waited(2500) => {
+            let dir = drop_dir();
+            st.check(
+                "drop_moves_to_folder",
+                dir.join("dest").join("notes.txt").exists() && !dir.join("notes.txt").exists(),
+                "notes.txt into dest".to_string(),
+            );
+            st.check("drop_share_sheet_reachable", sh.hub_share_ready(), String::new());
+            drop_layout(sh, DropLayout::Halves);
+            sh.hub_drag_enter(Dragged { files: true, pictures: true }, 2);
+            st.next();
+        }
+        13 if st.waited(900) => {
+            let n = sh.island.drop.targets.len();
+            st.check("drop_halves", form(sh) == Some(Form::Drop) && n == 7, format!("{:?} with {n} targets", form(sh)));
+            st.shot(sh, "m35-drop-halves");
+            sh.hub_drop_close();
+            drop_layout(sh, DropLayout::Fan);
+            sh.hub_drag_enter(Dragged { files: true, pictures: false }, 1);
+            st.next();
+        }
+        14 if st.waited(900) => {
+            let n = sh.island.drop.targets.len();
+            // The fan reaches: a little off a capsule still finds it.
+            let near = sh.hub_drop_point(0).map(|p| windows::Win32::Foundation::POINT { x: p.x, y: p.y + 30 });
+            let on = near.and_then(|p| sh.hub_drag_over(p));
+            st.check(
+                "drop_fan",
+                form(sh) == Some(Form::Drop) && n == 5 && on.is_some(),
+                format!("{:?} with {n} targets; near the first: {on:?}", form(sh)),
+            );
+            st.shot(sh, "m35-drop-fan");
+            sh.hub_drop_close();
+            let _ = std::fs::remove_dir_all(drop_dir());
             if let Some(raw) = ctx(|c| c.raw.take()) {
                 sh.set_config(raw);
             }
@@ -196,7 +300,50 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.island_morph(super::mat::now());
             st.next();
         }
-        8 if st.waited(800) => st.goto(AFTER),
+        15 if st.waited(800) => st.goto(AFTER),
         _ => {}
     }
+}
+
+/// Where the drop self-test's files go.
+fn drop_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("drop-self-test")
+}
+
+/// The test's two files, as a drop brings them.
+fn files() -> super::shelfwin::Dropped {
+    let d = drop_dir();
+    let paths = ["notes.txt", "photo.bmp"].iter().map(|n| (d.join(n).display().to_string(), false)).collect();
+    super::shelfwin::Dropped { paths, ..Default::default() }
+}
+
+fn drop_layout(sh: &mut Shell, l: DropLayout) {
+    let mut raw = sh.cfg_raw.clone();
+    raw.island.drops = true;
+    raw.island.drop_layout = l;
+    sh.set_config(raw);
+}
+
+/// A small 24-bit picture (a gradient), as a .bmp file.
+fn bmp(w: u32, h: u32) -> Vec<u8> {
+    let row = (w * 3).div_ceil(4) * 4;
+    let size = 54 + row * h;
+    let mut b = Vec::with_capacity(size as usize);
+    b.extend_from_slice(b"BM");
+    b.extend_from_slice(&size.to_le_bytes());
+    b.extend_from_slice(&[0; 4]);
+    b.extend_from_slice(&54u32.to_le_bytes());
+    b.extend_from_slice(&40u32.to_le_bytes());
+    b.extend_from_slice(&(w as i32).to_le_bytes());
+    b.extend_from_slice(&(h as i32).to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&24u16.to_le_bytes());
+    b.extend_from_slice(&[0; 24]);
+    for y in 0..h {
+        for x in 0..w {
+            b.extend_from_slice(&[(x * 255 / w) as u8, (y * 255 / h) as u8, 160]);
+        }
+        b.resize(b.len() + (row - w * 3) as usize, 0);
+    }
+    b
 }

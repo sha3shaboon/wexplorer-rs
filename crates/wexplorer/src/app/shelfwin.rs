@@ -124,7 +124,7 @@ const CF_HDROP: u16 = 15;
 const CF_UNICODETEXT: u16 = 13;
 const CF_DIB: u16 = 8;
 
-fn has(data: &IDataObject, cf: u16) -> bool {
+pub(super) fn has(data: &IDataObject, cf: u16) -> bool {
     unsafe { data.QueryGetData(&fmt(cf)) }.is_ok()
 }
 
@@ -225,7 +225,7 @@ fn bmp_from_dib(dib: &[u8]) -> Option<Vec<u8>> {
 
 /// What a drop of this would do: files are only pointed to (link, so the
 /// source keeps them), the rest is copied.
-fn effect_for(data: &IDataObject, allowed: DROPEFFECT) -> DROPEFFECT {
+pub(super) fn effect_for(data: &IDataObject, allowed: DROPEFFECT) -> DROPEFFECT {
     let pick = |want: DROPEFFECT| {
         if allowed.0 & want.0 != 0 {
             want
@@ -609,6 +609,11 @@ impl Shell {
 
     /// Keep what was dropped.
     pub fn shelf_take(&mut self, d: Dropped) {
+        self.shelf_keep(d, true);
+    }
+
+    /// Keep what was dropped; with `show`, the shelf opens to show it.
+    pub fn shelf_keep(&mut self, d: Dropped, show: bool) {
         if d.is_empty() {
             return;
         }
@@ -651,6 +656,12 @@ impl Shell {
         }
         self.shelf_delete_kept(gone);
         self.shelf_save();
+        if !show {
+            if self.shelf.is_some() {
+                self.shelf_place();
+            }
+            return;
+        }
         if self.shelf.is_none() {
             self.open_shelf(Opened::Asked, None);
         }
@@ -1053,7 +1064,7 @@ impl Shell {
 
 /// Whether a window is being moved or sized (dragging a title bar to the
 /// screen's edge snaps it; that is no reason for the shelf).
-fn in_move_size() -> bool {
+pub(super) fn in_move_size() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO, GUI_INMOVESIZE};
     unsafe {
         let fg = GetForegroundWindow();

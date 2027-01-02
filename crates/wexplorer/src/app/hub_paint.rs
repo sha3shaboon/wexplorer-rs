@@ -758,3 +758,145 @@ fn system(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32) {
         }
     }
 }
+
+// ---- Drop targets ------------------------------------------------------
+
+/// What the drop targets show.
+pub struct DropView {
+    pub layout: hub::DropLayout,
+    pub targets: Vec<hub::Target>,
+    /// Each target's label (a recent folder's is its name).
+    pub names: Vec<String>,
+    pub hover: Option<usize>,
+    /// How far the rest on a group has come (0–1).
+    pub spring: f32,
+    /// What is dragged ("3 items").
+    pub what: String,
+    pub group: Option<hub::Target>,
+    pub anchor: wex_core::island::Anchor,
+}
+
+/// A target's colour.
+pub fn target_color(t: hub::Target) -> Color {
+    use hub::Target as T;
+    match t {
+        T::Keep => color(Page::Shelf),
+        T::Share => ip::BLUE,
+        T::PathMove | T::CopyPath | T::MoveTo | T::Folder(_) => color(Page::Clipboard),
+        T::Tools | T::Zip | T::Convert | T::Resize => color(Page::Focus),
+        T::Back => white(),
+    }
+}
+
+/// The fan's little capsule over its targets.
+fn fan_head(r: Rect, anchor: wex_core::island::Anchor) -> Rect {
+    let (w, h) = (300.0, 44.0);
+    let x = r.x + (r.w - w) / 2.0;
+    match anchor {
+        wex_core::island::Anchor::Top => Rect::new(x, r.y, w, h),
+        wex_core::island::Anchor::Bottom => Rect::new(x, r.bottom() - h, w, h),
+    }
+}
+
+/// The glass behind the targets: one capsule, or (the fan) a small one
+/// with each target its own.
+pub fn drop_backdrop(p: &mut Painter, d: &DropView, look: Look, laid: Rect, cur: Rect, alpha: f32) {
+    if d.layout != hub::DropLayout::Fan {
+        ip::capsule(p, look, cur, alpha, d.hover.and_then(|i| d.targets.get(i)).map(|t| target_color(*t)));
+        return;
+    }
+    ip::capsule(p, look, map(fan_head(laid, d.anchor), laid, cur), alpha, None);
+    for (i, r) in hub::drop_rects(d.layout, d.targets.len(), laid, d.anchor).into_iter().enumerate() {
+        let rim = (d.hover == Some(i)).then(|| target_color(d.targets[i]));
+        ip::capsule(p, look, map(r, laid, cur), alpha, rim);
+    }
+}
+
+/// The targets, laid out in `r`.
+pub fn drops(p: &mut Painter, v: &View, d: &DropView, r: Rect, a: f32, hot: &mut Vec<(Rect, Part)>) {
+    let rects = hub::drop_rects(d.layout, d.targets.len(), r, d.anchor);
+    for (i, rect) in rects.iter().enumerate() {
+        hot.push((*rect, Part::Drop(i)));
+    }
+    if a <= 0.01 {
+        return;
+    }
+    if d.layout == hub::DropLayout::Fan {
+        let head = fan_head(r, d.anchor);
+        p.text(&symbols::INBOX.to_string(), Rect::new(head.x + 16.0, head.y, 22.0, head.h), &mat::sym(17.0), dim().with_alpha(a));
+        p.text(&d.what, Rect::new(head.x + 44.0, head.y, head.w - 60.0, head.h), &v.text(13.5, Weight::SemiBold), white().with_alpha(a));
+    }
+    for (i, (rect, t)) in rects.iter().zip(&d.targets).enumerate() {
+        let on = d.hover == Some(i);
+        let c = target_color(*t);
+        let name = d.names.get(i).map(String::as_str).unwrap_or_default();
+        match d.layout {
+            hub::DropLayout::Fan => {
+                if on {
+                    p.fill_round(rect.inset(2.0, 2.0), (rect.h - 4.0) / 2.0, c.with_alpha(0.3 * a));
+                }
+                let ir = Rect::new(rect.x + 10.0, rect.y + (rect.h - 26.0) / 2.0, 26.0, 26.0);
+                p.fill_circle(ir.x + 13.0, ir.y + 13.0, 13.0, c.with_alpha((if on { 1.0 } else { 0.22 }) * a));
+                p.text(&t.symbol().to_string(), ir, &mat::sym_filled(15.0), (if on { ink() } else { c }).with_alpha(a));
+                p.text(
+                    name,
+                    Rect::new(ir.right() + 8.0, rect.y, rect.right() - ir.right() - 14.0, rect.h),
+                    &v.text(12.5, Weight::SemiBold),
+                    white().with_alpha(a),
+                );
+            }
+            _ => {
+                // A tile: a round icon, the name and a line under it.
+                let big = rect.h >= 80.0;
+                let tile = if on { rect.inset(-2.0, -2.0) } else { *rect };
+                let fill = if on { c.with_alpha(0.28) } else { faint() };
+                p.fill_round(tile, 18.0, fill.with_alpha(fill.a * a));
+                if on {
+                    p.stroke_round(tile.inset(0.5, 0.5), 17.5, c.with_alpha(0.9 * a), 1.5);
+                }
+                let (icon, size) = if big { (40.0, 20.0) } else { (30.0, 16.0) };
+                let (ix, iy) = if big { (rect.x + 14.0, rect.y + 14.0) } else { (rect.x + 10.0, rect.y + (rect.h - icon) / 2.0) };
+                let ir = Rect::new(ix, iy, icon, icon);
+                p.fill_circle(ir.x + icon / 2.0, ir.y + icon / 2.0, icon / 2.0, c.with_alpha((if on { 1.0 } else { 0.22 }) * a));
+                p.text(&t.symbol().to_string(), ir, &mat::sym_filled(size), (if on { ink() } else { c }).with_alpha(a));
+                if t.is_group() || *t == hub::Target::Back {
+                    // The rest fills a ring round the icon; then it opens.
+                    if on && d.spring > 0.0 {
+                        ring(p, ir.x + icon / 2.0, ir.y + icon / 2.0, icon / 2.0 + 4.0, d.spring, c.with_alpha(a), 2.5);
+                    } else if t.is_group() {
+                        let ch = Rect::new(rect.right() - 26.0, rect.y + 10.0, 18.0, 18.0);
+                        p.text(&symbols::CHEVRON_RIGHT.to_string(), ch, &mat::sym(16.0), dim().with_alpha(a));
+                    }
+                }
+                if big {
+                    let ty = ir.bottom() + 8.0;
+                    p.text(name, Rect::new(rect.x + 14.0, ty, rect.w - 20.0, 18.0), &v.text(13.5, Weight::SemiBold), white().with_alpha(a));
+                    let hint = t.hint();
+                    if !hint.is_empty() && ty + 36.0 <= rect.bottom() {
+                        p.text(
+                            hint,
+                            Rect::new(rect.x + 14.0, ty + 18.0, rect.w - 20.0, 16.0),
+                            &v.text(11.5, Weight::Normal),
+                            dim().with_alpha(a),
+                        );
+                    }
+                } else {
+                    p.text(
+                        name,
+                        Rect::new(ir.right() + 8.0, rect.y, rect.right() - ir.right() - 12.0, rect.h),
+                        &v.text(12.5, Weight::SemiBold),
+                        white().with_alpha(a),
+                    );
+                }
+            }
+        }
+    }
+    // What is dragged, in the halves' corner.
+    if d.layout == hub::DropLayout::Halves {
+        if let Some(first) = rects.first() {
+            let tr_ = Rect::new(first.x, first.bottom() - 26.0, first.w - 14.0, 18.0);
+            p.text(&d.what, tr_, &v.text(11.5, Weight::Medium).align(Align::Trailing), dim().with_alpha(a));
+        }
+    }
+    let _ = d.group;
+}

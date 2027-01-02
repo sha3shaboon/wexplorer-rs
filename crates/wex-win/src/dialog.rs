@@ -10,7 +10,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFre
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
-    FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, SIGDN_FILESYSPATH,
+    FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
 
 /// A filter: its name and patterns ("Themes", "*.wextheme").
@@ -49,6 +49,20 @@ pub fn open_file(owner: HWND, title: &str, filters: &[Filter]) -> Option<PathBuf
         prepare(&fd, title, filters).ok()?;
         let opts = fd.GetOptions().ok()?;
         fd.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
+        fd.Show(Some(owner)).ok()?;
+        result(&fd)
+    }
+}
+
+/// Ask for a folder; None when cancelled.
+pub fn pick_folder(owner: HWND, title: &str) -> Option<PathBuf> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let fd: IFileDialog = windows::core::Interface::cast(&d).ok()?;
+        prepare(&fd, title, &[]).ok()?;
+        let opts = fd.GetOptions().ok()?;
+        fd.SetOptions(opts | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
         fd.Show(Some(owner)).ok()?;
         result(&fd)
     }

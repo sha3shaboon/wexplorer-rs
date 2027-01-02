@@ -125,6 +125,31 @@ pub fn resized_path(path: &str, spec: &ResizeSpec) -> PathBuf {
 }
 
 fn resize_one(wic: &IWICImagingFactory, path: &str, spec: &ResizeSpec) -> Result<bool, String> {
+    resize_to(wic, path, spec, resized_path(path, spec))
+}
+
+/// `path` scaled to `percent` of its size (100: only converted) as
+/// `format`, written beside it under a name not yet taken. The new file's
+/// path, or None when there was nothing to do.
+pub fn scale_picture(path: &str, percent: u32, format: Format) -> Result<Option<PathBuf>, String> {
+    let spec = ResizeSpec { size: filetools::Size::Scale(percent), shrink_only: false, format, ..Default::default() };
+    let want = resized_path(path, &spec);
+    let out = free_name(&want);
+    let made = with_wic(|wic| resize_to(wic, path, &spec, out.clone())).ok_or("Windows Imaging isn't available")??;
+    Ok(made.then_some(out))
+}
+
+/// `p`, or `p (2)`, `p (3)`… where `p` is taken.
+pub fn free_name(p: &Path) -> PathBuf {
+    if !p.exists() {
+        return p.to_path_buf();
+    }
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+    (2..10_000).map(|n| p.with_file_name(format!("{stem} ({n}){ext}"))).find(|c| !c.exists()).unwrap_or_else(|| p.to_path_buf())
+}
+
+fn resize_to(wic: &IWICImagingFactory, path: &str, spec: &ResizeSpec, out: PathBuf) -> Result<bool, String> {
     let e = |what: &str, err: windows::core::Error| format!("{what}: {}", err.message());
     unsafe {
         let dec = wic
@@ -144,7 +169,6 @@ fn resize_one(wic: &IWICImagingFactory, path: &str, spec: &ResizeSpec) -> Result
             clip.Initialize(&scaler, &r).map_err(|x| e("crop", x))?;
             clip.cast().map_err(|x| e("crop", x))?
         };
-        let out = resized_path(path, spec);
         let ext = out.extension().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
         let container = match spec.format {
             Format::Jpeg => GUID_ContainerFormatJpeg,

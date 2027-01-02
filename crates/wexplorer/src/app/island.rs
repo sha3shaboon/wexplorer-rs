@@ -101,7 +101,7 @@ pub struct IslandWin {
     tracking: bool,
     drag: Option<Drag>,
     /// The region is cut to the capsule (clicks around it go through).
-    fitted: bool,
+    pub(super) fitted: bool,
 }
 
 struct Drag {
@@ -149,6 +149,8 @@ pub struct IslandState {
     pub prayer: super::island_hub::PrayerState,
     /// The hub's pages.
     pub hub: super::hubwin::HubState,
+    /// The drop targets.
+    pub drop: super::hubdrop::DropState,
 }
 
 /// A flyout that opens out of the island.
@@ -364,6 +366,8 @@ impl Shell {
             let _ = SetWindowPos(w.hwnd, Some(HWND_TOPMOST), px.left, px.top, px.width(), px.height(), SWP_NOACTIVATE);
         }
         w.fitted = false;
+        let zone = (self.cfg.island.enabled && self.cfg.island.drops).then_some((px.left, px.top, px.right, px.bottom));
+        super::winkey::set_island_zone(zone);
         log::info(&format!("island: {} at {},{} ({}x{})", placement.name(), px.left, px.top, px.width(), px.height()));
         shell::invalidate(w.hwnd);
     }
@@ -417,6 +421,7 @@ impl Shell {
             drag: None,
             fitted: false,
         });
+        super::hubdrop::register(hwnd);
         self.island_place();
         if let Some(w) = &mut self.island.win {
             w.snap(Shape::HIDDEN);
@@ -874,6 +879,7 @@ impl Shell {
             awake: self.awake_view(),
             prayer: self.island.prayer.banner.clone(),
             hub: self.hub_view(),
+            drop: self.hub_drop_view(self.island.win.as_ref().map(|w| w.dock.anchor).unwrap_or(Anchor::Top)),
             look: self.cfg.island.look,
             glance: self.island_glance(),
         }
@@ -938,6 +944,8 @@ impl Shell {
                     let r = Rect::new(x, main.y, seg.w * k.min(1.0), main.h);
                     paint::capsule(p, look, r, alpha, Some(view.color(kind)));
                 }
+            } else if let (Form::Drop, Some(d)) = (shape.form, view.drop.as_ref()) {
+                super::hub_paint::drop_backdrop(p, d, look, placed(&shape, main, anchor), main, alpha);
             } else if let (Form::Hub, Some(h)) = (shape.form, view.hub.as_ref()) {
                 // The hub's own glass: the rail or the deck's neighbours split off.
                 super::hub_paint::backdrop(p, h, look, placed(&shape, main, anchor), main, alpha);
@@ -959,6 +967,7 @@ impl Shell {
                 paint::bubble(p, &view, k, b, alpha * s, &mut hot);
             }
         });
+        let drop_hits: Vec<(Rect, Part)> = hot.iter().filter(|(_, p)| matches!(p, Part::Drop(_))).copied().collect();
         w.hot = hot;
         self.island.stats.frames += 1;
         let hwnd = w.hwnd;
@@ -967,6 +976,9 @@ impl Shell {
             return;
         }
         self.record_paint(t0);
+        if shape.form == Form::Drop {
+            self.hub_drop_painted(&drop_hits);
+        }
         let Some(w) = &mut self.island.win else { return };
         let moving = w.tw.running(now);
         // Expanded, some things move on their own: the music's bars, the
@@ -988,7 +1000,7 @@ impl Shell {
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
             }
-        } else if !w.fitted && w.drag.is_none() {
+        } else if !w.fitted && w.drag.is_none() && !self.island.drop.near {
             if let Some((r, radius)) = w.region() {
                 unsafe {
                     let rgn: HRGN = CreateRoundRectRgn(r.left, r.top, r.right, r.bottom, radius, radius);
@@ -1021,7 +1033,7 @@ impl Shell {
                     let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut p);
                 }
                 let at = Point::new(p.x as f32 / scale, p.y as f32 / scale);
-                let over = w.drag.is_some() || w.part_at(at).is_some();
+                let over = w.drag.is_some() || w.part_at(at).is_some() || self.island.drop.near || self.island.model.dropping();
                 return Some(LRESULT(if over { HTCLIENT as isize } else { HTTRANSPARENT as isize }));
             }
             WM_MOUSEMOVE => self.island_mouse_move(hwnd, pt),
@@ -1078,6 +1090,11 @@ impl Shell {
                 }
             }
             WM_RBUTTONUP => self.island_menu(Some(pt)),
+            WM_TIMER if super::hubdrop::is_timer(wp.0) => self.hub_drop_timer(wp.0),
+            super::fileops::WM_WEX_FILEOP => {
+                let done = unsafe { Box::from_raw(lp.0 as *mut super::fileops::FileOpDone) };
+                self.hub_fileop_done(*done);
+            }
             WM_MOUSEWHEEL if self.island.model.hub_open() => {
                 // Over the hub, the wheel turns the pages.
                 let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16;
@@ -1376,6 +1393,7 @@ impl Shell {
             | Part::BtSettings => {
                 self.hub_click(part, _at);
             }
+            Part::Drop(_) => {}
         }
         if clocks_changed {
             self.island_save_clocks();
@@ -1612,6 +1630,11 @@ fn content(
             Form::Hub => {
                 if let Some(h) = &v.hub {
                     super::hub_paint::hub(p, v, h, r, alpha, hover, hot);
+                }
+            }
+            Form::Drop => {
+                if let Some(d) = &v.drop {
+                    super::hub_paint::drops(p, v, d, r, alpha, hot);
                 }
             }
             _ => {}

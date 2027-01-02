@@ -125,6 +125,8 @@ pub enum Part {
     /// A countdown of this many minutes.
     TimerFor(u32),
     BtSettings,
+    /// A drop target (an index into the targets shown).
+    Drop(usize),
 }
 
 impl Part {
@@ -169,6 +171,7 @@ impl Part {
             Part::FocusToggle => tr("Start or end focus").into(),
             Part::TimerFor(m) => tr_fmt("Timer {n} min", &[("n", &m)]),
             Part::BtSettings => tr("Bluetooth").into(),
+            Part::Drop(_) => tr("Drop here").into(),
         }
     }
 
@@ -213,6 +216,7 @@ impl Part {
             Part::TimerFor(m) => 110 + m as usize,
             Part::HubPage(i) => 200 + i,
             Part::Clip(i) => 220 + i,
+            Part::Drop(i) => 240 + i,
             Part::ShelfItem(id) => 1000 + id as usize,
             Part::Open(k) => 50 + wex_core::island::ALL.iter().position(|x| *x == k).unwrap_or(0),
         }
@@ -278,6 +282,8 @@ pub struct View {
     pub prayer: Option<PrayerBanner>,
     /// The hub's pages, while it is open.
     pub hub: Option<super::hub_paint::HubView>,
+    /// The drop targets, while files are dragged over.
+    pub drop: Option<super::hub_paint::DropView>,
     pub look: Look,
     /// The glance: with nothing live.
     pub glance: Glance,

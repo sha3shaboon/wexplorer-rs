@@ -62,6 +62,12 @@ pub enum FileOp {
         dest: String,
         then: Then,
     },
+    /// Files and folders moved into the folder `dest` (names already
+    /// there are kept apart with a number).
+    Move {
+        keys: Vec<String>,
+        dest: String,
+    },
     /// Files and folders into a new archive `out`.
     Compress {
         keys: Vec<String>,
@@ -91,6 +97,7 @@ impl FileOp {
             FileOp::NewFile { .. } => "new file",
             FileOp::Extract { .. } => "extract",
             FileOp::Compress { .. } => "compress",
+            FileOp::Move { .. } => "move",
         }
     }
 
@@ -105,6 +112,7 @@ impl FileOp {
             FileOp::NewFile { .. } => tr("Creating a file…"),
             FileOp::Extract { .. } => tr("Extracting…"),
             FileOp::Compress { .. } => tr("Compressing…"),
+            FileOp::Move { .. } => tr("Moving…"),
         }
     }
 }
@@ -406,6 +414,10 @@ unsafe fn perform(op: &FileOp, owner: HWND, ui: Ui, notify: isize, created: &Ref
                 let dest = item_from_parsing_name(dest)?;
                 let w = wide(name);
                 fo.NewItem(&dest, FILE_ATTRIBUTE_NORMAL.0, PCWSTR(w.as_ptr()), PCWSTR::null(), None)?;
+            }
+            FileOp::Move { keys, dest } => {
+                flags |= FOF_RENAMEONCOLLISION.0;
+                fo.MoveItems(&item_array(keys)?, &item_from_parsing_name(dest)?)?;
             }
             FileOp::Extract { .. } | FileOp::Compress { .. } => return Ok(()),
         }
