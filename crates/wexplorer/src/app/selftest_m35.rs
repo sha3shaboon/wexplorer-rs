@@ -9,6 +9,7 @@ use std::cell::RefCell;
 
 use wex_core::config::Config;
 use wex_core::hub::{self, Dragged, DropLayout, Layout, Page, Target};
+use wex_core::i18n::tr_fmt;
 use wex_core::island::{Form, Idle, Look, Placement};
 
 use super::island_paint::Part;
@@ -226,7 +227,16 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             let clip = wex_win::clipboard::get_text(sh.controller).unwrap_or_default();
             let want = drop_dir().join("notes.txt").display().to_string();
             st.check("drop_copies_path", clip.contains(&want), clip.chars().take(200).collect::<String>());
-            st.check("drop_closes_after", form(sh) == Some(Form::Glance), format!("{:?}", form(sh)));
+            // The targets are gone, and the island says what was done.
+            let banner = match &sh.island.osd {
+                Some(super::osd::OsdKind::Note(_, t)) => t.clone(),
+                _ => String::new(),
+            };
+            st.check(
+                "drop_closes_to_banner",
+                form(sh) != Some(Form::Drop) && banner == tr_fmt("{n} paths copied", &[("n", &2)]),
+                format!("{:?}, banner {banner:?}", form(sh)),
+            );
             sh.hub_run(Target::Zip, files());
             sh.hub_run(Target::Convert, files());
             sh.hub_run(Target::Resize, files());
