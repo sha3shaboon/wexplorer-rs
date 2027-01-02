@@ -68,9 +68,6 @@ jobs:
           Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -Type DWord
           Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 3
-      - name: The wallpaper alone, for the film's tour
-        shell: pwsh
-        run: ci\stock-windows.ps1 -Out (Join-Path $PWD 'film\walls') -Wallpaper
       - name: Tour
         timeout-minutes: 10
         shell: pwsh
