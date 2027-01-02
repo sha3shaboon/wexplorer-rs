@@ -602,7 +602,7 @@ pub fn glance(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part
         let (dw, _) = p.gfx.measure(deg, &style);
         let wr = Rect::new(x - 4.0, r.y + 4.0, 22.0 + dw + 10.0, r.h - 8.0);
         if hover == Some(Part::Weather) {
-            p.fill_round(wr, wr.h / 2.0, faint().with_alpha(alpha));
+            p.fill_round(wr, wr.h / 2.0, faint().fade(alpha));
         }
         p.text(&sym.to_string(), Rect::new(x, r.y, 18.0, r.h), &mat::sym(16.0), sun().with_alpha(alpha));
         p.text(deg, Rect::new(x + 21.0, r.y, dw + 2.0, r.h), &style, white().with_alpha(alpha));
@@ -612,7 +612,7 @@ pub fn glance(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part
     // A dot apart, then what is next (the date with nothing next).
     let room = r.right() - pad - x;
     if room > 40.0 {
-        p.fill_circle(x + 2.0, r.y + r.h / 2.0, 1.5, dim().with_alpha(alpha * 0.8));
+        p.fill_circle(x + 2.0, r.y + r.h / 2.0, 1.5, dim().fade(alpha * 0.8));
         let nr = Rect::new(x + 10.0, r.y, room - 10.0, r.h);
         let style = v.text(12.5, Weight::Medium);
         match &g.next {
@@ -620,10 +620,10 @@ pub fn glance(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part
                 let wst = v.text(12.5, Weight::SemiBold);
                 let (ww, _) = p.gfx.measure(when, &wst);
                 p.text(when, Rect::new(nr.x, nr.y, ww + 1.0, nr.h), &wst, white().with_alpha(alpha));
-                p.text(what, Rect::new(nr.x + ww + 6.0, nr.y, (nr.w - ww - 6.0).max(0.0), nr.h), &style, dim().with_alpha(alpha));
+                p.text(what, Rect::new(nr.x + ww + 6.0, nr.y, (nr.w - ww - 6.0).max(0.0), nr.h), &style, dim().fade(alpha));
                 hot.push((nr, Part::Agenda));
             }
-            None => p.text(&g.date, nr, &style, dim().with_alpha(alpha)),
+            None => p.text(&g.date, nr, &style, dim().fade(alpha)),
         }
     }
 }
@@ -651,12 +651,12 @@ pub fn card(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part>,
     let inner = r.inset(18.0, 14.0);
     // The time and date.
     p.text(&g.time, Rect::new(inner.x, inner.y, inner.w * 0.6, 34.0), &v.text(28.0, Weight::SemiBold), white().with_alpha(a));
-    p.text(&g.date, Rect::new(inner.x, inner.y + 34.0, inner.w * 0.6, 18.0), &v.text(12.5, Weight::Medium), dim().with_alpha(a));
+    p.text(&g.date, Rect::new(inner.x, inner.y + 34.0, inner.w * 0.6, 18.0), &v.text(12.5, Weight::Medium), dim().fade(a));
     // The weather, top right.
     if let Some((sym, deg, word, range)) = &g.weather {
         let wr = Rect::new(inner.right() - 132.0, inner.y - 4.0, 136.0, 58.0);
         if hv(Part::Weather) {
-            p.fill_round(wr, 14.0, faint().with_alpha(a));
+            p.fill_round(wr, 14.0, faint().fade(a));
         }
         p.text(&sym.to_string(), Rect::new(wr.x + 8.0, wr.y + 6.0, 30.0, 30.0), &mat::sym(26.0), sun().with_alpha(a));
         p.text(
@@ -670,14 +670,14 @@ pub fn card(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part>,
             &line,
             Rect::new(wr.x + 6.0, wr.y + 36.0, wr.w - 14.0, 16.0),
             &v.text(11.5, Weight::Normal).align(Align::Trailing),
-            dim().with_alpha(a),
+            dim().fade(a),
         );
         hot.push((wr, Part::Weather));
     }
     // What is next.
     let row = Rect::new(inner.x - 6.0, inner.y + 62.0, inner.w + 12.0, 30.0);
     if hv(Part::Agenda) {
-        p.fill_round(row, 10.0, faint().with_alpha(a));
+        p.fill_round(row, 10.0, faint().fade(a));
     }
     p.text(
         &symbols::EVENT.to_string(),
@@ -693,7 +693,7 @@ pub fn card(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part>,
     let ww = if when.is_empty() { 0.0 } else { p.gfx.measure(&when, &wst).0 };
     p.text(&when, Rect::new(row.x + 32.0, row.y, ww + 1.0, row.h), &wst, white().with_alpha(a));
     let wx = row.x + 32.0 + if ww > 0.0 { ww + 8.0 } else { 0.0 };
-    p.text(&what, Rect::new(wx, row.y, (row.right() - wx - 8.0).max(0.0), row.h), &v.text(13.0, Weight::Normal), dim().with_alpha(a));
+    p.text(&what, Rect::new(wx, row.y, (row.right() - wx - 8.0).max(0.0), row.h), &v.text(13.0, Weight::Normal), dim().fade(a));
     hot.push((row, Part::Agenda));
     // What plays (with its buttons), or nothing.
     let row = Rect::new(inner.x - 6.0, row.bottom() + 4.0, inner.w + 12.0, 30.0);
@@ -735,7 +735,7 @@ pub fn card(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part>,
                 tr("Nothing playing"),
                 Rect::new(row.x + 32.0, row.y, row.w - 40.0, row.h),
                 &v.text(13.0, Weight::Normal),
-                dim().with_alpha(a),
+                dim().fade(a),
             );
         }
     }
@@ -751,7 +751,7 @@ pub fn strip(p: &mut Painter, v: &View, shape: &Shape, r: Rect, alpha: f32, hove
             continue;
         }
         if hover == Some(Part::Open(*k)) {
-            p.fill_round(seg.inset(3.0, 3.0), (seg.h - 6.0) / 2.0, faint().with_alpha(alpha));
+            p.fill_round(seg.inset(3.0, 3.0), (seg.h - 6.0) / 2.0, faint().fade(alpha));
         }
         // A hairline between parts when they share one body.
         if i > 0 && v.look != Look::Capsules {
@@ -775,7 +775,7 @@ pub fn strip(p: &mut Painter, v: &View, shape: &Shape, r: Rect, alpha: f32, hove
             p.text(&value, Rect::new(x + room - vw, seg.y, vw, seg.h), &vst.align(Align::Trailing), v.color(*k).with_alpha(alpha));
             let ww = (room - vw - 6.0).max(0.0);
             if ww > 16.0 {
-                p.text(&what, Rect::new(x, seg.y, ww, seg.h), &v.text(12.0, Weight::Medium), dim().with_alpha(alpha));
+                p.text(&what, Rect::new(x, seg.y, ww, seg.h), &v.text(12.0, Weight::Medium), dim().fade(alpha));
             }
         }
         if media {

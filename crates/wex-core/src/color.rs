@@ -45,6 +45,12 @@ impl Color {
         Self { a, ..self }
     }
 
+    /// The colour made `f` times as opaque as it is (`with_alpha` sets
+    /// the alpha outright, losing a colour's own transparency).
+    pub fn fade(self, f: f32) -> Self {
+        Self { a: self.a * f, ..self }
+    }
+
     /// Linear blend towards `other` by `t` (0..=1).
     pub fn mix(self, other: Color, t: f32) -> Self {
         let l = |a: f32, b: f32| a + (b - a) * t;

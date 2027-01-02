@@ -177,7 +177,7 @@ pub fn hub(p: &mut Painter, v: &View, h: &HubView, r: Rect, a: f32, hover: Optio
                 p,
                 b(1.0),
                 symbols::CHEVRON_LEFT,
-                faint().with_alpha(a),
+                faint().fade(a),
                 white().with_alpha(if prev { a } else { a * 0.3 }),
                 hv(Part::HubPrev),
                 18.0,
@@ -186,7 +186,7 @@ pub fn hub(p: &mut Painter, v: &View, h: &HubView, r: Rect, a: f32, hover: Optio
                 p,
                 b(0.0),
                 symbols::CHEVRON_RIGHT,
-                faint().with_alpha(a),
+                faint().fade(a),
                 white().with_alpha(if next { a } else { a * 0.3 }),
                 hv(Part::HubNext),
                 18.0,
@@ -234,9 +234,9 @@ pub fn hub(p: &mut Painter, v: &View, h: &HubView, r: Rect, a: f32, hover: Optio
                     p.text(pg.name(), Rect::new(b.x + 31.0, b.y, w - 36.0, b.h), &label, pc.mix(white(), 0.35).with_alpha(a));
                 } else {
                     if hv(Part::HubPage(i)) {
-                        p.fill_round(b, b.h / 2.0, faint().with_alpha(a));
+                        p.fill_round(b, b.h / 2.0, faint().fade(a));
                     }
-                    p.text(&pg.symbol().to_string(), b, &mat::sym(18.0), dim().with_alpha(a));
+                    p.text(&pg.symbol().to_string(), b, &mat::sym(18.0), dim().fade(a));
                 }
                 hot.push((b, Part::HubPage(i)));
                 x += w + 4.0;
@@ -267,7 +267,7 @@ pub fn hub(p: &mut Painter, v: &View, h: &HubView, r: Rect, a: f32, hover: Optio
 fn empty(p: &mut Painter, v: &View, b: Rect, glyph: char, c: Color, text: &str, a: f32) {
     let cy = b.y + b.h / 2.0;
     p.text(&glyph.to_string(), Rect::new(b.x, cy - 34.0, b.w, 32.0), &mat::sym(26.0), c.with_alpha(0.8 * a));
-    p.text(text, Rect::new(b.x, cy + 2.0, b.w, 22.0), &v.text(13.0, Weight::Normal).align(Align::Center), dim().with_alpha(a));
+    p.text(text, Rect::new(b.x, cy + 2.0, b.w, 22.0), &v.text(13.0, Weight::Normal).align(Align::Center), dim().fade(a));
 }
 
 /// A small button with a label at the foot of a page.
@@ -286,7 +286,7 @@ fn chip(
     let style = v.text(13.0, Weight::SemiBold);
     let w = p.gfx.measure(label, &style).0 + 26.0;
     let r = Rect::new(x_right - w, y, w, 26.0);
-    pill_button(p, v, r, label, faint().with_alpha(a), white().with_alpha(a), hover == Some(part));
+    pill_button(p, v, r, label, faint().fade(a), white().with_alpha(a), hover == Some(part));
     hot.push((r, part));
     r.x - 8.0
 }
@@ -324,7 +324,7 @@ fn shelf(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32, hove
     } else {
         tr_fmt("{n} on the shelf \u{00B7} {size}", &[("n", &h.shelf_total), ("size", &h.shelf_size)])
     };
-    p.text(&count, Rect::new(b.x + 2.0, foot_y, b.w / 2.0, 26.0), &v.text(12.5, Weight::Normal), dim().with_alpha(a));
+    p.text(&count, Rect::new(b.x + 2.0, foot_y, b.w / 2.0, 26.0), &v.text(12.5, Weight::Normal), dim().fade(a));
     let x = chip(p, v, b.right(), foot_y, tr("Clear all"), Part::ShelfClear, a, hover, hot);
     chip(p, v, x, foot_y, tr("Show all"), Part::ShelfAll, a, hover, hot);
 }
@@ -337,12 +337,7 @@ fn clipboard(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32, 
         empty(p, v, Rect::new(b.x, b.y, b.w, foot_y - b.y), symbols::CONTENT_PASTE, c, tr("What you copy shows here"), a);
         return;
     }
-    p.text(
-        tr("Click one to copy it again"),
-        Rect::new(b.x + 2.0, foot_y, b.w / 2.0, 26.0),
-        &v.text(12.5, Weight::Normal),
-        dim().with_alpha(a),
-    );
+    p.text(tr("Click one to copy it again"), Rect::new(b.x + 2.0, foot_y, b.w / 2.0, 26.0), &v.text(12.5, Weight::Normal), dim().fade(a));
     let gap = 10.0;
     let cw = (b.w - 3.0 * gap) / 4.0;
     let ch = foot_y - 8.0 - b.y;
@@ -357,7 +352,7 @@ fn clipboard(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32, 
         let inner = r.inset(10.0, 9.0);
         p.text(&clip.glyph.to_string(), Rect::new(inner.x, inner.y, 18.0, 18.0), &mat::sym(15.0), c.with_alpha(a));
         let age = if i == 0 { tr("Latest").to_string() } else { clip.age.clone() };
-        p.text(&age, Rect::new(inner.x + 22.0, inner.y, inner.w - 22.0, 18.0), &v.text(11.0, Weight::Medium), dim().with_alpha(a));
+        p.text(&age, Rect::new(inner.x + 22.0, inner.y, inner.w - 22.0, 18.0), &v.text(11.0, Weight::Medium), dim().fade(a));
         p.text(
             &clip.text,
             Rect::new(inner.x, inner.y + 24.0, inner.w, inner.h - 24.0),
@@ -399,7 +394,7 @@ fn sun_arc(p: &mut Painter, v: &View, d: &DayView, t: &Times, r: Rect, c: Color,
         let x = (cx - w / 2.0).max(last_right + 4.0);
         let y = base + 8.0;
         p.fill_circle(x_of(*h), base, 2.5, white().with_alpha(0.55 * a));
-        p.text(name, Rect::new(x, y, w, 14.0), &style, dim().with_alpha(a));
+        p.text(name, Rect::new(x, y, w, 14.0), &style, dim().fade(a));
         p.text(time, Rect::new(x, y + 14.0, w, 15.0), &v.text(11.5, Weight::SemiBold).align(Align::Center), white().with_alpha(a));
         last_right = x + w;
     }
@@ -424,7 +419,7 @@ fn day(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32, hover:
                 &format!("{what} \u{00B7} {}", prayer::clock(at, d.h12)),
                 Rect::new(left.x, left.y, left.w, 18.0),
                 &v.text(12.5, Weight::Medium),
-                dim().with_alpha(a),
+                dim().fade(a),
             );
             p.text(
                 &tr_fmt("in {time}", &[("time", &prayer::until(d.now, at))]),
@@ -435,14 +430,14 @@ fn day(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32, hover:
         }
         _ => {
             p.text(&g.time, Rect::new(left.x, left.y + 2.0, left.w, 32.0), &v.text(24.0, Weight::Light), white().with_alpha(a));
-            p.text(&g.date, Rect::new(left.x, left.y + 34.0, left.w, 18.0), &v.text(12.5, Weight::Normal), dim().with_alpha(a));
+            p.text(&g.date, Rect::new(left.x, left.y + 34.0, left.w, 18.0), &v.text(12.5, Weight::Normal), dim().fade(a));
         }
     }
     let mut y = left.y + 60.0;
     if let Some((sym, deg, word, _)) = &g.weather {
         let wr = Rect::new(left.x - 6.0, y - 3.0, left.w, 26.0);
         if hover == Some(Part::Weather) {
-            p.fill_round(wr, 13.0, faint().with_alpha(a));
+            p.fill_round(wr, 13.0, faint().fade(a));
         }
         p.text(&sym.to_string(), Rect::new(left.x, y, 20.0, 20.0), &mat::sym(17.0), ip::sun().with_alpha(a));
         p.text(
@@ -457,10 +452,10 @@ fn day(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32, hover:
     if let Some((what, when)) = &g.next {
         let nr = Rect::new(left.x - 6.0, y - 3.0, left.w, 40.0);
         if hover == Some(Part::Agenda) {
-            p.fill_round(nr, 12.0, faint().with_alpha(a));
+            p.fill_round(nr, 12.0, faint().fade(a));
         }
         p.fill_round(Rect::new(left.x, y, 3.0, 34.0), 1.5, ip::BLUE.with_alpha(a));
-        p.text(when, Rect::new(left.x + 10.0, y, left.w - 14.0, 16.0), &v.text(11.5, Weight::SemiBold), dim().with_alpha(a));
+        p.text(when, Rect::new(left.x + 10.0, y, left.w - 14.0, 16.0), &v.text(11.5, Weight::SemiBold), dim().fade(a));
         p.text(what, Rect::new(left.x + 10.0, y + 16.0, left.w - 14.0, 18.0), &v.text(13.0, Weight::Medium), white().with_alpha(a));
         hot.push((nr, Part::Agenda));
     }
@@ -493,7 +488,7 @@ fn prayer_page(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32
     let next = t.next_after(d.now, false);
     match next {
         Some((pr, at)) => {
-            p.text(tr("Next"), Rect::new(left.x, left.y, left.w, 18.0), &v.text(12.5, Weight::Medium), dim().with_alpha(a));
+            p.text(tr("Next"), Rect::new(left.x, left.y, left.w, 18.0), &v.text(12.5, Weight::Medium), dim().fade(a));
             p.text(
                 &format!("{} {}", pr.name(), prayer::clock(at, d.h12)),
                 Rect::new(left.x, left.y + 18.0, left.w, 32.0),
@@ -509,7 +504,7 @@ fn prayer_page(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32
         }
         None => {
             let fajr = t.get(Prayer::Fajr).map(|f| prayer::clock(f, d.h12)).unwrap_or_default();
-            p.text(tr("Tomorrow"), Rect::new(left.x, left.y, left.w, 18.0), &v.text(12.5, Weight::Medium), dim().with_alpha(a));
+            p.text(tr("Tomorrow"), Rect::new(left.x, left.y, left.w, 18.0), &v.text(12.5, Weight::Medium), dim().fade(a));
             p.text(
                 &format!("{} {fajr}", Prayer::Fajr.name()),
                 Rect::new(left.x, left.y + 18.0, left.w, 32.0),
@@ -519,7 +514,7 @@ fn prayer_page(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32
         }
     }
     let sub = if d.place.is_empty() { d.method.clone() } else { format!("{} \u{00B7} {}", d.method, d.place) };
-    p.text(&sub, Rect::new(left.x, left.bottom() - 18.0, left.w, 18.0), &v.text(11.5, Weight::Normal), dim().with_alpha(0.8 * a));
+    p.text(&sub, Rect::new(left.x, left.bottom() - 18.0, left.w, 18.0), &v.text(11.5, Weight::Normal), dim().fade(0.8 * a));
     // The day's six times, the next one lit.
     let grid = Rect::new(left.right() + 14.0, b.y + 2.0, b.right() - left.right() - 14.0, b.h - 4.0);
     let (cols, gap) = (3usize, 8.0);
@@ -539,7 +534,7 @@ fn prayer_page(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32
             &mat::sym(13.0),
             (if is_next { c.mix(white(), 0.3) } else { dim() }).with_alpha(a * ink_a),
         );
-        p.text(pr.name(), Rect::new(r.x + 30.0, r.y + 9.0, r.w - 36.0, 18.0), &v.text(12.0, Weight::Medium), dim().with_alpha(a * ink_a));
+        p.text(pr.name(), Rect::new(r.x + 30.0, r.y + 9.0, r.w - 36.0, 18.0), &v.text(12.0, Weight::Medium), dim().fade(a * ink_a));
         p.text(
             &prayer::clock(at, d.h12),
             Rect::new(r.x + 10.0, r.bottom() - 30.0, r.w - 16.0, 24.0),
@@ -572,8 +567,8 @@ fn playing(p: &mut Painter, v: &View, b: Rect, c: Color, a: f32, hover: Option<P
     let tw = b.right() - x - controls_w - 10.0;
     let title = if m.title.is_empty() { m.app.clone() } else { m.title.clone() };
     p.text(&title, Rect::new(x, art.y + 6.0, tw, 22.0), &v.text(16.0, Weight::SemiBold), white().with_alpha(a));
-    p.text(&m.artist, Rect::new(x, art.y + 29.0, tw, 20.0), &v.text(13.0, Weight::Normal), dim().with_alpha(a));
-    p.text(&m.app, Rect::new(x, art.y + 50.0, tw - 30.0, 18.0), &v.text(11.5, Weight::Normal), dim().with_alpha(0.7 * a));
+    p.text(&m.artist, Rect::new(x, art.y + 29.0, tw, 20.0), &v.text(13.0, Weight::Normal), dim().fade(a));
+    p.text(&m.app, Rect::new(x, art.y + 50.0, tw - 30.0, 18.0), &v.text(11.5, Weight::Normal), dim().fade(0.7 * a));
     ip::bars(p, Rect::new(x + tw - 20.0, art.y + 52.0, 20.0, 14.0), c.with_alpha(a), v.t, m.playing);
     let cy = b.y + b.h / 2.0;
     let cx = b.right() - controls_w / 2.0;
@@ -632,12 +627,7 @@ fn focus(p: &mut Painter, v: &View, b: Rect, c: Color, a: f32, hover: Option<Par
         &v.text(17.0, Weight::SemiBold).align(Align::Center),
         white().with_alpha(a),
     );
-    p.text(
-        &sub,
-        Rect::new(cx - radius, cy + 9.0, radius * 2.0, 16.0),
-        &v.text(11.0, Weight::Medium).align(Align::Center),
-        dim().with_alpha(a),
-    );
+    p.text(&sub, Rect::new(cx - radius, cy + 9.0, radius * 2.0, 16.0), &v.text(11.0, Weight::Medium).align(Align::Center), dim().fade(a));
     // What can be started, in two rows.
     let x0 = cx + radius + 28.0;
     let w = b.right() - x0;
@@ -682,7 +672,7 @@ fn devices(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32, ho
         let bar = Rect::new(b.right() - 130.0, y + 11.0, 80.0, 6.0);
         match d.battery {
             Some(pct) => {
-                p.fill_round(bar, 3.0, faint().with_alpha(a));
+                p.fill_round(bar, 3.0, faint().fade(a));
                 let low = pct <= 20;
                 let fill = if low {
                     ip::RED
@@ -704,7 +694,7 @@ fn devices(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32, ho
                 tr("Connected"),
                 Rect::new(bar.x, y, 130.0, 28.0),
                 &v.text(12.0, Weight::Normal).align(Align::Trailing),
-                dim().with_alpha(a),
+                dim().fade(a),
             ),
         }
     }
@@ -739,9 +729,9 @@ fn system(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32) {
     ];
     for (i, (name, value, line, full, col)) in cols.into_iter().enumerate() {
         let r = Rect::new(b.x + i as f32 * (cw + gap), b.y, cw, b.h);
-        p.fill_round(r, 16.0, faint().with_alpha(faint().a * a));
+        p.fill_round(r, 16.0, faint().fade(a));
         let inner = r.inset(12.0, 10.0);
-        p.text(name, Rect::new(inner.x, inner.y, inner.w, 16.0), &v.text(12.0, Weight::Medium), dim().with_alpha(a));
+        p.text(name, Rect::new(inner.x, inner.y, inner.w, 16.0), &v.text(12.0, Weight::Medium), dim().fade(a));
         p.text(&value, Rect::new(inner.x, inner.y + 16.0, inner.w, 26.0), &v.text(18.0, Weight::SemiBold), white().with_alpha(a));
         let g = Rect::new(inner.x, inner.y + 48.0, inner.w, inner.h - 48.0);
         let pts: Vec<(f32, f32)> = line.points(g.w, g.h, full).into_iter().map(|(x, y)| (g.x + x, g.y + y)).collect();
@@ -753,7 +743,7 @@ fn system(p: &mut Painter, v: &View, h: &HubView, b: Rect, c: Color, a: f32) {
                 &format!("\u{2191} {}", meters::rate(s.up)),
                 Rect::new(inner.x, inner.bottom() - 14.0, inner.w, 14.0),
                 &v.text(11.0, Weight::Normal).align(Align::Trailing),
-                dim().with_alpha(a),
+                dim().fade(a),
             );
         }
     }
@@ -823,7 +813,7 @@ pub fn drops(p: &mut Painter, v: &View, d: &DropView, r: Rect, a: f32, hot: &mut
     }
     if d.layout == hub::DropLayout::Fan {
         let head = fan_head(r, d.anchor);
-        p.text(&symbols::INBOX.to_string(), Rect::new(head.x + 16.0, head.y, 22.0, head.h), &mat::sym(17.0), dim().with_alpha(a));
+        p.text(&symbols::INBOX.to_string(), Rect::new(head.x + 16.0, head.y, 22.0, head.h), &mat::sym(17.0), dim().fade(a));
         p.text(&d.what, Rect::new(head.x + 44.0, head.y, head.w - 60.0, head.h), &v.text(13.5, Weight::SemiBold), white().with_alpha(a));
     }
     for (i, (rect, t)) in rects.iter().zip(&d.targets).enumerate() {
@@ -865,7 +855,7 @@ pub fn drops(p: &mut Painter, v: &View, d: &DropView, r: Rect, a: f32, hot: &mut
                         ring(p, ir.x + icon / 2.0, ir.y + icon / 2.0, icon / 2.0 + 4.0, d.spring, c.with_alpha(a), 2.5);
                     } else if t.is_group() {
                         let ch = Rect::new(rect.right() - 26.0, rect.y + 10.0, 18.0, 18.0);
-                        p.text(&symbols::CHEVRON_RIGHT.to_string(), ch, &mat::sym(16.0), dim().with_alpha(a));
+                        p.text(&symbols::CHEVRON_RIGHT.to_string(), ch, &mat::sym(16.0), dim().fade(a));
                     }
                 }
                 if big {
@@ -877,7 +867,7 @@ pub fn drops(p: &mut Painter, v: &View, d: &DropView, r: Rect, a: f32, hot: &mut
                             hint,
                             Rect::new(rect.x + 14.0, ty + 18.0, rect.w - 20.0, 16.0),
                             &v.text(11.5, Weight::Normal),
-                            dim().with_alpha(a),
+                            dim().fade(a),
                         );
                     }
                 } else {
@@ -895,7 +885,7 @@ pub fn drops(p: &mut Painter, v: &View, d: &DropView, r: Rect, a: f32, hot: &mut
     if d.layout == hub::DropLayout::Halves {
         if let Some(first) = rects.first() {
             let tr_ = Rect::new(first.x, first.bottom() - 26.0, first.w - 14.0, 18.0);
-            p.text(&d.what, tr_, &v.text(11.5, Weight::Medium).align(Align::Trailing), dim().with_alpha(a));
+            p.text(&d.what, tr_, &v.text(11.5, Weight::Medium).align(Align::Trailing), dim().fade(a));
         }
     }
     let _ = d.group;
