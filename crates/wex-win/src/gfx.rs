@@ -68,6 +68,9 @@ pub struct Gfx {
     glyph_tick: Cell<u64>,
     /// Still backgrounds drawn once into pictures ([`Painter::cached_layer`]).
     layers: RefCell<Vec<(String, ID2D1Bitmap1)>>,
+    /// Gradient ramps by their colours: each is a small texture, costly to
+    /// make, and a frame of cards asks for the same few dozen again.
+    ramps: RefCell<HashMap<RampKey, ID2D1GradientStopCollection>>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
     /// Whether each font family named so far is installed.
     families: RefCell<HashMap<String, bool>>,
@@ -241,6 +244,7 @@ impl Gfx {
         self.backdrops_seen.borrow_mut().clear();
         self.big_texts.borrow_mut().clear();
         self.layers.borrow_mut().clear();
+        self.ramps.borrow_mut().clear();
         self.symbol_pics.borrow_mut().1.clear();
         unsafe {
             self.res_ctx.Flush(None, None).ok();
@@ -310,6 +314,7 @@ impl Gfx {
                 glyphs: RefCell::new(HashMap::new()),
                 glyph_tick: Cell::new(0),
                 layers: RefCell::new(Vec::new()),
+                ramps: RefCell::new(HashMap::new()),
                 rtl: std::cell::Cell::new(false),
                 symbol_pics: RefCell::new((0, HashMap::new())),
             }))
@@ -580,6 +585,9 @@ impl Gfx {
         }
     }
 }
+
+/// A gradient ramp's colours and stop positions (up to three stops).
+type RampKey = [u32; 13];
 
 /// The blurred wallpaper behind glass, with where it lies on screen.
 pub struct GlassPicture {
@@ -1766,12 +1774,35 @@ impl Painter<'_> {
     }
 
     /// A brush running from `top` at `y0` to `bottom` at `y1`.
+    /// The ramp through `stops`, made once and kept (see `Gfx::ramps`).
+    fn ramp(&self, stops: &[D2D1_GRADIENT_STOP]) -> Option<ID2D1GradientStopCollection> {
+        let mut key: RampKey = [0; 13];
+        key[12] = stops.len() as u32;
+        for (i, s) in stops.iter().take(3).enumerate() {
+            let c = &s.color;
+            key[i * 4..i * 4 + 4].copy_from_slice(&[c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits() ^ s.position.to_bits()]);
+        }
+        if let Some(c) = self.gfx.ramps.borrow().get(&key) {
+            return Some(c.clone());
+        }
+        let rt: &ID2D1RenderTarget = self.ctx;
+        let coll = unsafe { rt.CreateGradientStopCollection(stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()? };
+        let mut ramps = self.gfx.ramps.borrow_mut();
+        // A fade through changing colours makes a new ramp each frame:
+        // start afresh rather than keep them all.
+        if ramps.len() >= 256 {
+            ramps.clear();
+        }
+        ramps.insert(key, coll.clone());
+        Some(coll)
+    }
+
     fn vertical_gradient(&self, y0: f32, y1: f32, top: Color, bottom: Color) -> Option<ID2D1LinearGradientBrush> {
         let rt: &ID2D1RenderTarget = self.ctx;
         let stops =
             [D2D1_GRADIENT_STOP { position: 0.0, color: color_f(top) }, D2D1_GRADIENT_STOP { position: 1.0, color: color_f(bottom) }];
         unsafe {
-            let coll = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            let coll = self.ramp(&stops)?;
             let props =
                 D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { x: 0.0, y: y0 }, endPoint: Vector2 { x: 0.0, y: y1 } };
             rt.CreateLinearGradientBrush(&props, None, &coll).ok()
@@ -1801,7 +1832,7 @@ impl Painter<'_> {
             D2D1_GRADIENT_STOP { position: 1.0, color: color_f(c.with_alpha(0.0)) },
         ];
         unsafe {
-            let Ok(coll) = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let Some(coll) = self.ramp(&stops) else { return };
             let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
                 center: Vector2 { x: cx, y: cy },
                 gradientOriginOffset: Vector2 { x: 0.0, y: 0.0 },

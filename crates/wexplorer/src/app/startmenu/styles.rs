@@ -1716,7 +1716,22 @@ impl Shell {
             let t = c.t;
             let m = &t.m;
             let view_in = c.get(VIEW, 1.0);
-            background(&c, p);
+            // The glass, its glows and rim stay put while Start is open:
+            // drawn once, then copied (the glows cost most of a frame on a
+            // machine without a GPU).
+            let key = format!(
+                "start|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}",
+                l.style,
+                (l.width, l.height),
+                l.now,
+                l.footer,
+                t.flyout,
+                (t.accent, t.tints[4].fill),
+                t.dark,
+                t.high_contrast,
+                l.full
+            );
+            p.cached_layer(&key, Rect::new(0.0, 0.0, l.width, l.height), |p| background(&c, p));
 
             // The search box (a rename field while renaming).
             let sr = l.search;
