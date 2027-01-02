@@ -2023,7 +2023,10 @@ fn widget(c: &Ctx, p: &mut Painter, w: Widget, r: Rect, lf: f32, a: f32) {
                     let big = TextStyle::new(c.family, 40.0).weight(Weight::SemiBold);
                     p.big_text(deg, Rect::new(inner.x, inner.y, inner.w - 44.0, 48.0), &big, on);
                     p.text(word, Rect::new(inner.x, inner.y + 50.0, inner.w, 20.0), &c.text(c.fs, Weight::Medium), on);
-                    p.text(outlook, Rect::new(inner.x, inner.bottom() - 36.0, inner.w, 18.0), &small, quiet);
+                    // The outlook is the range when there is no forecast by the hour: once.
+                    if outlook != range {
+                        p.text(outlook, Rect::new(inner.x, inner.bottom() - 36.0, inner.w, 18.0), &small, quiet);
+                    }
                     p.text(range, Rect::new(inner.x, inner.bottom() - 18.0, inner.w, 18.0), &small, quiet);
                 }
                 None => {

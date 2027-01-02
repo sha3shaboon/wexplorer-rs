@@ -681,12 +681,22 @@ pub fn strip(p: &mut Painter, v: &View, shape: &Shape, r: Rect, alpha: f32, hove
         icon(p, v, *k, Rect::new(seg.x + pad + 2.0, seg.y + pad, 20.0, 20.0), alpha);
         let media = *k == Kind::Media;
         let (what, value) = v.compact_text(*k);
-        let text = if value.is_empty() || media { what } else { value };
         let x = seg.x + pad + 28.0;
-        let right = if media { 24.0 } else { 0.0 };
-        let style = v.text(12.5, if media { Weight::Medium } else { Weight::SemiBold });
-        let c = if media { white() } else { v.color(*k) };
-        p.text(&text, Rect::new(x, seg.y, (seg.right() - x - 12.0 - right).max(0.0), seg.h), &style, c.with_alpha(alpha));
+        let room = (seg.right() - x - 12.0).max(0.0);
+        if media || value.is_empty() {
+            // What it is (the title for music), with the bars at the end.
+            let right = if media { 24.0 } else { 0.0 };
+            p.text(&what, Rect::new(x, seg.y, (room - right).max(0.0), seg.h), &v.text(12.5, Weight::Medium), white().with_alpha(alpha));
+        } else {
+            // The value in its colour at the end, what it is before it.
+            let vst = v.text(12.5, Weight::SemiBold);
+            let vw = p.gfx.measure(&value, &vst).0.min(room);
+            p.text(&value, Rect::new(x + room - vw, seg.y, vw, seg.h), &vst.align(Align::Trailing), v.color(*k).with_alpha(alpha));
+            let ww = (room - vw - 6.0).max(0.0);
+            if ww > 16.0 {
+                p.text(&what, Rect::new(x, seg.y, ww, seg.h), &v.text(12.0, Weight::Medium), dim().with_alpha(alpha));
+            }
+        }
         if media {
             let playing = v.media.as_ref().is_some_and(|m| m.playing);
             bars(p, Rect::new(seg.right() - 30.0, seg.y + 11.0, 16.0, 14.0), v.color(*k).with_alpha(alpha), v.t, playing);

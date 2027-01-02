@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "wexplorer Downloads",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Hands your downloads to wexplorer's download manager: several connections at once, pause and resume that survive restarts.",
   "permissions": ["downloads", "nativeMessaging", "cookies"],
   "host_permissions": ["<all_urls>"],
