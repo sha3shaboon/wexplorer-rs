@@ -263,6 +263,16 @@ checks on a real Windows desktop with `explorer.exe` gone.
   rests as a sliver, the glance (time, weather, next; a card on a click)
   or live, with up to three activities side by side
   ([test plan](M34-TEST-PLAN.md)).
+- ✅ **The island's pages and drops (M35).** A click on the glance opens
+  nine pages: Shelf, Clipboard, Day (the sun's arc), Prayer times (worked
+  out on this PC, with banners and an optional sound of your own), Now
+  playing, Focus, Devices, a scratch note and System. They come as
+  **Tabs**, a **Deck** of cards or a **Rail**, and each page can be
+  switched off. Files dragged to the island open it into places to drop
+  them: keep them on the shelf, share them, copy their paths, move them
+  (recent folders get their own targets), zip them, or convert or halve
+  pictures. These come as four drops, two halves and a row, or a fan.
+  Every choice is in Settings > Island ([test plan](M35-TEST-PLAN.md)).
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 

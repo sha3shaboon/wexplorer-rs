@@ -522,6 +522,13 @@ or into the taskbar.
   into the glance when you point at it, show the *glance* (the time, the
   weather and what is next; a click opens it into a card), or go *live*:
   the glance, and up to three activities side by side.
+- **Pages, a click away:** the shelf, your clipboard, the day's sun arc,
+  prayer times, what plays, focus, devices and their batteries, a scratch
+  note and the system. They come as tabs, a deck of cards or a rail, and
+  you choose which pages it keeps.
+- **Drop files on it** to keep them on the shelf, share them, copy their
+  paths, move them to a folder you used lately, zip them, or convert or
+  halve pictures. The targets come as four drops, two halves or a fan.
 - **Notifications** drop in as a banner you can act on or dismiss.
 - **Flyouts grow out of it.** Quick settings and the notification centre
   morph out of the capsule and shrink back into it. Scroll over it to
@@ -1077,7 +1084,7 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M23](docs/M23-TEST-PLAN.md) · [M24](docs/M24-TEST-PLAN.md) ·
   [M25](docs/M25-TEST-PLAN.md) · [M26](docs/M26-TEST-PLAN.md) ·
   [M27](docs/M27-TEST-PLAN.md) · [M28](docs/M28-TEST-PLAN.md) · [M30](docs/M30-TEST-PLAN.md) ·
-  [M31](docs/M31-TEST-PLAN.md) · [M32](docs/M32-TEST-PLAN.md) · [M33](docs/M33-TEST-PLAN.md) · [M34](docs/M34-TEST-PLAN.md)
+  [M31](docs/M31-TEST-PLAN.md) · [M32](docs/M32-TEST-PLAN.md) · [M33](docs/M33-TEST-PLAN.md) · [M34](docs/M34-TEST-PLAN.md) · [M35](docs/M35-TEST-PLAN.md)
 
 ## License
 

@@ -186,7 +186,11 @@ settings say. The [M31 test plan](M31-TEST-PLAN.md) has the details.
   inside replaces the shell's symbols by their names (`ui/wifi.svg`,
   `ui/volume_up.svg`). A `pack.toml` may give its `name` and `author`.
 - **The island:** Settings > The island chooses where it sits and what it
-  shows: timers, media, calls and the volume.
+  shows: timers, media, calls and the volume. *Pages* sets what a click
+  on the glance opens (each of the nine pages can be switched off, in
+  tabs, a deck or a rail), *Drop layout* sets how the drop targets are
+  arranged, and the *Prayer times* rows set the method, the place, any
+  adjustments, banners and the sound.
 - **Language:** Settings > Shell > Language. wexplorer speaks English,
   Arabic, Spanish, French, German, Simplified Chinese, Japanese and
   Portuguese. Dates and numbers follow Windows' region settings.

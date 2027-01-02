@@ -47,6 +47,11 @@ const SCENES: &[&str] = &[
     "island-glance",
     "island-card",
     "island-strip",
+    "island-hub",
+    "island-hub-deck",
+    "island-hub-rail",
+    "island-drop",
+    "island-drop-fan",
     "taskbar-tools",
     "group-pop-up",
     "stack",
@@ -233,6 +238,7 @@ pub(super) fn close_all(sh: &mut Shell) {
     sh.island.clocks.timers.clear();
     sh.island.clocks.stopwatch.reset();
     sh.island.note = None;
+    sh.hub_drop_close();
     sh.island.model = Default::default();
     sh.downloads = Default::default();
     sh.island_sync();
@@ -300,6 +306,9 @@ fn scene_looks(scene: &str) -> (StartStyle, Idle, Look) {
         "island-glance" => (Idle::Glance, Look::Liquid),
         "island-card" => (Idle::Glance, Look::Frost),
         "island-strip" => (Idle::Live, Look::Capsules),
+        "island-hub" | "island-drop" => (Idle::Glance, Look::Liquid),
+        "island-hub-deck" => (Idle::Glance, Look::Frost),
+        "island-hub-rail" | "island-drop-fan" => (Idle::Glance, Look::Capsules),
         _ => (Idle::default(), Look::default()),
     };
     (start, idle, look)
@@ -312,11 +321,20 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
     }
     let (start, idle, look) = scene_looks(scene);
     let c = &sh.cfg_raw;
-    if (c.start.style, c.island.idle, c.island.look) != (start, idle, look) {
+    // The card shows when the hub is off; every other scene has it on.
+    let hub = scene != "island-card";
+    if (c.start.style, c.island.idle, c.island.look, c.island.hub) != (start, idle, look, hub) {
         let mut raw = sh.cfg_raw.clone();
         raw.start.style = start;
         raw.island.idle = idle;
         raw.island.look = look;
+        raw.island.hub = hub;
+        // Auto: the look picks the layout.
+        raw.island.hub_layout = wex_core::hub::Layout::Auto;
+        raw.island.drop_layout = wex_core::hub::DropLayout::Auto;
+        if raw.island.prayer_place.is_empty() {
+            raw.island.prayer_place = "21.42, 39.83".into();
+        }
         sh.set_config(raw);
     }
     let samples = sample_dir(st).display().to_string();
@@ -333,6 +351,20 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
         "island-card" => {
             sh.island_morph(super::mat::now());
             sh.island_click(super::island_paint::Part::Body, None);
+        }
+        "island-hub" | "island-hub-deck" | "island-hub-rail" => {
+            sh.island_morph(super::mat::now());
+            let page = match scene {
+                "island-hub" => wex_core::hub::Page::Day,
+                "island-hub-deck" => wex_core::hub::Page::Prayer,
+                _ => wex_core::hub::Page::System,
+            };
+            sh.island.hub.page = sh.hub_pages().iter().position(|p| *p == page).unwrap_or(0);
+            sh.hub_open();
+        }
+        "island-drop" | "island-drop-fan" => {
+            sh.island_morph(super::mat::now());
+            sh.hub_drag_enter(wex_core::hub::Dragged { files: true, pictures: true }, 3);
         }
         "island-strip" => {
             sh.island_start_timer(25 * 60, "Deep work");

@@ -50,6 +50,8 @@ fn island(sh: &mut Shell, idle: Idle, look: Look) {
     raw.island.placement = Placement::Top;
     raw.island.idle = idle;
     raw.island.look = look;
+    // The card (the hub, when on, takes the click; M35 tests it).
+    raw.island.hub = false;
     sh.set_config(raw);
     sh.island_morph(super::mat::now());
 }
