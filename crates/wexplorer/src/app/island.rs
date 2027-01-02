@@ -49,6 +49,8 @@ const TIMER_DEADLINE: usize = 2;
 const TIMER_COLLAPSE: usize = 3;
 /// The pointer rested on it (open on hover).
 const TIMER_HOVER: usize = 4;
+/// The pointer left the sliver's glance: it shrinks back after a moment.
+const TIMER_UNPOINT: usize = 5;
 
 /// Springy, with a little overshoot: the island's own motion.
 const SPRING: Easing = Easing::SPRING_ISLAND;
@@ -139,6 +141,8 @@ pub struct IslandState {
     bt_connected: Option<Vec<String>>,
     /// Seconds left of beeping for the ringing alarm.
     beeps: u32,
+    /// The pointer is on it: a sliver shows the glance.
+    pub pointed: bool,
     pub stats: IslandStats,
 }
 
@@ -150,7 +154,12 @@ pub enum Fly {
 }
 
 fn same(a: &Shape, b: &Shape) -> bool {
-    a.form == b.form && a.primary == b.primary && a.secondary == b.secondary && (a.w - b.w).abs() < 0.5 && (a.h - b.h).abs() < 0.5
+    a.form == b.form
+        && a.primary == b.primary
+        && a.secondary == b.secondary
+        && a.third == b.third
+        && (a.w - b.w).abs() < 0.5
+        && (a.h - b.h).abs() < 0.5
 }
 
 /// Wall-clock milliseconds (timers and alarms survive a restart).
@@ -494,6 +503,10 @@ impl Shell {
         }
         self.island_place();
         self.island_sync();
+        // The glance's next event.
+        if self.island_wants_agenda() {
+            self.widgets_sync();
+        }
         if let Some(w) = &self.island.win {
             shell::invalidate(w.hwnd);
         }
@@ -639,8 +652,8 @@ impl Shell {
     pub(super) fn island_morph(&mut self, now: f64) {
         self.island_place();
         let placement = self.island.win.as_ref().map(|w| w.placement).unwrap_or(self.cfg.island.placement);
-        let stays = self.cfg.island.idle.stays(placement);
-        let mut shape = self.island.model.shape(now, stays);
+        let idle = self.cfg.island.idle;
+        let mut shape = self.island.model.shape_as(now, idle.rest(placement, self.island.pointed), idle.strip());
         if self.island.full_screen && self.cfg.island.hide_full_screen {
             shape = Shape::HIDDEN;
         }
@@ -753,6 +766,9 @@ impl Shell {
 
     /// Each minute: alarms that are due ring.
     pub fn island_minute(&mut self) {
+        if let Some(w) = self.island.win.as_ref().filter(|w| matches!(w.shape.form, Form::Glance | Form::Card)) {
+            shell::invalidate(w.hwnd);
+        }
         if !self.cfg.island.enabled || !self.cfg.island.timers || self.island.clocks.alarms.is_empty() {
             return;
         }
@@ -849,7 +865,38 @@ impl Shell {
             device: self.island.device.clone(),
             ring: self.island.ring.clone(),
             awake: self.awake_view(),
+            look: self.cfg.island.look,
+            glance: self.island_glance(),
         }
+    }
+
+    /// The glance: the time, the weather and what is next.
+    fn island_glance(&self) -> paint::Glance {
+        let time = super::taskbar::time_text(windows::Win32::Globalization::TIME_NOSECONDS);
+        let h12 = time.chars().any(|c| c.is_alphabetic());
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        // What is next today (or soon): not a week ahead.
+        let next = self.wdata.agenda.iter().find(|e| e.end > now && e.start < now + 18 * 3600).map(|e| {
+            let when = if e.all_day { tr("All day").to_owned() } else { super::board::hm(super::wdata::utc_to_local(e.start), h12) };
+            (e.summary.clone(), when)
+        });
+        paint::Glance {
+            time,
+            date: mat::weekday_date(),
+            weather: self
+                .weather
+                .forecast
+                .as_ref()
+                .filter(|_| self.cfg.weather.enabled)
+                .map(|f| (f.symbol(), f.degrees(), f.word().to_owned(), f.range())),
+            next,
+        }
+    }
+
+    /// Whether the island may show the glance (so it wants the agenda).
+    pub fn island_wants_agenda(&self) -> bool {
+        let placement = self.island.win.as_ref().map(|w| w.placement).unwrap_or(self.cfg.island.placement);
+        self.cfg.island.enabled && self.cfg.island.idle.rest(placement, true) == model::Rest::Glance
     }
 
     // ---- drawing -------------------------------------------------------
@@ -858,18 +905,33 @@ impl Shell {
         let t0 = std::time::Instant::now();
         let view = self.island_view();
         let now = mat::now();
+        // Frost in light mode is light glass with dark ink.
+        paint::set_light(view.look == model::Look::Frost && !self.cfg.theme.tokens.dark);
         let Some(w) = &mut self.island.win else { return };
         shell::validate_paint(w.hwnd);
         let (main, bubble, alpha) = w.geometry(now);
         let fade = w.tw.get(FADE, now, 1.0);
         let (shape, before, hover, anchor) = (w.shape, w.before, w.hover, w.dock.anchor);
+        let look = view.look;
+        let rim = shape.primary.map(|k| view.color(k));
         let mut hot = Vec::new();
         let r = w.surface.draw(|p| {
             p.clear(Color::TRANSPARENT);
             if alpha <= 0.0 {
                 return;
             }
-            paint::capsule(p, main, alpha);
+            if look == model::Look::Capsules && shape.form == Form::Strip {
+                // A capsule for each, splitting apart as the strip grows.
+                let laid = placed(&shape, main, anchor);
+                let k = main.w / shape.w.max(1.0);
+                for (kind, seg) in model::segments(&shape, laid) {
+                    let x = main.x + (seg.x - laid.x) * k;
+                    let r = Rect::new(x, main.y, seg.w * k.min(1.0), main.h);
+                    paint::capsule(p, look, r, alpha, Some(view.color(kind)));
+                }
+            } else {
+                paint::capsule(p, look, main, alpha, rim);
+            }
             if p.push_round_clip(main, (main.h / 2.0).min(28.0), 1.0) {
                 if !same(&before, &shape) {
                     let out = (1.0 - fade * 2.6).max(0.0) * alpha;
@@ -952,7 +1014,12 @@ impl Shell {
             }
             WM_MOUSEMOVE => self.island_mouse_move(hwnd, pt),
             wex_win::util::WM_MOUSELEAVE => {
-                let open = self.island.model.opened_by_person();
+                let open = self.island.model.opened_by_person() || self.island.model.card_open();
+                if self.island.pointed {
+                    unsafe {
+                        SetTimer(Some(hwnd), TIMER_UNPOINT, 450, None);
+                    }
+                }
                 if let Some(w) = &mut self.island.win {
                     w.tracking = false;
                     if w.hover.take().is_some() {
@@ -1030,6 +1097,15 @@ impl Shell {
                             self.island_morph(mat::now());
                         }
                     }
+                    TIMER_UNPOINT => {
+                        unsafe {
+                            let _ = KillTimer(Some(hwnd), TIMER_UNPOINT);
+                        }
+                        if !self.island.model.card_open() {
+                            self.island.pointed = false;
+                            self.island_morph(mat::now());
+                        }
+                    }
                     TIMER_HOVER => {
                         unsafe {
                             let _ = KillTimer(Some(hwnd), TIMER_HOVER);
@@ -1053,6 +1129,15 @@ impl Shell {
 
     fn island_mouse_move(&mut self, hwnd: HWND, pt: Point) {
         let hover_open = self.cfg.island.expand_on_hover;
+        // On a sliver: it grows into the glance under the pointer.
+        let sliver = self.island.win.as_ref().is_some_and(|w| w.shape.form == Form::Pill && w.drag.is_none());
+        unsafe {
+            let _ = KillTimer(Some(hwnd), TIMER_UNPOINT);
+        }
+        if sliver && !self.island.pointed {
+            self.island.pointed = true;
+            self.island_morph(mat::now());
+        }
         let Some(w) = &mut self.island.win else { return };
         if let Some(d) = &mut w.drag {
             let mut now = POINT::default();
@@ -1144,6 +1229,11 @@ impl Shell {
         match part {
             Part::Body => match (shape.form, shape.primary) {
                 (Form::Pill, _) | (Form::Hidden, _) => self.island_flyout(Fly::Quick(super::flyout::Page::Main)),
+                (Form::Glance, _) => self.island.model.open_card(true),
+                (Form::Card, _) => {
+                    self.island.model.open_card(false);
+                    self.island.pointed = false;
+                }
                 (Form::Expanded, Some(Kind::Osd)) => self.island_flyout(Fly::Quick(super::flyout::Page::Sound)),
                 (Form::Compact | Form::Split, Some(k)) => self.island.model.open(Some(k)),
                 (Form::Expanded, Some(Kind::Notification)) => self.island_note_open(None),
@@ -1225,6 +1315,15 @@ impl Shell {
                 self.downloads_pause_all(!paused);
             }
             Part::DownloadsOpen => self.open_downloads(None),
+            Part::Weather => {
+                self.island.model.open_card(false);
+                self.open_weather_menu();
+            }
+            Part::Agenda => {
+                self.island.model.open_card(false);
+                self.open_center();
+            }
+            Part::Open(k) => self.island.model.open(Some(k)),
         }
         if clocks_changed {
             self.island_save_clocks();
@@ -1371,9 +1470,20 @@ impl Shell {
         let view = self.island_view();
         let w = self.island.win.as_ref()?;
         let origin = window::window_rect(w.hwnd);
-        let name = match w.shape.primary {
-            Some(k) => view.describe(k),
-            None => tr("Island").into(),
+        let name = match (w.shape.primary, w.shape.form) {
+            (Some(k), _) => view.describe(k),
+            (None, Form::Glance | Form::Card) => {
+                let g = &view.glance;
+                let mut s = g.time.clone();
+                if let Some((_, deg, word, _)) = &g.weather {
+                    s = format!("{s}, {deg} {word}");
+                }
+                match &g.next {
+                    Some((what, when)) => format!("{s}, {} {when}: {what}", tr("Next")),
+                    None => format!("{s}, {}", g.date),
+                }
+            }
+            (None, _) => tr("Island").into(),
         };
         let mut t = Tree::new(Role::Pane, &name, origin);
         for (r, part) in &w.hot {
@@ -1430,21 +1540,33 @@ fn content(
     hover: Option<Part>,
     hot: &mut Vec<(Rect, Part)>,
 ) {
+    let r = placed(shape, cur, anchor);
     let Some(k) = shape.primary else {
-        if shape.form == Form::Pill {
-            paint::pill(p, cur, alpha);
-            hot.push((cur, Part::Body));
+        match shape.form {
+            Form::Pill => {
+                paint::pill(p, cur, alpha);
+                hot.push((cur, Part::Body));
+            }
+            Form::Glance => paint::glance(p, v, r, alpha, hover, hot),
+            Form::Card => paint::card(p, v, r, alpha, hover, hot),
+            _ => {}
         }
         return;
     };
+    match shape.form {
+        Form::Expanded => paint::expanded(p, v, k, r, alpha, hover, hot),
+        Form::Strip => paint::strip(p, v, shape, r, alpha, hover, hot),
+        _ => paint::compact(p, v, k, r, alpha, hot),
+    }
+}
+
+/// `shape` at its own size over the capsule now at `cur`: centred on it
+/// and held to its docked edge.
+fn placed(shape: &Shape, cur: Rect, anchor: Anchor) -> Rect {
     let x = cur.x + (cur.w - shape.w) / 2.0;
     let y = match anchor {
         Anchor::Top => cur.y,
         Anchor::Bottom => cur.bottom() - shape.h,
     };
-    let r = Rect::new(x, y, shape.w, shape.h);
-    match shape.form {
-        Form::Expanded => paint::expanded(p, v, k, r, alpha, hover, hot),
-        _ => paint::compact(p, v, k, r, alpha, hot),
-    }
+    Rect::new(x, y, shape.w, shape.h)
 }

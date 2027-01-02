@@ -87,7 +87,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.island.clocks.stopwatch.reset();
             sh.focus_timer.ends = None;
             save(sh, "enabled", Value::Bool(true));
-            save(sh, "idle", Value::Str("pill".into()));
+            save(sh, "idle", Value::Str("sliver".into()));
             save(sh, "placement", Value::Str("top".into()));
             set(sh, |c| {
                 c.enabled = true;

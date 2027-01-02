@@ -192,7 +192,8 @@ impl Shell {
         self.wdata.want_meters(meters, self.controller);
         let agenda = shows(self, Kind::Agenda)
             || [&self.wdesk, &self.wpanel.host].iter().any(|h| h.shown().any(|i| i.kind == Kind::Today && i.size == Size::Large))
-            || self.start_shows_live(wex_core::startstyle::Widget::Calendar);
+            || self.start_shows_live(wex_core::startstyle::Widget::Calendar)
+            || self.island_wants_agenda();
         if agenda && (!self.cfg.widgets.calendar_links().is_empty() || self.cfg.widgets.windows_calendar) {
             let cfg = self.cfg.widgets.clone();
             self.wdata.refresh_agenda(&cfg, false, self.controller);
@@ -222,6 +223,9 @@ impl Shell {
                     self.board_invalidate(Where::Desktop);
                     self.board_invalidate(Where::Panel);
                     self.start_invalidate();
+                    if let Some(w) = &self.island.win {
+                        super::shell::invalidate(w.hwnd);
+                    }
                 }
             }
             wdata::CHANGED_PHOTO => {

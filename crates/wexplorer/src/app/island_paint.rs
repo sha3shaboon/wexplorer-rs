@@ -7,7 +7,7 @@
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
 use wex_core::i18n::{tr, tr_fmt};
-use wex_core::island::Kind;
+use wex_core::island::{Kind, Look, Shape};
 use wex_core::timers::{self, Stopwatch, Timer};
 use wex_core::{symbols, Color, Rect};
 use wex_win::gfx::{Align, Painter, TextStyle, Weight};
@@ -15,11 +15,51 @@ use wex_win::gfx::{Align, Painter, TextStyle, Weight};
 use super::mat;
 use super::osd::OsdKind;
 
-/// The capsule's fill.
-pub const INK: Color = Color::rgba(0.035, 0.035, 0.045, 0.97);
-const WHITE: Color = Color::WHITE;
-const DIM: Color = Color::rgba(1.0, 1.0, 1.0, 0.62);
-const FAINT: Color = Color::rgba(1.0, 1.0, 1.0, 0.14);
+/// The capsule's fill in the dark looks.
+const INK: Color = Color::rgba(0.035, 0.035, 0.045, 0.97);
+/// Frost's ink on light glass.
+const SLATE: Color = Color::rgba(0.07, 0.08, 0.10, 1.0);
+
+thread_local! {
+    /// Painting on light frost (dark ink) rather than dark glass.
+    static LIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Paint what follows on light glass (Frost in light mode).
+pub fn set_light(on: bool) {
+    LIGHT.with(|l| l.set(on));
+}
+
+fn light() -> bool {
+    LIGHT.with(|l| l.get())
+}
+
+/// The main ink: white on dark glass, slate on light.
+fn white() -> Color {
+    if light() {
+        SLATE
+    } else {
+        Color::WHITE
+    }
+}
+
+fn dim() -> Color {
+    white().with_alpha(if light() { 0.6 } else { 0.62 })
+}
+
+/// Quiet fills (buttons, tracks).
+fn faint() -> Color {
+    white().with_alpha(if light() { 0.09 } else { 0.14 })
+}
+
+/// Ink on a `white()` fill.
+fn ink() -> Color {
+    if light() {
+        Color::WHITE
+    } else {
+        INK
+    }
+}
 
 pub const ORANGE: Color = Color::rgba(1.0, 0.62, 0.2, 1.0);
 pub const RED: Color = Color::rgba(1.0, 0.27, 0.23, 1.0);
@@ -56,6 +96,12 @@ pub enum Part {
     AwakeStop,
     DownloadsToggle,
     DownloadsOpen,
+    /// The glance's and card's weather (the forecast menu).
+    Weather,
+    /// What is next (the calendar).
+    Agenda,
+    /// An activity in the live strip (opens it).
+    Open(Kind),
 }
 
 impl Part {
@@ -83,6 +129,9 @@ impl Part {
             Part::AwakeStop => tr("Turn off keep awake").into(),
             Part::DownloadsToggle => tr("Pause or resume downloads").into(),
             Part::DownloadsOpen => tr("Open downloads").into(),
+            Part::Weather => tr("Weather").into(),
+            Part::Agenda => tr("Calendar").into(),
+            Part::Open(k) => k.name().into(),
         }
     }
 
@@ -111,6 +160,9 @@ impl Part {
             Part::DownloadsToggle => 40,
             Part::DownloadsOpen => 41,
             Part::NoteAction(i) => 20 + i,
+            Part::Weather => 42,
+            Part::Agenda => 43,
+            Part::Open(k) => 50 + wex_core::island::ALL.iter().position(|x| *x == k).unwrap_or(0),
         }
     }
 }
@@ -170,6 +222,21 @@ pub struct View {
     /// Keep awake: seconds left (`None`: until turned off), and whether
     /// the screen stays on too.
     pub awake: Option<(Option<u64>, bool)>,
+    pub look: Look,
+    /// The glance: with nothing live.
+    pub glance: Glance,
+}
+
+/// The time, the weather and what is next.
+#[derive(Default)]
+pub struct Glance {
+    pub time: String,
+    /// "Saturday 2 January".
+    pub date: String,
+    /// Symbol, degrees, word, today's range.
+    pub weather: Option<(char, String, String, String)>,
+    /// What and when.
+    pub next: Option<(String, String)>,
 }
 
 impl View {
@@ -178,10 +245,19 @@ impl View {
     }
 
     pub fn color(&self, k: Kind) -> Color {
+        let c = self.hue(k);
+        if light() {
+            c.mix(Color::BLACK, 0.22)
+        } else {
+            c
+        }
+    }
+
+    fn hue(&self, k: Kind) -> Color {
         match k {
             Kind::Alarm | Kind::Timer => ORANGE,
-            Kind::Osd => WHITE,
-            Kind::Notification => self.accent.mix(WHITE, 0.25),
+            Kind::Osd => white(),
+            Kind::Notification => self.accent.mix(white(), 0.25),
             Kind::Recording => RED,
             Kind::Privacy if !self.privacy.1 => ORANGE,
             Kind::Privacy | Kind::Power => GREEN,
@@ -190,7 +266,7 @@ impl View {
             Kind::Transfer | Kind::Device => BLUE,
             Kind::Download => GREEN,
             Kind::Awake => COFFEE,
-            Kind::Media => self.accent.mix(WHITE, 0.35),
+            Kind::Media => self.accent.mix(white(), 0.35),
         }
     }
 
@@ -364,7 +440,8 @@ impl View {
 }
 
 /// The capsule: its shadow and fill (and a hairline so it reads on black).
-pub fn capsule(p: &mut Painter, r: Rect, alpha: f32) {
+/// `rim` is the colour of what is live: Liquid's rim glows in it.
+pub fn capsule(p: &mut Painter, look: Look, r: Rect, alpha: f32, rim: Option<Color>) {
     if alpha <= 0.0 || r.w < 1.0 || r.h < 1.0 {
         return;
     }
@@ -373,25 +450,258 @@ pub fn capsule(p: &mut Painter, r: Rect, alpha: f32) {
     p.fill_round(shadow, radius + 3.0, Color::BLACK.with_alpha(0.18 * alpha));
     let shadow = Rect::new(r.x - 8.0, r.y + 4.0, r.w + 16.0, r.h + 12.0);
     p.fill_round(shadow, radius + 8.0, Color::BLACK.with_alpha(0.10 * alpha));
-    p.fill_round(r, radius, INK.with_alpha(INK.a * alpha));
-    p.stroke_round(r.inset(0.5, 0.5), radius - 0.5, Color::WHITE.with_alpha(0.07 * alpha), 1.0);
+    match look {
+        Look::Liquid => {
+            p.fill_round(r, radius, INK.with_alpha(INK.a * alpha));
+            // A wet top edge, and the rim lit by what plays.
+            p.stroke_round_gradient(
+                r.inset(0.5, 0.5),
+                radius - 0.5,
+                Color::WHITE.with_alpha(0.16 * alpha),
+                Color::WHITE.with_alpha(0.03 * alpha),
+                1.0,
+            );
+            if let Some(c) = rim.filter(|_| r.h > 14.0) {
+                p.stroke_round_gradient(r.inset(1.0, 1.0), radius - 1.0, c.with_alpha(0.22 * alpha), c.with_alpha(0.7 * alpha), 1.4);
+            }
+        }
+        Look::Frost => {
+            let light = light();
+            let veil = if light { Color::rgba(1.0, 1.0, 1.0, 0.62) } else { Color::rgba(0.06, 0.06, 0.08, 0.58) };
+            if !p.backdrop(r, radius) {
+                let solid = if light { Color::rgba(0.95, 0.95, 0.97, 0.97) } else { Color::rgba(0.11, 0.11, 0.13, 0.97) };
+                p.fill_round(r, radius, solid.with_alpha(solid.a * alpha));
+            }
+            p.fill_round_gradient(r, radius, r.y, r.bottom(), veil.with_alpha(veil.a * alpha), veil.with_alpha(veil.a * 0.82 * alpha));
+            p.stroke_round_gradient(
+                r.inset(0.5, 0.5),
+                radius - 0.5,
+                Color::WHITE.with_alpha(if light { 0.9 } else { 0.22 } * alpha),
+                Color::WHITE.with_alpha(if light { 0.35 } else { 0.05 } * alpha),
+                1.0,
+            );
+            if light {
+                p.stroke_round(r.inset(-0.5, -0.5), radius + 0.5, Color::BLACK.with_alpha(0.08 * alpha), 1.0);
+            }
+        }
+        Look::Capsules => {
+            // Softer than Liquid, the body tinted by what it holds.
+            let fill = match rim {
+                Some(c) if r.h > 14.0 => INK.mix(c, 0.16),
+                _ => INK,
+            };
+            p.fill_round(r, radius, fill.with_alpha(0.95 * alpha));
+            p.stroke_round(r.inset(0.5, 0.5), radius - 0.5, Color::WHITE.with_alpha(0.1 * alpha), 1.0);
+        }
+    }
 }
 
 /// The resting pill: a short line of light, like a handle.
 pub fn pill(p: &mut Painter, r: Rect, alpha: f32) {
     let w = (r.w * 0.28).min(28.0);
     let bar = Rect::new(r.x + (r.w - w) / 2.0, r.y + r.h / 2.0 - 1.5, w, 3.0);
-    p.fill_round(bar, 1.5, FAINT.with_alpha(0.22 * alpha));
+    p.fill_round(bar, 1.5, white().with_alpha(0.22 * alpha));
+}
+
+/// The glance: the time, the weather, and what is next (or the date).
+pub fn glance(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part>, hot: &mut Vec<(Rect, Part)>) {
+    hot.push((r, Part::Body));
+    if alpha <= 0.01 {
+        return;
+    }
+    let g = &v.glance;
+    let pad = 14.0;
+    let time = v.text(14.0, Weight::SemiBold);
+    let (tw, _) = p.gfx.measure(&g.time, &time);
+    let tr_ = Rect::new(r.x + pad, r.y, tw + 2.0, r.h);
+    p.text(&g.time, tr_, &time, white().with_alpha(alpha));
+    let mut x = tr_.right() + 10.0;
+    if let Some((sym, deg, _, _)) = &g.weather {
+        let style = v.text(13.0, Weight::Medium);
+        let (dw, _) = p.gfx.measure(deg, &style);
+        let wr = Rect::new(x - 4.0, r.y + 4.0, 22.0 + dw + 10.0, r.h - 8.0);
+        if hover == Some(Part::Weather) {
+            p.fill_round(wr, wr.h / 2.0, faint().with_alpha(alpha));
+        }
+        p.text(&sym.to_string(), Rect::new(x, r.y, 18.0, r.h), &mat::sym(16.0), sun().with_alpha(alpha));
+        p.text(deg, Rect::new(x + 21.0, r.y, dw + 2.0, r.h), &style, white().with_alpha(alpha));
+        hot.push((wr, Part::Weather));
+        x = wr.right() + 6.0;
+    }
+    // A dot apart, then what is next (the date with nothing next).
+    let room = r.right() - pad - x;
+    if room > 40.0 {
+        p.fill_circle(x + 2.0, r.y + r.h / 2.0, 1.5, dim().with_alpha(alpha * 0.8));
+        let nr = Rect::new(x + 10.0, r.y, room - 10.0, r.h);
+        let style = v.text(12.5, Weight::Medium);
+        match &g.next {
+            Some((what, when)) => {
+                let wst = v.text(12.5, Weight::SemiBold);
+                let (ww, _) = p.gfx.measure(when, &wst);
+                p.text(when, Rect::new(nr.x, nr.y, ww + 1.0, nr.h), &wst, white().with_alpha(alpha));
+                p.text(what, Rect::new(nr.x + ww + 6.0, nr.y, (nr.w - ww - 6.0).max(0.0), nr.h), &style, dim().with_alpha(alpha));
+                hot.push((nr, Part::Agenda));
+            }
+            None => p.text(&g.date, nr, &style, dim().with_alpha(alpha)),
+        }
+    }
+}
+
+/// The weather symbol's colour.
+fn sun() -> Color {
+    let c = ORANGE.mix(Color::WHITE, 0.15);
+    if light() {
+        c.mix(Color::BLACK, 0.2)
+    } else {
+        c
+    }
+}
+
+/// The glance opened: the time and date large, the weather, what is next
+/// and what plays.
+pub fn card(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part>, hot: &mut Vec<(Rect, Part)>) {
+    hot.push((r, Part::Body));
+    if alpha <= 0.01 {
+        return;
+    }
+    let a = alpha;
+    let g = &v.glance;
+    let hv = |x: Part| hover == Some(x);
+    let inner = r.inset(18.0, 14.0);
+    // The time and date.
+    p.text(&g.time, Rect::new(inner.x, inner.y, inner.w * 0.6, 34.0), &v.text(28.0, Weight::SemiBold), white().with_alpha(a));
+    p.text(&g.date, Rect::new(inner.x, inner.y + 34.0, inner.w * 0.6, 18.0), &v.text(12.5, Weight::Medium), dim().with_alpha(a));
+    // The weather, top right.
+    if let Some((sym, deg, word, range)) = &g.weather {
+        let wr = Rect::new(inner.right() - 132.0, inner.y - 4.0, 136.0, 58.0);
+        if hv(Part::Weather) {
+            p.fill_round(wr, 14.0, faint().with_alpha(a));
+        }
+        p.text(&sym.to_string(), Rect::new(wr.x + 8.0, wr.y + 6.0, 30.0, 30.0), &mat::sym(26.0), sun().with_alpha(a));
+        p.text(
+            deg,
+            Rect::new(wr.x + 42.0, wr.y + 4.0, wr.w - 50.0, 30.0),
+            &v.text(20.0, Weight::SemiBold).align(Align::Trailing),
+            white().with_alpha(a),
+        );
+        let line = if range.is_empty() { word.clone() } else { format!("{word} \u{00B7} {range}") };
+        p.text(
+            &line,
+            Rect::new(wr.x + 6.0, wr.y + 36.0, wr.w - 14.0, 16.0),
+            &v.text(11.5, Weight::Normal).align(Align::Trailing),
+            dim().with_alpha(a),
+        );
+        hot.push((wr, Part::Weather));
+    }
+    // What is next.
+    let row = Rect::new(inner.x - 6.0, inner.y + 62.0, inner.w + 12.0, 30.0);
+    if hv(Part::Agenda) {
+        p.fill_round(row, 10.0, faint().with_alpha(a));
+    }
+    p.text(
+        &symbols::EVENT.to_string(),
+        Rect::new(row.x + 6.0, row.y, 20.0, row.h),
+        &mat::sym(16.0),
+        v.accent.mix(white(), 0.3).with_alpha(a),
+    );
+    let (what, when) = match &g.next {
+        Some((what, when)) => (what.clone(), when.clone()),
+        None => (tr("Nothing next").to_string(), String::new()),
+    };
+    let wst = v.text(13.0, Weight::SemiBold);
+    let ww = if when.is_empty() { 0.0 } else { p.gfx.measure(&when, &wst).0 };
+    p.text(&when, Rect::new(row.x + 32.0, row.y, ww + 1.0, row.h), &wst, white().with_alpha(a));
+    let wx = row.x + 32.0 + if ww > 0.0 { ww + 8.0 } else { 0.0 };
+    p.text(&what, Rect::new(wx, row.y, (row.right() - wx - 8.0).max(0.0), row.h), &v.text(13.0, Weight::Normal), dim().with_alpha(a));
+    hot.push((row, Part::Agenda));
+    // What plays (with its buttons), or nothing.
+    let row = Rect::new(inner.x - 6.0, row.bottom() + 4.0, inner.w + 12.0, 30.0);
+    p.text(
+        &symbols::MUSIC_NOTE.to_string(),
+        Rect::new(row.x + 6.0, row.y, 20.0, row.h),
+        &mat::sym(16.0),
+        v.color(Kind::Media).with_alpha(a),
+    );
+    match &v.media {
+        Some(m) => {
+            let title = if m.artist.is_empty() { m.title.clone() } else { format!("{} \u{00B7} {}", m.title, m.artist) };
+            p.text(
+                &title,
+                Rect::new(row.x + 32.0, row.y, (row.w - 32.0 - 104.0).max(0.0), row.h),
+                &v.text(13.0, Weight::Medium),
+                white().with_alpha(a),
+            );
+            let play = if m.playing { symbols::PAUSE } else { symbols::PLAY_ARROW };
+            let buttons = [
+                (0.0, Part::Prev, symbols::SKIP_PREVIOUS, m.can_prev),
+                (1.0, Part::Toggle, play, true),
+                (2.0, Part::Next, symbols::SKIP_NEXT, m.can_next),
+            ];
+            for (i, part, glyph, on) in buttons {
+                let br = Rect::new(row.right() - 96.0 + i * 32.0, row.y + 1.0, 28.0, 28.0);
+                let main = part == Part::Toggle;
+                let fill = if main { white() } else { faint() };
+                let glyph_c = if main { ink() } else { white() };
+                let fa = if on { a } else { a * 0.4 };
+                circle_button(p, br, glyph, fill.with_alpha(fill.a * fa), glyph_c.with_alpha(fa), hv(part) && on, 16.0);
+                if on {
+                    hot.push((br, part));
+                }
+            }
+        }
+        None => {
+            p.text(
+                tr("Nothing playing"),
+                Rect::new(row.x + 32.0, row.y, row.w - 40.0, row.h),
+                &v.text(13.0, Weight::Normal),
+                dim().with_alpha(a),
+            );
+        }
+    }
+}
+
+/// The live strip: each activity in its own part, side by side (each its
+/// own capsule in the Capsules look).
+pub fn strip(p: &mut Painter, v: &View, shape: &Shape, r: Rect, alpha: f32, hover: Option<Part>, hot: &mut Vec<(Rect, Part)>) {
+    let parts = wex_core::island::segments(shape, r);
+    for (i, (k, seg)) in parts.iter().enumerate() {
+        hot.push((*seg, Part::Open(*k)));
+        if alpha <= 0.01 {
+            continue;
+        }
+        if hover == Some(Part::Open(*k)) {
+            p.fill_round(seg.inset(3.0, 3.0), (seg.h - 6.0) / 2.0, faint().with_alpha(alpha));
+        }
+        // A hairline between parts when they share one body.
+        if i > 0 && v.look != Look::Capsules {
+            let x = seg.x - wex_core::island::STRIP_GAP / 2.0;
+            p.line(x, seg.y + 10.0, x, seg.bottom() - 10.0, white().with_alpha(0.14 * alpha), 1.0);
+        }
+        let pad = (seg.h - 20.0) / 2.0;
+        icon(p, v, *k, Rect::new(seg.x + pad + 2.0, seg.y + pad, 20.0, 20.0), alpha);
+        let media = *k == Kind::Media;
+        let (what, value) = v.compact_text(*k);
+        let text = if value.is_empty() || media { what } else { value };
+        let x = seg.x + pad + 28.0;
+        let right = if media { 24.0 } else { 0.0 };
+        let style = v.text(12.5, if media { Weight::Medium } else { Weight::SemiBold });
+        let c = if media { white() } else { v.color(*k) };
+        p.text(&text, Rect::new(x, seg.y, (seg.right() - x - 12.0 - right).max(0.0), seg.h), &style, c.with_alpha(alpha));
+        if media {
+            let playing = v.media.as_ref().is_some_and(|m| m.playing);
+            bars(p, Rect::new(seg.right() - 30.0, seg.y + 11.0, 16.0, 14.0), v.color(*k).with_alpha(alpha), v.t, playing);
+        }
+    }
 }
 
 fn circle_button(p: &mut Painter, r: Rect, glyph: char, fill: Color, ink: Color, hover: bool, size: f32) {
-    let c = if hover { fill.mix(WHITE, 0.18) } else { fill };
+    let c = if hover { fill.mix(white(), 0.18) } else { fill };
     p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, c);
     p.text(&glyph.to_string(), r, &mat::sym_filled(size), ink);
 }
 
 fn pill_button(p: &mut Painter, v: &View, r: Rect, label: &str, fill: Color, ink: Color, hover: bool) {
-    let c = if hover { fill.mix(WHITE, 0.18) } else { fill };
+    let c = if hover { fill.mix(white(), 0.18) } else { fill };
     p.fill_round(r, r.h / 2.0, c);
     p.text(label, r, &v.text(13.0, Weight::SemiBold).align(Align::Center), ink);
 }
@@ -461,7 +771,7 @@ pub fn compact(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hot: &mu
     };
     let x = r.x + pad + 34.0;
     let tw = (r.right() - x - right_w - 14.0).max(0.0);
-    p.text(&what, Rect::new(x, r.y, tw, r.h), &v.text(13.0, Weight::Medium), WHITE.with_alpha(alpha));
+    p.text(&what, Rect::new(x, r.y, tw, r.h), &v.text(13.0, Weight::Medium), white().with_alpha(alpha));
     let rr = Rect::new(r.right() - right_w - 12.0, r.y, right_w, r.h);
     match k {
         Kind::Media => {
@@ -488,7 +798,7 @@ pub fn compact(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hot: &mu
 /// The bubble of a second activity: a circle beside the capsule.
 pub fn bubble(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hot: &mut Vec<(Rect, Part)>) {
     hot.push((r, Part::Bubble));
-    capsule(p, r, alpha);
+    capsule(p, v.look, r, alpha, Some(v.color(k)));
     icon(p, v, k, r.inset(7.0, 7.0), alpha);
 }
 
@@ -525,11 +835,11 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let tw = inner.right() - x - 30.0;
             let m = v.media.as_ref();
             let title = m.map(|m| m.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| tr("Nothing playing").into());
-            p.text(&title, Rect::new(x, inner.y + 4.0, tw, 22.0), &v.text(16.0, Weight::SemiBold), WHITE.with_alpha(a));
+            p.text(&title, Rect::new(x, inner.y + 4.0, tw, 22.0), &v.text(16.0, Weight::SemiBold), white().with_alpha(a));
             let artist = m.map(|m| m.artist.clone()).unwrap_or_default();
-            p.text(&artist, Rect::new(x, inner.y + 26.0, tw, 20.0), &v.text(13.0, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            p.text(&artist, Rect::new(x, inner.y + 26.0, tw, 20.0), &v.text(13.0, Weight::Normal), dim().with_alpha(dim().a * a));
             let app = m.map(|m| m.app.clone()).unwrap_or_default();
-            p.text(&app, Rect::new(x, inner.y + 45.0, tw, 18.0), &v.text(11.5, Weight::Normal), DIM.with_alpha(0.45 * a));
+            p.text(&app, Rect::new(x, inner.y + 45.0, tw, 18.0), &v.text(11.5, Weight::Normal), dim().with_alpha(0.45 * a));
             let playing = m.is_some_and(|m| m.playing);
             bars(p, Rect::new(inner.right() - 20.0, inner.y + 6.0, 20.0, 16.0), v.color(k).with_alpha(a), v.t, playing);
             let cy = r.bottom() - pad - 22.0;
@@ -539,10 +849,10 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let off = |on: bool| if on { 1.0 } else { 0.35 };
             // Left to right even in a right-to-left language.
             let [prev_x, _, next_x] = wex_core::i18n::transport_order([-72.0, 0.0, 72.0], p.mirrored());
-            button(p, hot, side(prev_x), Part::Prev, symbols::SKIP_PREVIOUS, Color::TRANSPARENT, WHITE.with_alpha(off(can_prev)), 26.0);
+            button(p, hot, side(prev_x), Part::Prev, symbols::SKIP_PREVIOUS, Color::TRANSPARENT, white().with_alpha(off(can_prev)), 26.0);
             let big = Rect::new(cx - 24.0, cy - 24.0, 48.0, 48.0);
-            button(p, hot, big, Part::Toggle, if playing { symbols::PAUSE } else { symbols::PLAY_ARROW }, WHITE, INK, 28.0);
-            button(p, hot, side(next_x), Part::Next, symbols::SKIP_NEXT, Color::TRANSPARENT, WHITE.with_alpha(off(can_next)), 26.0);
+            button(p, hot, big, Part::Toggle, if playing { symbols::PAUSE } else { symbols::PLAY_ARROW }, white(), ink(), 28.0);
+            button(p, hot, side(next_x), Part::Next, symbols::SKIP_NEXT, Color::TRANSPARENT, white().with_alpha(off(can_next)), 26.0);
         }
         Kind::Notification => {
             let Some(n) = &v.note else { return };
@@ -551,24 +861,24 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             p.text(&symbols::NOTIFICATIONS_ACTIVE.to_string(), ic, &mat::sym_filled(17.0), v.color(k).with_alpha(a));
             let x = ic.right() + 12.0;
             let tw = inner.right() - x - 30.0;
-            p.text(&n.app, Rect::new(x, inner.y - 2.0, tw, 16.0), &v.text(11.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
-            p.text(&n.title, Rect::new(x, inner.y + 14.0, tw, 20.0), &v.text(14.0, Weight::SemiBold), WHITE.with_alpha(a));
+            p.text(&n.app, Rect::new(x, inner.y - 2.0, tw, 16.0), &v.text(11.5, Weight::Normal), dim().with_alpha(dim().a * a));
+            p.text(&n.title, Rect::new(x, inner.y + 14.0, tw, 20.0), &v.text(14.0, Weight::SemiBold), white().with_alpha(a));
             let body_h = if n.actions.is_empty() { 40.0 } else { 20.0 };
             p.text(
                 &n.body,
                 Rect::new(x, inner.y + 34.0, tw + 24.0, body_h),
                 &v.text(13.0, Weight::Normal).wrapped(),
-                DIM.with_alpha(DIM.a * a),
+                dim().with_alpha(dim().a * a),
             );
             let close = Rect::new(inner.right() - 24.0, inner.y - 4.0, 28.0, 28.0);
-            button(p, hot, close, Part::NoteClose, symbols::CLOSE, FAINT, WHITE, 16.0);
+            button(p, hot, close, Part::NoteClose, symbols::CLOSE, faint(), white(), 16.0);
             if !n.actions.is_empty() {
                 let count = n.actions.len().min(2);
                 let gap = 8.0;
                 let bw = (inner.w - x + inner.x - gap * (count as f32 - 1.0)) / count as f32;
                 for (i, label) in n.actions.iter().take(2).enumerate() {
                     let b = Rect::new(x + i as f32 * (bw + gap), r.bottom() - pad - 30.0, bw, 30.0);
-                    pill_button(p, v, b, label, FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::NoteAction(i)));
+                    pill_button(p, v, b, label, faint().with_alpha(faint().a * a), white().with_alpha(a), hv(Part::NoteAction(i)));
                     hot.push((b, Part::NoteAction(i)));
                 }
             }
@@ -581,20 +891,20 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let wobble = (v.t * 18.0).sin() as f32 * 1.5;
             p.text(&v.glyph(k).to_string(), Rect::new(ic.x + wobble, ic.y, ic.w, ic.h), &mat::sym_filled(24.0), ORANGE.with_alpha(a));
             let x = ic.right() + 14.0;
-            p.text(&ring_v.title, Rect::new(x, inner.y, inner.right() - x, 28.0), &v.text(22.0, Weight::SemiBold), WHITE.with_alpha(a));
+            p.text(&ring_v.title, Rect::new(x, inner.y, inner.right() - x, 28.0), &v.text(22.0, Weight::SemiBold), white().with_alpha(a));
             p.text(
                 &ring_v.sub,
                 Rect::new(x, inner.y + 28.0, inner.right() - x, 20.0),
                 &v.text(13.0, Weight::Normal),
-                DIM.with_alpha(DIM.a * a),
+                dim().with_alpha(dim().a * a),
             );
             let by = r.bottom() - pad - 34.0;
             let stop = Rect::new(inner.right() - 120.0, by, 120.0, 34.0);
-            pill_button(p, v, stop, tr("Dismiss"), ORANGE.with_alpha(a), INK, hv(Part::Dismiss));
+            pill_button(p, v, stop, tr("Dismiss"), ORANGE.with_alpha(a), ink(), hv(Part::Dismiss));
             hot.push((stop, Part::Dismiss));
             if ring_v.alarm.is_some() {
                 let sn = Rect::new(stop.x - 128.0, by, 120.0, 34.0);
-                pill_button(p, v, sn, tr("Snooze 9 min"), FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::Snooze));
+                pill_button(p, v, sn, tr("Snooze 9 min"), faint().with_alpha(faint().a * a), white().with_alpha(a), hv(Part::Snooze));
                 hot.push((sn, Part::Snooze));
             }
         }
@@ -608,7 +918,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let x = inner.x + s + 16.0;
             let label = if t.label.is_empty() { format!("{} timer", timers::clock(t.total as i64 * 1000, false)) } else { t.label.clone() };
             let label = if v.more_timers > 0 { format!("{label} \u{00B7} {} more", v.more_timers) } else { label };
-            p.text(&label, Rect::new(x, cy - 34.0, 160.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            p.text(&label, Rect::new(x, cy - 34.0, 160.0, 18.0), &v.text(12.5, Weight::Normal), dim().with_alpha(dim().a * a));
             p.text(
                 &timers::clock(t.left_ms(v.now_ms), false),
                 Rect::new(x, cy - 18.0, 170.0, 40.0),
@@ -616,8 +926,8 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 ORANGE.with_alpha(a),
             );
             let b = |i: f32| Rect::new(inner.right() - 44.0 - i * 52.0, cy - 22.0, 44.0, 44.0);
-            button(p, hot, b(0.0), Part::TimerStop, symbols::CLOSE, FAINT, WHITE, 22.0);
-            button(p, hot, b(1.0), Part::TimerAdd, symbols::MORE_TIME, FAINT, WHITE, 22.0);
+            button(p, hot, b(0.0), Part::TimerStop, symbols::CLOSE, faint(), white(), 22.0);
+            button(p, hot, b(1.0), Part::TimerAdd, symbols::MORE_TIME, faint(), white(), 22.0);
             let glyph = if t.running() { symbols::PAUSE } else { symbols::PLAY_ARROW };
             button(p, hot, b(2.0), Part::TimerToggle, glyph, ORANGE.with_alpha(0.25), ORANGE, 24.0);
         }
@@ -628,7 +938,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 tr("Stopwatch"),
                 Rect::new(inner.x, inner.y - 2.0, 200.0, 18.0),
                 &v.text(12.5, Weight::Normal),
-                DIM.with_alpha(DIM.a * a),
+                dim().with_alpha(dim().a * a),
             );
             p.text(
                 &timers::clock(ms, true),
@@ -644,15 +954,20 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 }
                 None => String::new(),
             };
-            p.text(&lap_text, Rect::new(inner.x, inner.y + 58.0, 220.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            p.text(
+                &lap_text,
+                Rect::new(inner.x, inner.y + 58.0, 220.0, 18.0),
+                &v.text(12.5, Weight::Normal),
+                dim().with_alpha(dim().a * a),
+            );
             let by = r.bottom() - pad - 44.0;
             let b = |i: f32| Rect::new(inner.right() - 44.0 - i * 52.0, by, 44.0, 44.0);
             let glyph = if sw.running() { symbols::PAUSE } else { symbols::PLAY_ARROW };
             button(p, hot, b(0.0), Part::SwToggle, glyph, CYAN.with_alpha(0.25), CYAN, 24.0);
             if sw.running() {
-                button(p, hot, b(1.0), Part::SwLap, symbols::FLAG, FAINT, WHITE, 22.0);
+                button(p, hot, b(1.0), Part::SwLap, symbols::FLAG, faint(), white(), 22.0);
             } else {
-                button(p, hot, b(1.0), Part::SwReset, symbols::RESTART_ALT, FAINT, WHITE, 22.0);
+                button(p, hot, b(1.0), Part::SwReset, symbols::RESTART_ALT, faint(), white(), 22.0);
             }
         }
         Kind::Focus => {
@@ -668,7 +983,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 PURPLE.with_alpha(a),
             );
             let x = inner.x + s + 16.0;
-            p.text(tr("Focus"), Rect::new(x, cy - 30.0, 160.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            p.text(tr("Focus"), Rect::new(x, cy - 30.0, 160.0, 18.0), &v.text(12.5, Weight::Normal), dim().with_alpha(dim().a * a));
             p.text(
                 &format!("{} left", timers::clock(left, false)),
                 Rect::new(x, cy - 14.0, 190.0, 34.0),
@@ -691,7 +1006,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 &title,
                 Rect::new(inner.x + 34.0, inner.y - 4.0, inner.w - 110.0, 28.0),
                 &v.text(14.0, Weight::SemiBold),
-                WHITE.with_alpha(a),
+                white().with_alpha(a),
             );
             p.text(
                 &format!("{}%", (f * 100.0).round() as u32),
@@ -700,10 +1015,10 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 BLUE.with_alpha(a),
             );
             let bar = Rect::new(inner.x, inner.y + 34.0, inner.w, 6.0);
-            p.fill_round(bar, 3.0, FAINT.with_alpha(FAINT.a * a));
+            p.fill_round(bar, 3.0, faint().with_alpha(faint().a * a));
             p.fill_round(Rect::new(bar.x, bar.y, bar.w * f.clamp(0.0, 1.0), bar.h), 3.0, BLUE.with_alpha(a));
             let b = Rect::new(inner.right() - 100.0, r.bottom() - pad - 30.0, 100.0, 30.0);
-            pill_button(p, v, b, tr("Cancel"), FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::Cancel));
+            pill_button(p, v, b, tr("Cancel"), faint().with_alpha(faint().a * a), white().with_alpha(a), hv(Part::Cancel));
             hot.push((b, Part::Cancel));
         }
         Kind::Download => {
@@ -721,7 +1036,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 &title,
                 Rect::new(inner.x + 34.0, inner.y - 4.0, inner.w - 110.0, 28.0),
                 &v.text(14.0, Weight::SemiBold),
-                WHITE.with_alpha(a),
+                white().with_alpha(a),
             );
             if let Some(f) = f {
                 p.text(
@@ -732,7 +1047,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 );
             }
             let bar = Rect::new(inner.x, inner.y + 30.0, inner.w, 6.0);
-            p.fill_round(bar, 3.0, FAINT.with_alpha(FAINT.a * a));
+            p.fill_round(bar, 3.0, faint().with_alpha(faint().a * a));
             match f {
                 Some(f) => p.fill_round(Rect::new(bar.x, bar.y, bar.w * f.clamp(0.0, 1.0), bar.h), 3.0, GREEN.with_alpha(a)),
                 None if !paused => {
@@ -759,12 +1074,12 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 &line.join(" \u{b7} "),
                 Rect::new(inner.x, r.bottom() - pad - 30.0, inner.w - 200.0, 30.0),
                 &v.text(12.5, Weight::Normal),
-                DIM.with_alpha(DIM.a * a),
+                dim().with_alpha(dim().a * a),
             );
             let open = Rect::new(inner.right() - 84.0, r.bottom() - pad - 30.0, 84.0, 30.0);
             let toggle = Rect::new(open.x - 8.0 - 96.0, open.y, 96.0, 30.0);
             let label = if paused { tr("Resume") } else { tr("Pause") };
-            pill_button(p, v, toggle, label, FAINT.with_alpha(FAINT.a * a), WHITE.with_alpha(a), hv(Part::DownloadsToggle));
+            pill_button(p, v, toggle, label, faint().with_alpha(faint().a * a), white().with_alpha(a), hv(Part::DownloadsToggle));
             pill_button(p, v, open, tr("Open"), GREEN.with_alpha(0.25 * a), GREEN.with_alpha(a), hv(Part::DownloadsOpen));
             hot.push((toggle, Part::DownloadsToggle));
             hot.push((open, Part::DownloadsOpen));
@@ -776,7 +1091,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 tr("Recording the screen"),
                 Rect::new(inner.x + 48.0, cy - 22.0, 200.0, 18.0),
                 &v.text(12.5, Weight::Normal),
-                DIM.with_alpha(DIM.a * a),
+                dim().with_alpha(dim().a * a),
             );
             p.text(
                 &timers::clock(v.recording.unwrap_or(0), false),
@@ -785,7 +1100,7 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 RED.with_alpha(a),
             );
             let b = Rect::new(inner.right() - 96.0, cy - 17.0, 96.0, 34.0);
-            pill_button(p, v, b, tr("Stop"), RED.with_alpha(a), WHITE.with_alpha(a), hv(Part::StopRecording));
+            pill_button(p, v, b, tr("Stop"), RED.with_alpha(a), white().with_alpha(a), hv(Part::StopRecording));
             hot.push((b, Part::StopRecording));
         }
         Kind::Privacy => {
@@ -804,10 +1119,10 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 &tr_fmt("{what} in use", &[("what", &what)]),
                 Rect::new(x + 6.0, cy - 20.0, inner.right() - x - 6.0, 20.0),
                 &v.text(14.0, Weight::SemiBold),
-                WHITE.with_alpha(a),
+                white().with_alpha(a),
             );
             let by = if app.is_empty() { "By an app" } else { app.as_str() };
-            p.text(by, Rect::new(x + 6.0, cy, inner.right() - x - 6.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            p.text(by, Rect::new(x + 6.0, cy, inner.right() - x - 6.0, 18.0), &v.text(12.5, Weight::Normal), dim().with_alpha(dim().a * a));
         }
         Kind::Awake => {
             let cy = r.y + r.h / 2.0;
@@ -817,14 +1132,14 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let x = inner.x + s + 14.0;
             let screen = v.awake.is_some_and(|w| w.1);
             let what = if screen { tr("Keep awake \u{00B7} screen on") } else { tr("Keep awake") };
-            p.text(what, Rect::new(x, cy - 28.0, 200.0, 18.0), &v.text(12.5, Weight::Normal), DIM.with_alpha(DIM.a * a));
+            p.text(what, Rect::new(x, cy - 28.0, 200.0, 18.0), &v.text(12.5, Weight::Normal), dim().with_alpha(dim().a * a));
             let big = match v.awake {
                 Some((Some(_), _)) => v.awake_left(false),
                 _ => tr("Until turned off").into(),
             };
             p.text(&big, Rect::new(x, cy - 10.0, 220.0, 32.0), &v.text(22.0, Weight::Light), COFFEE.with_alpha(a));
             let b = |i: f32| Rect::new(inner.right() - 44.0 - i * 52.0, cy - 22.0, 44.0, 44.0);
-            button(p, hot, b(0.0), Part::AwakeStop, symbols::CLOSE, FAINT, WHITE, 22.0);
+            button(p, hot, b(0.0), Part::AwakeStop, symbols::CLOSE, faint(), white(), 22.0);
             button(p, hot, b(1.0), Part::AwakeMore, symbols::MORE_TIME, COFFEE.with_alpha(0.25), COFFEE, 22.0);
         }
         Kind::Power | Kind::Device => {
@@ -841,25 +1156,25 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                     &top,
                     Rect::new(inner.x + 44.0, cy - 12.0, inner.w - 44.0, 24.0),
                     &v.text(15.0, Weight::SemiBold),
-                    WHITE.with_alpha(a),
+                    white().with_alpha(a),
                 );
             } else {
                 p.text(
                     &top,
                     Rect::new(inner.x + 44.0, cy - 20.0, inner.w - 44.0, 20.0),
                     &v.text(14.0, Weight::SemiBold),
-                    WHITE.with_alpha(a),
+                    white().with_alpha(a),
                 );
                 p.text(
                     &bottom,
                     Rect::new(inner.x + 44.0, cy, inner.w - 44.0, 18.0),
                     &v.text(12.5, Weight::Normal),
-                    DIM.with_alpha(DIM.a * a),
+                    dim().with_alpha(dim().a * a),
                 );
             }
             if let (Kind::Power, Some((Some(pct), _))) = (k, v.power) {
                 let bar = Rect::new(inner.right() - 60.0, cy - 5.0, 60.0, 10.0);
-                p.fill_round(bar, 5.0, FAINT.with_alpha(FAINT.a * a));
+                p.fill_round(bar, 5.0, faint().with_alpha(faint().a * a));
                 p.fill_round(Rect::new(bar.x, bar.y, bar.w * pct as f32 / 100.0, bar.h), 5.0, c.with_alpha(a));
             }
         }
@@ -868,12 +1183,12 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
             let osd = v.osd.clone().unwrap_or(OsdKind::Brightness(0.0));
             let ic = Rect::new(r.x + 14.0, cy - 16.0, 32.0, 32.0);
             if let OsdKind::Note(glyph, text) = &osd {
-                p.text(&glyph.to_string(), ic, &mat::sym_filled(20.0), v.accent.mix(WHITE, 0.3).with_alpha(a));
+                p.text(&glyph.to_string(), ic, &mat::sym_filled(20.0), v.accent.mix(white(), 0.3).with_alpha(a));
                 p.text(
                     text,
                     Rect::new(ic.right() + 8.0, cy - 12.0, r.right() - ic.right() - 22.0, 24.0),
                     &v.text(14.0, Weight::Medium),
-                    WHITE.with_alpha(a),
+                    white().with_alpha(a),
                 );
                 return;
             }
@@ -882,16 +1197,16 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 OsdKind::Brightness(l) => (l, true, symbols::BRIGHTNESS_6),
                 OsdKind::Note(..) => (0.0, false, symbols::VOLUME_UP),
             };
-            p.text(&glyph.to_string(), ic, &mat::sym_filled(20.0), WHITE.with_alpha(a));
+            p.text(&glyph.to_string(), ic, &mat::sym_filled(20.0), white().with_alpha(a));
             let bar = Rect::new(ic.right() + 10.0, cy - 3.0, r.right() - ic.right() - 70.0, 6.0);
-            p.fill_round(bar, 3.0, FAINT.with_alpha(FAINT.a * a));
-            let fill = if on { WHITE } else { DIM };
+            p.fill_round(bar, 3.0, faint().with_alpha(faint().a * a));
+            let fill = if on { white() } else { dim() };
             p.fill_round(Rect::new(bar.x, bar.y, bar.w * level.clamp(0.0, 1.0), bar.h), 3.0, fill.with_alpha(a));
             p.text(
                 &format!("{}", (level * 100.0).round() as u32),
                 Rect::new(r.right() - 52.0, cy - 12.0, 38.0, 24.0),
                 &v.text(14.0, Weight::SemiBold).align(Align::Trailing),
-                WHITE.with_alpha(a),
+                white().with_alpha(a),
             );
         }
     }
