@@ -1006,6 +1006,44 @@ pub fn note_input() {
     INPUT_AT.with(|c| c.set(Some(std::time::Instant::now())));
 }
 
+/// How many of this thread's top-level windows are showing. The message
+/// loop counts them round a key or click: see [`input_hid_windows`].
+pub fn visible_windows() -> usize {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumThreadWindows, IsWindowVisible};
+    unsafe extern "system" fn count(h: HWND, l: LPARAM) -> windows::core::BOOL {
+        if unsafe { IsWindowVisible(h) }.as_bool() {
+            unsafe { *(l.0 as *mut usize) += 1 };
+        }
+        true.into()
+    }
+    let mut n = 0usize;
+    unsafe {
+        let _ =
+            EnumThreadWindows(windows::Win32::System::Threading::GetCurrentThreadId(), Some(count), LPARAM(&mut n as *mut usize as isize));
+    }
+    n
+}
+
+/// The key or click just handled hid a window of ours (Escape closing a
+/// flyout, a click outside a menu): that is its answer, with no frame to
+/// wait for. Counted now, so a later frame drawn for another reason (the
+/// desktop's clock) is not taken for it.
+pub fn input_hid_windows() {
+    let Some(at) = INPUT_AT.with(|c| c.take()) else { return };
+    let waited = at.elapsed().as_secs_f32() * 1000.0;
+    PERF.with(|p| p.borrow_mut().latency(wex_core::perf::lat::INPUT_TO_FRAME, waited));
+    if waited > 50.0 {
+        let line = format!("slow answer to input: {waited:.1} ms until a window of ours hid");
+        SLOW_FRAMES.with(|d| {
+            let mut d = d.borrow_mut();
+            if d.examples.len() < 64 {
+                d.examples.push(line);
+            }
+        });
+    }
+}
+
 /// Record how long a user waited for `what` (see [`wex_core::perf::lat`]).
 pub fn record_latency(what: &str, ms: f64) {
     PERF.with(|p| p.borrow_mut().latency(what, ms as f32));

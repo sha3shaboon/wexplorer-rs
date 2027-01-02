@@ -931,12 +931,21 @@ fn message_loop() -> u32 {
             if r.0 == -1 {
                 return 1;
             }
-            if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP) {
+            let input = matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP);
+            let showing = if input {
                 wex_win::gfx::note_input();
-            }
+                wex_win::gfx::visible_windows()
+            } else {
+                0
+            };
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
             window::run_deferred();
+            // An input that only closed something draws no frame: the
+            // window going is its answer.
+            if input && wex_win::gfx::visible_windows() < showing {
+                wex_win::gfx::input_hid_windows();
+            }
         }
     }
 }
