@@ -10,7 +10,8 @@ use windows::core::w;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, SetCursorPos, WM_CLOSE, WM_RBUTTONUP};
 
-use wex_core::config::{TaskbarStyle, ThemeMode};
+use wex_core::config::{StartStyle, TaskbarStyle, ThemeMode};
+use wex_core::island::{Idle, Look};
 use wex_core::keys::Command;
 use wex_core::settings::PageId;
 
@@ -26,6 +27,8 @@ const SCENES: &[&str] = &[
     "taskbar-shelf",
     "taskbar-rail",
     "start",
+    "start-spotlight",
+    "start-deck",
     "search",
     "quick-settings",
     "calendar",
@@ -41,6 +44,9 @@ const SCENES: &[&str] = &[
     "island-open",
     "island-notification",
     "island-quick",
+    "island-glance",
+    "island-card",
+    "island-strip",
     "taskbar-tools",
     "group-pop-up",
     "stack",
@@ -282,10 +288,36 @@ pub(super) fn pointer_away(sh: &Shell) {
     }
 }
 
+/// Start's style and the island's idle mode and look for a scene: their
+/// own for the scenes of them, the defaults for the rest.
+fn scene_looks(scene: &str) -> (StartStyle, Idle, Look) {
+    let start = match scene {
+        "start-spotlight" => StartStyle::Spotlight,
+        "start-deck" => StartStyle::Deck,
+        _ => StartStyle::default(),
+    };
+    let (idle, look) = match scene {
+        "island-glance" => (Idle::Glance, Look::Liquid),
+        "island-card" => (Idle::Glance, Look::Frost),
+        "island-strip" => (Idle::Live, Look::Capsules),
+        _ => (Idle::default(), Look::default()),
+    };
+    (start, idle, look)
+}
+
 fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
     let style = scene_style(scene);
     if style != TaskbarStyle::Islands || sh.cfg_raw.taskbar.style != TaskbarStyle::Islands {
         put_taskbar_style(sh, style);
+    }
+    let (start, idle, look) = scene_looks(scene);
+    let c = &sh.cfg_raw;
+    if (c.start.style, c.island.idle, c.island.look) != (start, idle, look) {
+        let mut raw = sh.cfg_raw.clone();
+        raw.start.style = start;
+        raw.island.idle = idle;
+        raw.island.look = look;
+        sh.set_config(raw);
     }
     let samples = sample_dir(st).display().to_string();
     let (group, stack) = tools(sh, st, matches!(scene, "taskbar-tools" | "group-pop-up" | "stack"));
@@ -296,7 +328,17 @@ fn open(sh: &mut Shell, st: &SelfTest, scene: &str, dark: bool) {
             sh.toggle_pin_pop(if scene == "stack" { stack } else { group }, false);
         }
         "desktop" => {}
-        "start" => sh.show_start(false),
+        "start" | "start-spotlight" | "start-deck" => sh.show_start(false),
+        "island-glance" => sh.island_morph(super::mat::now()),
+        "island-card" => {
+            sh.island_morph(super::mat::now());
+            sh.island_click(super::island_paint::Part::Body, None);
+        }
+        "island-strip" => {
+            sh.island_start_timer(25 * 60, "Deep work");
+            sh.island.clocks.stopwatch.toggle(super::island::now_ms() - 83_400);
+            sh.island_sync();
+        }
         // Start searching, with a query typed: results, not the empty box.
         "search" => {
             sh.show_start(true);

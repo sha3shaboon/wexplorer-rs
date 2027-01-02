@@ -95,6 +95,7 @@ mod selftest_m24;
 mod selftest_m31;
 mod selftest_m32;
 mod selftest_m33;
+mod selftest_m34;
 mod selftest_m8;
 mod selftest_quick;
 mod selftest_real;

@@ -250,6 +250,19 @@ checks on a real Windows desktop with `explorer.exe` gone.
   each fills the work area with no black edges. Settings paints a new
   choice before the rest of the shell restyles, and Start greets you by
   the account's full name ([test plan](M33-TEST-PLAN.md)).
+- ✅ **Start and the island, reworked (M34).** Start has four styles in
+  vivid glass: **Mosaic** (live tiles for the weather, the next event,
+  what plays and the system, then pin groups of small, wide and large
+  tiles), **Spotlight** (search first: recent files, suggestions, pins in
+  tabs, live cards) and **Deck** (a Now pane with toggles beside tabs of
+  pins), next to **Classic**. Pins make folders and groups by dragging;
+  suggestions learn the hour you open each app, on this PC only; search
+  groups its results under filter chips with a preview and its actions.
+  Icons sit on plates of one size, each drawn at the size it was made.
+  The island has three looks (**Liquid**, **Frost**, **Capsules**) and
+  rests as a sliver, the glance (time, weather, next; a card on a click)
+  or live, with up to three activities side by side
+  ([test plan](M34-TEST-PLAN.md)).
 
 ## M1 — Shell foundation: desktop, taskbar, run box ✅
 

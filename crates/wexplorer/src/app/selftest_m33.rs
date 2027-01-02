@@ -17,7 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetCursorPos, ShowWi
 use wex_core::config::{Config, Edge, TaskbarStyle};
 
 use super::launch::{self, Origin};
-use super::selftest::{SelfTest, AFTER, M33};
+use super::selftest::{SelfTest, M33, M34};
 use super::shell::Shell;
 use super::tracker;
 
@@ -259,7 +259,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             }
             st.next();
         }
-        11 if st.waited(800) => st.goto(AFTER),
+        11 if st.waited(800) => st.goto(M34),
         _ => {}
     }
 }

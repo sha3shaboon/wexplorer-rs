@@ -109,6 +109,9 @@ when you can't see it.
 
 Press Win and start typing. Apps, settings and every file on your PC turn up
 as fast as you type, with your pinned apps and recent files a glance away.
+Pick the Start you like: **Mosaic** (live tiles and groups of pins),
+**Spotlight** (search first, with suggestions) or **Deck** (a Now pane
+beside your apps), or keep the **Classic** one.
 
 <p align="center"><img src="docs/img/readme/clip-start.webp" width="760" alt="Start opening and searching"></p>
 
@@ -475,6 +478,27 @@ again on every push.
   frame.
 - An account footer has folder shortcuts and lock, sign out, restart and
   shut down.
+- **Four styles** (Settings > Start > Style), all in vivid glass:
+  - **Mosaic:** live tiles for the weather, your next event, what plays
+    and the system, then your pins in groups, each tile small, wide or
+    large.
+  - **Spotlight:** a big search box, the files you were just in, apps
+    suggested for this time of day, pins in group tabs and a strip of
+    live cards.
+  - **Deck:** a Now pane (the time, what plays, what is next, and focus,
+    dark mode and keep awake toggles) beside tabs of pins and the day's
+    files.
+  - **Classic:** the Start above, as it was.
+- **Folders and groups:** drag a pin onto another to make a folder,
+  between two to reorder, onto a tab or a group's title to move it.
+  Right-click to resize a tile, rename a folder or group, or hide a live
+  tile.
+- **Suggestions** come from what you open and when, learned on this PC
+  only, and from apps you just installed.
+- **Rich results:** results come under headings with filter chips (Tab
+  moves between them) and a preview of the chosen one with its actions
+  and their shortcuts: Ctrl+Shift+Enter runs as administrator, Ctrl+P
+  pins, Ctrl+Shift+C copies a file's path.
 
 | Start | Search |
 |---|---|
@@ -491,6 +515,13 @@ or into the taskbar.
   recording; the microphone or camera in use; charging; Bluetooth.
 - **Two at once:** with two activities it splits into a capsule and a
   bubble.
+- **Three looks:** *Liquid* (black glass whose rim glows in the colour of
+  what plays), *Frost* (frosted glass over your wallpaper) and *Capsules*
+  (one capsule for each thing, splitting apart and merging back).
+- **With nothing going on** it can hide, rest as a *sliver* that grows
+  into the glance when you point at it, show the *glance* (the time, the
+  weather and what is next; a click opens it into a card), or go *live*:
+  the glance, and up to three activities side by side.
 - **Notifications** drop in as a banner you can act on or dismiss.
 - **Flyouts grow out of it.** Quick settings and the notification centre
   morph out of the capsule and shrink back into it. Scroll over it to
@@ -1046,7 +1077,7 @@ cargo clippy --workspace --target x86_64-pc-windows-gnu
   [M23](docs/M23-TEST-PLAN.md) · [M24](docs/M24-TEST-PLAN.md) ·
   [M25](docs/M25-TEST-PLAN.md) · [M26](docs/M26-TEST-PLAN.md) ·
   [M27](docs/M27-TEST-PLAN.md) · [M28](docs/M28-TEST-PLAN.md) · [M30](docs/M30-TEST-PLAN.md) ·
-  [M31](docs/M31-TEST-PLAN.md) · [M32](docs/M32-TEST-PLAN.md) · [M33](docs/M33-TEST-PLAN.md)
+  [M31](docs/M31-TEST-PLAN.md) · [M32](docs/M32-TEST-PLAN.md) · [M33](docs/M33-TEST-PLAN.md) · [M34](docs/M34-TEST-PLAN.md)
 
 ## License
 

@@ -285,6 +285,16 @@ impl StartMenu {
     pub fn pins_shown(&self) -> usize {
         self.pins.len() + self.sx.tiles.iter().filter(|t| !matches!(t, styles::Tile::Widget(_))).count()
     }
+
+    /// Live tiles on the home view (Mosaic).
+    pub fn live_tiles_shown(&self) -> usize {
+        self.sx.tiles.iter().filter(|t| matches!(t, styles::Tile::Widget(_))).count()
+    }
+
+    /// The search filter in the styles.
+    pub fn search_filter(&self) -> wex_core::startstyle::Filter {
+        self.sx.filter
+    }
 }
 
 /// The folder shortcuts: those that exist, in this order.
