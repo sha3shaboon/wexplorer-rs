@@ -44,6 +44,7 @@ mod hardware;
 mod http;
 mod indicators;
 mod island;
+mod island_hub;
 mod island_paint;
 mod jumplist;
 mod launch;

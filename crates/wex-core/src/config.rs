@@ -920,6 +920,53 @@ pub struct IslandConfig {
     pub hide_full_screen: bool,
     /// Alarms, separated by semicolons: "6:45 weekdays Work; 9:00 weekends".
     pub alarms: String,
+    /// A click on the glance opens the hub's pages (off: a card).
+    pub hub: bool,
+    /// How the pages are arranged: "auto" (follows the look), "tabs",
+    /// "deck" or "rail".
+    pub hub_layout: crate::hub::Layout,
+    /// The pages, each on or off (in this order).
+    pub page_shelf: bool,
+    pub page_clipboard: bool,
+    pub page_day: bool,
+    pub page_prayer: bool,
+    pub page_playing: bool,
+    pub page_focus: bool,
+    pub page_devices: bool,
+    pub page_note: bool,
+    pub page_system: bool,
+    /// Files dragged to the island split it into drop targets.
+    pub drops: bool,
+    /// How the targets are arranged: "auto" (follows the pages), "drops",
+    /// "halves" or "fan".
+    pub drop_layout: crate::hub::DropLayout,
+    /// Prayer times: the calculation method, Asr's school, and the rule
+    /// for high latitudes.
+    pub prayer_method: crate::prayer::Method,
+    pub prayer_asr: crate::prayer::Asr,
+    pub prayer_high_lat: crate::prayer::HighLat,
+    /// "latitude, longitude"; empty: the weather's place.
+    pub prayer_place: String,
+    /// Minutes added to each time: "fajr 2, isha -1" or six numbers.
+    pub prayer_adjust: String,
+    /// A banner in the island when each prayer's time comes.
+    pub prayer_banner: bool,
+    /// A heads-up this many minutes before (0: none).
+    pub prayer_remind: u32,
+    /// What plays with the banner: "off", "chime" or "file".
+    pub prayer_sound: PrayerSound,
+    /// The sound file for "file" (.wav or .mp3), such as a recorded call to prayer.
+    pub prayer_sound_file: String,
+}
+
+/// What plays when a prayer's time comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrayerSound {
+    #[default]
+    Off,
+    Chime,
+    File,
 }
 
 impl Default for IslandConfig {
@@ -937,11 +984,58 @@ impl Default for IslandConfig {
             expand_on_hover: false,
             hide_full_screen: true,
             alarms: String::new(),
+            hub: true,
+            hub_layout: Default::default(),
+            page_shelf: true,
+            page_clipboard: true,
+            page_day: true,
+            page_prayer: true,
+            page_playing: true,
+            page_focus: true,
+            page_devices: true,
+            page_note: true,
+            page_system: true,
+            drops: true,
+            drop_layout: Default::default(),
+            prayer_method: Default::default(),
+            prayer_asr: Default::default(),
+            prayer_high_lat: Default::default(),
+            prayer_place: String::new(),
+            prayer_adjust: String::new(),
+            prayer_banner: true,
+            prayer_remind: 0,
+            prayer_sound: Default::default(),
+            prayer_sound_file: String::new(),
         }
     }
 }
 
 impl IslandConfig {
+    /// The hub's pages that are on, in order.
+    pub fn pages(&self) -> Vec<crate::hub::Page> {
+        crate::hub::pages_from([
+            self.page_shelf,
+            self.page_clipboard,
+            self.page_day,
+            self.page_prayer,
+            self.page_playing,
+            self.page_focus,
+            self.page_devices,
+            self.page_note,
+            self.page_system,
+        ])
+    }
+
+    /// How prayer times are worked out.
+    pub fn prayer_rules(&self) -> crate::prayer::Rules {
+        crate::prayer::Rules {
+            method: self.prayer_method,
+            asr: self.prayer_asr,
+            high_lat: self.prayer_high_lat,
+            adjust: crate::prayer::parse_adjust(&self.prayer_adjust),
+        }
+    }
+
     /// Whether the island shows `kind` at all.
     pub fn shows(&self, kind: crate::island::Kind) -> bool {
         use crate::island::Kind as K;
@@ -950,6 +1044,7 @@ impl IslandConfig {
                 K::Media => self.media,
                 K::Osd => self.osd,
                 K::Notification => self.notifications,
+                K::Prayer => self.prayer_banner && self.page_prayer,
                 K::Alarm | K::Timer | K::Focus | K::Stopwatch => self.timers,
                 K::Recording | K::Privacy | K::Transfer | K::Download | K::Power | K::Device | K::Awake => self.activities,
             }

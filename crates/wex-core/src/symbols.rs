@@ -563,6 +563,13 @@ pub const DRAG_INDICATOR: char = '\u{E945}';
 pub const NIGHTLIGHT: char = '\u{F03D}';
 pub const TASK_ALT: char = '\u{E2E6}';
 
+// The island's hub (M35).
+pub const INBOX: char = '\u{E156}';
+pub const MOSQUE: char = '\u{EAB2}';
+pub const TRANSFORM: char = '\u{E428}';
+pub const WB_TWILIGHT: char = '\u{E1C6}';
+pub const DELETE_SWEEP: char = '\u{E16C}';
+
 #[cfg(test)]
 mod tests {
     use super::*;

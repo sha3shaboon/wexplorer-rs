@@ -68,6 +68,8 @@ pub const PURPLE: Color = Color::rgba(0.69, 0.52, 1.0, 1.0);
 pub const CYAN: Color = Color::rgba(0.35, 0.78, 1.0, 1.0);
 pub const COFFEE: Color = Color::rgba(0.88, 0.68, 0.47, 1.0);
 pub const BLUE: Color = Color::rgba(0.32, 0.6, 1.0, 1.0);
+/// Prayer times (the hub's Prayer page and its banner).
+pub const VIOLET: Color = Color::rgba(0.62, 0.55, 1.0, 1.0);
 
 /// What can be pressed on the island.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +104,9 @@ pub enum Part {
     Agenda,
     /// An activity in the live strip (opens it).
     Open(Kind),
+    /// The prayer banner: stop the sound, or put it away.
+    PrayerSilence,
+    PrayerDone,
 }
 
 impl Part {
@@ -132,6 +137,8 @@ impl Part {
             Part::Weather => tr("Weather").into(),
             Part::Agenda => tr("Calendar").into(),
             Part::Open(k) => k.name().into(),
+            Part::PrayerSilence => tr("Silence").into(),
+            Part::PrayerDone => tr("Dismiss").into(),
         }
     }
 
@@ -162,6 +169,8 @@ impl Part {
             Part::NoteAction(i) => 20 + i,
             Part::Weather => 42,
             Part::Agenda => 43,
+            Part::PrayerSilence => 44,
+            Part::PrayerDone => 45,
             Part::Open(k) => 50 + wex_core::island::ALL.iter().position(|x| *x == k).unwrap_or(0),
         }
     }
@@ -222,9 +231,24 @@ pub struct View {
     /// Keep awake: seconds left (`None`: until turned off), and whether
     /// the screen stays on too.
     pub awake: Option<(Option<u64>, bool)>,
+    /// A prayer's banner.
+    pub prayer: Option<PrayerBanner>,
     pub look: Look,
     /// The glance: with nothing live.
     pub glance: Glance,
+}
+
+/// A prayer's time has come (or comes soon).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PrayerBanner {
+    /// "Dhuhr".
+    pub name: String,
+    /// "12:00".
+    pub time: String,
+    /// "Asr at 14:50", or "in 10 min" for a heads-up.
+    pub sub: String,
+    /// A sound plays (the Silence button shows).
+    pub sounding: bool,
 }
 
 /// The time, the weather and what is next.
@@ -264,6 +288,7 @@ impl View {
             Kind::Focus => PURPLE,
             Kind::Stopwatch => CYAN,
             Kind::Transfer | Kind::Device => BLUE,
+            Kind::Prayer => VIOLET,
             Kind::Download => GREEN,
             Kind::Awake => COFFEE,
             Kind::Media => self.accent.mix(white(), 0.35),
@@ -292,6 +317,7 @@ impl View {
             Kind::Power if self.power.is_some_and(|p| p.1) => symbols::BATTERY_CHARGING_FULL,
             Kind::Power => symbols::BATTERY_FULL,
             Kind::Device => symbols::BLUETOOTH_CONNECTED,
+            Kind::Prayer => symbols::MOSQUE,
             Kind::Awake => symbols::COFFEE,
         }
     }
@@ -364,6 +390,10 @@ impl View {
                 None => (tr("Alarm").into(), String::new()),
             },
             Kind::Awake => (tr("Awake").into(), self.awake_left(true)),
+            Kind::Prayer => match &self.prayer {
+                Some(b) => (b.name.clone(), b.time.clone()),
+                None => (k.name().into(), String::new()),
+            },
             Kind::Osd | Kind::Notification | Kind::Power | Kind::Device => (k.name().into(), String::new()),
         }
     }
@@ -1186,6 +1216,27 @@ pub fn expanded(p: &mut Painter, v: &View, k: Kind, r: Rect, alpha: f32, hover: 
                 let bar = Rect::new(inner.right() - 60.0, cy - 5.0, 60.0, 10.0);
                 p.fill_round(bar, 5.0, faint().with_alpha(faint().a * a));
                 p.fill_round(Rect::new(bar.x, bar.y, bar.w * pct as f32 / 100.0, bar.h), 5.0, c.with_alpha(a));
+            }
+        }
+        Kind::Prayer => {
+            let b = v.prayer.clone().unwrap_or_default();
+            let cy = r.y + r.h / 2.0;
+            let c = v.color(k);
+            let ic = Rect::new(inner.x, cy - 20.0, 40.0, 40.0);
+            p.fill_circle(ic.x + 20.0, ic.y + 20.0, 20.0, c.with_alpha(0.2 * a));
+            p.text(&symbols::MOSQUE.to_string(), ic, &mat::sym_filled(22.0), c.with_alpha(a));
+            let x = ic.right() + 12.0;
+            let right = if b.sounding { 140.0 } else { 44.0 };
+            let tw = (inner.right() - x - right).max(40.0);
+            let head = if b.time.is_empty() { b.name.clone() } else { format!("{} \u{00B7} {}", b.name, b.time) };
+            p.text(&head, Rect::new(x, cy - 20.0, tw, 22.0), &v.text(15.0, Weight::SemiBold), white().with_alpha(a));
+            p.text(&b.sub, Rect::new(x, cy + 1.0, tw, 18.0), &v.text(12.5, Weight::Normal), dim().with_alpha(dim().a * a));
+            let close = Rect::new(inner.right() - 36.0, cy - 18.0, 36.0, 36.0);
+            button(p, hot, close, Part::PrayerDone, symbols::CLOSE, faint(), white(), 18.0);
+            if b.sounding {
+                let s = Rect::new(close.x - 96.0, cy - 17.0, 88.0, 34.0);
+                pill_button(p, v, s, tr("Silence"), c.with_alpha(0.25 * a), c.mix(white(), 0.4).with_alpha(a), hv(Part::PrayerSilence));
+                hot.push((s, Part::PrayerSilence));
             }
         }
         Kind::Osd => {

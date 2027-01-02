@@ -144,6 +144,8 @@ pub struct IslandState {
     /// The pointer is on it: a sliver shows the glance.
     pub pointed: bool,
     pub stats: IslandStats,
+    /// Today's prayer times and their banner.
+    pub prayer: super::island_hub::PrayerState,
 }
 
 /// A flyout that opens out of the island.
@@ -326,7 +328,7 @@ impl Shell {
         let Some((s, screen, slot)) = self.island_screen() else { return };
         let placement = self.island_placement(&screen, slot);
         let dock = model::dock(placement, &screen, slot);
-        let env = model::envelope(dock);
+        let env = model::envelope(dock, None);
         let px = PxRect::new(
             (env.x * s).round() as i32,
             (env.y * s).round() as i32,
@@ -489,6 +491,7 @@ impl Shell {
 
     pub fn island_config_changed(&mut self) {
         self.island_load_alarms();
+        self.prayer_config_changed();
         self.privacy_config();
         if !self.cfg.island.hide_full_screen {
             // Not followed while off, so not to be trusted when it is back on.
@@ -769,6 +772,7 @@ impl Shell {
         if let Some(w) = self.island.win.as_ref().filter(|w| matches!(w.shape.form, Form::Glance | Form::Card)) {
             shell::invalidate(w.hwnd);
         }
+        self.prayer_minute();
         if !self.cfg.island.enabled || !self.cfg.island.timers || self.island.clocks.alarms.is_empty() {
             return;
         }
@@ -865,6 +869,7 @@ impl Shell {
             device: self.island.device.clone(),
             ring: self.island.ring.clone(),
             awake: self.awake_view(),
+            prayer: self.island.prayer.banner.clone(),
             look: self.cfg.island.look,
             glance: self.island_glance(),
         }
@@ -1084,6 +1089,10 @@ impl Shell {
                             // A notification that showed and went stays in the center.
                             if !self.island.model.has(Kind::Notification) {
                                 self.island.note = None;
+                            }
+                            // The call to prayer still playing keeps its banner (and Silence).
+                            if !self.island.model.has(Kind::Prayer) && !self.prayer_keep() {
+                                self.island.prayer.banner = None;
                             }
                         }
                         self.island_morph(now);
@@ -1324,6 +1333,8 @@ impl Shell {
                 self.open_center();
             }
             Part::Open(k) => self.island.model.open(Some(k)),
+            Part::PrayerSilence => self.prayer_silence(),
+            Part::PrayerDone => self.prayer_done(),
         }
         if clocks_changed {
             self.island_save_clocks();

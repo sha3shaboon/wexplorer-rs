@@ -44,6 +44,8 @@ pub enum Kind {
     Osd,
     /// A new notification.
     Notification,
+    /// A prayer's time has come (or is near).
+    Prayer,
     /// The screen is being recorded.
     Recording,
     /// An app is using the microphone or the camera.
@@ -68,10 +70,11 @@ pub enum Kind {
     Awake,
 }
 
-pub const ALL: [Kind; 14] = [
+pub const ALL: [Kind; 15] = [
     Kind::Alarm,
     Kind::Osd,
     Kind::Notification,
+    Kind::Prayer,
     Kind::Recording,
     Kind::Privacy,
     Kind::Timer,
@@ -91,6 +94,7 @@ impl Kind {
             Kind::Alarm => tr("Alarm"),
             Kind::Osd => tr("Volume"),
             Kind::Notification => tr("Notification"),
+            Kind::Prayer => tr("Prayer time"),
             Kind::Recording => tr("Recording"),
             Kind::Privacy => tr("Microphone or camera"),
             Kind::Timer => tr("Timer"),
@@ -110,6 +114,7 @@ impl Kind {
         match self {
             Kind::Osd => Some(1.8),
             Kind::Notification => Some(6.0),
+            Kind::Prayer => Some(30.0),
             Kind::Power | Kind::Device => Some(3.5),
             _ => None,
         }
@@ -118,7 +123,7 @@ impl Kind {
     /// Opens the island wide on its own when it starts (a banner), then
     /// shrinks back.
     pub fn banner(self) -> bool {
-        matches!(self, Kind::Alarm | Kind::Osd | Kind::Notification | Kind::Power | Kind::Device)
+        matches!(self, Kind::Alarm | Kind::Osd | Kind::Notification | Kind::Prayer | Kind::Power | Kind::Device)
     }
 
     /// The compact island's width for this activity.
@@ -130,6 +135,7 @@ impl Kind {
             Kind::Recording | Kind::Awake => 200.0,
             Kind::Privacy => 168.0,
             Kind::Osd | Kind::Notification | Kind::Power | Kind::Device => 240.0,
+            Kind::Prayer => 250.0,
         }
     }
 
@@ -145,7 +151,7 @@ impl Kind {
             Kind::Transfer | Kind::Download => 116.0,
             Kind::Recording | Kind::Awake => 100.0,
             Kind::Privacy => 88.0,
-            Kind::Power | Kind::Device => 72.0,
+            Kind::Power | Kind::Device | Kind::Prayer => 72.0,
             Kind::Osd => 60.0,
         }
     }
@@ -166,6 +172,7 @@ impl Kind {
         match self {
             Kind::Osd => 320.0,
             Kind::Power | Kind::Device | Kind::Privacy => 340.0,
+            Kind::Prayer => 360.0,
             _ => EXPANDED_W,
         }
     }
@@ -190,6 +197,10 @@ pub enum Form {
     Glance,
     /// The glance opened into a card.
     Card,
+    /// The glance opened into the hub's pages (M35).
+    Hub,
+    /// Files dragged over: the drop targets.
+    Drop,
     Compact,
     /// The compact island and a bubble for the second activity.
     Split,
@@ -416,10 +427,12 @@ pub fn frame(shape: &Shape, dock: Dock) -> (Rect, Option<Rect>) {
 
 /// The largest rect the island can take at `dock`: its window's size, so
 /// morphing never moves the window.
-pub fn envelope(dock: Dock) -> Rect {
+/// `big` is the largest hub or drop size it may take, when those are on.
+pub fn envelope(dock: Dock, big: Option<(f32, f32)>) -> Rect {
     let strip = strip_width([Kind::Media, Kind::Download, Kind::Transfer].into_iter());
-    let w = EXPANDED_W.max(Kind::Media.compact_w() + BUBBLE_GAP + BUBBLE).max(strip).max(CARD_W) + 24.0;
-    let h = ALL.iter().map(|k| k.expanded_h()).fold(0.0, f32::max) + 16.0;
+    let (bw, bh) = big.unwrap_or((0.0, 0.0));
+    let w = EXPANDED_W.max(Kind::Media.compact_w() + BUBBLE_GAP + BUBBLE).max(strip).max(CARD_W).max(bw) + 24.0;
+    let h = ALL.iter().map(|k| k.expanded_h()).fold(0.0, f32::max).max(bh) + 16.0;
     let y = match dock.anchor {
         Anchor::Top => dock.edge - 8.0,
         Anchor::Bottom => dock.edge - h + 8.0,
@@ -481,6 +494,10 @@ pub struct Island {
     card: bool,
     /// Banners that came while a higher one showed, to show after it.
     waiting: Vec<Kind>,
+    /// The hub is open, at this size (the page it shows sets it).
+    hub: Option<(f32, f32)>,
+    /// Files are dragged over: the drop targets, at this size.
+    drop: Option<(f32, f32)>,
 }
 
 impl Island {
@@ -508,7 +525,7 @@ impl Island {
                 true
             }
         };
-        if kind.banner() && self.open.is_none() {
+        if kind.banner() && self.open.is_none() && (self.hub.is_none() || kind == Kind::Alarm) {
             let secs = kind.lasts().unwrap_or(6.0);
             // A lower banner doesn't push away a higher one still showing:
             // it waits for it.
@@ -590,9 +607,36 @@ impl Island {
         self.card
     }
 
+    /// Open the hub at `size` (or resize it to a page's), or close it.
+    pub fn open_hub(&mut self, size: Option<(f32, f32)>) {
+        self.hub = size;
+        if size.is_some() {
+            self.card = false;
+            self.open = None;
+            self.banner = None;
+        }
+    }
+
+    pub fn hub_open(&self) -> bool {
+        self.hub.is_some()
+    }
+
+    /// Show the drop targets at `size` while files are dragged over, or
+    /// put them away.
+    pub fn set_drop(&mut self, size: Option<(f32, f32)>) {
+        self.drop = size;
+    }
+
+    pub fn dropping(&self) -> bool {
+        self.drop.is_some()
+    }
+
     /// Open `kind` wide (a click), or close it (`None`).
     pub fn open(&mut self, kind: Option<Kind>) {
         self.card = false;
+        if kind.is_some() {
+            self.hub = None;
+        }
         self.open = kind.filter(|k| self.has(*k));
         if self.open.is_some() {
             self.banner = None;
@@ -625,6 +669,14 @@ impl Island {
     /// `strip` puts several activities side by side.
     pub fn shape_as(&self, now: f64, rest: Rest, strip: bool) -> Shape {
         let none = Shape { form: Form::Hidden, primary: None, secondary: None, third: None, w: 0.0, h: 0.0 };
+        // Files on their way to it come first, then a ringing alarm, then
+        // the pages the person opened.
+        if let Some((w, h)) = self.drop {
+            return Shape { form: Form::Drop, w, h, ..none };
+        }
+        if let Some((w, h)) = self.hub.filter(|_| self.opened(now) != Some(Kind::Alarm)) {
+            return Shape { form: Form::Hub, w, h, ..none };
+        }
         if let Some(k) = self.opened(now) {
             return Shape { form: Form::Expanded, primary: Some(k), w: k.expanded_w(), h: k.expanded_h(), ..none };
         }
@@ -685,6 +737,37 @@ mod tests {
     }
 
     #[test]
+    fn hub_and_drop_take_over() {
+        let mut i = Island::default();
+        i.start(Kind::Media, 0.0);
+        i.open_hub(Some((540.0, 200.0)));
+        let s = i.shape_as(1.0, Rest::Glance, false);
+        assert_eq!((s.form, s.w, s.h), (Form::Hub, 540.0, 200.0));
+        // A notification waits (no banner over the pages); an alarm shows.
+        i.start(Kind::Notification, 1.0);
+        assert_eq!(i.shape_as(1.0, Rest::Glance, false).form, Form::Hub);
+        i.start(Kind::Alarm, 2.0);
+        assert_eq!(i.shape_as(2.0, Rest::Glance, false).primary, Some(Kind::Alarm));
+        i.end(Kind::Alarm);
+        assert_eq!(i.shape_as(3.0, Rest::Glance, false).form, Form::Hub);
+        // Files dragged over come before everything, then it goes back.
+        i.set_drop(Some((590.0, 104.0)));
+        assert_eq!(i.shape_as(3.0, Rest::Glance, false).form, Form::Drop);
+        i.set_drop(None);
+        assert_eq!(i.shape_as(3.0, Rest::Glance, false).form, Form::Hub);
+        // Opening an activity closes the pages.
+        i.open(Some(Kind::Media));
+        assert!(!i.hub_open());
+        assert_eq!(i.shape_as(3.0, Rest::Glance, false).form, Form::Expanded);
+        // The window is big enough for the largest hub.
+        let d = dock(Placement::Top, &screen(), None);
+        let env = envelope(d, Some((640.0, 260.0)));
+        assert!(env.w >= 640.0 && env.h >= 260.0);
+        // A prayer's banner passes.
+        assert!(Kind::Prayer.banner() && Kind::Prayer.lasts().is_some());
+    }
+
+    #[test]
     fn idle_modes_and_live_status() {
         let mut i = Island::default();
         let top = Placement::Top;
@@ -722,7 +805,7 @@ mod tests {
         assert_eq!(seg[0].1.x, 100.0);
         assert!((seg[2].1.right() - main.right()).abs() < 0.01);
         // The window is big enough for the widest strip and the card.
-        let env = envelope(dock(Placement::Top, &screen(), None));
+        let env = envelope(dock(Placement::Top, &screen(), None), None);
         assert!(env.w >= s.w && env.w >= CARD_W && env.h >= CARD_H);
         // Without live status, the leader and a bubble as before.
         assert_eq!(i.shape_as(3.0, Rest::Glance, false).form, Form::Split);
@@ -828,7 +911,7 @@ mod tests {
         assert!((m.x + split.full_w() / 2.0 - 960.0).abs() < 0.01 && b.x > m.right());
         // Every shape fits its envelope.
         for d in [top, bottom, tb] {
-            let env = envelope(d);
+            let env = envelope(d, None);
             for k in ALL {
                 let e =
                     Shape { form: Form::Expanded, primary: Some(k), secondary: None, third: None, w: k.expanded_w(), h: k.expanded_h() };
