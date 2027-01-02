@@ -30,12 +30,12 @@ pub fn set_light(on: bool) {
     LIGHT.with(|l| l.set(on));
 }
 
-fn light() -> bool {
+pub(super) fn light() -> bool {
     LIGHT.with(|l| l.get())
 }
 
 /// The main ink: white on dark glass, slate on light.
-fn white() -> Color {
+pub(super) fn white() -> Color {
     if light() {
         SLATE
     } else {
@@ -43,17 +43,17 @@ fn white() -> Color {
     }
 }
 
-fn dim() -> Color {
+pub(super) fn dim() -> Color {
     white().with_alpha(if light() { 0.6 } else { 0.62 })
 }
 
 /// Quiet fills (buttons, tracks).
-fn faint() -> Color {
+pub(super) fn faint() -> Color {
     white().with_alpha(if light() { 0.09 } else { 0.14 })
 }
 
 /// Ink on a `white()` fill.
-fn ink() -> Color {
+pub(super) fn ink() -> Color {
     if light() {
         Color::WHITE
     } else {
@@ -107,6 +107,24 @@ pub enum Part {
     /// The prayer banner: stop the sound, or put it away.
     PrayerSilence,
     PrayerDone,
+    /// The hub: a page's tab, rail button or dot; the page before or after.
+    HubPage(usize),
+    HubPrev,
+    HubNext,
+    /// The hub's glass (nothing there: it keeps the click).
+    HubBody,
+    /// A shelf item (by id): opens it.
+    ShelfItem(u64),
+    ShelfAll,
+    ShelfClear,
+    /// Something copied lately: copies it again.
+    Clip(usize),
+    ClipsOpen,
+    NoteEdit,
+    FocusToggle,
+    /// A countdown of this many minutes.
+    TimerFor(u32),
+    BtSettings,
 }
 
 impl Part {
@@ -139,6 +157,18 @@ impl Part {
             Part::Open(k) => k.name().into(),
             Part::PrayerSilence => tr("Silence").into(),
             Part::PrayerDone => tr("Dismiss").into(),
+            Part::HubPage(_) | Part::HubBody => tr("Island pages").into(),
+            Part::HubPrev => tr("Previous page").into(),
+            Part::HubNext => tr("Next page").into(),
+            Part::ShelfItem(_) => tr("Open").into(),
+            Part::ShelfAll => tr("Show all").into(),
+            Part::ShelfClear => tr("Clear all").into(),
+            Part::Clip(_) => tr("Copy again").into(),
+            Part::ClipsOpen => tr("Full history").into(),
+            Part::NoteEdit => tr("Note").into(),
+            Part::FocusToggle => tr("Start or end focus").into(),
+            Part::TimerFor(m) => tr_fmt("Timer {n} min", &[("n", &m)]),
+            Part::BtSettings => tr("Bluetooth").into(),
         }
     }
 
@@ -171,6 +201,19 @@ impl Part {
             Part::Agenda => 43,
             Part::PrayerSilence => 44,
             Part::PrayerDone => 45,
+            Part::HubPrev => 46,
+            Part::HubNext => 47,
+            Part::HubBody => 48,
+            Part::ShelfAll => 49,
+            Part::ShelfClear => 100,
+            Part::ClipsOpen => 101,
+            Part::NoteEdit => 102,
+            Part::FocusToggle => 103,
+            Part::BtSettings => 104,
+            Part::TimerFor(m) => 110 + m as usize,
+            Part::HubPage(i) => 200 + i,
+            Part::Clip(i) => 220 + i,
+            Part::ShelfItem(id) => 1000 + id as usize,
             Part::Open(k) => 50 + wex_core::island::ALL.iter().position(|x| *x == k).unwrap_or(0),
         }
     }
@@ -233,6 +276,8 @@ pub struct View {
     pub awake: Option<(Option<u64>, bool)>,
     /// A prayer's banner.
     pub prayer: Option<PrayerBanner>,
+    /// The hub's pages, while it is open.
+    pub hub: Option<super::hub_paint::HubView>,
     pub look: Look,
     /// The glance: with nothing live.
     pub glance: Glance,
@@ -264,7 +309,7 @@ pub struct Glance {
 }
 
 impl View {
-    fn text(&self, size: f32, weight: Weight) -> TextStyle {
+    pub(super) fn text(&self, size: f32, weight: Weight) -> TextStyle {
         mat::text(&self.family, size, weight)
     }
 
@@ -578,7 +623,7 @@ pub fn glance(p: &mut Painter, v: &View, r: Rect, alpha: f32, hover: Option<Part
 }
 
 /// The weather symbol's colour.
-fn sun() -> Color {
+pub(super) fn sun() -> Color {
     let c = ORANGE.mix(Color::WHITE, 0.15);
     if light() {
         c.mix(Color::BLACK, 0.2)
@@ -734,20 +779,20 @@ pub fn strip(p: &mut Painter, v: &View, shape: &Shape, r: Rect, alpha: f32, hove
     }
 }
 
-fn circle_button(p: &mut Painter, r: Rect, glyph: char, fill: Color, ink: Color, hover: bool, size: f32) {
+pub(super) fn circle_button(p: &mut Painter, r: Rect, glyph: char, fill: Color, ink: Color, hover: bool, size: f32) {
     let c = if hover { fill.mix(white(), 0.18) } else { fill };
     p.fill_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, c);
     p.text(&glyph.to_string(), r, &mat::sym_filled(size), ink);
 }
 
-fn pill_button(p: &mut Painter, v: &View, r: Rect, label: &str, fill: Color, ink: Color, hover: bool) {
+pub(super) fn pill_button(p: &mut Painter, v: &View, r: Rect, label: &str, fill: Color, ink: Color, hover: bool) {
     let c = if hover { fill.mix(white(), 0.18) } else { fill };
     p.fill_round(r, r.h / 2.0, c);
     p.text(label, r, &v.text(13.0, Weight::SemiBold).align(Align::Center), ink);
 }
 
 /// A ring that fills clockwise from the top.
-fn ring(p: &mut Painter, cx: f32, cy: f32, radius: f32, frac: f32, c: Color, width: f32) {
+pub(super) fn ring(p: &mut Painter, cx: f32, cy: f32, radius: f32, frac: f32, c: Color, width: f32) {
     p.arc(cx, cy, radius, 0.0, 360.0, c.with_alpha(0.22), width);
     if frac > 0.001 {
         p.arc(cx, cy, radius, 0.0, 360.0 * frac.clamp(0.0, 1.0), c, width);
@@ -755,7 +800,7 @@ fn ring(p: &mut Painter, cx: f32, cy: f32, radius: f32, frac: f32, c: Color, wid
 }
 
 /// Little level bars (the music moving); still when paused.
-fn bars(p: &mut Painter, r: Rect, c: Color, t: f64, moving: bool) {
+pub(super) fn bars(p: &mut Painter, r: Rect, c: Color, t: f64, moving: bool) {
     let n = 4;
     let gap = 2.5;
     let w = (r.w - gap * (n as f32 - 1.0)) / n as f32;

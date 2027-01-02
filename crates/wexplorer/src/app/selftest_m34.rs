@@ -16,7 +16,7 @@ use wex_core::island::{Form, Idle, Look, Placement};
 use wex_core::startstyle::Filter;
 
 use super::island_paint::Part;
-use super::selftest::{key, SelfTest, AFTER, M34};
+use super::selftest::{key, SelfTest, M34, M35};
 use super::shell::Shell;
 use super::startmenu::{Row, Target, View};
 
@@ -184,7 +184,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             sh.island_morph(super::mat::now());
             st.next();
         }
-        11 if st.waited(800) => st.goto(AFTER),
+        11 if st.waited(800) => st.goto(M35),
         _ => {}
     }
 }

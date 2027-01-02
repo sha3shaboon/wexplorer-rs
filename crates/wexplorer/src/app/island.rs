@@ -72,6 +72,7 @@ const M_FOCUS: u32 = MENU_BASE + 2;
 const M_SETTINGS: u32 = MENU_BASE + 3;
 const M_QUICK: u32 = MENU_BASE + 4;
 const M_CENTER: u32 = MENU_BASE + 5;
+const M_HUB: u32 = MENU_BASE + 6;
 const M_TIMER: u32 = MENU_BASE + 10;
 const M_PLACE: u32 = MENU_BASE + 30;
 const TIMER_MINUTES: [u32; 7] = [1, 3, 5, 10, 15, 25, 60];
@@ -83,7 +84,7 @@ pub struct IslandWin {
     surface: Surface,
     /// The window on screen (pixels) and its scale.
     pub win: PxRect,
-    scale: f32,
+    pub(super) scale: f32,
     /// Where the capsule docks, in the window's DIPs.
     dock: Dock,
     /// The placement in effect (the configured one, unless it can't be).
@@ -91,7 +92,7 @@ pub struct IslandWin {
     tw: Tweens,
     /// The shape it heads for, and the one before (whose content fades out).
     pub shape: Shape,
-    before: Shape,
+    pub(super) before: Shape,
     pub shown: bool,
     /// Pressable parts, as last drawn (window DIPs).
     pub hot: Vec<(Rect, Part)>,
@@ -146,6 +147,8 @@ pub struct IslandState {
     pub stats: IslandStats,
     /// Today's prayer times and their banner.
     pub prayer: super::island_hub::PrayerState,
+    /// The hub's pages.
+    pub hub: super::hubwin::HubState,
 }
 
 /// A flyout that opens out of the island.
@@ -328,7 +331,7 @@ impl Shell {
         let Some((s, screen, slot)) = self.island_screen() else { return };
         let placement = self.island_placement(&screen, slot);
         let dock = model::dock(placement, &screen, slot);
-        let env = model::envelope(dock, None);
+        let env = model::envelope(dock, self.hub_biggest());
         let px = PxRect::new(
             (env.x * s).round() as i32,
             (env.y * s).round() as i32,
@@ -769,7 +772,7 @@ impl Shell {
 
     /// Each minute: alarms that are due ring.
     pub fn island_minute(&mut self) {
-        if let Some(w) = self.island.win.as_ref().filter(|w| matches!(w.shape.form, Form::Glance | Form::Card)) {
+        if let Some(w) = self.island.win.as_ref().filter(|w| matches!(w.shape.form, Form::Glance | Form::Card | Form::Hub)) {
             shell::invalidate(w.hwnd);
         }
         self.prayer_minute();
@@ -870,6 +873,7 @@ impl Shell {
             ring: self.island.ring.clone(),
             awake: self.awake_view(),
             prayer: self.island.prayer.banner.clone(),
+            hub: self.hub_view(),
             look: self.cfg.island.look,
             glance: self.island_glance(),
         }
@@ -934,6 +938,9 @@ impl Shell {
                     let r = Rect::new(x, main.y, seg.w * k.min(1.0), main.h);
                     paint::capsule(p, look, r, alpha, Some(view.color(kind)));
                 }
+            } else if let (Form::Hub, Some(h)) = (shape.form, view.hub.as_ref()) {
+                // The hub's own glass: the rail or the deck's neighbours split off.
+                super::hub_paint::backdrop(p, h, look, placed(&shape, main, anchor), main, alpha);
             } else {
                 paint::capsule(p, look, main, alpha, rim);
             }
@@ -1019,7 +1026,9 @@ impl Shell {
             }
             WM_MOUSEMOVE => self.island_mouse_move(hwnd, pt),
             wex_win::util::WM_MOUSELEAVE => {
-                let open = self.island.model.opened_by_person() || self.island.model.card_open();
+                let open = self.island.model.opened_by_person()
+                    || self.island.model.card_open()
+                    || (self.island.model.hub_open() && !self.island.hub.typing);
                 if self.island.pointed {
                     unsafe {
                         SetTimer(Some(hwnd), TIMER_UNPOINT, 450, None);
@@ -1069,6 +1078,18 @@ impl Shell {
                 }
             }
             WM_RBUTTONUP => self.island_menu(Some(pt)),
+            WM_MOUSEWHEEL if self.island.model.hub_open() => {
+                // Over the hub, the wheel turns the pages.
+                let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16;
+                self.hub_step(if delta > 0 { -1 } else { 1 });
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN if self.island.hub.typing => {
+                self.hub_key(hwnd, windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY(wp.0 as u16));
+            }
+            WM_CHAR if self.island.hub.typing => {
+                self.hub_char(hwnd, wp.0 as u16);
+            }
+            WM_ACTIVATE if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE => self.hub_stop_typing(),
             WM_MOUSEWHEEL => {
                 // The wheel over the island turns the volume.
                 let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16;
@@ -1101,7 +1122,11 @@ impl Shell {
                         unsafe {
                             let _ = KillTimer(Some(hwnd), TIMER_COLLAPSE);
                         }
-                        if self.island.model.opened(mat::now()) != Some(Kind::Alarm) {
+                        if self.island.model.hub_open() {
+                            if !self.island.hub.typing {
+                                self.hub_close();
+                            }
+                        } else if self.island.model.opened(mat::now()) != Some(Kind::Alarm) {
                             self.island.model.open(None);
                             self.island_morph(mat::now());
                         }
@@ -1238,6 +1263,7 @@ impl Shell {
         match part {
             Part::Body => match (shape.form, shape.primary) {
                 (Form::Pill, _) | (Form::Hidden, _) => self.island_flyout(Fly::Quick(super::flyout::Page::Main)),
+                (Form::Glance, _) if self.hub_on() => self.hub_open(),
                 (Form::Glance, _) => self.island.model.open_card(true),
                 (Form::Card, _) => {
                     self.island.model.open_card(false);
@@ -1335,6 +1361,21 @@ impl Shell {
             Part::Open(k) => self.island.model.open(Some(k)),
             Part::PrayerSilence => self.prayer_silence(),
             Part::PrayerDone => self.prayer_done(),
+            Part::HubPage(_)
+            | Part::HubPrev
+            | Part::HubNext
+            | Part::HubBody
+            | Part::ShelfItem(_)
+            | Part::ShelfAll
+            | Part::ShelfClear
+            | Part::Clip(_)
+            | Part::ClipsOpen
+            | Part::NoteEdit
+            | Part::FocusToggle
+            | Part::TimerFor(_)
+            | Part::BtSettings => {
+                self.hub_click(part, _at);
+            }
         }
         if clocks_changed {
             self.island_save_clocks();
@@ -1419,7 +1460,7 @@ impl Shell {
             .enumerate()
             .map(|(i, (p, label))| MenuItem::action(M_PLACE + i as u32, tr(label)).checked(self.cfg.island.placement == *p))
             .collect();
-        let items = vec![
+        let mut items = vec![
             MenuItem::action(M_QUICK, tr("Quick settings")),
             MenuItem::action(M_CENTER, tr("Notifications and calendar")),
             MenuItem::Separator,
@@ -1431,6 +1472,9 @@ impl Shell {
             MenuItem::submenu(tr("Position"), places),
             MenuItem::action(M_SETTINGS, tr("Island settings")),
         ];
+        if self.hub_on() {
+            items.insert(0, MenuItem::action(M_HUB, tr("Open pages")));
+        }
         self.show_menu(Purpose::Island, items, pt, AnchorKind::AtPoint);
     }
 
@@ -1451,6 +1495,7 @@ impl Shell {
             }
             M_QUICK => self.island_flyout(Fly::Quick(super::flyout::Page::Main)),
             M_CENTER => self.island_flyout(Fly::Center),
+            M_HUB => self.hub_open(),
             M_SETTINGS => {
                 self.open_settings(Some(wex_core::settings::PageId::Island));
             }
@@ -1483,6 +1528,10 @@ impl Shell {
         let origin = window::window_rect(w.hwnd);
         let name = match (w.shape.primary, w.shape.form) {
             (Some(k), _) => view.describe(k),
+            (None, Form::Hub) => {
+                let page = self.hub_page().map(|p| p.name()).unwrap_or_default();
+                tr_fmt("Island pages, {page}", &[("page", &page)])
+            }
             (None, Form::Glance | Form::Card) => {
                 let g = &view.glance;
                 let mut s = g.time.clone();
@@ -1560,6 +1609,11 @@ fn content(
             }
             Form::Glance => paint::glance(p, v, r, alpha, hover, hot),
             Form::Card => paint::card(p, v, r, alpha, hover, hot),
+            Form::Hub => {
+                if let Some(h) = &v.hub {
+                    super::hub_paint::hub(p, v, h, r, alpha, hover, hot);
+                }
+            }
             _ => {}
         }
         return;

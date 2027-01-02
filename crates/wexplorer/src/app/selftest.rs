@@ -657,6 +657,8 @@ pub(super) const M32: u32 = 2900;
 pub(super) const M33: u32 = 3000;
 /// Start's styles and the island's looks (M34).
 pub(super) const M34: u32 = 3100;
+/// The island's hub: its pages in each layout (M35).
+pub(super) const M35: u32 = 3200;
 /// The step after every stage (stopping stand-ins, idle CPU, the report).
 pub(super) const AFTER: u32 = 35;
 
@@ -1454,6 +1456,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             );
             finish(sh, st);
         }
+        n if n >= M35 => super::selftest_m35::step(sh, st),
         n if n >= M34 => super::selftest_m34::step(sh, st),
         n if n >= M33 => super::selftest_m33::step(sh, st),
         n if n >= M32 => super::selftest_m32::step(sh, st),

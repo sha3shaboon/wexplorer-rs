@@ -1312,6 +1312,11 @@ impl Shell {
                 self.clips_reply(*reply);
                 Some(LRESULT(0))
             }
+            super::hubwin::WM_WEX_HUB => {
+                let m = unsafe { Box::from_raw(lp.0 as *mut super::hubwin::HubMsg) };
+                self.hub_message(*m);
+                Some(LRESULT(0))
+            }
             super::wdata::WM_WEX_WIDGETS => {
                 self.widgets_data(wp.0);
                 Some(LRESULT(0))

@@ -731,6 +731,7 @@ impl Shell {
                 Some(LRESULT(0))
             }
             WM_CLIPBOARDUPDATE => {
+                self.hub_clipboard_changed(hwnd);
                 let cut: HashSet<String> = fileops::cut_keys().into_iter().map(|k| k.to_lowercase()).collect();
                 if let Some(desk) = &mut self.desk {
                     if desk.cut != cut {

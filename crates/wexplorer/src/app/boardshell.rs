@@ -187,8 +187,10 @@ impl Shell {
         let desk = self.widget_layout().is_some_and(|l| l.board.is_some());
         let panel = self.wpanel.win.is_some();
         let shows = |sh: &Shell, k: Kind| (desk && sh.wdesk.has(k)) || (panel && sh.wpanel.host.has(k));
-        let meters =
-            shows(self, Kind::System) || self.taskbar_wants_meters() || self.start_shows_live(wex_core::startstyle::Widget::System);
+        let meters = shows(self, Kind::System)
+            || self.taskbar_wants_meters()
+            || self.start_shows_live(wex_core::startstyle::Widget::System)
+            || self.hub_wants_meters();
         self.wdata.want_meters(meters, self.controller);
         let agenda = shows(self, Kind::Agenda)
             || [&self.wdesk, &self.wpanel.host].iter().any(|h| h.shown().any(|i| i.kind == Kind::Today && i.size == Size::Large))
@@ -213,6 +215,11 @@ impl Shell {
                 if self.wdata.meters_arrived() {
                     self.board_invalidate_kind(Kind::System);
                     self.taskbar_meters_arrived();
+                    if self.hub_wants_meters() {
+                        if let Some(w) = &self.island.win {
+                            super::shell::invalidate(w.hwnd);
+                        }
+                    }
                     if self.start_shows_live(wex_core::startstyle::Widget::System) {
                         self.start_invalidate();
                     }

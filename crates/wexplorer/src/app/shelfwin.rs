@@ -767,7 +767,7 @@ impl Shell {
         }
     }
 
-    fn open_path(&mut self, p: &str) {
+    pub(super) fn open_path(&mut self, p: &str) {
         if std::path::Path::new(p).is_dir() {
             self.open_folder_window(p);
         } else {

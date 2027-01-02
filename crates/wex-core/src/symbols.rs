@@ -569,6 +569,7 @@ pub const MOSQUE: char = '\u{EAB2}';
 pub const TRANSFORM: char = '\u{E428}';
 pub const WB_TWILIGHT: char = '\u{E1C6}';
 pub const DELETE_SWEEP: char = '\u{E16C}';
+pub const NOTES: char = '\u{E26C}';
 
 #[cfg(test)]
 mod tests {
