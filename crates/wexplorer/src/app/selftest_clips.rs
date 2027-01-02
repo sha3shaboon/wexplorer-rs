@@ -178,7 +178,7 @@ fn clips() -> Vec<Clip> {
         name: "island",
         area: |m| top(m, 720, 620),
         setup: |sh| {
-            base(sh, true, Idle::Pill);
+            base(sh, true, Idle::Sliver);
             island_quiet(sh);
         },
         beats,
@@ -196,7 +196,7 @@ fn clips() -> Vec<Clip> {
         name: "palette",
         area: |m| top(m, 1000, 640),
         setup: |sh| {
-            base(sh, true, Idle::Pill);
+            base(sh, true, Idle::Sliver);
             island_quiet(sh);
         },
         beats,
@@ -453,7 +453,7 @@ fn run(sh: &mut Shell, st: &SelfTest, cx: &mut Ctx) -> bool {
 /// The film's desktop, with the taskbar in `style`. The island starts
 /// quiet, unless `keep_island` (a timer started in the take before runs on).
 fn film_desktop(sh: &mut Shell, style: TaskbarStyle, keep_island: bool) {
-    base(sh, true, Idle::Pill);
+    base(sh, true, Idle::Sliver);
     if !keep_island {
         island_quiet(sh);
     }

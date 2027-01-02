@@ -92,7 +92,7 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             set(sh, |c| {
                 c.enabled = true;
                 c.placement = Placement::Top;
-                c.idle = wex_core::island::Idle::Pill;
+                c.idle = wex_core::island::Idle::Sliver;
                 c.osd = true;
                 c.notifications = true;
                 c.timers = true;

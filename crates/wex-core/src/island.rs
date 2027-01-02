@@ -12,9 +12,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::Rect;
 
-/// The resting pill, when there is nothing to show and it stays.
-pub const PILL_W: f32 = 120.0;
-pub const PILL_H: f32 = 30.0;
+/// The resting sliver, when there is nothing to show and it stays: barely
+/// there until the pointer comes to it.
+pub const PILL_W: f32 = 96.0;
+pub const PILL_H: f32 = 10.0;
+/// The glance pill: the time, the weather and what is next.
+pub const GLANCE_W: f32 = 300.0;
+/// The glance opened into a card (a click on the glance).
+pub const CARD_W: f32 = 360.0;
+pub const CARD_H: f32 = 152.0;
+/// Live status: several activities side by side, at most this many.
+pub const STRIP_MAX: usize = 3;
+/// Between the parts of the strip (and between capsules).
+pub const STRIP_GAP: f32 = 8.0;
 /// The compact island: one activity, its icon left and its state right.
 pub const COMPACT_H: f32 = 36.0;
 /// A second activity's round bubble beside the compact island.
@@ -140,6 +150,17 @@ impl Kind {
         }
     }
 
+    /// Its part of the live strip.
+    pub fn strip_w(self) -> f32 {
+        match self {
+            Kind::Media => 208.0,
+            Kind::Transfer | Kind::Download => 156.0,
+            Kind::Timer | Kind::Focus | Kind::Stopwatch | Kind::Alarm => 132.0,
+            Kind::Recording | Kind::Awake => 128.0,
+            _ => 112.0,
+        }
+    }
+
     /// The expanded island's width (a slim one for quick notes).
     pub fn expanded_w(self) -> f32 {
         match self {
@@ -163,10 +184,17 @@ pub struct Activity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     Hidden,
+    /// The resting sliver.
     Pill,
+    /// The time, the weather and what is next, with nothing live.
+    Glance,
+    /// The glance opened into a card.
+    Card,
     Compact,
     /// The compact island and a bubble for the second activity.
     Split,
+    /// Live status: up to [`STRIP_MAX`] activities side by side.
+    Strip,
     Expanded,
 }
 
@@ -176,13 +204,20 @@ pub struct Shape {
     pub form: Form,
     pub primary: Option<Kind>,
     pub secondary: Option<Kind>,
+    /// The strip's third activity.
+    pub third: Option<Kind>,
     /// The main body's size (the bubble is apart).
     pub w: f32,
     pub h: f32,
 }
 
 impl Shape {
-    pub const HIDDEN: Shape = Shape { form: Form::Hidden, primary: None, secondary: None, w: PILL_W * 0.6, h: PILL_H * 0.6 };
+    pub const HIDDEN: Shape = Shape { form: Form::Hidden, primary: None, secondary: None, third: None, w: PILL_W * 0.6, h: PILL_H * 0.6 };
+
+    /// The activities it shows, leading first.
+    pub fn kinds(&self) -> impl Iterator<Item = Kind> {
+        [self.primary, self.secondary, self.third].into_iter().flatten()
+    }
 
     /// Corner radius: a pill when short, a rounded card when tall.
     pub fn radius(&self) -> f32 {
@@ -203,15 +238,55 @@ impl Shape {
     }
 }
 
-/// Whether the island stays as a pill when there is nothing to show.
+/// What the island is with nothing to show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Idle {
-    /// A pill when docked in the taskbar; hidden at the screen's edges.
+    /// A sliver when docked in the taskbar; hidden at the screen's edges.
     #[default]
     Auto,
     Hide,
-    Pill,
+    /// Barely there: a thin sliver that grows into the glance when the
+    /// pointer comes to it.
+    #[serde(alias = "pill")]
+    Sliver,
+    /// The time, the weather and what is next; a click opens a card.
+    Glance,
+    /// The glance, and every activity side by side while several run.
+    Live,
+}
+
+/// How the island looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    /// Black liquid glass whose rim glows in the colour of what plays.
+    #[default]
+    Liquid,
+    /// A light frosted pill, tinted by the wallpaper.
+    Frost,
+    /// A capsule for each thing, splitting apart and merging back.
+    Capsules,
+}
+
+impl Look {
+    pub const ALL: [Look; 3] = [Look::Liquid, Look::Frost, Look::Capsules];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Look::Liquid => "liquid",
+            Look::Frost => "frost",
+            Look::Capsules => "capsules",
+        }
+    }
+}
+
+/// What the island rests as when nothing lasting is live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rest {
+    Hidden,
+    Sliver,
+    Glance,
 }
 
 /// Where the island sits.
@@ -238,13 +313,27 @@ impl Placement {
 }
 
 impl Idle {
-    /// Whether it stays as a pill at `placement`.
+    pub const ALL: [Idle; 5] = [Idle::Auto, Idle::Hide, Idle::Sliver, Idle::Glance, Idle::Live];
+
+    /// Whether it stays on screen at `placement` with nothing to show.
     pub fn stays(self, placement: Placement) -> bool {
+        self.rest(placement, false) != Rest::Hidden
+    }
+
+    /// What it rests as at `placement`; a sliver pointed at shows the glance.
+    pub fn rest(self, placement: Placement, pointed: bool) -> Rest {
+        let sliver = if pointed { Rest::Glance } else { Rest::Sliver };
         match self {
-            Idle::Auto => placement == Placement::Taskbar,
-            Idle::Hide => false,
-            Idle::Pill => true,
+            Idle::Auto if placement == Placement::Taskbar => sliver,
+            Idle::Auto | Idle::Hide => Rest::Hidden,
+            Idle::Sliver => sliver,
+            Idle::Glance | Idle::Live => Rest::Glance,
         }
+    }
+
+    /// Several activities side by side (else the leader and a bubble).
+    pub fn strip(self) -> bool {
+        self == Idle::Live
     }
 
     /// Its name in the config file.
@@ -252,7 +341,9 @@ impl Idle {
         match self {
             Idle::Auto => "auto",
             Idle::Hide => "hide",
-            Idle::Pill => "pill",
+            Idle::Sliver => "sliver",
+            Idle::Glance => "glance",
+            Idle::Live => "live",
         }
     }
 }
@@ -326,13 +417,40 @@ pub fn frame(shape: &Shape, dock: Dock) -> (Rect, Option<Rect>) {
 /// The largest rect the island can take at `dock`: its window's size, so
 /// morphing never moves the window.
 pub fn envelope(dock: Dock) -> Rect {
-    let w = EXPANDED_W.max(Kind::Media.compact_w() + BUBBLE_GAP + BUBBLE) + 24.0;
+    let strip = strip_width([Kind::Media, Kind::Download, Kind::Transfer].into_iter());
+    let w = EXPANDED_W.max(Kind::Media.compact_w() + BUBBLE_GAP + BUBBLE).max(strip).max(CARD_W) + 24.0;
     let h = ALL.iter().map(|k| k.expanded_h()).fold(0.0, f32::max) + 16.0;
     let y = match dock.anchor {
         Anchor::Top => dock.edge - 8.0,
         Anchor::Bottom => dock.edge - h + 8.0,
     };
     Rect::new(dock.cx - w / 2.0, y, w, h)
+}
+
+/// The strip's width for these activities (at most [`STRIP_MAX`]).
+pub fn strip_width(kinds: impl Iterator<Item = Kind>) -> f32 {
+    let (mut w, mut n) = (0.0, 0);
+    for k in kinds.take(STRIP_MAX) {
+        w += k.strip_w();
+        n += 1;
+    }
+    w + STRIP_GAP * (n.max(1) - 1) as f32
+}
+
+/// Each activity's part of a strip whose body is `main`, left to right.
+pub fn segments(shape: &Shape, main: Rect) -> Vec<(Kind, Rect)> {
+    if shape.form != Form::Strip {
+        return shape.primary.map(|k| vec![(k, main)]).unwrap_or_default();
+    }
+    let mut x = main.x;
+    shape
+        .kinds()
+        .map(|k| {
+            let r = Rect::new(x, main.y, k.strip_w(), main.h);
+            x += k.strip_w() + STRIP_GAP;
+            (k, r)
+        })
+        .collect()
 }
 
 /// Where a dragged island lands: over the taskbar docks it there, the top
@@ -359,6 +477,8 @@ pub struct Island {
     open: Option<Kind>,
     /// Opened by itself as it started: until this time.
     banner: Option<(Kind, f64)>,
+    /// The glance is open as a card.
+    card: bool,
     /// Banners that came while a higher one showed, to show after it.
     waiting: Vec<Kind>,
 }
@@ -461,8 +581,18 @@ impl Island {
         self.acts.iter().filter_map(|a| a.until).chain(self.banner.map(|b| b.1)).reduce(f64::min)
     }
 
+    /// Open the glance into a card, or close it.
+    pub fn open_card(&mut self, on: bool) {
+        self.card = on;
+    }
+
+    pub fn card_open(&self) -> bool {
+        self.card
+    }
+
     /// Open `kind` wide (a click), or close it (`None`).
     pub fn open(&mut self, kind: Option<Kind>) {
+        self.card = false;
         self.open = kind.filter(|k| self.has(*k));
         if self.open.is_some() {
             self.banner = None;
@@ -486,22 +616,42 @@ impl Island {
     }
 
     /// The shape for now: open wide, else the leading lasting activity
-    /// (with a bubble for the next), else the resting pill or nothing.
+    /// (with a bubble for the next), else the resting sliver or nothing.
     pub fn shape(&self, now: f64, stays: bool) -> Shape {
+        self.shape_as(now, if stays { Rest::Sliver } else { Rest::Hidden }, false)
+    }
+
+    /// The shape for now, resting as `rest` with nothing lasting live;
+    /// `strip` puts several activities side by side.
+    pub fn shape_as(&self, now: f64, rest: Rest, strip: bool) -> Shape {
+        let none = Shape { form: Form::Hidden, primary: None, secondary: None, third: None, w: 0.0, h: 0.0 };
         if let Some(k) = self.opened(now) {
-            return Shape { form: Form::Expanded, primary: Some(k), secondary: None, w: k.expanded_w(), h: k.expanded_h() };
+            return Shape { form: Form::Expanded, primary: Some(k), w: k.expanded_w(), h: k.expanded_h(), ..none };
         }
-        let mut lasting = self.lasting();
-        match (lasting.next(), lasting.next()) {
-            (Some(a), b) => Shape {
-                form: if b.is_some() { Form::Split } else { Form::Compact },
-                primary: Some(a),
-                secondary: b,
-                w: a.compact_w(),
+        let lasting: Vec<Kind> = self.lasting().take(STRIP_MAX).collect();
+        match lasting.as_slice() {
+            [a, b, ..] if strip => Shape {
+                form: Form::Strip,
+                primary: Some(*a),
+                secondary: Some(*b),
+                third: lasting.get(2).copied(),
+                w: strip_width(lasting.iter().copied()),
                 h: COMPACT_H,
             },
-            (None, _) if stays => Shape { form: Form::Pill, primary: None, secondary: None, w: PILL_W, h: PILL_H },
-            (None, _) => Shape::HIDDEN,
+            [a, rest @ ..] => Shape {
+                form: if rest.is_empty() { Form::Compact } else { Form::Split },
+                primary: Some(*a),
+                secondary: rest.first().copied(),
+                w: a.compact_w(),
+                h: COMPACT_H,
+                ..none
+            },
+            [] if rest != Rest::Hidden && self.card => Shape { form: Form::Card, w: CARD_W, h: CARD_H, ..none },
+            [] => match rest {
+                Rest::Glance => Shape { form: Form::Glance, w: GLANCE_W, h: COMPACT_H, ..none },
+                Rest::Sliver => Shape { form: Form::Pill, w: PILL_W, h: PILL_H, ..none },
+                Rest::Hidden => Shape::HIDDEN,
+            },
         }
     }
 }
@@ -532,6 +682,57 @@ mod tests {
         assert!(s.full_w() > s.w);
         i.end(Kind::Timer);
         assert_eq!(i.shape(2.0, false).primary, Some(Kind::Media));
+    }
+
+    #[test]
+    fn idle_modes_and_live_status() {
+        let mut i = Island::default();
+        let top = Placement::Top;
+        // Nothing live: each idle mode rests as itself.
+        assert_eq!(i.shape_as(0.0, Idle::Hide.rest(top, false), false).form, Form::Hidden);
+        assert_eq!(i.shape_as(0.0, Idle::Auto.rest(top, false), false).form, Form::Hidden);
+        assert_eq!(i.shape_as(0.0, Idle::Auto.rest(Placement::Taskbar, false), false).form, Form::Pill);
+        let sliver = i.shape_as(0.0, Idle::Sliver.rest(top, false), false);
+        assert_eq!((sliver.form, sliver.h), (Form::Pill, PILL_H));
+        assert!(sliver.h < 12.0, "barely there");
+        // Pointed at, the sliver grows into the glance.
+        assert_eq!(i.shape_as(0.0, Idle::Sliver.rest(top, true), false).form, Form::Glance);
+        let glance = i.shape_as(0.0, Idle::Glance.rest(top, false), false);
+        assert_eq!((glance.form, glance.w), (Form::Glance, GLANCE_W));
+        assert!(Idle::Glance.stays(top) && Idle::Live.stays(top) && !Idle::Hide.stays(Placement::Taskbar));
+        // A click opens the glance into a card; anything opened wide closes it.
+        i.open_card(true);
+        assert_eq!(i.shape_as(0.0, Rest::Glance, false).form, Form::Card);
+        assert_eq!(i.shape_as(0.0, Rest::Hidden, false).form, Form::Hidden, "no card when it hides");
+        i.start(Kind::Media, 0.0);
+        assert_eq!(i.shape_as(0.0, Rest::Glance, false).form, Form::Compact, "an activity comes first");
+        i.open(None);
+        assert!(!i.card_open());
+        // Live status: several activities side by side, at most three.
+        i.start(Kind::Timer, 1.0);
+        i.start(Kind::Download, 2.0);
+        i.start(Kind::Awake, 3.0);
+        let s = i.shape_as(3.0, Rest::Glance, Idle::Live.strip());
+        assert_eq!(s.form, Form::Strip);
+        assert_eq!(s.kinds().collect::<Vec<_>>(), [Kind::Timer, Kind::Download, Kind::Media]);
+        assert_eq!(s.w, Kind::Timer.strip_w() + Kind::Download.strip_w() + Kind::Media.strip_w() + 2.0 * STRIP_GAP);
+        let main = Rect::new(100.0, 8.0, s.w, s.h);
+        let seg = segments(&s, main);
+        assert_eq!(seg.len(), 3);
+        assert_eq!(seg[0].1.x, 100.0);
+        assert!((seg[2].1.right() - main.right()).abs() < 0.01);
+        // The window is big enough for the widest strip and the card.
+        let env = envelope(dock(Placement::Top, &screen(), None));
+        assert!(env.w >= s.w && env.w >= CARD_W && env.h >= CARD_H);
+        // Without live status, the leader and a bubble as before.
+        assert_eq!(i.shape_as(3.0, Rest::Glance, false).form, Form::Split);
+        // The old "pill" setting reads as the sliver.
+        #[derive(serde::Deserialize)]
+        struct C {
+            idle: Idle,
+        }
+        let c: C = toml::from_str("idle = \"pill\"").unwrap();
+        assert_eq!(c.idle, Idle::Sliver);
     }
 
     #[test]
@@ -618,7 +819,7 @@ mod tests {
         let tb = dock(Placement::Taskbar, &s, Some(1300.0));
         assert_eq!(tb.cx, 1300.0);
         assert!((tb.edge - (1080.0 - 6.0)).abs() < 0.01);
-        let compact = Shape { form: Form::Compact, primary: Some(Kind::Timer), secondary: None, w: 220.0, h: COMPACT_H };
+        let compact = Shape { form: Form::Compact, primary: Some(Kind::Timer), secondary: None, third: None, w: 220.0, h: COMPACT_H };
         let (r, _) = frame(&compact, tb);
         assert!(r.y >= 1032.0 && r.bottom() <= 1080.0, "a compact island fits in the taskbar: {r:?}");
         let split = Shape { form: Form::Split, secondary: Some(Kind::Media), ..compact };
@@ -629,7 +830,8 @@ mod tests {
         for d in [top, bottom, tb] {
             let env = envelope(d);
             for k in ALL {
-                let e = Shape { form: Form::Expanded, primary: Some(k), secondary: None, w: k.expanded_w(), h: k.expanded_h() };
+                let e =
+                    Shape { form: Form::Expanded, primary: Some(k), secondary: None, third: None, w: k.expanded_w(), h: k.expanded_h() };
                 let (r, _) = frame(&e, d);
                 assert!(env.x <= r.x && env.right() >= r.right() && env.y <= r.y && env.bottom() >= r.bottom(), "{k:?} at {d:?}");
             }
@@ -651,7 +853,7 @@ mod tests {
 
     #[test]
     fn radius() {
-        let c = Shape { form: Form::Compact, primary: None, secondary: None, w: 200.0, h: COMPACT_H };
+        let c = Shape { form: Form::Compact, primary: None, secondary: None, third: None, w: 200.0, h: COMPACT_H };
         assert_eq!(c.radius(), COMPACT_H / 2.0);
         let e = Shape { h: 176.0, form: Form::Expanded, ..c };
         assert_eq!(e.radius(), 28.0);

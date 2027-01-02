@@ -609,6 +609,28 @@ const TASKBAR: &[Group] = &[
 const START: &[Group] = &[Group {
     title: "Start",
     settings: &[
+        choice(
+            "start",
+            "style",
+            "Style",
+            "Mosaic: live tiles in groups. Spotlight: search first. Deck: a Now pane beside your apps",
+            &[("mosaic", "Mosaic"), ("spotlight", "Spotlight"), ("deck", "Deck"), ("classic", "Classic")],
+            "layout look design tiles",
+        ),
+        toggle(
+            "start",
+            "live_tiles",
+            "Live tiles",
+            "The weather, your next event, what plays and the system, updated only when they change",
+            "widgets weather calendar music",
+        ),
+        toggle(
+            "start",
+            "suggestions",
+            "Suggestions",
+            "Apps you open at this time of day, new apps and the file you were just in, learned on this PC only",
+            "suggested for you recommendations",
+        ),
         Setting {
             section: "start",
             key: "columns",
@@ -971,9 +993,17 @@ const ISLAND: &[Group] = &[
                 "island",
                 "idle",
                 "With nothing to show",
-                "Auto keeps a pill in the taskbar and hides it at the screen's edges",
-                &[("auto", "Auto"), ("pill", "Pill"), ("hide", "Hide")],
-                "idle empty hide",
+                "Sliver: barely there until pointed at. Glance: the time, the weather and what is next. Live: glance, and everything that runs side by side",
+                &[("auto", "Auto"), ("sliver", "Sliver"), ("glance", "Glance"), ("live", "Live"), ("hide", "Hide")],
+                "idle empty hide glance sliver live status",
+            ),
+            choice(
+                "island",
+                "look",
+                "Look",
+                "Liquid: black glass lit by what plays. Frost: a light frosted pill. Capsules: one for each thing",
+                &[("liquid", "Liquid"), ("frost", "Frost"), ("capsules", "Capsules")],
+                "style design glass theme",
             ),
             toggle("island", "expand_on_hover", "Open on hover", "Pointing at the island opens it wide", "hover expand"),
             toggle(

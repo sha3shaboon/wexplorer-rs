@@ -14,16 +14,86 @@ pub struct Usage {
     pub count: u32,
     /// Unix seconds of the last launch.
     pub last: u64,
+    /// Launches in each hour of the day (local time), halved when one
+    /// fills up so old habits fade.
+    pub hours: [u8; 24],
+}
+
+/// An app folder among the pins: made by dropping one pin on another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinFolder {
+    pub name: String,
+    /// App ids, in order.
+    pub apps: Vec<String>,
+}
+
+/// One pin: an app or a folder of apps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinItem {
+    App(String),
+    Folder(PinFolder),
+}
+
+impl PinItem {
+    /// The apps it holds.
+    pub fn apps(&self) -> Vec<&str> {
+        match self {
+            PinItem::App(id) => vec![id.as_str()],
+            PinItem::Folder(f) => f.apps.iter().map(String::as_str).collect(),
+        }
+    }
+
+    pub fn holds(&self, id: &str) -> bool {
+        self.apps().contains(&id)
+    }
+}
+
+/// A named group of pins ("Pinned", "Work", "Play").
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PinGroup {
+    /// Empty for the first group, which is called "Pinned".
+    pub name: String,
+    pub items: Vec<PinItem>,
+}
+
+impl PinGroup {
+    pub fn title(&self) -> &str {
+        if self.name.is_empty() {
+            tr("Pinned")
+        } else {
+            &self.name
+        }
+    }
+}
+
+/// A pin's place: its group and its index there.
+pub type Slot = (usize, usize);
+
+/// Where a dragged pin lands on another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drop {
+    /// Before it.
+    Before,
+    /// On it: the two become a folder (or it joins the folder).
+    Onto,
+    After,
 }
 
 /// Saved between sessions in a small text file.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StartState {
-    /// Pinned app ids, in order.
-    pub pins: Vec<String>,
+    /// The groups of pins, the first one "Pinned". Empty until the user
+    /// changes the pins: then the defaults follow the catalog.
+    pub groups: Vec<PinGroup>,
     /// The user changed the pins; until then the defaults follow the catalog.
     pub custom_pins: bool,
     pub usage: HashMap<String, Usage>,
+    /// Tile sizes in Mosaic, by app id (small when not set).
+    pub sizes: HashMap<String, crate::startstyle::TileSize>,
+    /// Live tiles taken off Start (Mosaic's Today group).
+    pub hidden_tiles: Vec<crate::startstyle::Widget>,
+    /// When each app was first seen (0: there from the start), for "new".
+    pub seen: HashMap<String, u64>,
 }
 
 /// Apps pinned until the user pins their own, if installed (by name).
@@ -59,90 +129,373 @@ pub fn default_pins(apps: &[App]) -> Vec<String> {
         .collect()
 }
 
+/// A field for the state file: no tabs or line breaks.
+fn field(s: &str) -> String {
+    s.replace(['\t', '\n', '\r'], " ")
+}
+
 impl StartState {
     pub fn parse(text: &str) -> StartState {
         let mut s = StartState::default();
+        let mut group = 0usize;
+        let mut seen_any = std::collections::HashSet::new();
         for line in text.lines() {
             let mut f = line.split('\t');
             match (f.next(), f.next()) {
                 (Some("custom"), Some(v)) => s.custom_pins = v == "1",
-                (Some("pin"), Some(id)) if !id.is_empty() && !s.pins.iter().any(|p| p == id) => s.pins.push(id.to_owned()),
+                (Some("group"), Some(name)) => {
+                    s.groups.push(PinGroup { name: name.to_owned(), items: Vec::new() });
+                    group = s.groups.len() - 1;
+                }
+                (Some("pin"), Some(id)) if !id.is_empty() && seen_any.insert(id.to_owned()) => {
+                    if s.groups.is_empty() {
+                        s.groups.push(PinGroup::default());
+                    }
+                    s.groups[group].items.push(PinItem::App(id.to_owned()));
+                }
+                (Some("folder"), Some(name)) => {
+                    let apps: Vec<String> = f.filter(|id| !id.is_empty() && seen_any.insert((*id).to_owned())).map(str::to_owned).collect();
+                    if apps.is_empty() {
+                        continue;
+                    }
+                    if s.groups.is_empty() {
+                        s.groups.push(PinGroup::default());
+                    }
+                    s.groups[group].items.push(PinItem::Folder(PinFolder { name: name.to_owned(), apps }));
+                }
+                (Some("size"), Some(id)) => {
+                    if let Some(size) = f.next().and_then(crate::startstyle::TileSize::parse) {
+                        s.sizes.insert(id.to_owned(), size);
+                    }
+                }
+                (Some("hide"), Some(w)) => {
+                    if let Some(w) = crate::startstyle::Widget::parse(w) {
+                        if !s.hidden_tiles.contains(&w) {
+                            s.hidden_tiles.push(w);
+                        }
+                    }
+                }
+                (Some("seen"), Some(id)) if !id.is_empty() => {
+                    s.seen.insert(id.to_owned(), f.next().and_then(|v| v.parse().ok()).unwrap_or(0));
+                }
                 (Some("use"), Some(id)) if !id.is_empty() => {
                     let count = f.next().and_then(|v| v.parse().ok()).unwrap_or(0);
                     let last = f.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-                    s.usage.insert(id.to_owned(), Usage { count, last });
+                    let mut hours = [0u8; 24];
+                    if let Some(h) = f.next() {
+                        for (slot, v) in hours.iter_mut().zip(h.split(',')) {
+                            *slot = v.parse().unwrap_or(0);
+                        }
+                    }
+                    s.usage.insert(id.to_owned(), Usage { count, last, hours });
                 }
                 _ => {}
             }
+        }
+        // The first group is always "Pinned".
+        if s.groups.first().is_some_and(|g| !g.name.is_empty()) {
+            s.groups.insert(0, PinGroup::default());
         }
         s
     }
 
     pub fn to_text(&self) -> String {
         let mut out = format!("custom\t{}\n", if self.custom_pins { 1 } else { 0 });
-        for p in &self.pins {
-            out.push_str(&format!("pin\t{p}\n"));
+        for (k, g) in self.groups.iter().enumerate() {
+            if k > 0 {
+                out.push_str(&format!("group\t{}\n", field(&g.name)));
+            }
+            for item in &g.items {
+                match item {
+                    PinItem::App(id) => out.push_str(&format!("pin\t{id}\n")),
+                    PinItem::Folder(f) => out.push_str(&format!("folder\t{}\t{}\n", field(&f.name), f.apps.join("\t"))),
+                }
+            }
+        }
+        let mut sizes: Vec<_> = self.sizes.iter().collect();
+        sizes.sort();
+        for (id, size) in sizes {
+            out.push_str(&format!("size\t{id}\t{}\n", size.slug()));
+        }
+        for w in &self.hidden_tiles {
+            out.push_str(&format!("hide\t{}\n", w.slug()));
+        }
+        let mut seen: Vec<_> = self.seen.iter().collect();
+        seen.sort();
+        for (id, t) in seen {
+            out.push_str(&format!("seen\t{id}\t{t}\n"));
         }
         let mut used: Vec<_> = self.usage.iter().collect();
         used.sort_by(|a, b| b.1.last.cmp(&a.1.last).then_with(|| a.0.cmp(b.0)));
         for (id, u) in used.into_iter().take(200) {
-            out.push_str(&format!("use\t{id}\t{}\t{}\n", u.count, u.last));
+            out.push_str(&format!("use\t{id}\t{}\t{}", u.count, u.last));
+            if u.hours.iter().any(|&h| h > 0) {
+                let h: Vec<String> = u.hours.iter().map(|h| h.to_string()).collect();
+                out.push_str(&format!("\t{}", h.join(",")));
+            }
+            out.push('\n');
         }
         out
     }
 
-    /// The pins to show: the user's, or the defaults among `apps`.
-    pub fn effective_pins(&self, apps: &[App]) -> Vec<String> {
+    /// The groups to show: the user's, or the defaults among `apps`.
+    pub fn effective_groups(&self, apps: &[App]) -> Vec<PinGroup> {
         if self.custom_pins {
-            self.pins.clone()
+            let mut g = self.groups.clone();
+            if g.is_empty() {
+                g.push(PinGroup::default());
+            }
+            g
         } else {
-            default_pins(apps)
+            vec![PinGroup { name: String::new(), items: default_pins(apps).into_iter().map(PinItem::App).collect() }]
         }
+    }
+
+    /// Every pinned app, in order, folders' apps in their place.
+    pub fn effective_pins(&self, apps: &[App]) -> Vec<String> {
+        self.effective_groups(apps).iter().flat_map(|g| g.items.iter().flat_map(|i| i.apps())).map(str::to_owned).collect()
     }
 
     pub fn is_pinned(&self, id: &str, apps: &[App]) -> bool {
         self.effective_pins(apps).iter().any(|p| p == id)
     }
 
-    /// Pin at the end. The first change turns the defaults into the user's own list.
+    /// Make the defaults the user's own list (before the first change).
+    fn own(&mut self, apps: &[App]) {
+        if !self.custom_pins {
+            self.groups = self.effective_groups(apps);
+            self.custom_pins = true;
+        }
+        if self.groups.is_empty() {
+            self.groups.push(PinGroup::default());
+        }
+    }
+
+    /// Pin at the end of "Pinned". The first change turns the defaults
+    /// into the user's own list.
     pub fn pin(&mut self, id: &str, apps: &[App]) -> bool {
-        let mut pins = self.effective_pins(apps);
-        if pins.iter().any(|p| p == id) {
+        self.pin_to(id, 0, apps)
+    }
+
+    /// Pin at the end of group `g`.
+    pub fn pin_to(&mut self, id: &str, g: usize, apps: &[App]) -> bool {
+        if self.is_pinned(id, apps) {
             return false;
         }
-        pins.push(id.to_owned());
-        self.pins = pins;
-        self.custom_pins = true;
+        self.own(apps);
+        let g = g.min(self.groups.len() - 1);
+        self.groups[g].items.push(PinItem::App(id.to_owned()));
         true
     }
 
+    /// Take `id` off Start, from wherever it is (a folder left with one
+    /// app becomes that app).
     pub fn unpin(&mut self, id: &str, apps: &[App]) -> bool {
-        let mut pins = self.effective_pins(apps);
-        let before = pins.len();
-        pins.retain(|p| p != id);
-        if pins.len() == before {
+        if !self.is_pinned(id, apps) {
             return false;
         }
-        self.pins = pins;
-        self.custom_pins = true;
+        self.own(apps);
+        self.take(id);
         true
     }
 
-    /// Move a pin to the front.
+    /// Remove `id` from the groups, returning where it was.
+    fn take(&mut self, id: &str) -> Option<Slot> {
+        for (g, group) in self.groups.iter_mut().enumerate() {
+            for i in 0..group.items.len() {
+                match &mut group.items[i] {
+                    PinItem::App(a) if a == id => {
+                        group.items.remove(i);
+                        return Some((g, i));
+                    }
+                    PinItem::Folder(f) if f.apps.iter().any(|a| a == id) => {
+                        f.apps.retain(|a| a != id);
+                        match f.apps.len() {
+                            0 => {
+                                group.items.remove(i);
+                            }
+                            1 => {
+                                let last = f.apps[0].clone();
+                                group.items[i] = PinItem::App(last);
+                            }
+                            _ => {}
+                        }
+                        return Some((g, i));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        None
+    }
+
+    /// Move a pin to the front of its group (out of a folder if in one).
     pub fn pin_to_front(&mut self, id: &str, apps: &[App]) -> bool {
-        let mut pins = self.effective_pins(apps);
-        let Some(i) = pins.iter().position(|p| p == id) else { return false };
-        let p = pins.remove(i);
-        pins.insert(0, p);
-        self.pins = pins;
-        self.custom_pins = true;
+        if !self.is_pinned(id, apps) {
+            return false;
+        }
+        self.own(apps);
+        let (g, _) = self.take(id).unwrap_or((0, 0));
+        self.groups[g].items.insert(0, PinItem::App(id.to_owned()));
         true
+    }
+
+    /// Drop the pin at `from` on the pin at `to`: before or after it, or
+    /// onto it to make a folder (or join it). Returns true when it moved.
+    pub fn drop_pin(&mut self, from: Slot, to: Slot, how: Drop, apps: &[App]) -> bool {
+        self.own(apps);
+        let valid = |s: &Self, (g, i): Slot| s.groups.get(g).is_some_and(|gr| i < gr.items.len());
+        if from == to || !valid(self, from) || !valid(self, to) {
+            return false;
+        }
+        let item = self.groups[from.0].items.remove(from.1);
+        // The target's index once the dragged pin has left.
+        let t = if from.0 == to.0 && from.1 < to.1 { to.1 - 1 } else { to.1 };
+        let target = &mut self.groups[to.0].items;
+        match how {
+            Drop::Before => target.insert(t, item),
+            Drop::After => target.insert(t + 1, item),
+            Drop::Onto => {
+                let mut apps: Vec<String> = item.apps().into_iter().map(str::to_owned).collect();
+                match &mut target[t] {
+                    PinItem::Folder(f) => f.apps.append(&mut apps),
+                    PinItem::App(a) => {
+                        let mut all = vec![a.clone()];
+                        all.append(&mut apps);
+                        target[t] = PinItem::Folder(PinFolder { name: tr("Folder").to_owned(), apps: all });
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Move the pin at `from` to the end of group `g`.
+    pub fn move_to_group(&mut self, from: Slot, g: usize, apps: &[App]) -> bool {
+        self.own(apps);
+        if g >= self.groups.len() || from.0 == g || self.groups.get(from.0).is_none_or(|gr| from.1 >= gr.items.len()) {
+            return false;
+        }
+        let item = self.groups[from.0].items.remove(from.1);
+        self.groups[g].items.push(item);
+        true
+    }
+
+    /// Take `id` out of the folder at `at`, to just after the folder.
+    pub fn take_out(&mut self, at: Slot, id: &str, apps: &[App]) -> bool {
+        self.own(apps);
+        let Some(PinItem::Folder(f)) = self.groups.get(at.0).and_then(|g| g.items.get(at.1)) else { return false };
+        if !f.apps.iter().any(|a| a == id) {
+            return false;
+        }
+        // The folder had two apps at least: it stays in its place (as a
+        // folder, or as the app left in it).
+        self.take(id);
+        let items = &mut self.groups[at.0].items;
+        items.insert((at.1 + 1).min(items.len()), PinItem::App(id.to_owned()));
+        true
+    }
+
+    pub fn rename_folder(&mut self, at: Slot, name: &str, apps: &[App]) -> bool {
+        self.own(apps);
+        let name = field(name.trim());
+        match self.groups.get_mut(at.0).and_then(|g| g.items.get_mut(at.1)) {
+            Some(PinItem::Folder(f)) if !name.is_empty() => {
+                f.name = name;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Add a group at the end; returns its index.
+    pub fn add_group(&mut self, name: &str, apps: &[App]) -> usize {
+        self.own(apps);
+        let name = field(name.trim());
+        let name = if name.is_empty() { tr_fmt("Group {n}", &[("n", &self.groups.len())]) } else { name };
+        self.groups.push(PinGroup { name, items: Vec::new() });
+        self.groups.len() - 1
+    }
+
+    pub fn rename_group(&mut self, g: usize, name: &str, apps: &[App]) -> bool {
+        self.own(apps);
+        let name = field(name.trim());
+        if g == 0 || name.is_empty() || g >= self.groups.len() {
+            return false;
+        }
+        self.groups[g].name = name;
+        true
+    }
+
+    /// Remove group `g` (not "Pinned"); its pins join "Pinned".
+    pub fn remove_group(&mut self, g: usize, apps: &[App]) -> bool {
+        self.own(apps);
+        if g == 0 || g >= self.groups.len() {
+            return false;
+        }
+        let mut items = self.groups.remove(g).items;
+        self.groups[0].items.append(&mut items);
+        true
+    }
+
+    /// The Mosaic tile size of `id`.
+    pub fn size_of(&self, id: &str) -> crate::startstyle::TileSize {
+        self.sizes.get(id).copied().unwrap_or_default()
+    }
+
+    pub fn set_size(&mut self, id: &str, size: crate::startstyle::TileSize) {
+        if size == crate::startstyle::TileSize::default() {
+            self.sizes.remove(id);
+        } else {
+            self.sizes.insert(id.to_owned(), size);
+        }
+    }
+
+    /// The live tiles shown, in order.
+    pub fn tiles(&self) -> Vec<crate::startstyle::Widget> {
+        crate::startstyle::Widget::ALL.into_iter().filter(|w| !self.hidden_tiles.contains(w)).collect()
+    }
+
+    /// Show or hide a live tile.
+    pub fn show_tile(&mut self, w: crate::startstyle::Widget, on: bool) {
+        self.hidden_tiles.retain(|&h| h != w);
+        if !on {
+            self.hidden_tiles.push(w);
+        }
+    }
+
+    /// Note the apps installed now: those not seen before are new from
+    /// `now`, except on the very first look, when every app was there.
+    /// Returns true when anything was added.
+    pub fn note_apps(&mut self, apps: &[App], now: u64) -> bool {
+        let first = self.seen.is_empty();
+        let mut added = false;
+        for a in apps {
+            if !self.seen.contains_key(&a.id) {
+                self.seen.insert(a.id.clone(), if first { 0 } else { now });
+                added = true;
+            }
+        }
+        added
     }
 
     pub fn record_launch(&mut self, id: &str, now: u64) {
+        self.record_launch_at(id, now, None);
+    }
+
+    /// A launch at `now`, in the local `hour` of the day when known.
+    pub fn record_launch_at(&mut self, id: &str, now: u64, hour: Option<u32>) {
         let u = self.usage.entry(id.to_owned()).or_default();
         u.count = u.count.saturating_add(1);
         u.last = now;
+        if let Some(h) = hour.filter(|&h| h < 24) {
+            if u.hours[h as usize] == u8::MAX {
+                for v in u.hours.iter_mut() {
+                    *v /= 2;
+                }
+            }
+            u.hours[h as usize] += 1;
+        }
     }
 
     /// Most recently launched ids, newest first.
@@ -185,8 +538,10 @@ pub const BUTTON: f32 = 40.0;
 /// the main column (greeting, search, pinned apps or a list, the user and
 /// the power buttons) and, when wide enough, a side panel (the today card,
 /// recent files and folder shortcuts).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct StartLayout {
+    /// The style these parts are for.
+    pub style: crate::config::StartStyle,
     pub width: f32,
     pub height: f32,
     /// "Good morning," over the user's name.
@@ -227,6 +582,29 @@ pub struct StartLayout {
     pub power: Rect,
     /// Full screen (surface mode): square corners, the content centred.
     pub full: bool,
+    /// "For you" / "Suggested now": the label and the suggestion chips.
+    pub chips_label: Rect,
+    pub chips: Vec<Rect>,
+    /// The row of group tabs (Spotlight, Deck); the tabs are laid out in
+    /// it by their measured names.
+    pub tabs: Rect,
+    /// The row of search filters (All, Apps, Files, Settings); in
+    /// Spotlight it sits inside the search box, at its right.
+    pub filters: Rect,
+    /// The search preview: the chosen result, large, with its actions.
+    pub preview: Rect,
+    /// Mosaic's scrolling area of tile groups.
+    pub tiles: Rect,
+    /// Deck's Now pane and its parts: the clock, what plays, what is next
+    /// and the quick toggles (Focus, Dark, Awake).
+    pub now: Rect,
+    pub clock: Rect,
+    pub media: Rect,
+    pub next: Rect,
+    pub toggles: Vec<Rect>,
+    /// Spotlight's strip of live cards: the weather, what is next and
+    /// what plays.
+    pub strip: Vec<Rect>,
 }
 
 /// The largest Start's content gets when it fills the screen (DIPs).
@@ -253,7 +631,7 @@ pub fn layout_full(width: f32, height: f32) -> StartLayout {
 
 impl StartLayout {
     /// Move every part by (dx, dy).
-    fn offset(&mut self, dx: f32, dy: f32) {
+    pub fn offset(&mut self, dx: f32, dy: f32) {
         let mv = |r: &mut Rect| {
             if r.w > 0.0 || r.h > 0.0 {
                 r.x += dx;
@@ -281,10 +659,27 @@ impl StartLayout {
             &mut self.lock,
             &mut self.restart,
             &mut self.power,
+            &mut self.chips_label,
+            &mut self.tabs,
+            &mut self.filters,
+            &mut self.preview,
+            &mut self.tiles,
+            &mut self.now,
+            &mut self.clock,
+            &mut self.media,
+            &mut self.next,
         ] {
             mv(r);
         }
-        for r in self.pins.iter_mut().chain(self.recent.iter_mut()).chain(self.places.iter_mut()) {
+        for r in self
+            .pins
+            .iter_mut()
+            .chain(self.recent.iter_mut())
+            .chain(self.places.iter_mut())
+            .chain(self.chips.iter_mut())
+            .chain(self.toggles.iter_mut())
+            .chain(self.strip.iter_mut())
+        {
             mv(r);
         }
     }
@@ -393,6 +788,7 @@ pub fn layout(width: f32, height: f32, columns: usize) -> StartLayout {
         restart,
         power,
         full: false,
+        ..Default::default()
     }
 }
 
@@ -610,11 +1006,11 @@ mod tests {
         st.record_launch("z", 150);
         let back = StartState::parse(&st.to_text());
         assert_eq!(back, st);
-        assert_eq!(back.usage["a"], Usage { count: 2, last: 200 });
+        assert_eq!(back.usage["a"], Usage { count: 2, last: 200, ..Default::default() });
         assert_eq!(back.recent(5), ["a", "z"]);
         assert_eq!(
             StartState::parse("garbage\npin\t\nuse\tq\tx\t1"),
-            StartState { usage: [("q".to_owned(), Usage { count: 0, last: 1 })].into(), ..Default::default() }
+            StartState { usage: [("q".to_owned(), Usage { count: 0, last: 1, ..Default::default() })].into(), ..Default::default() }
         );
     }
 

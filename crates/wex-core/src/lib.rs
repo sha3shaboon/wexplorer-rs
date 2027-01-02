@@ -65,6 +65,7 @@ pub mod snap;
 pub mod snip;
 pub mod soak;
 pub mod start;
+pub mod startstyle;
 pub mod startup;
 pub mod sticky;
 pub mod switcher;

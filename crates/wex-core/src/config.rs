@@ -150,10 +150,64 @@ pub enum StartAlign {
     Center,
 }
 
+/// How Start is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StartStyle {
+    /// Live tiles in named groups, in 1x1, 2x1 and 2x2, beside a row of
+    /// suggestions; search opens a list beside a preview.
+    #[default]
+    Mosaic,
+    /// A big search box first, then the files you were in, suggested apps,
+    /// the pins in tabs and a strip of live cards.
+    Spotlight,
+    /// A Now pane (the time, what plays, what is next and quick toggles)
+    /// beside the pins in tabs; search turns the Now pane into the preview.
+    Deck,
+    /// The earlier two-column Start: pins, today's card and recent files.
+    Classic,
+}
+
+impl StartStyle {
+    pub const ALL: [StartStyle; 4] = [StartStyle::Mosaic, StartStyle::Spotlight, StartStyle::Deck, StartStyle::Classic];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            StartStyle::Mosaic => "mosaic",
+            StartStyle::Spotlight => "spotlight",
+            StartStyle::Deck => "deck",
+            StartStyle::Classic => "classic",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<StartStyle> {
+        Self::ALL.into_iter().find(|e| e.slug().eq_ignore_ascii_case(s.trim()))
+    }
+
+    /// Its size in DIPs before it is fitted to the pins and the screen.
+    pub fn size(self, classic: (f32, f32)) -> (f32, f32) {
+        match self {
+            StartStyle::Mosaic => (780.0, 720.0),
+            StartStyle::Spotlight => (640.0, 760.0),
+            StartStyle::Deck => (920.0, 620.0),
+            StartStyle::Classic => classic,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StartConfig {
-    /// Size in DIPs (shrunk to fit the screen).
+    /// "mosaic", "spotlight", "deck" or "classic".
+    pub style: StartStyle,
+    /// Live tiles and cards: the weather, the calendar, what plays and the
+    /// system meters (Mosaic's Today group, Spotlight's strip, Deck's Now
+    /// pane). They redraw only when what they show changes.
+    pub live_tiles: bool,
+    /// Suggestions learned on this PC only: the apps you open at this time
+    /// of day, new apps and the file you were just in.
+    pub suggestions: bool,
+    /// Size in DIPs of the Classic style (shrunk to fit the screen).
     pub width: f32,
     pub height: f32,
     /// Pinned apps per row.
@@ -169,7 +223,18 @@ pub struct StartConfig {
 
 impl Default for StartConfig {
     fn default() -> Self {
-        Self { width: 760.0, height: 620.0, columns: 5, align: StartAlign::Left, show_recent: true, win_key: true, search_files: true }
+        Self {
+            style: StartStyle::Mosaic,
+            live_tiles: true,
+            suggestions: true,
+            width: 760.0,
+            height: 620.0,
+            columns: 5,
+            align: StartAlign::Left,
+            show_recent: true,
+            win_key: true,
+            search_files: true,
+        }
     }
 }
 
@@ -830,8 +895,13 @@ pub struct IslandConfig {
     pub enabled: bool,
     /// "top" of the screen, "bottom" (above the taskbar) or "taskbar".
     pub placement: crate::island::Placement,
-    /// With nothing to show: "auto" (a pill in the taskbar, else hidden),
-    /// "hide" or "pill".
+    /// "liquid" (black glass with a rim lit by what plays), "frost" (a
+    /// light frosted pill) or "capsules" (a capsule for each activity).
+    pub look: crate::island::Look,
+    /// With nothing to show: "auto" (a sliver in the taskbar, else hidden),
+    /// "hide", "sliver" (barely there until pointed at), "glance" (the
+    /// time, the weather and what is next) or "live" (glance, and every
+    /// activity side by side while several run).
     pub idle: crate::island::Idle,
     /// What plays, with its controls.
     pub media: bool,
@@ -857,6 +927,7 @@ impl Default for IslandConfig {
         Self {
             enabled: true,
             placement: Default::default(),
+            look: Default::default(),
             idle: Default::default(),
             media: true,
             osd: true,

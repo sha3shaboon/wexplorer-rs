@@ -106,7 +106,7 @@ pub(super) fn set_look(sh: &mut Shell, dark: bool, view: &str) {
     raw.desktop.wallpaper = wallpaper(dark).unwrap_or_else(|| super::desktop::OWN_WALLPAPER.to_owned());
     raw.desktop.widgets = true;
     raw.island.enabled = true;
-    raw.island.idle = wex_core::island::Idle::Pill;
+    raw.island.idle = wex_core::island::Idle::Sliver;
     raw.files.view = view.to_owned();
     sh.set_config(raw);
 }
