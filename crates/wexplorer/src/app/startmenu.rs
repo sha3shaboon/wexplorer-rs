@@ -59,7 +59,12 @@ const VIEW: u32 = 30_050;
 const HEAD: u32 = 30_060;
 const SPIN: u32 = 30_070;
 const RECENT_IN: u32 = 30_100;
+/// An app folder opening over Start.
+const FOLDER_IN: u32 = 30_080;
 use super::{log, paths};
+
+mod styles;
+pub use styles::HomeMenu;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -107,6 +112,32 @@ pub enum Target {
     Lock,
     Restart,
     Power,
+    // The styles' own parts (see `styles`).
+    /// A pin, folder or live tile.
+    Tile(usize),
+    /// A group's title in Mosaic.
+    Head(usize),
+    /// A suggestion.
+    Chip(usize),
+    /// A group's tab.
+    Tab(usize),
+    /// A search filter.
+    Filter(usize),
+    /// An action in the search preview.
+    Action(usize),
+    /// Deck's toggles: focus, dark, awake.
+    Toggle(usize),
+    /// Spotlight's live cards: weather, next, media.
+    Strip(usize),
+    /// Media controls: previous, play or pause, next.
+    Media(usize),
+    /// Deck's "Next" card.
+    Next,
+    /// An app in the open folder, and the folder's name.
+    FolderApp(usize),
+    FolderTitle,
+    /// Around the open folder: closes it.
+    Scrim,
 }
 
 impl Target {
@@ -126,7 +157,18 @@ impl Target {
             Target::Pin(i) => 100 + i as u32,
             Target::Recent(i) => 300 + i as u32,
             Target::Place(i) => 400 + i as u32,
-            Target::Row(_) => return None,
+            Target::Next => 11,
+            Target::FolderTitle => 12,
+            Target::Tile(i) => 500 + i.min(199) as u32,
+            Target::Chip(i) => 700 + i.min(9) as u32,
+            Target::Tab(i) => 720 + i.min(39) as u32,
+            Target::Filter(i) => 760 + i.min(9) as u32,
+            Target::Action(i) => 770 + i.min(9) as u32,
+            Target::Toggle(i) => 780 + i.min(9) as u32,
+            Target::Strip(i) => 790 + i.min(9) as u32,
+            Target::Media(i) => 800 + i.min(9) as u32,
+            Target::FolderApp(i) => 820 + i.min(99) as u32,
+            Target::Row(_) | Target::Head(_) | Target::Scrim => return None,
         })
     }
 }
@@ -234,6 +276,15 @@ pub struct StartMenu {
     pub file_hits: Vec<wex_core::findex::proto::HitOut>,
     pub file_query: String,
     pub file_ms: f64,
+    /// Mosaic, Spotlight and Deck's own state.
+    pub sx: styles::Styled,
+}
+
+impl StartMenu {
+    /// Pinned apps and folders on the home view, in any style.
+    pub fn pins_shown(&self) -> usize {
+        self.pins.len() + self.sx.tiles.iter().filter(|t| !matches!(t, styles::Tile::Widget(_))).count()
+    }
 }
 
 /// The folder shortcuts: those that exist, in this order.
@@ -372,12 +423,17 @@ impl Shell {
             return Some((r, mon.dpi));
         }
         let margin = (12.0 * s).round() as i32;
-        let w = ((self.cfg.start.width * s).round() as i32).min(work.width() - 2 * margin).max(100);
+        let (want_w, want_h) = self.cfg.start.style.size((self.cfg.start.width, self.cfg.start.height));
+        let w = ((want_w * s).round() as i32).min(work.width() - 2 * margin).max(100);
         // No taller than the pins need: no empty rows under them.
-        let apps = &self.catalog.apps;
-        let pins = self.start_state.effective_pins(apps).iter().filter(|id| apps.iter().any(|a| &a.id == *id)).count();
-        let need = wex_core::start::natural_height(w as f32 / s, self.cfg.start.columns as usize, pins);
-        let h = ((self.cfg.start.height.min(need) * s).round() as i32).min(work.height() - 2 * margin).max(100);
+        let need = if self.start_styled() {
+            self.styled_height(w as f32 / s)
+        } else {
+            let apps = &self.catalog.apps;
+            let pins = self.start_state.effective_pins(apps).iter().filter(|id| apps.iter().any(|a| &a.id == *id)).count();
+            wex_core::start::natural_height(w as f32 / s, self.cfg.start.columns as usize, pins)
+        };
+        let h = ((want_h.min(need) * s).round() as i32).min(work.height() - 2 * margin).max(100);
         let (x, y) = if edge.vertical() {
             // Beside a side taskbar: at its top by the Start button, or centred.
             let x = if edge == Edge::Left { work.left + margin } else { work.right - margin - w };
@@ -429,6 +485,9 @@ impl Shell {
 
     /// Where Start's parts go in a window of `w` x `h` DIPs.
     fn start_layout(&self, w: f32, h: f32) -> StartLayout {
+        if self.start_styled() {
+            return self.styled_layout(w, h);
+        }
         if self.start_full() {
             layout_full(w, h)
         } else {
@@ -512,6 +571,7 @@ impl Shell {
             file_hits: Vec::new(),
             file_query: String::new(),
             file_ms: 0.0,
+            sx: styles::Styled::default(),
         });
         // Draw once while hidden: text formats, glyph fonts and icon bitmaps
         // are then ready, and the first open costs no more than later ones.
@@ -598,6 +658,11 @@ impl Shell {
             st.pressed = None;
             st.focused = true;
             st.caret_on = true;
+            st.sx.filter = Default::default();
+            st.sx.folder = None;
+            st.sx.drag = None;
+            st.sx.rename = None;
+            st.sx.tile_scroll = 0.0;
             let _ = &gfx;
         }
         self.start_home_items();
@@ -608,7 +673,7 @@ impl Shell {
             st.shown_pressed = None;
             st.confirm_restart = false;
             if animations {
-                entrance(&mut st.tweens, st.pins.len(), st.recent.len());
+                entrance(&mut st.tweens, st.pins.len().max(st.sx.tiles.len()), st.recent.len().max(st.sx.chips.len()));
             }
         }
         // Reopened while its exit still plays: it starts over from where
@@ -643,6 +708,10 @@ impl Shell {
             wex_win::gfx::record_latency(wex_core::perf::lat::START_OPEN, st.last_open_ms);
         }
         self.taskbar.invalidate();
+        // The live tiles' meters and agenda, while they show.
+        if self.start_styled() && self.cfg.start.live_tiles {
+            self.widgets_sync();
+        }
         // Pick up apps installed since the last look (in the background).
         self.catalog.refresh(self.controller, 60);
     }
@@ -658,6 +727,9 @@ impl Shell {
         st.visible = false;
         st.focused = false;
         st.pressed = None;
+        st.sx.folder = None;
+        st.sx.drag = None;
+        st.sx.rename = None;
         let exit = motion.close(&st.surface, OpenMotion::Rise { x });
         st.confirm_restart = false;
         // Pick up files opened meanwhile, for the next open.
@@ -680,11 +752,17 @@ impl Shell {
             }
         }
         self.taskbar.invalidate();
+        if self.start_styled() && self.cfg.start.live_tiles {
+            self.widgets_sync();
+        }
         true
     }
 
     /// Refresh what the home view shows (pins and recents).
     pub fn start_home_items(&mut self) {
+        if self.start_styled() {
+            return self.styled_home_items();
+        }
         let apps = &self.catalog.apps;
         let Some(st) = self.start.as_mut() else { return };
         st.pins = self.start_state.effective_pins(apps).iter().filter_map(|id| apps.iter().position(|a| &a.id == id)).collect();
@@ -694,6 +772,10 @@ impl Shell {
 
     /// The catalog changed: refresh whatever Start shows.
     pub fn start_catalog_changed(&mut self) {
+        // Apps installed since the last look are new (suggestions).
+        if !self.catalog.apps.is_empty() && self.start_state.note_apps(&self.catalog.apps, unix_now()) {
+            self.save_start_state();
+        }
         if !self.start_visible() {
             self.start_prewarm();
             return;
@@ -772,6 +854,9 @@ impl Shell {
         let Some(st) = self.start.as_ref() else { return };
         let query = st.textbox.edit.text().trim().to_owned();
         if query.is_empty() {
+            if let Some(st) = self.start.as_mut() {
+                st.sx.filter = Default::default();
+            }
             self.start_show_home();
             return;
         }
@@ -789,35 +874,8 @@ impl Shell {
         if let Some(st) = self.start.as_ref().filter(|st| files && st.file_query == query) {
             found.extend((0..st.file_hits.len().min(FILES_SHOWN)).map(Found::File));
         }
-        let mut rows = Vec::new();
         let run = Found::Run(query.clone());
-        match found.first() {
-            Some(best) => {
-                rows.push(Row::Header(tr("Best match").into()));
-                rows.push(Row::Item(best.clone()));
-                let rest_apps: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::App(_))).collect();
-                let rest_settings: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::Setting(_))).collect();
-                let rest_files: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::File(_))).collect();
-                if !rest_apps.is_empty() {
-                    rows.push(Row::Header(tr("Apps").into()));
-                    rows.extend(rest_apps.into_iter().take(12).map(|f| Row::Item(f.clone())));
-                }
-                if !rest_settings.is_empty() {
-                    rows.push(Row::Header(tr("Settings").into()));
-                    rows.extend(rest_settings.into_iter().take(8).map(|f| Row::Item(f.clone())));
-                }
-                if !rest_files.is_empty() {
-                    rows.push(Row::Header(tr("Files").into()));
-                    rows.extend(rest_files.into_iter().map(|f| Row::Item(f.clone())));
-                }
-                rows.push(Row::Header(tr("Command").into()));
-                rows.push(Row::Item(run));
-            }
-            None => {
-                rows.push(Row::Header(tr("Command").into()));
-                rows.push(Row::Item(run));
-            }
-        }
+        let rows = if self.start_styled() { self.styled_rows(&found, run) } else { classic_rows(&found, run) };
         if self.start.as_ref().is_some_and(|s| s.view != View::Search) {
             self.start_view_tween();
         }
@@ -833,8 +891,8 @@ impl Shell {
         st.list = ListLayout::new(rows.iter().map(|r| matches!(r, Row::Header(_))));
         st.rows = rows;
         st.rows_revision = u64::MAX;
-        if !keep_sel {
-            st.sel = Some(1);
+        if !keep_sel || st.sel.is_none_or(|s| !matches!(st.rows.get(s), Some(Row::Item(_)))) {
+            st.sel = st.rows.iter().position(|r| matches!(r, Row::Item(_)));
             st.scroll = 0.0;
         }
         st.keyboard = true;
@@ -852,6 +910,9 @@ impl Shell {
 
     /// What is under `pt` (DIPs in the Start window).
     pub fn start_target(&self, pt: Point) -> Option<Target> {
+        if self.start_styled() {
+            return self.styled_target(pt);
+        }
         let st = self.start.as_ref()?;
         let l = &st.layout;
         if l.search.contains(pt) {
@@ -903,24 +964,30 @@ impl Shell {
     pub fn start_target_rect(&self, t: Target) -> Option<PxRect> {
         let st = self.start.as_ref()?;
         let l = &st.layout;
-        let r = match t {
-            Target::Search => l.search,
-            Target::Pin(i) => *l.pins.get(i)?,
-            Target::Recent(i) => *l.recent.get(i)?,
-            Target::HeaderButton => l.header_button,
-            Target::Place(k) => *l.places.get(k)?,
-            Target::User => l.user,
-            Target::Sparkle => l.sparkle,
-            Target::Focus => l.focus_chip,
-            Target::Files => l.files,
-            Target::Settings => l.settings,
-            Target::Lock => l.lock,
-            Target::Restart => l.restart,
-            Target::Power => l.power,
-            Target::Row(i) => {
-                let lr = self.start_list_rect();
-                let &(top, h) = st.list.rows.get(i)?;
-                Rect::new(lr.x, lr.y + top - st.scroll, lr.w, h)
+        let styled = if self.start_styled() && !matches!(t, Target::Row(_)) { Some(self.styled_box(t)?) } else { None };
+        let r = if let Some(r) = styled {
+            r
+        } else {
+            match t {
+                Target::Search => l.search,
+                Target::Pin(i) => *l.pins.get(i)?,
+                Target::Recent(i) => *l.recent.get(i)?,
+                Target::HeaderButton => l.header_button,
+                Target::Place(k) => *l.places.get(k)?,
+                Target::User => l.user,
+                Target::Sparkle => l.sparkle,
+                Target::Focus => l.focus_chip,
+                Target::Files => l.files,
+                Target::Settings => l.settings,
+                Target::Lock => l.lock,
+                Target::Restart => l.restart,
+                Target::Power => l.power,
+                Target::Row(i) => {
+                    let lr = self.start_list_rect();
+                    let &(top, h) = st.list.rows.get(i)?;
+                    Rect::new(lr.x, lr.y + top - st.scroll, lr.w, h)
+                }
+                _ => return None,
             }
         };
         let s = st.surface.scale();
@@ -937,6 +1004,9 @@ impl Shell {
     }
 
     pub fn paint_start(&mut self) {
+        if self.start_styled() {
+            return self.paint_styled();
+        }
         let t0 = Instant::now();
         let Some(st) = self.start.as_ref() else { return };
         shell::validate_paint(st.hwnd);
@@ -1402,6 +1472,14 @@ impl Shell {
     }
 
     fn start_text_input(&mut self, input: TextInput) {
+        // Naming a folder or a group: the box is not a search then.
+        if self.start.as_ref().is_some_and(|s| s.sx.rename.is_some()) {
+            if let Some(st) = self.start.as_mut() {
+                st.caret_on = true;
+                shell::invalidate(st.hwnd);
+            }
+            return;
+        }
         match input {
             TextInput::Changed => self.start_search(),
             TextInput::Moved => {}
@@ -1415,6 +1493,11 @@ impl Shell {
 
     /// Keys Start handles itself before the search box sees them.
     fn start_key(&mut self, vk: VIRTUAL_KEY) -> bool {
+        if self.start_styled() {
+            if let Some(done) = self.styled_key(vk) {
+                return done;
+            }
+        }
         let Some(st) = self.start.as_mut() else { return false };
         let has_text = !st.textbox.edit.text().is_empty();
         let dir = match vk {
@@ -1499,6 +1582,9 @@ impl Shell {
 
     /// Click (or Enter) on a target.
     pub(super) fn start_activate(&mut self, t: Target, elevate: bool) {
+        if self.start_styled() && self.styled_activate(t, elevate) {
+            return;
+        }
         let Some(st) = self.start.as_ref() else { return };
         match t {
             Target::Pin(i) => {
@@ -1591,6 +1677,7 @@ impl Shell {
                 self.open_start_power_menu(t == Target::User, (r.left, r.top));
             }
             Target::Search => {}
+            _ => {}
         }
     }
 
@@ -1633,7 +1720,7 @@ impl Shell {
         };
         log::info(&format!("start: launching {:?} ({})", app.name, app.id));
         self.launch(req);
-        self.start_state.record_launch(&app.id, unix_now());
+        self.start_state.record_launch_at(&app.id, unix_now(), Some(mat::local_hour()));
         self.save_start_state();
     }
 
@@ -1645,6 +1732,9 @@ impl Shell {
     }
 
     fn start_app_of(&self, t: Target) -> Option<usize> {
+        if let Some(a) = self.styled_app_of(t) {
+            return Some(a);
+        }
         let st = self.start.as_ref()?;
         match t {
             Target::Pin(i) => st.pins.get(i).copied(),
@@ -1659,6 +1749,9 @@ impl Shell {
     /// Right-click menu of an app in Start.
     pub fn start_context_menu(&mut self, t: Target, at: (i32, i32)) {
         use super::popup::ids::*;
+        if self.start_styled() && self.styled_home_menu(t, at) {
+            return;
+        }
         let Some(idx) = self.start_app_of(t) else { return };
         let Some(app) = self.catalog.apps.get(idx).cloned() else { return };
         let pinned = self.start_state.is_pinned(&app.id, &self.catalog.apps);
@@ -1679,6 +1772,9 @@ impl Shell {
         }
         items.push(MenuItem::Separator);
         items.push(MenuItem::action(START_UNINSTALL, tr("&Uninstall")));
+        if self.start_styled() {
+            self.styled_app_menu(t, &app.id, &mut items);
+        }
         self.show_menu(Purpose::StartApp(app.id.clone()), items, at, AnchorKind::AtPoint);
     }
 
@@ -1713,6 +1809,9 @@ impl Shell {
     pub fn start_app_command(&mut self, id: &str, cmd: u32) {
         use super::popup::ids::*;
         let Some(idx) = self.catalog.index_of(id) else { return };
+        if self.styled_app_command(id, cmd) {
+            return;
+        }
         let app = self.catalog.apps[idx].clone();
         match cmd {
             START_OPEN => self.start_launch_app(idx, false),
@@ -1900,6 +1999,9 @@ impl Shell {
             }
             WM_MOUSEMOVE => {
                 self.start_track_mouse(hwnd);
+                if self.styled_drag_move(pt) {
+                    return Some(LRESULT(0));
+                }
                 let target = self.start_target(pt);
                 let gfx = self.gfx.clone();
                 let st = self.start.as_mut()?;
@@ -1928,6 +2030,9 @@ impl Shell {
             }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN => {
                 let target = self.start_target(pt);
+                if msg == WM_LBUTTONDOWN && self.start_styled() {
+                    self.styled_press(target, pt);
+                }
                 let gfx = self.gfx.clone();
                 let st = self.start.as_mut()?;
                 st.pressed = target;
@@ -1941,6 +2046,13 @@ impl Shell {
             WM_LBUTTONUP | WM_RBUTTONUP => {
                 unsafe {
                     let _ = ReleaseCapture();
+                }
+                if msg == WM_LBUTTONUP && self.styled_release(pt) {
+                    if let Some(st) = self.start.as_mut() {
+                        st.pressed = None;
+                        st.textbox.mouse_up();
+                    }
+                    return Some(LRESULT(0));
                 }
                 let target = self.start_target(pt);
                 let st = self.start.as_mut()?;
@@ -1960,6 +2072,9 @@ impl Shell {
             }
             WM_MOUSEWHEEL => {
                 let delta = (wp.0 >> 16) as u16 as i16 as f32 / 120.0;
+                if self.styled_wheel(delta) {
+                    return Some(LRESULT(0));
+                }
                 let vp = self.start_list_rect().h;
                 let st = self.start.as_mut()?;
                 if st.view != View::Home {
@@ -1988,6 +2103,15 @@ mod ax {
     pub const FOOTER: u32 = 7;
     pub const SECTION: u32 = 9;
     pub const PLACE: u32 = 11;
+    pub const TILE: u32 = 12;
+    pub const CHIP: u32 = 13;
+    pub const TAB: u32 = 14;
+    pub const FILTER: u32 = 15;
+    pub const ACTION: u32 = 16;
+    pub const TOGGLE: u32 = 17;
+    pub const STRIP: u32 = 18;
+    pub const NEXT: u32 = 19;
+    pub const FOLDER_APP: u32 = 20;
 }
 
 impl Shell {
@@ -2008,6 +2132,9 @@ impl Shell {
     /// The node of Start's keyboard selection (the search box when none).
     fn start_sel_node(&self) -> u32 {
         use wex_core::a11y::id;
+        if self.start_styled() {
+            return self.styled_sel_node();
+        }
         let Some(st) = self.start.as_ref() else { return 0 };
         match (st.view, st.sel) {
             (View::Home, Some(s)) if s < st.pins.len() => id(ax::PIN, s),
@@ -2048,6 +2175,7 @@ impl Shell {
             t.add(0, Node::button(id(ax::HEADER_BUTTON, 0), h, rect_of(Target::HeaderButton)));
         }
         match st.view {
+            View::Home if self.start_styled() => self.styled_a11y_home(&mut t, focus),
             View::Home => {
                 let pins: Vec<PxRect> = (0..st.pins.len()).map(|i| rect_of(Target::Pin(i))).collect();
                 let span = pins
@@ -2074,6 +2202,9 @@ impl Shell {
                 }
             }
             View::AllApps | View::Search => {
+                if st.view == View::Search && self.start_styled() {
+                    self.styled_a11y_search(&mut t);
+                }
                 let lr = super::a11y::to_px(st.rect, st.surface.scale(), self.start_list_rect());
                 let name = if st.view == View::Search { tr("Search results") } else { tr("All apps") };
                 let list = t.add(0, Node::new(id(ax::SECTION, 2), Role::List, name, lr));
@@ -2133,6 +2264,15 @@ impl Shell {
             ax::HEADER_BUTTON => Target::HeaderButton,
             ax::PLACE => Target::Place(i),
             ax::ROW => Target::Row(i),
+            ax::TILE => Target::Tile(i),
+            ax::CHIP => Target::Chip(i),
+            ax::TAB => Target::Tab(i),
+            ax::FILTER => Target::Filter(i),
+            ax::ACTION => Target::Action(i),
+            ax::TOGGLE => Target::Toggle(i),
+            ax::STRIP => Target::Strip(i),
+            ax::NEXT => Target::Next,
+            ax::FOLDER_APP => Target::FolderApp(i),
             ax::FOOTER => [
                 Target::User,
                 Target::Files,
@@ -2157,6 +2297,13 @@ impl Shell {
                     st.textbox.select_chars(a, b);
                     shell::invalidate(st.hwnd);
                 }
+            }
+            Action::Focus | Action::Select if self.start_styled() && self.start.as_ref().is_some_and(|s| s.view == View::Home) => {
+                let Some(st) = self.start.as_mut() else { return };
+                st.sel = styles::home_index(st, target);
+                st.keyboard = true;
+                shell::invalidate(st.hwnd);
+                self.start_announce_sel();
             }
             Action::Focus | Action::Select => {
                 let Some(st) = self.start.as_mut() else { return };
@@ -2194,6 +2341,39 @@ impl Shell {
         }
         moved
     }
+}
+
+/// Classic's results: the best match, then apps, settings, files and the command.
+fn classic_rows(found: &[Found], run: Found) -> Vec<Row> {
+    let mut rows = Vec::new();
+    match found.first() {
+        Some(best) => {
+            rows.push(Row::Header(tr("Best match").into()));
+            rows.push(Row::Item(best.clone()));
+            let rest_apps: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::App(_))).collect();
+            let rest_settings: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::Setting(_))).collect();
+            let rest_files: Vec<&Found> = found[1..].iter().filter(|f| matches!(f, Found::File(_))).collect();
+            if !rest_apps.is_empty() {
+                rows.push(Row::Header(tr("Apps").into()));
+                rows.extend(rest_apps.into_iter().take(12).map(|f| Row::Item(f.clone())));
+            }
+            if !rest_settings.is_empty() {
+                rows.push(Row::Header(tr("Settings").into()));
+                rows.extend(rest_settings.into_iter().take(8).map(|f| Row::Item(f.clone())));
+            }
+            if !rest_files.is_empty() {
+                rows.push(Row::Header(tr("Files").into()));
+                rows.extend(rest_files.into_iter().map(|f| Row::Item(f.clone())));
+            }
+            rows.push(Row::Header(tr("Command").into()));
+            rows.push(Row::Item(run));
+        }
+        None => {
+            rows.push(Row::Header(tr("Command").into()));
+            rows.push(Row::Item(run));
+        }
+    }
+    rows
 }
 
 /// The symbol for a file by its extension.

@@ -187,10 +187,12 @@ impl Shell {
         let desk = self.widget_layout().is_some_and(|l| l.board.is_some());
         let panel = self.wpanel.win.is_some();
         let shows = |sh: &Shell, k: Kind| (desk && sh.wdesk.has(k)) || (panel && sh.wpanel.host.has(k));
-        let meters = shows(self, Kind::System) || self.taskbar_wants_meters();
+        let meters =
+            shows(self, Kind::System) || self.taskbar_wants_meters() || self.start_shows_live(wex_core::startstyle::Widget::System);
         self.wdata.want_meters(meters, self.controller);
         let agenda = shows(self, Kind::Agenda)
-            || [&self.wdesk, &self.wpanel.host].iter().any(|h| h.shown().any(|i| i.kind == Kind::Today && i.size == Size::Large));
+            || [&self.wdesk, &self.wpanel.host].iter().any(|h| h.shown().any(|i| i.kind == Kind::Today && i.size == Size::Large))
+            || self.start_shows_live(wex_core::startstyle::Widget::Calendar);
         if agenda && (!self.cfg.widgets.calendar_links().is_empty() || self.cfg.widgets.windows_calendar) {
             let cfg = self.cfg.widgets.clone();
             self.wdata.refresh_agenda(&cfg, false, self.controller);
@@ -210,12 +212,16 @@ impl Shell {
                 if self.wdata.meters_arrived() {
                     self.board_invalidate_kind(Kind::System);
                     self.taskbar_meters_arrived();
+                    if self.start_shows_live(wex_core::startstyle::Widget::System) {
+                        self.start_invalidate();
+                    }
                 }
             }
             wdata::CHANGED_AGENDA => {
                 if self.wdata.agenda_arrived() {
                     self.board_invalidate(Where::Desktop);
                     self.board_invalidate(Where::Panel);
+                    self.start_invalidate();
                 }
             }
             wdata::CHANGED_PHOTO => {

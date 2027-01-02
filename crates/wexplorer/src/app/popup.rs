@@ -62,6 +62,19 @@ pub mod ids {
     pub const START_UNPIN: u32 = 54;
     pub const START_FRONT: u32 = 55;
     pub const START_UNINSTALL: u32 = 56;
+    /// Start's styles: out of a folder, groups, renaming, live tiles.
+    pub const START_TAKE_OUT: u32 = 57;
+    pub const START_NEW_GROUP: u32 = 58;
+    pub const START_RENAME: u32 = 59;
+    pub const START_REMOVE_GROUP: u32 = 62;
+    pub const START_HIDE_TILE: u32 = 63;
+    pub const START_UNPIN_FOLDER: u32 = 64;
+    /// Small, wide, large.
+    pub const START_SIZE_BASE: u32 = 65;
+    /// Show or hide each live tile.
+    pub const START_TILE_BASE: u32 = 90;
+    /// Move a pin to group n.
+    pub const START_GROUP_BASE: u32 = 8000;
     pub const LOCK: u32 = 60;
     pub const ACCOUNT_SETTINGS: u32 = 61;
     pub const X_APPS: u32 = 70;
@@ -108,6 +121,8 @@ pub enum Purpose {
     StartApp(String),
     /// Start's power button or user picture.
     StartPower,
+    /// A folder, a live tile or a group in Start.
+    StartHome(super::startmenu::HomeMenu),
     /// Right-click menu of desktop icons, by parsing name.
     DeskItems(Vec<String>),
     /// Right-click menu of the desktop itself (with icons).
@@ -135,7 +150,7 @@ pub enum Purpose {
 impl Purpose {
     /// Menus opened from Start, which stays open behind them.
     pub fn opened_from_start(&self) -> bool {
-        matches!(self, Purpose::StartApp(_) | Purpose::StartPower)
+        matches!(self, Purpose::StartApp(_) | Purpose::StartPower | Purpose::StartHome(_))
     }
 }
 
@@ -641,6 +656,10 @@ impl Shell {
             Purpose::StartApp(app) => {
                 let app = app.clone();
                 self.start_app_command(&app, id);
+                return;
+            }
+            Purpose::StartHome(m) => {
+                self.start_home_command(*m, id);
                 return;
             }
             Purpose::FolderItems(raw, _) | Purpose::FolderBackground(raw, _) => {

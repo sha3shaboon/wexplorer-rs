@@ -898,7 +898,7 @@ fn run_step(sh: &mut Shell, st: &mut SelfTest) {
             st.check("launcher_click_opens_start", open, format!("opened in {ms:.1} ms"));
             st.check("start_takes_focus", SelfTest::start_is_foreground(sh), "");
             st.check("start_opens_fast", open && ms < 100.0, format!("{ms:.1} ms (show + first paint)"));
-            let pins = sh.start.as_ref().map(|s| s.pins.len()).unwrap_or(0);
+            let pins = sh.start.as_ref().map(|s| s.pins_shown()).unwrap_or(0);
             st.check("start_default_pins", pins >= 3, format!("{pins} pins"));
             st.shot(sh, "05a-start");
             type_text("notepad");

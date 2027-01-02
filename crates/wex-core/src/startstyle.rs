@@ -427,7 +427,9 @@ pub fn spotlight_layout(w: f32, h: f32, o: Opts) -> StartLayout {
     l.pins = grid(PAD, grid_top, cw, cols, rows);
     let below = l.search.bottom() + 16.0;
     let list_bottom = l.footer.y - 8.0;
-    l.apps_list = Rect::new(PAD - 8.0, below, cw + 16.0, (list_bottom - below).max(0.0));
+    // All apps: a title row with Back at its right, the list under it.
+    let apps_top = below + TAB_H + 8.0;
+    l.apps_list = Rect::new(PAD - 8.0, apps_top, cw + 16.0, (list_bottom - apps_top).max(0.0));
     l.preview = Rect::new(PAD, below, cw, BEST_H);
     let rt = l.preview.bottom() + 10.0;
     l.results_list = Rect::new(PAD - 8.0, rt, cw + 16.0, (list_bottom - rt).max(0.0));
@@ -477,8 +479,9 @@ pub fn deck_layout(w: f32, h: f32, o: Opts) -> StartLayout {
     let x0 = now_w + PAD;
     let rw = (w - PAD - x0).max(0.0);
     l.search = Rect::new(x0, PAD, rw, crate::start::SEARCH_H);
-    l.tabs = Rect::new(x0, l.search.bottom() + 16.0, rw, TAB_H);
-    l.filters = l.tabs;
+    l.tabs = Rect::new(x0, l.search.bottom() + 16.0, (rw - 112.0).max(0.0), TAB_H);
+    l.header_button = Rect::new(x0 + rw - 104.0, l.tabs.y, 104.0, TAB_H);
+    l.filters = Rect::new(x0, l.tabs.y, rw, TAB_H);
     let grid_top = l.tabs.bottom() + 8.0;
     let mut bottom = l.footer.y - 10.0;
     if o.recent {

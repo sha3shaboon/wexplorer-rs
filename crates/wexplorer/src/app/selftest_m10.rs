@@ -29,6 +29,8 @@ struct Ctx {
     hwnd: Option<HWND>,
     raw: Option<Config>,
     cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The Start style to go back to.
+    start_style: Option<wex_core::config::StartStyle>,
 }
 
 thread_local! {
@@ -202,6 +204,12 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
             fw.op = None;
             let h = fw.hwnd;
             super::shell::invalidate(h);
+            // These checks are of the Classic Start (side panel, folder
+            // shortcuts, the sparkle); the styles have their own.
+            ctx(|c| c.start_style = Some(sh.cfg_raw.start.style));
+            let mut raw = sh.cfg_raw.clone();
+            raw.start.style = wex_core::config::StartStyle::Classic;
+            sh.apply_config(raw, false);
             sh.show_start(false);
             st.next();
         }
@@ -254,6 +262,11 @@ pub fn step(sh: &mut Shell, st: &mut SelfTest) {
                 sh.start_activate(super::startmenu::Target::Sparkle, false);
             }
             sh.hide_start();
+            if let Some(style) = ctx(|c| c.start_style.take()) {
+                let mut raw = sh.cfg_raw.clone();
+                raw.start.style = style;
+                sh.apply_config(raw, false);
+            }
             // The floating dock.
             let raw = sh.cfg_raw.clone();
             ctx(|c| c.raw = Some(raw.clone()));
